@@ -384,6 +384,38 @@ mod tests {
     }
 
     #[test]
+    fn image_tracks_become_pictures_and_when_they_show() {
+        let video = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/desktop/mpv/tests/data/bitmap.mkv"));
+        let cache = std::env::temp_dir().join(format!("tinystream-pictures-{}", uuid::Uuid::new_v4()));
+
+        // A PGS track that clears at 0.7s, and a VobSub one that says how long it shows.
+        for (track, end) in [("s1", 0.7), ("s2", 745.642)] {
+            let Subtitles::Pictures(index) = load(video, track, &cache).unwrap() else {
+                panic!("{track} isn't pictures")
+            };
+            let index: serde_json::Value = serde_json::from_str(&index).unwrap();
+            assert_eq!((index["width"].as_i64(), index["height"].as_i64()), (Some(320), Some(180)));
+
+            let cues = index["cues"].as_array().unwrap();
+            assert_eq!(cues.len(), 1, "{track}");
+            assert_eq!((cues[0]["start"].as_f64(), cues[0]["end"].as_f64()), (Some(0.0), Some(end)), "{track}");
+
+            let p = &cues[0]["pictures"][0];
+            let [id, x, y, width, height] = ["id", "x", "y", "width", "height"].map(|k| p[k].as_i64().unwrap());
+            assert!(x <= 100 && y <= 80 && x + width >= 200 && y + height >= 100, "{track}: {p}");
+
+            let png = picture(video, track, id as usize, &cache).unwrap();
+            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+            let size = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as i64;
+            assert_eq!((size(16), size(20)), (width, height));
+            assert!(picture(video, track, id as usize + 1, &cache).is_err());
+        }
+
+        assert!(is_cached(video, 1, &cache) && is_cached(video, 2, &cache));
+        std::fs::remove_dir_all(cache).unwrap();
+    }
+
+    #[test]
     fn srt() {
         let ass = cues_to_ass(
             "1\n00:00:01,000 --> 00:00:02,500\n<i>Hello</i>\nthere\n\n2\n00:01:00,000 --> 00:01:01,000\nBye\n",
