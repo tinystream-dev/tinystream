@@ -12,6 +12,7 @@ use crate::auth;
 use crate::db::now;
 use crate::events::Event;
 use crate::media::clip::{self, Recipe};
+use crate::media::subs::Subtitles;
 use crate::media::{burn, screenshot};
 use crate::notifications::{self, New};
 use crate::state::AppState;
@@ -588,7 +589,9 @@ pub async fn subtitle_source(state: &AppState, video: &Path, track: &str) -> any
     let t = info.subtitles.iter().find(|s| s.id == track).context("that subtitle track is gone")?;
 
     if t.supported {
-        let ass = state.media.subtitles(video, track).await?;
+        let Subtitles::Script(ass) = state.media.subtitles(video, track).await? else {
+            anyhow::bail!("that subtitle track isn't a script");
+        };
         let (v, indexes) = (video.to_path_buf(), info.fonts.iter().map(|f| f.index).collect::<Vec<_>>());
 
         let fonts = tokio::task::spawn_blocking(move || {

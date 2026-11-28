@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use super::bitmaps;
 use super::ff::{self, Input, Packet, ffi};
 use super::probe::{SubtitleTrack, TEXT_SUBTITLE_CODECS};
 
@@ -64,7 +65,14 @@ fn sidecar_files(video: &Path) -> Vec<(PathBuf, String)> {
     out
 }
 
-pub fn load(video: &Path, track: &str, cache_dir: &Path) -> anyhow::Result<String> {
+pub enum Subtitles {
+    /// An ASS script.
+    Script(String),
+    /// What the track's pictures are and when they show, as JSON; [`picture`] gives each one.
+    Pictures(String),
+}
+
+pub fn load(video: &Path, track: &str, cache_dir: &Path) -> anyhow::Result<Subtitles> {
     if track.starts_with('x') {
         let (path, _) = sidecar_files(video)
             .into_iter()
@@ -75,25 +83,45 @@ pub fn load(video: &Path, track: &str, cache_dir: &Path) -> anyhow::Result<Strin
         let text = String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).into_owned();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
 
-        return Ok(match ext.as_str() {
+        return Ok(Subtitles::Script(match ext.as_str() {
             "ass" | "ssa" => text,
             _ => cues_to_ass(&text),
-        });
+        }));
     }
 
-    let index: usize = track.strip_prefix('s').ok_or_else(|| anyhow::anyhow!("bad track id"))?.parse()?;
-    let cached = cache_path(video, index, cache_dir);
+    let index = embedded_index(track)?;
 
-    if let Ok(text) = std::fs::read_to_string(&cached) {
-        return Ok(text);
+    if let Some(subtitles) = cached(video, index, cache_dir) {
+        return Ok(subtitles);
     }
 
     extract_all(video, cache_dir)?;
-    std::fs::read_to_string(&cached).map_err(|_| anyhow::anyhow!("track #{index} isn't a text subtitle track"))
+    cached(video, index, cache_dir).ok_or_else(|| anyhow::anyhow!("track #{index} isn't a subtitle track"))
+}
+
+/// Picture `id` of an embedded track's, once it's been extracted.
+pub fn picture(video: &Path, track: &str, id: usize, cache_dir: &Path) -> anyhow::Result<Vec<u8>> {
+    let path = cache_path(video, embedded_index(track)?, cache_dir).with_extension("pictures");
+    bitmaps::picture(&path, id)
+}
+
+fn embedded_index(track: &str) -> anyhow::Result<usize> {
+    Ok(track.strip_prefix('s').ok_or_else(|| anyhow::anyhow!("bad track id"))?.parse()?)
+}
+
+fn cached(video: &Path, index: usize, cache_dir: &Path) -> Option<Subtitles> {
+    let path = cache_path(video, index, cache_dir);
+
+    if let Ok(script) = std::fs::read_to_string(path.with_extension("ass")) {
+        return Some(Subtitles::Script(script));
+    }
+
+    std::fs::read_to_string(path.with_extension("json")).ok().map(Subtitles::Pictures)
 }
 
 pub fn is_cached(video: &Path, index: usize, cache_dir: &Path) -> bool {
-    cache_path(video, index, cache_dir).exists()
+    let path = cache_path(video, index, cache_dir);
+    path.with_extension("ass").exists() || path.with_extension("json").exists()
 }
 
 fn cache_path(video: &Path, index: usize, cache_dir: &Path) -> PathBuf {
@@ -107,7 +135,7 @@ fn cache_path(video: &Path, index: usize, cache_dir: &Path) -> PathBuf {
         .unwrap_or(0);
 
     let key = hex::encode(&Sha256::digest(format!("{}\0{mtime}", video.display()))[..12]);
-    cache_dir.join("subtitles").join(format!("{key}-{index}.ass"))
+    cache_dir.join("subtitles").join(format!("{key}-{index}"))
 }
 
 struct Collected {
@@ -121,12 +149,24 @@ fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
     let started = std::time::Instant::now();
     let mut input = Input::open(video, false)?;
     let mut tracks: HashMap<usize, Collected> = HashMap::new();
+    let mut pictures: HashMap<usize, bitmaps::Extraction> = HashMap::new();
+    std::fs::create_dir_all(cache_dir.join("subtitles"))?;
+
+    let canvas = input
+        .streams()
+        .iter()
+        .map(|&st| unsafe { &*(*st).codecpar })
+        .find(|par| par.codec_type == ffi::AVMEDIA_TYPE_VIDEO && par.width > 0 && par.height > 0)
+        .map_or((1920, 1080), |par| (par.width, par.height));
 
     for (i, &st) in input.streams().iter().enumerate() {
         let st = unsafe { &mut *st };
         let par = unsafe { &*st.codecpar };
 
-        if par.codec_type == ffi::AVMEDIA_TYPE_SUBTITLE && TEXT_SUBTITLE_CODECS.contains(&par.codec_id) {
+        if par.codec_type == ffi::AVMEDIA_TYPE_SUBTITLE && bitmaps::CODECS.contains(&par.codec_id) {
+            let path = cache_path(video, i, cache_dir).with_extension("pictures");
+            pictures.insert(i, bitmaps::Extraction::new(st, canvas, &path)?);
+        } else if par.codec_type == ffi::AVMEDIA_TYPE_SUBTITLE && TEXT_SUBTITLE_CODECS.contains(&par.codec_id) {
             let header = if par.extradata.is_null() || par.extradata_size <= 0 {
                 String::new()
             } else {
@@ -142,7 +182,7 @@ fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
         }
     }
 
-    if tracks.is_empty() {
+    if tracks.is_empty() && pictures.is_empty() {
         return Ok(());
     }
 
@@ -162,12 +202,18 @@ fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
             if let Some(ev) = dialogue(t.codec, &data, start, end, order) {
                 t.events.push(ev);
             }
+        } else if let Some(extraction) = pictures.get_mut(&(p.stream_index as usize)) {
+            extraction.push(&pkt)?;
         }
 
         pkt.unref();
     }
 
-    std::fs::create_dir_all(cache_dir.join("subtitles"))?;
+    for (index, extraction) in pictures {
+        let path = cache_path(video, index, cache_dir);
+        let shows = extraction.finish(&path.with_extension("pictures"))?;
+        write_whole(&path.with_extension("json"), shows)?;
+    }
 
     for (index, t) in tracks {
         let mut events = t.events;
@@ -184,15 +230,18 @@ fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
             out.push('\n');
         }
 
-        // Readers mustn't see a track half written, or the browser keeps it for an hour.
-        let file = cache_path(video, index, cache_dir);
-        let tmp = file.with_extension("part");
-        std::fs::write(&tmp, out)?;
-        std::fs::rename(&tmp, &file)?;
+        write_whole(&cache_path(video, index, cache_dir).with_extension("ass"), out)?;
     }
 
     tracing::debug!("extracted subtitles from {} in {:.1?}", video.display(), started.elapsed());
     Ok(())
+}
+
+/// Readers mustn't see a track half written, or the browser keeps it for an hour.
+fn write_whole(file: &Path, contents: String) -> std::io::Result<()> {
+    let tmp = file.with_extension("part");
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, file)
 }
 
 fn ass_header(extradata: &str) -> String {
@@ -328,7 +377,7 @@ mod tests {
         assert_eq!(tracks.len(), 1);
         let id = tracks[0].id.clone();
         std::fs::write(dir.join("Episode1.de.srt"), "German").unwrap();
-        assert!(load(&video, &id, &dir).unwrap().contains("English"));
+        assert!(matches!(load(&video, &id, &dir).unwrap(), Subtitles::Script(s) if s.contains("English")));
         std::fs::remove_file(dir.join("Episode1.en.srt")).unwrap();
         assert!(load(&video, &id, &dir).is_err());
         std::fs::remove_dir_all(dir).unwrap();

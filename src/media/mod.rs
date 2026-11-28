@@ -172,13 +172,20 @@ impl MediaService {
         Ok(file)
     }
 
-    pub async fn subtitles(&self, path: &Path, track: &str) -> anyhow::Result<String> {
+    pub async fn subtitles(&self, path: &Path, track: &str) -> anyhow::Result<subs::Subtitles> {
         if track.starts_with('s') {
             self.ensure_extracted(path).await?;
         }
 
         let (p, t, cache) = (path.to_path_buf(), track.to_string(), self.cache_dir.clone());
         tokio::task::spawn_blocking(move || subs::load(&p, &t, &cache)).await?
+    }
+
+    /// Picture `id` of a track of [`subs::Subtitles::Pictures`].
+    pub async fn subtitle_picture(&self, path: &Path, track: &str, id: usize) -> anyhow::Result<Vec<u8>> {
+        self.ensure_extracted(path).await?;
+        let (p, t, cache) = (path.to_path_buf(), track.to_string(), self.cache_dir.clone());
+        tokio::task::spawn_blocking(move || subs::picture(&p, &t, id, &cache)).await?
     }
 
     pub fn prefetch_subtitles(self: &Arc<Self>, path: PathBuf) {
@@ -197,7 +204,7 @@ impl MediaService {
         let embedded: Vec<usize> = info
             .subtitles
             .iter()
-            .filter(|s| s.supported)
+            .filter(|s| s.supported || s.image)
             .filter_map(|s| s.id.strip_prefix('s')?.parse().ok())
             .collect();
 
