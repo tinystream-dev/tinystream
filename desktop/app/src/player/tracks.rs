@@ -285,6 +285,7 @@ mod tests {
             default,
             forced,
             supported,
+            image: false,
         }
     }
 

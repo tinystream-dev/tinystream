@@ -1993,6 +1993,7 @@ pub(crate) mod tests {
             default: true,
             forced: false,
             supported,
+            image: codec.ends_with("_subtitle"),
         };
         player.pb.as_mut().unwrap().media.subtitles = vec![
             track("s1", "hdmv_pgs_subtitle", false),

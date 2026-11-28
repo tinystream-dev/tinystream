@@ -36,6 +36,9 @@ type SubtitleTrack = Playback['media']['subtitles'][number]
 /** What a picked subtitle track was, to find the same one in other files. */
 export type SubtitleChoice = { language: string | null; title: string | null; forced: boolean; codec: string | null }
 
+/** Whether the player can show a track: it's a script, or pictures. */
+export const showable = (t: SubtitleTrack) => t.supported || t.image
+
 export function subtitleChoice(t: SubtitleTrack): SubtitleChoice {
   return { language: t.language, title: t.title, forced: t.forced, codec: t.codec }
 }
@@ -151,7 +154,7 @@ export function pickShared(pb: Playback, t: SharedTracks): { audio: number | nul
     sameAudio(pb.media.audio, { language: t.audioLanguage, title: t.audioTitle, channels: t.audioChannels, codec: t.audioCodec }) ||
     pb.media.audio.find((a) => a.default) ||
     pb.media.audio[0]
-  const usable = pb.media.subtitles.filter((s) => s.supported)
+  const usable = pb.media.subtitles.filter(showable)
   let subtitle: string | null = null
   if (t.subtitle !== null) {
     subtitle =

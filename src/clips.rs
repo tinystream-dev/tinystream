@@ -12,13 +12,12 @@ use crate::auth;
 use crate::db::now;
 use crate::events::Event;
 use crate::media::clip::{self, Recipe};
+use crate::media::subs::Subtitles;
 use crate::media::{burn, screenshot};
 use crate::notifications::{self, New};
 use crate::state::AppState;
 
 const DEFAULT_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
-
-pub const BITMAP_SUBTITLES: &[&str] = &["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub"];
 
 pub struct Clips {
     queue: Mutex<Queue>,
@@ -590,7 +589,9 @@ pub async fn subtitle_source(state: &AppState, video: &Path, track: &str) -> any
     let t = info.subtitles.iter().find(|s| s.id == track).context("that subtitle track is gone")?;
 
     if t.supported {
-        let ass = state.media.subtitles(video, track).await?;
+        let Subtitles::Script(ass) = state.media.subtitles(video, track).await? else {
+            anyhow::bail!("that subtitle track isn't a script");
+        };
         let (v, indexes) = (video.to_path_buf(), info.fonts.iter().map(|f| f.index).collect::<Vec<_>>());
 
         let fonts = tokio::task::spawn_blocking(move || {
@@ -601,7 +602,7 @@ pub async fn subtitle_source(state: &AppState, video: &Path, track: &str) -> any
         return Ok(burn::Source::Text { ass, fonts });
     }
 
-    anyhow::ensure!(BITMAP_SUBTITLES.contains(&t.codec.as_str()), "{} subtitles can't be burned in", t.codec);
+    anyhow::ensure!(t.image, "{} subtitles can't be burned in", t.codec);
     let stream = track.strip_prefix('s').and_then(|s| s.parse().ok()).context("bad subtitle track")?;
     Ok(burn::Source::Bitmap { stream })
 }

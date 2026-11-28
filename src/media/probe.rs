@@ -57,6 +57,7 @@ pub struct SubtitleTrack {
     pub forced: bool,
 
     pub supported: bool,
+    pub image: bool,
 }
 
 #[derive(Debug, Clone, Serialize, async_graphql::SimpleObject)]
@@ -163,6 +164,7 @@ pub(super) fn embedded(path: &Path) -> anyhow::Result<MediaInfo> {
                 default,
                 forced: st.disposition & ffi::AV_DISPOSITION_FORCED as i32 != 0,
                 supported: TEXT_SUBTITLE_CODECS.contains(&par.codec_id),
+                image: super::bitmaps::CODECS.contains(&par.codec_id),
             }),
             ffi::AVMEDIA_TYPE_ATTACHMENT => {
                 let filename = unsafe { ff::dict_get(meta, "filename") }.unwrap_or_default();

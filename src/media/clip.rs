@@ -1057,9 +1057,15 @@ mod live {
         let cache = std::env::temp_dir().join("ts-clip-test");
         let info = super::super::probe::probe(&video).unwrap();
 
-        let subtitles = info.subtitles.iter().find(|s| s.supported).map(|s| burn::Source::Text {
-            ass: super::super::subs::load(&video, &s.id, &cache).unwrap(),
-            fonts: info.fonts.iter().map(|f| super::super::probe::attachment(&video, f.index).unwrap()).collect(),
+        let subtitles = info.subtitles.iter().find(|s| s.supported).map(|s| {
+            let Ok(super::super::subs::Subtitles::Script(ass)) = super::super::subs::load(&video, &s.id, &cache) else {
+                panic!("can't load {}", s.id);
+            };
+
+            burn::Source::Text {
+                ass,
+                fonts: info.fonts.iter().map(|f| super::super::probe::attachment(&video, f.index).unwrap()).collect(),
+            }
         });
 
         let subtitles = subtitles.or_else(|| {

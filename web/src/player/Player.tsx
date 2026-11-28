@@ -48,6 +48,7 @@ import {
   roomSubtitle,
   sameAudio,
   sameSubtitle,
+  showable,
   subtitleChoice,
 } from './sync'
 
@@ -99,7 +100,7 @@ function defaultQuality(pb: Playback): Quality {
 
 /** The subtitles picked last for this show, or anywhere when it's new. */
 function defaultSubtitle(pb: Playback): string | null {
-  const usable = pb.media.subtitles.filter((s) => s.supported)
+  const usable = pb.media.subtitles.filter(showable)
   const choice = readChoice<SubtitleChoice>(`subtitles.${pb.title.id}`) ?? readChoice<SubtitleChoice>('subtitleTrack')
   if (!usable.length || choice === 'off' || (!choice && pref.get('subtitles') === 'off')) return null
   const lang = pref.get('subtitleLanguage')
@@ -702,7 +703,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       else if (e.key === 's' && skippable) (handled(), seek(skippable.end))
       else if (k === 'c' && pb) {
         handled()
-        const usable = pb.media.subtitles.filter((s) => s.supported)
+        const usable = pb.media.subtitles.filter(showable)
         const i = usable.findIndex((s) => s.id === subtitle)
         chooseSubtitle(i + 1 < usable.length ? usable[i + 1].id : null)
       } else if (k === 'escape' && !document.fullscreenElement) back()
@@ -1059,9 +1060,9 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
                       <MenuItem
                         key={s.id}
                         active={s.id === subtitle}
-                        hint={!s.supported ? 'image' : s.forced ? 'forced' : undefined}
+                        hint={!showable(s) ? 'unsupported' : s.forced ? 'forced' : undefined}
                         onClick={() => {
-                          if (!s.supported) return
+                          if (!showable(s)) return
                           chooseSubtitle(s.id)
                           close()
                         }}

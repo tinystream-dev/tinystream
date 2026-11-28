@@ -143,7 +143,6 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
   const [saving, setSaving] = useState(false)
 
   const track = pb.media.subtitles.find((s) => s.id === subtitle) ?? null
-  const bitmap = !!track && !track.supported
   const video = useRef<HTMLVideoElement>(null)
   const [time, setTime] = useState(start)
   const [playing, setPlaying] = useState(false)
@@ -189,7 +188,7 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
     return () => r.destroy()
   }, [pb, mediaBase])
   useEffect(() => {
-    void subs.current?.show(track?.supported ? track.id : null).catch((e) => console.warn('subtitles', e))
+    void subs.current?.show(track && burnable(track) ? track.id : null).catch((e) => console.warn('subtitles', e))
   }, [track])
 
   // Loops the range while it plays.
@@ -320,7 +319,6 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
             onError={(e) => e.currentTarget.error && setError('the browser couldn’t play this stream')}
           />
-          {bitmap && !playing && <BurnedStill pb={pb} mediaBase={mediaBase} room={room} track={subtitle!} at={time} />}
           {loading && !error && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center text-media-ink/70">
               <Spinner className="size-8" />
@@ -330,11 +328,6 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
             <div className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-ink-2">
               The preview can’t play: {error}. The clip itself will still render.
             </div>
-          )}
-          {bitmap && playing && (
-            <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-xs text-media-ink/60">
-              Image subtitles show when the preview is paused; they’ll be in the clip either way.
-            </p>
           )}
         </div>
       </div>
@@ -473,23 +466,6 @@ function Usage({ you }: { you: ClipAllowance }) {
   )
 }
 
-/**
- * A frame with image subtitles burned in, from the server (the browser can't
- * draw PGS or VobSub). Follows the playhead once it settles.
- */
-function BurnedStill({ pb, mediaBase, room, track, at }: { pb: Playback; mediaBase: string; room?: string; track: string; at: number }) {
-  const [src, setSrc] = useState<string | null>(null)
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const q = new URLSearchParams({ at: at.toFixed(2), subtitles: track })
-      if (room) q.set('room', room)
-      setSrc(`/api/clips/still/${pb.id}?${q}`)
-    }, 250)
-    return () => clearTimeout(t)
-  }, [pb.id, track, at, room, mediaBase])
-  if (!src) return null
-  return <img src={src} alt="" className="pointer-events-none absolute inset-0 size-full object-contain" />
-}
 /**
  * The range on a filmstrip of the part of the video around it, zoomed so a
  * frame is easy to hit, with the whole video in a thin bar above for jumping.

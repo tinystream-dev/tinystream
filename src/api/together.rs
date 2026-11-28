@@ -16,7 +16,9 @@ use sqlx::SqlitePool;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::library::{Title, Video};
-use super::media::{FileQuery, StreamQuery, font_file, original_file, preview_frame, stream_file, subtitle_file};
+use super::media::{
+    FileQuery, StreamQuery, font_file, original_file, preview_frame, stream_file, subtitle_file, subtitle_picture_file,
+};
 use super::schema::{Access, Ctx};
 use super::{images, users};
 use crate::auth::{self, User};
@@ -448,6 +450,16 @@ pub async fn subtitles(
     let (room, _) = enter(&state, &code, &headers).await?;
     let (path, _) = room_media(&state, &room, id).await?;
     subtitle_file(&state, &path, &track).await
+}
+
+pub async fn subtitle_picture(
+    State(state): State<Arc<AppState>>,
+    Path((code, id, track, picture)): Path<(String, i64, String, usize)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let (room, _) = enter(&state, &code, &headers).await?;
+    let (path, _) = room_media(&state, &room, id).await?;
+    subtitle_picture_file(&state, &path, &track, picture).await
 }
 
 pub async fn font(

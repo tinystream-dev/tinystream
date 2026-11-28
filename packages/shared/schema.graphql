@@ -2094,6 +2094,7 @@ type SubtitleTrack {
 	default: Boolean!
 	forced: Boolean!
 	supported: Boolean!
+	image: Boolean!
 }
 
 type TailscaleConfig {

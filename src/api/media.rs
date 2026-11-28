@@ -16,6 +16,7 @@ use tower_http::services::ServeFile;
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
 use crate::media::stream::{self, AudioMode, StreamRequest, VideoMode};
+use crate::media::subs::Subtitles;
 use crate::state::AppState;
 
 async fn media_path(state: &AppState, user: &User, id: i64) -> ApiResult<(PathBuf, i64, String)> {
@@ -178,11 +179,39 @@ pub async fn subtitles(
     subtitle_file(&state, &path, &track).await
 }
 
-pub(super) async fn subtitle_file(state: &AppState, path: &FsPath, track: &str) -> ApiResult<Response> {
-    let text = state.media.subtitles(path, track).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+pub async fn subtitle_picture(
+    State(state): State<Arc<AppState>>,
+    user: User,
+    Path((id, track, picture)): Path<(i64, String, usize)>,
+) -> ApiResult<Response> {
+    let (path, _, _) = media_path(&state, &user, id).await?;
+    subtitle_picture_file(&state, &path, &track, picture).await
+}
 
-    Ok(([(header::CONTENT_TYPE, "text/x-ssa; charset=utf-8"), (header::CACHE_CONTROL, "private, max-age=3600")], text)
-        .into_response())
+pub(super) async fn subtitle_file(state: &AppState, path: &FsPath, track: &str) -> ApiResult<Response> {
+    let subtitles = state.media.subtitles(path, track).await.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+
+    let (kind, body) = match subtitles {
+        Subtitles::Script(script) => ("text/x-ssa; charset=utf-8", script),
+        Subtitles::Pictures(index) => ("application/json", index),
+    };
+
+    Ok(([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=3600")], body).into_response())
+}
+
+pub(super) async fn subtitle_picture_file(
+    state: &AppState,
+    path: &FsPath,
+    track: &str,
+    picture: usize,
+) -> ApiResult<Response> {
+    let png = state
+        .media
+        .subtitle_picture(path, track, picture)
+        .await
+        .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+
+    Ok(([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=3600")], png).into_response())
 }
 
 pub async fn font(
