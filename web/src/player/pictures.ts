@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Image subtitles (PGS, VobSub, DVB): the pictures of the server's extracted
+// track, fetched a little ahead of when they show and drawn over the video.
+
+export type Picture = { id: number; x: number; y: number; width: number; height: number }
+/** Shows until `end`, or the end of the video when that's null; cues never overlap. */
+export type Cue = { start: number; end: number | null; pictures: Picture[] }
+/** A track's pictures, placed on a canvas of `width`×`height`. */
+export type PictureTrack = { width: number; height: number; cues: Cue[] }
+
+/** How many cues' pictures are fetched ahead of the one showing, and kept behind it. */
+const AHEAD = 4
+const BEHIND = 2
+
+/** The last cue starting by `time`, or -1. */
+export function latest(track: PictureTrack, time: number) {
+  let [lo, hi] = [0, track.cues.length]
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (track.cues[mid].start <= time) lo = mid + 1
+    else hi = mid
+  }
+  return lo - 1
+}
+
+export function showing(track: PictureTrack, time: number): Cue | null {
+  const cue = track.cues[latest(track, time)]
+  return cue && time < (cue.end ?? Infinity) ? cue : null
+}
+
+/**
+ * Where the canvas goes on a frame of `width`×`height`: fitted to its height
+ * and centred, keeping the pictures' shape, like mpv (so the desktop app) does
+ * when the video was cropped or isn't the canvas's shape.
+ */
+export function place(track: PictureTrack, width: number, height: number) {
+  const scale = height / track.height
+  return { scale, left: (width - track.width * scale) / 2 }
+}
+
+type Bitmap = CanvasImageSource & { close(): void }
+type Context = Pick<OffscreenCanvasRenderingContext2D, 'clearRect' | 'drawImage' | 'imageSmoothingQuality'> & {
+  canvas: { width: number; height: number }
+}
+
+export class PictureRenderer<B extends Bitmap = ImageBitmap> {
+  /** Null once a picture couldn't be had, so it isn't asked for again. */
+  private bitmaps = new Map<number, B | Promise<void> | null>()
+  private shown: Cue | null = null
+  private complete = true
+  private time = 0
+  private destroyed = false
+
+  constructor(
+    private track: PictureTrack,
+    private context: Context,
+    private load: (id: number) => Promise<B>,
+  ) {}
+
+  /** Draws what shows at `time` (in seconds), if it isn't what's drawn already. */
+  draw(time: number, force: boolean) {
+    this.time = time
+    this.fetch(time)
+    const cue = showing(this.track, time)
+    if (!force && cue === this.shown && this.complete) return
+    this.shown = cue
+    this.complete = true
+    const { width, height } = this.context.canvas
+    this.context.clearRect(0, 0, width, height)
+    if (!cue) return
+    const { scale, left } = place(this.track, width, height)
+    this.context.imageSmoothingQuality = 'high'
+    for (const p of cue.pictures) {
+      const bitmap = this.bitmaps.get(p.id)
+      if (!bitmap || bitmap instanceof Promise) {
+        this.complete &&= bitmap === null
+        continue
+      }
+      this.context.drawImage(bitmap, left + p.x * scale, p.y * scale, p.width * scale, p.height * scale)
+    }
+  }
+
+  /** Fetches the pictures of the cues around `time`, letting go of the rest. */
+  private fetch(time: number) {
+    const from = latest(this.track, time)
+    const near = new Set<number>()
+    for (const cue of this.track.cues.slice(Math.max(0, from - BEHIND), Math.max(0, from + 1 + AHEAD))) {
+      for (const p of cue.pictures) near.add(p.id)
+    }
+    for (const [id, bitmap] of this.bitmaps) {
+      if (near.has(id)) continue
+      if (bitmap && !(bitmap instanceof Promise)) bitmap.close()
+      this.bitmaps.delete(id)
+    }
+    for (const id of near) {
+      if (this.bitmaps.has(id)) continue
+      const loading: Promise<void> = this.load(id).then(
+        (bitmap) => {
+          if (this.destroyed || this.bitmaps.get(id) !== loading) return bitmap.close()
+          this.bitmaps.set(id, bitmap)
+          if (this.shown?.pictures.some((p) => p.id === id)) this.draw(this.time, true)
+        },
+        (error) => {
+          if (this.bitmaps.get(id) !== loading) return
+          console.warn('subtitles', error)
+          this.bitmaps.set(id, null)
+        },
+      )
+      this.bitmaps.set(id, loading)
+    }
+  }
+
+  destroy() {
+    this.destroyed = true
+    for (const bitmap of this.bitmaps.values()) if (bitmap && !(bitmap instanceof Promise)) bitmap.close()
+    this.bitmaps.clear()
+  }
+}

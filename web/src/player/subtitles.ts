@@ -5,13 +5,16 @@
 import defaultFont from '../../../assets/fonts/NotoSans-Regular.ttf?url'
 import type { FromWorker, ToWorker } from './subtitles.worker'
 
+/** What a track shows: a script, or where its pictures are and when they show. */
+type Content = { type: 'track'; script: Uint8Array } | { type: 'pictures'; index: Uint8Array; url: string }
+
 export class SubtitleRenderer {
   private worker: Worker | null = null
   private replies: { resolve: () => void; reject: (error: Error) => void }[] = []
   private ready: Promise<void> = Promise.resolve()
   private started = false
-  /** The script showing, for a worker that starts over. */
-  private script: Uint8Array | null = null
+  /** What's showing, for a worker that starts over. */
+  private content: Content | null = null
   /** Settles when a worker that broke has been replaced. */
   private restarted: Promise<void> | null = null
   private restartTimer: ReturnType<typeof setTimeout> | undefined
@@ -61,13 +64,13 @@ export class SubtitleRenderer {
     this.spawn()
   }
 
-  /** Starts a worker on a new canvas, showing the script that was showing. */
+  /** Starts a worker on a new canvas, showing what was showing. */
   private spawn() {
     const canvas = document.createElement('canvas')
     canvas.className = 'subtitles'
     canvas.style.position = 'absolute'
     canvas.style.pointerEvents = 'none'
-    canvas.style.visibility = this.script ? 'visible' : 'hidden'
+    canvas.style.visibility = this.content ? 'visible' : 'hidden'
     this.video.insertAdjacentElement('afterend', canvas)
     this.canvas = canvas
     const offscreen = canvas.transferControlToOffscreen()
@@ -90,7 +93,7 @@ export class SubtitleRenderer {
     this.ready.catch(() => {})
     this.size = ''
     this.resize()
-    if (this.script) this.request({ type: 'track', script: this.script, ms: this.ms() }).catch(() => {})
+    if (this.content) this.request({ ...this.content, ms: this.ms() }).catch(() => {})
   }
 
   /** Throws a broken worker away (with what it drew last) and starts another, sooner the first times. */
@@ -203,13 +206,16 @@ export class SubtitleRenderer {
     this.glint = null
   }
 
-  /** Fetches a track's script, trying again a couple of times when the network or the server fails. */
-  private async load(track: string, signal: AbortSignal) {
+  /** Fetches a track, trying again a couple of times when the network or the server fails. */
+  private async load(track: string, signal: AbortSignal): Promise<Content> {
     for (let attempt = 0; ; attempt++) {
       try {
         const response = await fetch(this.url(track), { signal })
         if (!response.ok) throw new Error(`subtitle request failed: ${response.status}`)
-        return new Uint8Array(await response.arrayBuffer())
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        return response.headers.get('content-type')?.startsWith('application/json')
+          ? { type: 'pictures', index: bytes, url: new URL(this.url(track), location.href).href }
+          : { type: 'track', script: bytes }
       } catch (error) {
         if (signal.aborted || attempt >= 2) throw error
         await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
@@ -217,14 +223,14 @@ export class SubtitleRenderer {
     }
   }
 
-  /** Has the worker show a script, waiting out a worker that breaks meanwhile. */
-  private async apply(script: Uint8Array | null) {
+  /** Has the worker show a track, waiting out a worker that breaks meanwhile. */
+  private async apply(content: Content | null) {
     for (let attempt = 0; ; attempt++) {
       try {
         await this.restarted
         await this.ready
-        await this.request({ type: 'track', script, ms: this.ms() })
-        this.script = script
+        await this.request({ ...(content ?? { type: 'track', script: null }), ms: this.ms() })
+        this.content = content
         return
       } catch (error) {
         if (this.destroyed || attempt >= 2 || !this.restarted) throw error
@@ -252,10 +258,10 @@ export class SubtitleRenderer {
     this.animation = fade
     try {
       if (fade) this.shine()
-      const [script] = await Promise.all([track ? this.load(track, controller.signal) : null, fade?.finished])
+      const [content] = await Promise.all([track ? this.load(track, controller.signal) : null, fade?.finished])
       this.update = this.update.catch(() => {}).then(async () => {
         if (revision !== this.revision) return
-        await this.apply(script)
+        await this.apply(content)
         this.current = track
       })
       await this.update

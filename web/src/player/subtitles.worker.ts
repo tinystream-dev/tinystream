@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Renders the video's subtitles with rustyass (web/subtitles) into the
-// canvas laid over it, redrawing only the frames where something changed.
+// Renders the video's subtitles with rustyass (web/subtitles), or draws its
+// image subtitles' pictures, into the canvas laid over it, redrawing only the
+// frames where something changed.
 
 import init, { Subtitles } from '#wasm/tinystream_subtitles.js'
+import { PictureRenderer, type PictureTrack } from './pictures'
 
 export type ToWorker =
   | { type: 'init'; canvas: OffscreenCanvas; defaultFont: string; fonts: string[] }
   | { type: 'track'; script: Uint8Array | null; ms: number }
+  /** An image track: what shows when, as JSON, and where its pictures are, `${url}/${id}`. */
+  | { type: 'pictures'; index: Uint8Array; url: string; ms: number }
   /** The frame is the video's content box in device pixels; the storage size the video's own. */
   | { type: 'resize'; width: number; height: number; storageWidth: number; storageHeight: number; ms: number }
   /** Draws the frame at `ms`, if it isn't what's drawn already. */
@@ -23,6 +27,7 @@ declare const self: {
 class NotAScript extends Error {}
 
 let subtitles: Subtitles | null = null
+let pictures: PictureRenderer | null = null
 let canvas: OffscreenCanvas | null = null
 let context: OffscreenCanvasRenderingContext2D | null = null
 
@@ -41,7 +46,14 @@ async function start(m: Extract<ToWorker, { type: 'init' }>) {
   context = canvas.getContext('2d')
 }
 
+async function picture(url: string) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`subtitle picture request failed: ${response.status}`)
+  return createImageBitmap(await response.blob())
+}
+
 function draw(ms: number, force: boolean) {
+  if (pictures) return pictures.draw(ms / 1000, force)
   const frame = subtitles!.render(ms, force)
   if (!frame) return
   context!.clearRect(0, 0, canvas!.width, canvas!.height)
@@ -52,10 +64,20 @@ function draw(ms: number, force: boolean) {
 function handle(m: ToWorker) {
   switch (m.type) {
     case 'track':
+      pictures?.destroy()
+      pictures = null
       if (m.script === null) subtitles!.freeTrack()
       else if (!subtitles!.setTrack(m.script)) throw new NotAScript('not an ASS or SSA script')
       draw(m.ms, true)
       break
+    case 'pictures': {
+      const track = JSON.parse(new TextDecoder().decode(m.index)) as PictureTrack
+      subtitles!.freeTrack()
+      pictures?.destroy()
+      pictures = new PictureRenderer(track, context!, (id) => picture(`${m.url}/${id}`))
+      draw(m.ms, true)
+      break
+    }
     case 'resize':
       canvas!.width = m.width
       canvas!.height = m.height
