@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 pub mod audio;
+pub mod bitmaps;
 pub mod burn;
 pub mod clip;
 pub mod codecs;

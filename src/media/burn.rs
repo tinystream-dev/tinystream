@@ -7,7 +7,8 @@ use std::ptr;
 use anyhow::{Context, bail};
 use rustyass::{Margins, Renderer, Track};
 
-use super::ff::{self, Dict, Frame, Input, Packet, ffi};
+use super::bitmaps;
+use super::ff::{self, Frame, Input, Packet, ffi};
 
 #[derive(Clone)]
 pub enum Source {
@@ -151,8 +152,7 @@ impl Bitmaps {
         to: f64,
     ) -> anyhow::Result<Self> {
         let mut input = Input::open(video, true)?;
-        let st = input.stream(stream).context("no such subtitle track")?;
-        let (tb, par) = (st.time_base, st.codecpar);
+        let mut decoder = bitmaps::Decoder::new(input.stream(stream).context("no such subtitle track")?, (sw, sh))?;
 
         for (i, &s) in input.streams().iter().enumerate() {
             if i != stream {
@@ -160,20 +160,6 @@ impl Bitmaps {
             }
         }
 
-        let decoder = unsafe { ffi::avcodec_find_decoder((*par).codec_id) };
-
-        if decoder.is_null() {
-            bail!("no decoder for this subtitle track");
-        }
-
-        let mut dec = ff::Codec::alloc(decoder)?;
-
-        unsafe {
-            ff::check(ffi::avcodec_parameters_to_context(dec.0, par), "decoder params")?;
-            dec.get_mut().pkt_timebase = tb;
-        }
-
-        dec.open(&mut Dict::new(&[]))?;
         let seek = ((from - 30.0).max(0.0) * ffi::AV_TIME_BASE as f64) as i64;
         unsafe { ffi::av_seek_frame(input.0, -1, seek, ffi::AVSEEK_FLAG_BACKWARD as c_int) };
 
@@ -181,49 +167,24 @@ impl Bitmaps {
         let mut pkt = Packet::new();
 
         while input.read(&mut pkt)? {
-            let p = pkt.get();
-            let ts = if p.pts != ffi::AV_NOPTS_VALUE { p.pts } else { p.dts };
-            let at = ts as f64 * ff::q2d(tb);
-
-            if at > to + 1.0 {
+            if decoder.time(&pkt) > to + 1.0 {
                 break;
             }
 
-            let mut sub: ffi::AVSubtitle = unsafe { std::mem::zeroed() };
-            let mut got = 0;
-            let r = unsafe { ffi::avcodec_decode_subtitle2(dec.0, &mut sub, &mut got, pkt.0) };
+            let decoded = decoder.decode(&pkt);
             pkt.unref();
 
-            if r < 0 || got == 0 {
-                continue;
-            }
-
-            let (cw, ch) = match (dec.get().width, dec.get().height) {
-                (cw, ch) if cw > 0 && ch > 0 => (cw, ch),
-                _ => (sw, sh),
-            };
-
-            let start = at + sub.start_display_time as f64 / 1000.0;
-
-            let end = if sub.end_display_time > sub.start_display_time && sub.end_display_time != u32::MAX {
-                at + sub.end_display_time as f64 / 1000.0
-            } else {
-                f64::INFINITY
-            };
+            let Some(sub) = decoded else { continue };
+            let (cw, ch) = sub.canvas;
 
             if let Some(last) = shown.last_mut() {
-                last.to = last.to.min(start);
+                last.to = last.to.min(sub.start);
             }
 
-            let rects = unsafe { std::slice::from_raw_parts(sub.rects, sub.num_rects as usize) };
+            let pictures =
+                sub.rects().filter_map(|r| picture(r, (w as f64 / cw as f64, h as f64 / ch as f64))).collect::<Vec<_>>();
 
-            let pictures = rects
-                .iter()
-                .filter_map(|&r| unsafe { picture(&*r, (w as f64 / cw as f64, h as f64 / ch as f64)) })
-                .collect::<Vec<_>>();
-
-            unsafe { ffi::avsubtitle_free(&mut sub) };
-            shown.push(Shown { from: start, to: end, pictures });
+            shown.push(Shown { from: sub.start, to: sub.end, pictures });
         }
 
         shown.retain(|s| !s.pictures.is_empty() && s.to > from && s.from < to);
@@ -251,18 +212,12 @@ impl Bitmaps {
     }
 }
 
-unsafe fn picture(r: &ffi::AVSubtitleRect, (sx, sy): (f64, f64)) -> Option<Picture> {
-    if r.type_ != ffi::SUBTITLE_BITMAP || r.w <= 0 || r.h <= 0 || r.data[0].is_null() || r.data[1].is_null() {
-        return None;
-    }
-
-    let palette = unsafe { std::slice::from_raw_parts(r.data[1] as *const u32, 256) };
+fn picture(r: &ffi::AVSubtitleRect, (sx, sy): (f64, f64)) -> Option<Picture> {
+    let palette = bitmaps::palette(r);
     let mut rgba = vec![0u8; (r.w * r.h * 4) as usize];
 
     for y in 0..r.h {
-        let row = unsafe { std::slice::from_raw_parts(r.data[0].add((y * r.linesize[0]) as usize), r.w as usize) };
-
-        for (x, &idx) in row.iter().enumerate() {
+        for (x, &idx) in bitmaps::row(r, y).iter().enumerate() {
             let c = palette[idx as usize];
             let o = ((y * r.w) as usize + x) * 4;
             rgba[o..o + 4].copy_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8]);
