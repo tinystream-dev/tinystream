@@ -153,6 +153,7 @@ fragment Playback on Video {
       default
       forced
       supported
+      image
     }
     fonts {
       index

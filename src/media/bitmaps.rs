@@ -6,6 +6,13 @@ use anyhow::bail;
 
 use super::ff::{self, Codec, Dict, Packet, ffi};
 
+pub const CODECS: &[ffi::AVCodecID] = &[
+    ffi::AV_CODEC_ID_HDMV_PGS_SUBTITLE,
+    ffi::AV_CODEC_ID_DVD_SUBTITLE,
+    ffi::AV_CODEC_ID_DVB_SUBTITLE,
+    ffi::AV_CODEC_ID_XSUB,
+];
+
 pub struct Decoder {
     dec: Codec,
     time_base: ffi::AVRational,

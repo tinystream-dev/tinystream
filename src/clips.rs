@@ -18,8 +18,6 @@ use crate::state::AppState;
 
 const DEFAULT_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
 
-pub const BITMAP_SUBTITLES: &[&str] = &["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub"];
-
 pub struct Clips {
     queue: Mutex<Queue>,
     shots: tokio::sync::Semaphore,
@@ -601,7 +599,7 @@ pub async fn subtitle_source(state: &AppState, video: &Path, track: &str) -> any
         return Ok(burn::Source::Text { ass, fonts });
     }
 
-    anyhow::ensure!(BITMAP_SUBTITLES.contains(&t.codec.as_str()), "{} subtitles can't be burned in", t.codec);
+    anyhow::ensure!(t.image, "{} subtitles can't be burned in", t.codec);
     let stream = track.strip_prefix('s').and_then(|s| s.parse().ok()).context("bad subtitle track")?;
     Ok(burn::Source::Bitmap { stream })
 }

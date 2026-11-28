@@ -12,6 +12,7 @@ const sub = (id: string, over: Partial<Playback['media']['subtitles'][number]> =
   default: false,
   forced: false,
   supported: true,
+  image: false,
   ...over,
 })
 

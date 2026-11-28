@@ -11,10 +11,7 @@ import { useClipsOn } from './hooks'
 /** A list of clips, and what you may do with them. */
 export type ClipList = { clips: Clip[]; you: ClipAllowance }
 
-/** Image subtitles can be burned in, though the player can't show them. */
-export const BITMAP_SUBTITLES = ['hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtitle', 'xsub']
-
-export const burnable = (s: SubtitleTrack) => s.supported || BITMAP_SUBTITLES.includes(s.codec)
+export const burnable = (s: SubtitleTrack) => s.supported || s.image
 
 export type Preset = {
   height: 1080 | 720 | 480

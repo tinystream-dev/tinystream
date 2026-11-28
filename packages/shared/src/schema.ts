@@ -2682,6 +2682,7 @@ export type SubtitleTrack = {
   default: Scalars['Boolean']['output'];
   forced: Scalars['Boolean']['output'];
   id: Scalars['String']['output'];
+  image: Scalars['Boolean']['output'];
   language?: Maybe<Scalars['String']['output']>;
   supported: Scalars['Boolean']['output'];
   title?: Maybe<Scalars['String']['output']>;

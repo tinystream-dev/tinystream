@@ -23,6 +23,7 @@ pub fn sidecars(video: &Path) -> Vec<SubtitleTrack> {
                 default: false,
                 forced: label.to_lowercase().contains("forced"),
                 supported: true,
+                image: false,
             }
         })
         .collect()

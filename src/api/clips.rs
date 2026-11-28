@@ -23,7 +23,7 @@ use super::library::{Title, TitleKind, Video, episode_label};
 use super::schema::{Access, Ctx};
 use crate::auth::{self, User};
 use crate::books::catalog::{self, BookRow};
-use crate::clips::{self, BITMAP_SUBTITLES};
+use crate::clips;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -778,7 +778,7 @@ async fn check_recipe(state: &AppState, owner: &User, src: &Source, r: &RecipeIn
             .find(|t| &t.id == s)
             .ok_or_else(|| ApiError::bad_request("there's no such subtitle track"))?;
 
-        if !t.supported && !BITMAP_SUBTITLES.contains(&t.codec.as_str()) {
+        if !t.supported && !t.image {
             return Err(ApiError::bad_request(format!("{} subtitles can't be burned in", t.codec)));
         }
     }
@@ -976,7 +976,7 @@ impl ClipMutation {
                 .find(|t| &t.id == sub)
                 .ok_or_else(|| ApiError::bad_request("there's no such subtitle track"))?;
 
-            if !t.supported && !BITMAP_SUBTITLES.contains(&t.codec.as_str()) {
+            if !t.supported && !t.image {
                 return Err(ApiError::bad_request(format!("{} subtitles can't be burned in", t.codec)));
             }
         }
