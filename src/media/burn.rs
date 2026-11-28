@@ -181,8 +181,9 @@ impl Bitmaps {
                 last.to = last.to.min(sub.start);
             }
 
-            let pictures =
-                sub.rects().filter_map(|r| picture(r, (w as f64 / cw as f64, h as f64 / ch as f64))).collect::<Vec<_>>();
+            let scale = h as f64 / ch as f64;
+            let left = (w as f64 - cw as f64 * scale) / 2.0;
+            let pictures = sub.rects().filter_map(|r| picture(r, scale, left)).collect::<Vec<_>>();
 
             shown.push(Shown { from: sub.start, to: sub.end, pictures });
         }
@@ -212,7 +213,9 @@ impl Bitmaps {
     }
 }
 
-fn picture(r: &ffi::AVSubtitleRect, (sx, sy): (f64, f64)) -> Option<Picture> {
+/// `r` on a frame its canvas is fitted into the height of, and centred on, keeping its shape as
+/// players do (and mpv, so the desktop app) when the video was cropped or isn't the canvas's shape.
+fn picture(r: &ffi::AVSubtitleRect, scale: f64, left: f64) -> Option<Picture> {
     let palette = bitmaps::palette(r);
     let mut rgba = vec![0u8; (r.w * r.h * 4) as usize];
 
@@ -224,9 +227,9 @@ fn picture(r: &ffi::AVSubtitleRect, (sx, sy): (f64, f64)) -> Option<Picture> {
         }
     }
 
-    let (w, h) = (((r.w as f64 * sx).round() as i32).max(1), ((r.h as f64 * sy).round() as i32).max(1));
+    let (w, h) = (((r.w as f64 * scale).round() as i32).max(1), ((r.h as f64 * scale).round() as i32).max(1));
     let rgba = if (w, h) == (r.w, r.h) { rgba } else { scale_rgba(&rgba, (r.w, r.h), (w, h))? };
-    Some(Picture { x: (r.x as f64 * sx).round() as i32, y: (r.y as f64 * sy).round() as i32, w, h, rgba })
+    Some(Picture { x: (left + r.x as f64 * scale).round() as i32, y: (r.y as f64 * scale).round() as i32, w, h, rgba })
 }
 
 fn scale_rgba(src: &[u8], (sw, sh): (i32, i32), (w, h): (i32, i32)) -> Option<Vec<u8>> {
