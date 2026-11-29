@@ -710,4 +710,24 @@ mod tests {
         assert!(!room.set_media(member, 4, 3));
         assert!(room.lock().clock.paused);
     }
+
+    #[test]
+    fn invites_stop_at_the_limit() {
+        let room = Room::new(
+            "test".into(),
+            Info { host_id: 1, media_id: 2, item_id: 1, library: "test".into(), public: false, invited: vec![] },
+            "host".into(),
+            Settings::default(),
+            Tracks::default(),
+            Clock { paused: true, running: false, position: 0.0, at: now_ms(), rate: 1.0 },
+        );
+
+        for user_id in 0..MAX_INVITED as i64 {
+            assert!(room.invite(user_id));
+        }
+
+        assert!(room.invite(0));
+        assert!(!room.invite(MAX_INVITED as i64));
+        assert_eq!(room.info().invited.len(), MAX_INVITED);
+    }
 }

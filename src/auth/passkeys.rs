@@ -186,3 +186,43 @@ pub fn finish_login(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers() -> HeaderMap {
+        HeaderMap::from_iter([(header::ORIGIN, "https://tiny.example".parse().unwrap())])
+    }
+
+    fn allowed(rcr: &RequestChallengeResponse) -> serde_json::Value {
+        serde_json::to_value(rcr).unwrap()["publicKey"]["allowCredentials"].clone()
+    }
+
+    #[test]
+    fn decoys_ask_for_the_same_key_each_time() {
+        let challenges = Challenges::default();
+        let (first, a) = start_decoy_login(&challenges, &headers(), "username:alice").unwrap();
+        let (second, again) = start_decoy_login(&challenges, &headers(), "username:alice").unwrap();
+        let (_, other) = start_decoy_login(&challenges, &headers(), "username:bob").unwrap();
+
+        assert_ne!(first, second);
+        assert_eq!(allowed(&a), allowed(&again));
+        assert_ne!(allowed(&a), allowed(&other));
+        assert_ne!(a.public_key.challenge, again.public_key.challenge);
+        assert_eq!(a.public_key.rp_id, "tiny.example");
+        assert!(matches!(challenges.take(&first), Some(Pending::Decoy)));
+    }
+
+    #[test]
+    fn challenges_stay_capped() {
+        let challenges = Challenges::default();
+        let first = challenges.put(Pending::Decoy);
+
+        for _ in 0..MAX_PENDING {
+            challenges.put(Pending::Decoy);
+        }
+
+        assert_eq!(challenges.pending.lock().unwrap().len(), MAX_PENDING);
+        assert!(challenges.take(&first).is_none());
+    }
+}
