@@ -25,7 +25,7 @@ use crate::library::served_type;
 use crate::media::audio::{self, Format, Transcode};
 use crate::music::catalog::{self, Album, AlbumFilter, AlbumOrder, Artist, Kind, Playlist, Track, UserData};
 use crate::music::queue::{self, Playing, Repeat};
-use crate::music::{art, lyrics};
+use crate::music::{art, copies, lyrics};
 use crate::state::AppState;
 use crate::tint::Source;
 
@@ -1275,12 +1275,13 @@ pub async fn file(
 pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Track> {
     use sha2::{Digest, Sha256};
     let key = hex::encode(&Sha256::digest(format!("{}\0{}\0{}", track.path, track.size, track.mtime))[..12]);
-    let file = state.paths.cache_dir().join("music").join(format!("{key}.flac"));
+    let file = copies::dir(state).join(format!("{key}.flac"));
     let cell = state.music.copies.lock().unwrap().entry(file.clone()).or_default().clone();
 
     let made = cell
         .get_or_init(|| async {
             if file.exists() {
+                copies::touch(&file);
                 return Ok(());
             }
 
@@ -1307,7 +1308,10 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
             write.await.map_err(|e: std::io::Error| {
                 let _ = std::fs::remove_file(&tmp);
                 format!("{e}")
-            })
+            })?;
+
+            copies::prune(state).await;
+            Ok(())
         })
         .await
         .clone();
