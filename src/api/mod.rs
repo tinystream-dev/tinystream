@@ -186,6 +186,9 @@ async fn graphql_get(State(api): State<Api>, req: Request) -> Response {
         .into_response()
 }
 
+/// For files that came out of a book or a video: opened on their own, nothing in them runs.
+const SANDBOX: &str = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'";
+
 async fn isolation(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();

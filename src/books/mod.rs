@@ -18,6 +18,7 @@ use bytes::Bytes;
 use document::Document;
 
 use crate::auth::User;
+use crate::library::served_type;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,16 +139,25 @@ impl Book {
         self.json.get_or_init(|| serde_json::to_vec(&self.document).unwrap_or_default().into()).clone()
     }
 
-    /// A file in the book (a picture, mostly), and what it is.
+    /// A file in the book (a picture, mostly), and what to serve it as.
     pub fn resource(&self, path: &Path, name: &str) -> Option<(String, Vec<u8>)> {
-        match self.format {
-            Format::Epub => {
-                let data = epub::Epub::open(path).ok()?.resource(name)?;
-                Some((mime_guess::from_path(name).first_or_octet_stream().to_string(), data))
-            },
-            Format::Fb2 => self.pictures.get(name).cloned(),
-            Format::Txt => None,
-        }
+        let data = match self.format {
+            Format::Epub => epub::Epub::open(path).ok()?.resource(name)?,
+            Format::Fb2 => self.pictures.get(name)?.1.clone(),
+            Format::Txt => return None,
+        };
+
+        Some((resource_type(name, &data), data))
+    }
+}
+
+/// Readers only show a book's pictures, so anything else goes out as something a browser won't open.
+/// SVG stays SVG; the route sandboxes it.
+fn resource_type(name: &str, data: &[u8]) -> String {
+    if mime_guess::from_path(name).first_raw() == Some("image/svg+xml") {
+        "image/svg+xml".into()
+    } else {
+        served_type(Path::new(name), data)
     }
 }
 

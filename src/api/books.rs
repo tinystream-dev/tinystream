@@ -434,7 +434,15 @@ pub async fn resource(
         tokio::task::spawn_blocking(move || book.resource(&path, &name)).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     let (mime, data) = found.ok_or_else(|| ApiError::not_found("file"))?;
 
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=86400".into())], data).into_response())
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "private, max-age=86400".into()),
+            (header::CONTENT_SECURITY_POLICY, super::SANDBOX.into()),
+        ],
+        data,
+    )
+        .into_response())
 }
 
 pub async fn file(
