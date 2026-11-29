@@ -199,7 +199,9 @@ async fn sign_in(state: &AppState, params: &Params, client: &str, ip: Option<IpA
             .fetch_optional(&state.db)
             .await?;
 
+        state.throttle.guess(ip).map_err(|e| Failure::new(44, e))?;
         let (id, user_id) = row.ok_or_else(|| Failure::new(44, "that API key isn't valid"))?;
+        state.throttle.right(ip);
         used(state, id, client).await;
         return auth::load_user(state, user_id).await?.ok_or_else(|| Failure::new(44, "that API key isn't valid"));
     }
@@ -225,9 +227,11 @@ async fn sign_in(state: &AppState, params: &Params, client: &str, ip: Option<IpA
     let ok = if let (Some(token), Some(salt)) = (params.get("t"), params.get("s")) {
         let token = token.to_ascii_lowercase();
         let found = apps.iter().find(|(_, secret)| hex::encode(Md5::digest(format!("{secret}{salt}"))) == token);
+        state.throttle.guess(ip).map_err(|e| Failure::new(40, e))?;
 
         match found {
             Some((id, _)) => {
+                state.throttle.right(ip);
                 used(state, *id, client).await;
                 true
             },
