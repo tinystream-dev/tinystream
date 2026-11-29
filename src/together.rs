@@ -20,6 +20,9 @@ pub(crate) const EXPIRY_SECS: i64 = 7 * 24 * 3600;
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
 
+/// How many people a room's host can invite.
+pub const MAX_INVITED: usize = 100;
+
 pub fn now_ms() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
 }
@@ -452,12 +455,20 @@ impl Room {
         });
     }
 
-    pub fn invite(&self, user_id: i64) {
+    /// Lets `user_id` in, unless the room has invited [`MAX_INVITED`] people already.
+    pub fn invite(&self, user_id: i64) -> bool {
         self.change(|st, _| {
-            if !st.info.invited.contains(&user_id) {
-                st.info.invited.push(user_id);
+            if st.info.invited.contains(&user_id) {
+                return true;
             }
-        });
+
+            if st.info.invited.len() >= MAX_INVITED {
+                return false;
+            }
+
+            st.info.invited.push(user_id);
+            true
+        })
     }
 
     fn tick(&self) {

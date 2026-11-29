@@ -160,7 +160,7 @@ impl RoomView {
     }
 
     async fn can_invite(&self) -> bool {
-        self.user.as_ref().is_some_and(|u| u.permissions.watch_together)
+        self.user.as_ref().is_some_and(|u| u.id == self.host.id)
     }
 }
 
@@ -356,8 +356,8 @@ async fn handle(state: &AppState, room: &Arc<Room>, me: u64, user: Option<&User>
             }
         },
         Command::Invite { user_id } => match user {
-            Some(u) if u.permissions.watch_together => invite(state, room, u, user_id).await,
-            _ => Err("you can't invite people"),
+            Some(u) if is_host => invite(state, room, u, user_id).await,
+            _ => Err("only whoever started the room can invite people"),
         },
         Command::End => {
             if is_host {
@@ -387,7 +387,10 @@ async fn invite(state: &AppState, room: &Room, from: &User, user_id: i64) -> Res
     if exists.is_none() || user_id == from.id {
         return Err("there's nobody like that to invite");
     }
-    room.invite(user_id);
+    if !room.invite(user_id) {
+        return Err("this room can't invite anyone else");
+    }
+
     let _ = state.together.save(&state.db, room).await;
     let info = room.info();
     let title: String = sqlx::query_scalar("SELECT title FROM items WHERE id = ?")
