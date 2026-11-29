@@ -7,7 +7,7 @@
   * Read code sorrounding your change to copy its styling.
 * Never hardcode RSS/Torznab sources.
 * Use simple, one-line commit messages (if you don't understand the style, you may want to see it with `git log --oneline -n 10` yourself) with [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) identifiers.
-  * Commit often: one commit per self-contained step (a new crate, a feature, its tests, CI, docs), not one commit for a whole task.
+  * Commit often: one commit per self-contained step (a refactor it needs, schema/codegen, server, shared, web, mobile, desktop, tests, docs), not one commit for a whole task. This wasn't done in the past, so despite there being a lot of changes, the commits don't reflect that.
 
 ## Development Workflow
 
