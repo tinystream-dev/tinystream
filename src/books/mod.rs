@@ -259,6 +259,17 @@ pub fn spawn(state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_pictures_keep_their_type() {
+        let png = [0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0];
+
+        assert_eq!(super::resource_type("OEBPS/x.xhtml", b"<script>"), "application/octet-stream");
+        assert_eq!(super::resource_type("OEBPS/x.html", &png), "image/png");
+        assert_eq!(super::resource_type("OEBPS/style.css", b"p {}"), "application/octet-stream");
+        assert_eq!(super::resource_type("OEBPS/x.svg", b"<svg/>"), "image/svg+xml");
+        assert_eq!(super::resource_type("cover", &png), "image/png");
+    }
+
+    #[test]
     fn unzipping_stops_at_the_limit_whatever_the_zip_says() {
         let data = [7u8; 100];
         assert_eq!(super::read_at_most(&data[..], u64::MAX, 100).unwrap().len(), 100);
