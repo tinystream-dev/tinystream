@@ -670,6 +670,7 @@ impl Video {
         Ok(self.neighbours(ctx.state()).await?.1)
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn media(&self, ctx: &Context<'_>) -> ApiResult<Arc<MediaInfo>> {
         let state = ctx.state();
         let path = self.path();
@@ -966,6 +967,7 @@ impl LibraryQuery {
         Ok(Home { access: ctx.access()? })
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn search(&self, ctx: &Context<'_>, query: String) -> ApiResult<SearchResults> {
         search(ctx.state(), &ctx.access()?, &query).await
     }

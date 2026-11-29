@@ -838,6 +838,7 @@ impl MusicQuery {
             .collect())
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn music_search(
         &self,
         ctx: &Context<'_>,
@@ -863,6 +864,7 @@ impl MusicQuery {
         })
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn lyrics(&self, ctx: &Context<'_>, track_id: i64) -> ApiResult<Option<Lyrics>> {
         let (state, user) = (ctx.state(), ctx.user()?);
         let t = visible_track(state, user, track_id).await?;
@@ -900,6 +902,7 @@ impl MusicQuery {
     }
 
     /// More like a track, from what's here: for radio when the queue runs out.
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn similar_tracks(
         &self,
         ctx: &Context<'_>,

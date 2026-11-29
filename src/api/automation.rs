@@ -1255,6 +1255,7 @@ impl AutomationQuery {
         }
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn detect_source(&self, ctx: &Context<'_>, url: String, api_key: Option<String>) -> ApiResult<Detected> {
         ctx.admin()?;
         ctx.state().automation.sources.detect(&url, api_key.as_deref()).await.map_err(bad)

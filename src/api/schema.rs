@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, MergedObject, MergedSubscription, Schema, SimpleObject};
+use async_graphql::{Context, InputObject, MergedObject, MergedSubscription, Schema, SchemaBuilder, SimpleObject};
 use axum::http::HeaderMap;
 
 use super::appearance::{AppearanceMutation, AppearanceQuery};
@@ -108,8 +108,21 @@ pub struct Subscription(EventSubscription);
 
 pub type AppSchema = Schema<Query, Mutation, Subscription>;
 
+/// How much one request may ask for. Every field counts once, aliases included, so one request can't
+/// ask for the same thing hundreds of times.
+const COMPLEXITY: usize = 400;
+
+/// What a field that reads a media file or does a lot of searching costs toward [`COMPLEXITY`].
+pub(super) const SLOW: usize = 25;
+
+fn limited() -> SchemaBuilder<Query, Mutation, Subscription> {
+    Schema::build(Query::default(), Mutation::default(), Subscription::default())
+        .limit_depth(16)
+        .limit_complexity(COMPLEXITY)
+}
+
 pub fn build(state: Arc<AppState>) -> AppSchema {
-    Schema::build(Query::default(), Mutation::default(), Subscription::default()).data(state).limit_depth(16).finish()
+    limited().data(state).finish()
 }
 
 #[cfg(test)]
