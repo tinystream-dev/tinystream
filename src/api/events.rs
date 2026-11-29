@@ -238,3 +238,47 @@ impl EventSubscription {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn viewer(admin: bool) -> Viewer {
+        Viewer { me: 1, admin, libraries: vec!["Movies".into()] }
+    }
+
+    #[test]
+    fn config_errors_only_reach_admins() {
+        let error = || Event::ConfigError { message: "api-key = \"abc".into() };
+
+        assert!(translate(error(), &viewer(false)).is_none());
+        assert!(matches!(
+            translate(error(), &viewer(true)),
+            Some(ServerEvent::ConfigChanged(ConfigChanged { error: Some(_) }))
+        ));
+        assert!(matches!(
+            translate(Event::ConfigChanged, &viewer(false)),
+            Some(ServerEvent::ConfigChanged(ConfigChanged { error: None }))
+        ));
+    }
+
+    #[test]
+    fn library_events_only_reach_who_sees_the_library() {
+        let events = |library: &str| {
+            let library = library.to_string();
+            [
+                Event::ScanStarted { library: library.clone() },
+                Event::ScanFinished { library: library.clone(), items: 1, media: 1, skipped: 0 },
+                Event::LibraryChanged { library: library.clone() },
+                Event::Imported { library, show: "Show".into(), item_id: None, episodes: vec![(1, 1)] },
+            ]
+        };
+
+        for event in events("Hidden") {
+            assert!(translate(event, &viewer(true)).is_none());
+        }
+
+        for event in events("Movies") {
+            assert!(translate(event, &viewer(false)).is_some());
+        }
+    }
+}
