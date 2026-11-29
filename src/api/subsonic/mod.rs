@@ -208,6 +208,12 @@ async fn sign_in(state: &AppState, params: &Params, client: &str, ip: Option<IpA
 
     let username = username.ok_or_else(|| Failure::missing("u"))?;
     let wrong = || Failure::new(40, "wrong username or password");
+    let token = params.get("t").zip(params.get("s"));
+    let password = params.get("p");
+
+    if token.is_none() && password.is_none() {
+        return Err(Failure::new(42, "sign in with a password, a token, or an API key"));
+    }
 
     let account: Option<(i64, String)> = sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?")
         .bind(username)
@@ -216,6 +222,11 @@ async fn sign_in(state: &AppState, params: &Params, client: &str, ip: Option<IpA
 
     let Some((user_id, hash)) = account else {
         state.throttle.guess(ip).map_err(|e| Failure::new(40, e))?;
+
+        if let (None, Some(p)) = (token, password) {
+            auth::verify_nobody(decode_password(p)).await;
+        }
+
         return Err(wrong());
     };
 
@@ -224,7 +235,7 @@ async fn sign_in(state: &AppState, params: &Params, client: &str, ip: Option<IpA
         .fetch_all(&state.db)
         .await?;
 
-    let ok = if let (Some(token), Some(salt)) = (params.get("t"), params.get("s")) {
+    let ok = if let Some((token, salt)) = token {
         let token = token.to_ascii_lowercase();
         let found = apps.iter().find(|(_, secret)| hex::encode(Md5::digest(format!("{secret}{salt}"))) == token);
         state.throttle.guess(ip).map_err(|e| Failure::new(40, e))?;
@@ -237,8 +248,8 @@ async fn sign_in(state: &AppState, params: &Params, client: &str, ip: Option<IpA
             },
             None => false,
         }
-    } else if let Some(p) = params.get("p") {
-        let password = decode_password(p);
+    } else {
+        let password = decode_password(password.unwrap_or_default());
 
         if let Some((id, _)) = apps.iter().find(|(_, secret)| *secret == password) {
             used(state, *id, client).await;
@@ -260,8 +271,6 @@ async fn sign_in(state: &AppState, params: &Params, client: &str, ip: Option<IpA
                 ok
             }
         }
-    } else {
-        return Err(Failure::new(42, "sign in with a password, a token, or an API key"));
     };
 
     if !ok {
