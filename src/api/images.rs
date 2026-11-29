@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
-use crate::library::{BACKDROP_NAMES, POSTER_NAMES, image_type, local_art, local_still};
+use crate::library::{BACKDROP_NAMES, POSTER_NAMES, image_type, local_art, local_still, served_type};
 use crate::state::AppState;
 use crate::tint::Source;
 
@@ -17,7 +17,7 @@ const CACHE: &str = "private, max-age=604800, immutable";
 
 async fn serve_file(path: &FsPath) -> ApiResult<Response> {
     let data = tokio::fs::read(path).await.map_err(|_| ApiError::not_found("image"))?;
-    let mime = mime_guess::from_path(path).first_or_octet_stream().to_string();
+    let mime = served_type(path, &data);
     Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into())], data).into_response())
 }
 
