@@ -393,4 +393,13 @@ mod tests {
         user.permissions.offline_downloads = true;
         assert!(keep.allowed(Some(&user)).is_ok());
     }
+
+    #[test]
+    fn attachments_are_only_ever_fonts() {
+        assert_eq!(font_type("Arial.ttf"), "font/ttf");
+        assert_eq!(font_type("a.woff2"), "font/woff2");
+        assert_eq!(font_type("x.html"), "application/octet-stream");
+        assert_eq!(font_type("x.svg"), "application/octet-stream");
+        assert_eq!(font_type("font"), "application/octet-stream");
+    }
 }
