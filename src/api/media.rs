@@ -229,8 +229,23 @@ pub(super) async fn font_file(path: PathBuf, index: usize) -> ApiResult<Response
         .map_err(|e| ApiError::from(anyhow::anyhow!(e)))?
         .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
 
-    let mime = mime_guess::from_path(&name).first_or_octet_stream().to_string();
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=86400".into())], data).into_response())
+    Ok((
+        [
+            (header::CONTENT_TYPE, font_type(&name)),
+            (header::CACHE_CONTROL, "private, max-age=86400"),
+            (header::CONTENT_SECURITY_POLICY, super::SANDBOX),
+        ],
+        data,
+    )
+        .into_response())
+}
+
+/// An attachment's name is whatever the file says, so only a font type is ever taken from it.
+fn font_type(name: &str) -> &'static str {
+    match mime_guess::from_path(name).first_raw() {
+        Some(mime) if mime.starts_with("font/") => mime,
+        _ => "application/octet-stream",
+    }
 }
 
 pub(super) mod tokio_stream_shim {
