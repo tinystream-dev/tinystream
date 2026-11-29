@@ -151,8 +151,8 @@ impl Book {
     }
 }
 
-/// Readers only show a book's pictures, so anything else goes out as something a browser won't open.
-/// SVG stays SVG; the route sandboxes it.
+/// Readers only show a book's pictures, so anything else goes out as something a browser won't
+/// open. SVG stays SVG; the route sandboxes it.
 fn resource_type(name: &str, data: &[u8]) -> String {
     if mime_guess::from_path(name).first_raw() == Some("image/svg+xml") {
         "image/svg+xml".into()
