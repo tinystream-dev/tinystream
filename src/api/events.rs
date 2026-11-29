@@ -152,11 +152,15 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
         Event::ConfigError { message } => {
             viewer.admin.then_some(ServerEvent::ConfigChanged(ConfigChanged { error: Some(message) }))
         },
-        Event::ScanStarted { library } => Some(ServerEvent::ScanStarted(ScanStarted { library })),
-        Event::ScanFinished { library, items, media, skipped } => {
-            Some(ServerEvent::ScanFinished(ScanFinished { library, titles: items, videos: media, skipped }))
+        Event::ScanStarted { library } => {
+            viewer.sees(&library).then_some(ServerEvent::ScanStarted(ScanStarted { library }))
         },
-        Event::LibraryChanged { library } => Some(ServerEvent::LibraryChanged(LibraryChanged { library })),
+        Event::ScanFinished { library, items, media, skipped } => viewer
+            .sees(&library)
+            .then_some(ServerEvent::ScanFinished(ScanFinished { library, titles: items, videos: media, skipped })),
+        Event::LibraryChanged { library } => {
+            viewer.sees(&library).then_some(ServerEvent::LibraryChanged(LibraryChanged { library }))
+        },
         Event::MetadataFetching { item_id } => metadata(item_id, MetadataStatus::Fetching),
         Event::MetadataUpdated { item_id } => metadata(item_id, MetadataStatus::Updated),
         Event::MetadataFailed { item_id } => metadata(item_id, MetadataStatus::Failed),
