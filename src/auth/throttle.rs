@@ -62,7 +62,7 @@ fn refill(left: f64, at: Instant) -> f64 {
 }
 
 /// Anyone with an IPv6 address usually has the whole /64 around it.
-fn key(ip: IpAddr) -> IpAddr {
+pub(crate) fn key(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
             Some(v4) => IpAddr::V4(v4),
