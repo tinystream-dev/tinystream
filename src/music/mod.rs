@@ -2,6 +2,7 @@
 
 pub mod art;
 pub mod catalog;
+pub mod copies;
 pub mod listen;
 pub mod loudness;
 pub mod lyrics;
@@ -52,5 +53,6 @@ pub fn gain_for(loudness: Option<f64>) -> Option<f64> {
 
 pub fn spawn(state: Arc<AppState>) {
     loudness::spawn(state.clone());
+    copies::spawn(state.clone());
     state.music.listen.clone().spawn(state.db.clone());
 }

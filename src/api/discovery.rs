@@ -454,6 +454,7 @@ pub struct DiscoveryQuery;
 
 #[Object]
 impl DiscoveryQuery {
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn discover(
         &self,
         ctx: &Context<'_>,
@@ -504,6 +505,7 @@ impl DiscoveryQuery {
         Ok(aired.count() as i64)
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn for_you(&self, ctx: &Context<'_>, library: Option<String>) -> ApiResult<ForYou> {
         for_you(ctx.state(), ctx.user()?, library).await
     }

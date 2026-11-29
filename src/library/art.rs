@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use image::{ImageReader, Limits};
 
 pub const ARTWORK_MAX: usize = 8 * 1024 * 1024;
-const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif"];
+pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif"];
 pub const POSTER_NAMES: &[&str] = &["poster", "thumbnail", "folder", "cover"];
 pub const BACKDROP_NAMES: &[&str] = &["backdrop", "banner", "fanart", "background"];
 
@@ -37,16 +37,36 @@ pub fn local_version(path: Option<&Path>) -> String {
         .unwrap_or_else(|| "0".into())
 }
 
+fn magic(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0x89, b'P', b'N', b'G', 13, 10, 26, 10, ..] => Some("image/png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
+        _ => None,
+    }
+}
+
 pub fn image_type(data: &[u8]) -> Result<&'static str, &'static str> {
     if data.len() > ARTWORK_MAX {
         return Err("that picture is too big (8 MB at most)");
     }
-    match data {
-        [0x89, b'P', b'N', b'G', 13, 10, 26, 10, ..] => Ok("image/png"),
-        [0xFF, 0xD8, 0xFF, ..] => Ok("image/jpeg"),
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Ok("image/webp"),
-        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Ok("image/gif"),
-        _ => Err("pictures have to be PNG, JPEG, WebP or GIF"),
+    magic(data).ok_or("pictures have to be PNG, JPEG, WebP or GIF")
+}
+
+/// The type to serve a picture as: what its bytes say, or else its extension's, as long as that's
+/// an image a browser can't run anything in.
+pub fn served_type(path: &Path, data: &[u8]) -> String {
+    if let Some(mime) = magic(data) {
+        return mime.into();
+    }
+
+    let guess = mime_guess::from_path(path).first_or_octet_stream();
+
+    if guess.type_() == mime_guess::mime::IMAGE && guess.subtype() != mime_guess::mime::SVG {
+        guess.to_string()
+    } else {
+        "application/octet-stream".into()
     }
 }
 
@@ -125,6 +145,16 @@ mod tests {
         fs::write(dir.join("thumbnail.svg"), []).unwrap();
         assert_eq!(local_art(&dir, POSTER_NAMES), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pictures_are_served_as_what_they_are() {
+        let png = [0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0];
+        assert_eq!(served_type(Path::new("a.jpg"), &png), "image/png");
+        assert_eq!(served_type(Path::new("a.html"), &png), "image/png");
+        assert_eq!(served_type(Path::new("a.avif"), b"...."), "image/avif");
+        assert_eq!(served_type(Path::new("a.html"), b"<html>"), "application/octet-stream");
+        assert_eq!(served_type(Path::new("a.svg"), b"<svg>"), "application/octet-stream");
     }
 
     #[test]

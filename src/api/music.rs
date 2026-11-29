@@ -21,10 +21,11 @@ use crate::auth::User;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
+use crate::library::served_type;
 use crate::media::audio::{self, Format, Transcode};
 use crate::music::catalog::{self, Album, AlbumFilter, AlbumOrder, Artist, Kind, Playlist, Track, UserData};
 use crate::music::queue::{self, Playing, Repeat};
-use crate::music::{art, lyrics};
+use crate::music::{art, copies, lyrics};
 use crate::state::AppState;
 use crate::tint::Source;
 
@@ -837,6 +838,7 @@ impl MusicQuery {
             .collect())
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn music_search(
         &self,
         ctx: &Context<'_>,
@@ -862,6 +864,7 @@ impl MusicQuery {
         })
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn lyrics(&self, ctx: &Context<'_>, track_id: i64) -> ApiResult<Option<Lyrics>> {
         let (state, user) = (ctx.state(), ctx.user()?);
         let t = visible_track(state, user, track_id).await?;
@@ -899,6 +902,7 @@ impl MusicQuery {
     }
 
     /// More like a track, from what's here: for radio when the queue runs out.
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn similar_tracks(
         &self,
         ctx: &Context<'_>,
@@ -1274,12 +1278,13 @@ pub async fn file(
 pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Track> {
     use sha2::{Digest, Sha256};
     let key = hex::encode(&Sha256::digest(format!("{}\0{}\0{}", track.path, track.size, track.mtime))[..12]);
-    let file = state.paths.cache_dir().join("music").join(format!("{key}.flac"));
+    let file = copies::dir(state).join(format!("{key}.flac"));
     let cell = state.music.copies.lock().unwrap().entry(file.clone()).or_default().clone();
 
     let made = cell
         .get_or_init(|| async {
             if file.exists() {
+                copies::touch(&file);
                 return Ok(());
             }
 
@@ -1306,7 +1311,10 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
             write.await.map_err(|e: std::io::Error| {
                 let _ = std::fs::remove_file(&tmp);
                 format!("{e}")
-            })
+            })?;
+
+            copies::prune(state).await;
+            Ok(())
         })
         .await
         .clone();
@@ -1350,7 +1358,7 @@ pub(super) async fn image(state: &AppState, file: Option<PathBuf>, size: Option<
     let file = file.ok_or_else(|| ApiError::not_found("cover"))?;
     let file = art::scaled(state, file, size).await;
     let data = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found("cover"))?;
-    let mime = mime_guess::from_path(&file).first_or_octet_stream().to_string();
+    let mime = served_type(&file, &data);
     Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=86400".into())], data).into_response())
 }
 

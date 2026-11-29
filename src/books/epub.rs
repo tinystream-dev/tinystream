@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use anyhow::Context;
@@ -381,11 +380,8 @@ fn read(zip: &mut ZipArchive<File>, name: &str) -> Option<Vec<u8>> {
         None => zip.file_names().flatten().find(|n| n.eq_ignore_ascii_case(name))?.to_string(),
     };
 
-    let mut file = zip.by_name(&name).ok()?;
-
-    let mut out = Vec::with_capacity(file.size() as usize);
-    file.read_to_end(&mut out).ok()?;
-    Some(out)
+    let file = zip.by_name(&name).ok()?;
+    super::unzip(file).map_err(|e| tracing::warn!("{name}: {e}")).ok()
 }
 
 fn rootfile(container: &str) -> Option<String> {

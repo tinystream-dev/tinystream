@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, MergedObject, MergedSubscription, Schema, SimpleObject};
+use async_graphql::{Context, InputObject, MergedObject, MergedSubscription, Schema, SchemaBuilder, SimpleObject};
 use axum::http::HeaderMap;
 
 use super::appearance::{AppearanceMutation, AppearanceQuery};
@@ -108,8 +108,21 @@ pub struct Subscription(EventSubscription);
 
 pub type AppSchema = Schema<Query, Mutation, Subscription>;
 
+/// How much one request may ask for. Every field counts once, aliases included, so one request
+/// can't ask for the same thing hundreds of times.
+const COMPLEXITY: usize = 400;
+
+/// What a field that reads a media file or does a lot of searching costs toward [`COMPLEXITY`].
+pub(super) const SLOW: usize = 25;
+
+fn limited() -> SchemaBuilder<Query, Mutation, Subscription> {
+    Schema::build(Query::default(), Mutation::default(), Subscription::default())
+        .limit_depth(16)
+        .limit_complexity(COMPLEXITY)
+}
+
 pub fn build(state: Arc<AppState>) -> AppSchema {
-    Schema::build(Query::default(), Mutation::default(), Subscription::default()).data(state).limit_depth(16).finish()
+    limited().data(state).finish()
 }
 
 #[cfg(test)]
@@ -218,6 +231,97 @@ impl From<EpisodeNumber> for (u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use async_graphql::extensions::{Extension, ExtensionContext, ExtensionFactory, NextExecute};
+    use async_graphql::parser::parse_query;
+    use async_graphql::parser::types::{DocumentOperations, ExecutableDocument};
+    use async_graphql::{Request, Response, ValidationMode, Value};
+
+    /// Checks requests without running them.
+    struct DryRun;
+
+    impl ExtensionFactory for DryRun {
+        fn create(&self) -> Arc<dyn Extension> {
+            Arc::new(DryRun)
+        }
+    }
+
+    #[async_graphql::async_trait::async_trait]
+    impl Extension for DryRun {
+        async fn execute(&self, _: &ExtensionContext<'_>, _: Option<&str>, _: NextExecute<'_>) -> Response {
+            Response::new(Value::Null)
+        }
+    }
+
+    /// Every request the apps make, by where it's from.
+    fn client_requests() -> Vec<(String, Request)> {
+        let root = env!("CARGO_MANIFEST_DIR");
+        let mut out = Vec::new();
+
+        for app in ["web", "mobile"] {
+            let generated = std::fs::read_to_string(format!("{root}/{app}/src/gql/graphql.ts")).unwrap();
+
+            for part in generated.split("new TypedDocumentString(`").skip(1) {
+                let doc = part.split('`').next().unwrap();
+                let first = doc.trim_start();
+
+                if ["query", "mutation", "subscription"].iter().any(|k| first.starts_with(k)) {
+                    let name = first.split(['(', '{', ' ']).nth(1).unwrap_or_default();
+                    out.push((format!("{app} {name}"), Request::new(doc)));
+                }
+            }
+        }
+
+        let mut desktop = std::fs::read_to_string(format!("{root}/packages/shared/fragments.graphql")).unwrap();
+
+        for entry in std::fs::read_dir(format!("{root}/desktop/app/graphql")).unwrap() {
+            desktop.push_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap());
+        }
+
+        let doc = parse_query(&desktop).unwrap();
+        let DocumentOperations::Multiple(operations) = &doc.operations else { unreachable!() };
+
+        for (name, operation) in operations {
+            let mut one = Request::new("");
+            one.set_parsed_query(ExecutableDocument {
+                operations: DocumentOperations::Multiple([(name.clone(), operation.clone())].into()),
+                fragments: doc.fragments.clone(),
+            });
+            out.push((format!("desktop {name}"), one.operation_name(name.as_str())));
+        }
+
+        out
+    }
+
+    async fn check(req: Request) -> Result<(), String> {
+        let schema = super::limited().validation_mode(ValidationMode::Fast).extension(DryRun).finish();
+
+        match schema.execute(req).await.errors.first() {
+            Some(e) => Err(e.message.clone()),
+            None => Ok(()),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_apps_requests_fit_the_limits() {
+        let requests = client_requests();
+        assert!(requests.len() > 100);
+
+        for (name, req) in requests {
+            check(req).await.unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
+    #[tokio::test]
+    async fn asking_for_the_same_thing_many_times_is_too_much() {
+        let aliased = |field: &str, n: usize| (0..n).map(|i| format!("a{i}: {field} ")).collect::<String>();
+        assert!(check(Request::new(format!("{{ {} }}", aliased("viewer { id }", 20)))).await.is_ok());
+        assert!(check(Request::new(format!("{{ {} }}", aliased("viewer { id }", 500)))).await.is_err());
+        assert!(
+            check(Request::new(format!("{{ {} }}", aliased("search(query: \"a\") { __typename }", 20)))).await.is_err()
+        );
+    }
 
     #[cfg(all(feature = "torrent", feature = "metadata"))]
     #[test]

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::path::Path;
-use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 pub async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
-    let options = SqliteConnectOptions::from_str(&format!("sqlite://{}", path.display()))?
+    let options = SqliteConnectOptions::new()
+        .filename(path)
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
@@ -22,4 +22,19 @@ pub async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
 
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn any_directory_name_works() {
+        let dir = std::env::temp_dir().join(format!("tinystream-db-{}-media?test#1%20", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("tinystream.db");
+        open(&file).await.unwrap().close().await;
+        assert!(file.is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

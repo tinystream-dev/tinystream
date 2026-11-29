@@ -7,6 +7,8 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex as AsyncMutex;
 
+use crate::library::IMAGE_EXTENSIONS;
+
 static DOWNLOADS: LazyLock<Mutex<HashMap<PathBuf, Weak<AsyncMutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -23,10 +25,17 @@ fn download_lock(file: &Path) -> Arc<AsyncMutex<()>> {
     lock
 }
 
+fn extension(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| Some(Path::new(u.path()).extension()?.to_str()?.to_ascii_lowercase()))
+        .filter(|e| IMAGE_EXTENSIONS.contains(&e.as_str()))
+        .unwrap_or_else(|| "jpg".into())
+}
+
 pub(crate) async fn remote(http: &reqwest::Client, dir: &Path, url: &str) -> anyhow::Result<PathBuf> {
     let key = hex::encode(&Sha256::digest(url.as_bytes())[..16]);
-    let ext = url.rsplit('.').next().filter(|e| e.len() <= 4).unwrap_or("jpg");
-    let file = dir.join(format!("{key}.{ext}"));
+    let file = dir.join(format!("{key}.{}", extension(url)));
 
     if tokio::fs::try_exists(&file).await? {
         return Ok(file);
@@ -58,7 +67,7 @@ mod tests {
     use tokio::sync::Notify;
     use tokio::task::{JoinHandle, JoinSet};
 
-    use super::remote;
+    use super::{extension, remote};
 
     const BODY: &[u8] = b"original-unmodified-image-data";
 
@@ -117,6 +126,17 @@ mod tests {
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ))
+    }
+
+    #[test]
+    fn only_image_extensions_come_from_the_path() {
+        assert_eq!(extension("https://a.io/x"), "jpg");
+        assert_eq!(extension("https://a.io/b.png"), "png");
+        assert_eq!(extension("https://a.io/b.WEBP?size=w500"), "webp");
+        assert_eq!(extension("https://a.io/b.html"), "jpg");
+        assert_eq!(extension("https://a.io/b.svg#c.png"), "jpg");
+        assert_eq!(extension("https://a.io/b.d/e"), "jpg");
+        assert_eq!(extension("not a url.png"), "jpg");
     }
 
     #[tokio::test]

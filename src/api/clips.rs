@@ -1951,7 +1951,7 @@ fn buckets() -> &'static Mutex<HashMap<IpAddr, (f64, Instant)>> {
 }
 
 pub async fn rate_limit(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
-    if let Some(ip) = auth::throttle::client(&req, &state.config.current().network) {
+    if let Some(ip) = auth::throttle::client(&req, &state.config.current().network).map(auth::throttle::key) {
         let mut b = buckets().lock().unwrap();
 
         if b.len() > 50_000 {

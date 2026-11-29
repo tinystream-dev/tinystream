@@ -252,7 +252,7 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
             series_id: r.series_id,
             series_name: r.series_title,
             poster: match item_id {
-                Some(id) => Some(format!("/api/images/item/{id}/poster")),
+                Some(id) => series::art(state, id, "poster").await?.or(r.series_poster),
                 None => r.series_poster,
             },
             title,
@@ -1135,8 +1135,14 @@ impl AutomationQuery {
             out.push(CalendarEntry {
                 series_id: id,
                 item_id,
-                poster: item_id.map(|i| format!("/api/images/item/{i}/poster")).or(poster),
-                backdrop: item_id.map(|i| format!("/api/images/item/{i}/backdrop")),
+                poster: match item_id {
+                    Some(i) => series::art(state, i, "poster").await?.or(poster),
+                    None => poster,
+                },
+                backdrop: match item_id {
+                    Some(i) => series::art(state, i, "backdrop").await?,
+                    None => None,
+                },
                 title,
                 library,
                 show,
@@ -1249,6 +1255,7 @@ impl AutomationQuery {
         }
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
     async fn detect_source(&self, ctx: &Context<'_>, url: String, api_key: Option<String>) -> ApiResult<Detected> {
         ctx.admin()?;
         ctx.state().automation.sources.detect(&url, api_key.as_deref()).await.map_err(bad)

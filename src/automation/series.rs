@@ -11,6 +11,7 @@ use super::naming::{self, Style};
 use crate::config::{Monitor, Provider, Seeding};
 use crate::db::now;
 use crate::events::Event;
+use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_version};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -59,6 +60,33 @@ pub async fn by_path(state: &AppState, path: &str) -> anyhow::Result<Option<Row>
 
 pub async fn item_id(state: &AppState, path: &str) -> anyhow::Result<Option<i64>> {
     Ok(sqlx::query_scalar("SELECT id FROM items WHERE path = ?").bind(path).fetch_optional(&state.db).await?)
+}
+
+/// The item's poster or backdrop, versioned like the library's so browsers fetch it again when it
+/// changes.
+pub async fn art(state: &AppState, item_id: i64, kind: &str) -> anyhow::Result<Option<String>> {
+    let (names, query) = match kind {
+        "poster" => (
+            POSTER_NAMES,
+            "SELECT path, updated_at, artwork_version, poster IS NOT NULL OR poster_override IS NOT NULL FROM items WHERE id = ?",
+        ),
+        _ => (
+            BACKDROP_NAMES,
+            "SELECT path, updated_at, artwork_version, backdrop IS NOT NULL OR backdrop_override IS NOT NULL FROM items WHERE id = ?",
+        ),
+    };
+
+    let row: Option<(String, i64, i64, bool)> = sqlx::query_as(query).bind(item_id).fetch_optional(&state.db).await?;
+
+    let Some((path, updated_at, artwork_version, stored)) = row else { return Ok(None) };
+    let local = local_art(Path::new(&path), names);
+
+    Ok((stored || local.is_some()).then(|| {
+        format!(
+            "/api/images/item/{item_id}/{kind}?v={updated_at}&a={artwork_version}&l={}",
+            local_version(local.as_deref())
+        )
+    }))
 }
 
 pub async fn ensure_for_item(state: &Arc<AppState>, item_id: i64) -> anyhow::Result<i64> {
@@ -502,7 +530,7 @@ pub async fn view(state: &AppState, row: Row) -> anyhow::Result<View> {
     let style = style(state, &row).await?;
 
     let poster = match item_id {
-        Some(id) => Some(format!("/api/images/item/{id}/poster")),
+        Some(id) => art(state, id, "poster").await?.or_else(|| row.poster.clone()),
         None => row.poster.clone(),
     };
 
