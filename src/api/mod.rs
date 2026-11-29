@@ -191,6 +191,7 @@ async fn isolation(req: Request, next: Next) -> Response {
     let h = res.headers_mut();
     h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
     h.insert("cross-origin-embedder-policy", HeaderValue::from_static("credentialless"));
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     res
 }
 
