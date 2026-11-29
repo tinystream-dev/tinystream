@@ -24,7 +24,7 @@ enum Pending {
 
 pub struct Challenges {
     pending: Mutex<HashMap<String, (Instant, Pending)>>,
-    /// Picks the made-up key a decoy asks for, so asking twice for the same account gets the same one.
+    /// Picks the made-up key a decoy asks for, so the same account always gets the same one.
     decoy: [u8; 32],
 }
 
