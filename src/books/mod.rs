@@ -10,6 +10,7 @@ pub mod series;
 pub mod txt;
 
 use std::collections::HashMap;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -173,6 +174,26 @@ pub fn cover(path: &Path) -> Option<(String, Vec<u8>)> {
     }
 }
 
+/// The most one file in a book's zip may unpack to, so a broken or hostile book can't fill memory.
+const UNZIPPED_MAX: u64 = 256 << 20;
+
+/// Reads a file out of a book's zip, trusting the size the zip says it has only up to a point.
+fn unzip<R: Read>(file: zip::read::ZipFile<'_, R>) -> io::Result<Vec<u8>> {
+    let size = file.size();
+    read_at_most(file, size, UNZIPPED_MAX)
+}
+
+fn read_at_most(file: impl Read, declared: u64, max: u64) -> io::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(declared.min(max).min(16 << 20) as usize);
+    file.take(max + 1).read_to_end(&mut out)?;
+
+    if out.len() as u64 > max {
+        return Err(io::Error::other(format!("a file in the book unpacks to more than {} MB", max >> 20)));
+    }
+
+    Ok(out)
+}
+
 const KEEP: usize = 4;
 
 /// The last few books opened, so turning back to one doesn't read it all again.
@@ -227,6 +248,14 @@ pub fn spawn(state: Arc<AppState>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unzipping_stops_at_the_limit_whatever_the_zip_says() {
+        let data = [7u8; 100];
+        assert_eq!(super::read_at_most(&data[..], u64::MAX, 100).unwrap().len(), 100);
+        assert!(super::read_at_most(&data[..], 10, 99).is_err());
+        assert!(super::read_at_most(std::io::repeat(0), 0, 1 << 20).is_err());
+    }
+
     #[test]
     fn tidies_subjects() {
         let subjects = [

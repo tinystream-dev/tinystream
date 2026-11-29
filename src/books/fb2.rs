@@ -3,7 +3,6 @@
 //! FictionBook 2: one XML file (or one zipped) with its pictures in it as base64.
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
 
 use anyhow::Context;
@@ -77,9 +76,7 @@ pub fn open(path: &Path) -> anyhow::Result<Fb2> {
             .find(|n| n.to_lowercase().ends_with(".fb2"))
             .context("no .fb2 in the zip")?
             .to_string();
-        let mut out = Vec::new();
-        zip.by_name(&name)?.read_to_end(&mut out)?;
-        out
+        super::unzip(zip.by_name(&name)?)?
     } else {
         std::fs::read(path)?
     };
