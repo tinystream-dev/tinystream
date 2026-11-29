@@ -38,6 +38,9 @@ impl Default for Challenges {
 
 const TTL: Duration = Duration::from_secs(300);
 
+/// Challenges kept at once. Starting a sign-in needs no account, so past this the oldest go.
+const MAX_PENDING: usize = 1000;
+
 const LOGIN_FAILED: &str = "that passkey didn't work";
 
 impl Challenges {
@@ -47,6 +50,11 @@ impl Challenges {
         let id = hex::encode(bytes);
         let mut map = self.pending.lock().unwrap();
         map.retain(|_, (t, _)| t.elapsed() < TTL);
+
+        while map.len() >= MAX_PENDING {
+            let Some(oldest) = map.iter().min_by_key(|(_, (t, _))| *t).map(|(k, _)| k.clone()) else { break };
+            map.remove(&oldest);
+        }
 
         map.insert(id.clone(), (Instant::now(), pending));
         id

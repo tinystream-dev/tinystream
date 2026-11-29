@@ -271,6 +271,7 @@ impl AuthMutation {
         let state = ctx.state();
         let headers = &ctx.session().headers;
         let wa = passkeys::webauthn_for(headers)?;
+        guess(ctx)?;
 
         let who = match (&username, &profile) {
             (Some(u), _) => format!("username:{}", u.trim().to_lowercase()),
@@ -305,6 +306,7 @@ impl AuthMutation {
         let state = ctx.state();
         let wa = passkeys::webauthn_for(&ctx.session().headers)?;
         let (user_id, result) = passkeys::finish_login(&state.passkeys, &wa, &challenge, &credential)?;
+        right(ctx);
 
         for (id, mut key) in keys_of(state, user_id).await? {
             if key.cred_id() == result.cred_id() {
