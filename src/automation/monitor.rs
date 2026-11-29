@@ -103,6 +103,11 @@ async fn announce_aired(state: &AppState) -> anyhow::Result<()> {
         let label = notifications::episodes_label(&episodes);
         let one = episodes.len() == 1;
 
+        let image = match item_id {
+            Some(id) => series::art(state, id, "poster").await?.or(show.poster),
+            None => show.poster,
+        };
+
         let body = match (one, title) {
             (true, Some(t)) => format!("{label} · {t}"),
             _ => label,
@@ -118,7 +123,7 @@ async fn announce_aired(state: &AppState) -> anyhow::Result<()> {
                 priority: true,
                 title: format!("New {} of {} aired", if one { "episode" } else { "episodes" }, show.title),
                 body: Some(body),
-                image: item_id.map(|id| format!("/api/images/item/{id}/poster")).or(show.poster),
+                image,
                 link: Some(item_id.map(|id| format!("/title/{id}")).unwrap_or_else(|| "/calendar".into())),
                 ..Default::default()
             },

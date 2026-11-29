@@ -252,6 +252,11 @@ async fn announce_ready(
         _ => None,
     };
 
+    let image = match item_id {
+        Some(id) => series::art(state, id, "poster").await.ok().flatten(),
+        None => None,
+    };
+
     let users = notifications::who_can_see(state, &show.library).await;
 
     notifications::send(
@@ -267,7 +272,7 @@ async fn announce_ready(
                 if one { "is" } else { "are" }
             ),
             body: Some(name.unwrap_or_else(|| "In your library now.".into())),
-            image: item_id.map(|id| format!("/api/images/item/{id}/poster")).or_else(|| show.poster.clone()),
+            image: image.or_else(|| show.poster.clone()),
             link: item_id.map(|id| format!("/title/{id}")),
             ..Default::default()
         },
