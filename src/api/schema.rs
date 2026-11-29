@@ -108,8 +108,8 @@ pub struct Subscription(EventSubscription);
 
 pub type AppSchema = Schema<Query, Mutation, Subscription>;
 
-/// How much one request may ask for. Every field counts once, aliases included, so one request can't
-/// ask for the same thing hundreds of times.
+/// How much one request may ask for. Every field counts once, aliases included, so one request
+/// can't ask for the same thing hundreds of times.
 const COMPLEXITY: usize = 400;
 
 /// What a field that reads a media file or does a lot of searching costs toward [`COMPLEXITY`].
