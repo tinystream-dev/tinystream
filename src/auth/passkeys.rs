@@ -5,8 +5,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, header};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::RngCore;
+use serde_json::json;
+use sha2::{Digest, Sha256};
 use url::Url;
+use webauthn_rs::DEFAULT_AUTHENTICATOR_TIMEOUT;
 use webauthn_rs::prelude::*;
 
 use crate::error::{ApiError, ApiResult};
@@ -14,31 +19,59 @@ use crate::error::{ApiError, ApiResult};
 enum Pending {
     Register { user_id: i64, name: String, state: SecurityKeyRegistration },
     Login { user_id: i64, state: SecurityKeyAuthentication },
+    Decoy,
 }
 
-#[derive(Default)]
-pub struct Challenges(Mutex<HashMap<String, (Instant, Pending)>>);
+pub struct Challenges {
+    pending: Mutex<HashMap<String, (Instant, Pending)>>,
+    /// Picks the made-up key a decoy asks for, so the same account always gets the same one.
+    decoy: [u8; 32],
+}
+
+impl Default for Challenges {
+    fn default() -> Self {
+        let mut decoy = [0u8; 32];
+        rand::rng().fill_bytes(&mut decoy);
+        Self { pending: Mutex::default(), decoy }
+    }
+}
 
 const TTL: Duration = Duration::from_secs(300);
+
+/// Challenges kept at once. Starting a sign-in needs no account, so past this the oldest go.
+const MAX_PENDING: usize = 1000;
+
+const LOGIN_FAILED: &str = "that passkey didn't work";
 
 impl Challenges {
     fn put(&self, pending: Pending) -> String {
         let mut bytes = [0u8; 16];
         rand::rng().fill_bytes(&mut bytes);
         let id = hex::encode(bytes);
-        let mut map = self.0.lock().unwrap();
+        let mut map = self.pending.lock().unwrap();
         map.retain(|_, (t, _)| t.elapsed() < TTL);
+
+        while map.len() >= MAX_PENDING {
+            let Some(oldest) = map.iter().min_by_key(|(_, (t, _))| *t).map(|(k, _)| k.clone()) else { break };
+            map.remove(&oldest);
+        }
+
         map.insert(id.clone(), (Instant::now(), pending));
         id
     }
 
     fn take(&self, id: &str) -> Option<Pending> {
-        let (t, p) = self.0.lock().unwrap().remove(id)?;
+        let (t, p) = self.pending.lock().unwrap().remove(id)?;
         (t.elapsed() < TTL).then_some(p)
+    }
+
+    fn decoy_key(&self, account: &str) -> Vec<u8> {
+        let half = |i: u8| Sha256::new().chain_update(self.decoy).chain_update([i]).chain_update(account).finalize();
+        [half(0), half(1)].concat()
     }
 }
 
-pub fn webauthn_for(headers: &HeaderMap) -> ApiResult<Webauthn> {
+fn origin(headers: &HeaderMap) -> ApiResult<(String, Url)> {
     let origin = headers
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
@@ -46,6 +79,11 @@ pub fn webauthn_for(headers: &HeaderMap) -> ApiResult<Webauthn> {
         .ok_or_else(|| ApiError::bad_request("passkeys need a browser request with an Origin"))?;
 
     let rp_id = origin.host_str().ok_or_else(|| ApiError::bad_request("the page's origin has no host"))?.to_string();
+    Ok((rp_id, origin))
+}
+
+pub fn webauthn_for(headers: &HeaderMap) -> ApiResult<Webauthn> {
+    let (rp_id, origin) = origin(headers)?;
 
     WebauthnBuilder::new(&rp_id, &origin)
         .and_then(|b| b.rp_name("tinystream").danger_set_user_presence_only_security_keys(true).build())
@@ -102,6 +140,33 @@ pub fn start_login(
     Ok((id, rcr))
 }
 
+/// A challenge like [`start_login`]'s for an account that doesn't exist or has no passkeys, so
+/// those can't be told apart from one that has. It asks for one made-up key, the same each time
+/// for the same `account`, and no key can answer it.
+pub fn start_decoy_login(
+    challenges: &Challenges,
+    headers: &HeaderMap,
+    account: &str,
+) -> ApiResult<(String, RequestChallengeResponse)> {
+    let (rp_id, _) = origin(headers)?;
+    let mut challenge = [0u8; 32];
+    rand::rng().fill_bytes(&mut challenge);
+
+    let rcr = serde_json::from_value(json!({
+        "publicKey": {
+            "challenge": URL_SAFE_NO_PAD.encode(challenge),
+            "timeout": DEFAULT_AUTHENTICATOR_TIMEOUT.as_millis() as u64,
+            "rpId": rp_id,
+            "allowCredentials": [{ "type": "public-key", "id": URL_SAFE_NO_PAD.encode(challenges.decoy_key(account)) }],
+            "userVerification": "discouraged",
+            "hints": ["security-key"],
+        },
+    }))
+    .map_err(|e| ApiError::bad_request(format!("can't start a passkey sign-in: {e}")))?;
+
+    Ok((challenges.put(Pending::Decoy), rcr))
+}
+
 pub fn finish_login(
     challenges: &Challenges,
     wa: &Webauthn,
@@ -110,9 +175,54 @@ pub fn finish_login(
 ) -> ApiResult<(i64, AuthenticationResult)> {
     match challenges.take(challenge) {
         Some(Pending::Login { user_id, state }) => {
-            let result = wa.finish_securitykey_authentication(credential, &state).map_err(webauthn_err)?;
+            let result = wa.finish_securitykey_authentication(credential, &state).map_err(|e| {
+                tracing::debug!("a passkey sign-in failed: {e}");
+                ApiError::bad_request(LOGIN_FAILED)
+            })?;
             Ok((user_id, result))
         },
+        Some(Pending::Decoy) => Err(ApiError::bad_request(LOGIN_FAILED)),
         _ => Err(ApiError::bad_request("that took too long; try again")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers() -> HeaderMap {
+        HeaderMap::from_iter([(header::ORIGIN, "https://tiny.example".parse().unwrap())])
+    }
+
+    fn allowed(rcr: &RequestChallengeResponse) -> serde_json::Value {
+        serde_json::to_value(rcr).unwrap()["publicKey"]["allowCredentials"].clone()
+    }
+
+    #[test]
+    fn decoys_ask_for_the_same_key_each_time() {
+        let challenges = Challenges::default();
+        let (first, a) = start_decoy_login(&challenges, &headers(), "username:alice").unwrap();
+        let (second, again) = start_decoy_login(&challenges, &headers(), "username:alice").unwrap();
+        let (_, other) = start_decoy_login(&challenges, &headers(), "username:bob").unwrap();
+
+        assert_ne!(first, second);
+        assert_eq!(allowed(&a), allowed(&again));
+        assert_ne!(allowed(&a), allowed(&other));
+        assert_ne!(a.public_key.challenge, again.public_key.challenge);
+        assert_eq!(a.public_key.rp_id, "tiny.example");
+        assert!(matches!(challenges.take(&first), Some(Pending::Decoy)));
+    }
+
+    #[test]
+    fn challenges_stay_capped() {
+        let challenges = Challenges::default();
+        let first = challenges.put(Pending::Decoy);
+
+        for _ in 0..MAX_PENDING {
+            challenges.put(Pending::Decoy);
+        }
+
+        assert_eq!(challenges.pending.lock().unwrap().len(), MAX_PENDING);
+        assert!(challenges.take(&first).is_none());
     }
 }

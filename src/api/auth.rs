@@ -241,6 +241,7 @@ impl AuthMutation {
         guess(ctx)?;
 
         let Some((id, hash)) = account(ctx.state(), username, profile).await? else {
+            auth::verify_nobody(password).await;
             return Err(wrong());
         };
 
@@ -268,7 +269,16 @@ impl AuthMutation {
         profile: Option<String>,
     ) -> ApiResult<PasskeyChallenge> {
         let state = ctx.state();
-        let wa = passkeys::webauthn_for(&ctx.session().headers)?;
+        let headers = &ctx.session().headers;
+        let wa = passkeys::webauthn_for(headers)?;
+        guess(ctx)?;
+
+        let who = match (&username, &profile) {
+            (Some(u), _) => format!("username:{}", u.trim().to_lowercase()),
+            (_, Some(p)) => format!("profile:{p}"),
+            _ => String::new(),
+        };
+
         let user_id = account(state, username, profile).await?.map(|(id, _)| id);
 
         let keys = match user_id {
@@ -276,12 +286,14 @@ impl AuthMutation {
             None => Vec::new(),
         };
 
-        let (Some(user_id), false) = (user_id, keys.is_empty()) else {
-            return Err(ApiError::bad_request("no passkeys on this account; sign in with your password"));
+        let (challenge, options) = match user_id {
+            Some(user_id) if !keys.is_empty() => {
+                let keys: Vec<SecurityKey> = keys.into_iter().map(|(_, k)| k).collect();
+                passkeys::start_login(&state.passkeys, &wa, user_id, &keys)?
+            },
+            _ => passkeys::start_decoy_login(&state.passkeys, headers, &who)?,
         };
 
-        let keys: Vec<SecurityKey> = keys.into_iter().map(|(_, k)| k).collect();
-        let (challenge, options) = passkeys::start_login(&state.passkeys, &wa, user_id, &keys)?;
         Ok(PasskeyChallenge { challenge, options: Json(serde_json::to_value(options).unwrap_or_default()) })
     }
 
@@ -294,6 +306,7 @@ impl AuthMutation {
         let state = ctx.state();
         let wa = passkeys::webauthn_for(&ctx.session().headers)?;
         let (user_id, result) = passkeys::finish_login(&state.passkeys, &wa, &challenge, &credential)?;
+        right(ctx);
 
         for (id, mut key) in keys_of(state, user_id).await? {
             if key.cred_id() == result.cred_id() {

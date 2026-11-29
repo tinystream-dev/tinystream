@@ -80,6 +80,16 @@ pub async fn verify_password(password: String, hash: String) -> bool {
     .unwrap_or(false)
 }
 
+/// Made like [`hash_password`] makes hashes, but of no password.
+const NOBODY: &str =
+    "$argon2id$v=19$m=19456,t=2,p=1$MfUAPN9rz8bYZd4miP+MRg$cIYyMcZzn3pTs65vLpzm1qh9RHQ/gm9OaKFoDKWWCI8";
+
+/// Takes as long as [`verify_password`], so a username that doesn't exist can't be told from a
+/// wrong password.
+pub async fn verify_nobody(password: String) {
+    verify_password(password, NOBODY.into()).await;
+}
+
 pub fn validate_credentials(username: &str, password: &str) -> ApiResult<()> {
     validate_username(username)?;
 
@@ -195,5 +205,22 @@ impl User {
         } else {
             Err(ApiError::not_found("title"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn nobodys_hash_costs_what_a_real_one_does() {
+        let real = hash_password("hunter2".into()).await.unwrap();
+        let (real, nobody) = (PasswordHash::new(&real).unwrap(), PasswordHash::new(NOBODY).unwrap());
+
+        assert_eq!(nobody.algorithm, real.algorithm);
+        assert_eq!(nobody.version, real.version);
+        assert_eq!(nobody.params, real.params);
+        assert_eq!(nobody.hash.unwrap().len(), real.hash.unwrap().len());
+        assert!(!verify_password(String::new(), NOBODY.into()).await);
     }
 }

@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
 use crate::db::now;
-use crate::together::{Clock, Control, EXPIRY_SECS, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms};
+use crate::together::{Clock, Control, EXPIRY_SECS, MAX_INVITED, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms};
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
 
@@ -474,12 +474,20 @@ impl Room {
         });
     }
 
-    pub fn invite(&self, user_id: i64) {
+    /// Lets `user_id` in, unless the room has invited [`MAX_INVITED`] people already.
+    pub fn invite(&self, user_id: i64) -> bool {
         self.change(|st, _| {
-            if !st.info.invited.contains(&user_id) {
-                st.info.invited.push(user_id);
+            if st.info.invited.contains(&user_id) {
+                return true;
             }
-        });
+
+            if st.info.invited.len() >= MAX_INVITED {
+                return false;
+            }
+
+            st.info.invited.push(user_id);
+            true
+        })
     }
 
     fn tick(&self) {

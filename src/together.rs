@@ -20,6 +20,9 @@ pub(crate) const EXPIRY_SECS: i64 = 7 * 24 * 3600;
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
 
+/// How many people a room's host can invite.
+pub const MAX_INVITED: usize = 100;
+
 pub fn now_ms() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
 }
@@ -452,12 +455,20 @@ impl Room {
         });
     }
 
-    pub fn invite(&self, user_id: i64) {
+    /// Lets `user_id` in, unless the room has invited [`MAX_INVITED`] people already.
+    pub fn invite(&self, user_id: i64) -> bool {
         self.change(|st, _| {
-            if !st.info.invited.contains(&user_id) {
-                st.info.invited.push(user_id);
+            if st.info.invited.contains(&user_id) {
+                return true;
             }
-        });
+
+            if st.info.invited.len() >= MAX_INVITED {
+                return false;
+            }
+
+            st.info.invited.push(user_id);
+            true
+        })
     }
 
     fn tick(&self) {
@@ -698,5 +709,25 @@ mod tests {
         }
         assert!(!room.set_media(member, 4, 3));
         assert!(room.lock().clock.paused);
+    }
+
+    #[test]
+    fn invites_stop_at_the_limit() {
+        let room = Room::new(
+            "test".into(),
+            Info { host_id: 1, media_id: 2, item_id: 1, library: "test".into(), public: false, invited: vec![] },
+            "host".into(),
+            Settings::default(),
+            Tracks::default(),
+            Clock { paused: true, running: false, position: 0.0, at: now_ms(), rate: 1.0 },
+        );
+
+        for user_id in 0..MAX_INVITED as i64 {
+            assert!(room.invite(user_id));
+        }
+
+        assert!(room.invite(0));
+        assert!(!room.invite(MAX_INVITED as i64));
+        assert_eq!(room.info().invited.len(), MAX_INVITED);
     }
 }
