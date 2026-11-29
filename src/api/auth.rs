@@ -241,6 +241,7 @@ impl AuthMutation {
         guess(ctx)?;
 
         let Some((id, hash)) = account(ctx.state(), username, profile).await? else {
+            auth::verify_nobody(password).await;
             return Err(wrong());
         };
 
