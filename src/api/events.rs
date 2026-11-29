@@ -6,8 +6,10 @@ use tokio::sync::broadcast::error::RecvError;
 
 use super::clips::ClipState;
 use super::schema::{Ctx, EpisodeNumber};
+use crate::auth::{User, load_user};
 use crate::events::Event;
 use crate::notifications::Notification;
+use crate::state::AppState;
 
 #[derive(SimpleObject)]
 pub struct ConfigChanged {
@@ -123,18 +125,42 @@ pub enum ServerEvent {
     PlaybackChanged(PlaybackChanged),
 }
 
-fn translate(event: Event, me: i64, libraries: &[String]) -> Option<ServerEvent> {
+struct Viewer {
+    me: i64,
+    admin: bool,
+    libraries: Vec<String>,
+}
+
+impl Viewer {
+    async fn of(user: &User, state: &AppState) -> async_graphql::Result<Self> {
+        Ok(Self { me: user.id, admin: user.is_admin, libraries: user.libraries(state).await? })
+    }
+
+    fn sees(&self, library: &str) -> bool {
+        self.libraries.iter().any(|l| l == library)
+    }
+}
+
+fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
+    let me = viewer.me;
     let list = |list| Some(ServerEvent::ListChanged(ListChanged { list }));
     let metadata = |title_id, status| Some(ServerEvent::MetadataChanged(MetadataChanged { title_id, status }));
 
     match event {
         Event::ConfigChanged => Some(ServerEvent::ConfigChanged(ConfigChanged { error: None })),
-        Event::ConfigError { message } => Some(ServerEvent::ConfigChanged(ConfigChanged { error: Some(message) })),
-        Event::ScanStarted { library } => Some(ServerEvent::ScanStarted(ScanStarted { library })),
-        Event::ScanFinished { library, items, media, skipped } => {
-            Some(ServerEvent::ScanFinished(ScanFinished { library, titles: items, videos: media, skipped }))
+        // The previous settings stay in use, so only admins, who can fix the file, hear about it.
+        Event::ConfigError { message } => {
+            viewer.admin.then_some(ServerEvent::ConfigChanged(ConfigChanged { error: Some(message) }))
         },
-        Event::LibraryChanged { library } => Some(ServerEvent::LibraryChanged(LibraryChanged { library })),
+        Event::ScanStarted { library } => {
+            viewer.sees(&library).then_some(ServerEvent::ScanStarted(ScanStarted { library }))
+        },
+        Event::ScanFinished { library, items, media, skipped } => viewer
+            .sees(&library)
+            .then_some(ServerEvent::ScanFinished(ScanFinished { library, titles: items, videos: media, skipped })),
+        Event::LibraryChanged { library } => {
+            viewer.sees(&library).then_some(ServerEvent::LibraryChanged(LibraryChanged { library }))
+        },
         Event::MetadataFetching { item_id } => metadata(item_id, MetadataStatus::Fetching),
         Event::MetadataUpdated { item_id } => metadata(item_id, MetadataStatus::Updated),
         Event::MetadataFailed { item_id } => metadata(item_id, MetadataStatus::Failed),
@@ -143,7 +169,7 @@ fn translate(event: Event, me: i64, libraries: &[String]) -> Option<ServerEvent>
         Event::RequestsChanged => list(ChangedList::Requests),
         Event::UsersChanged => list(ChangedList::Users),
         Event::SeriesChanged { series_id } => Some(ServerEvent::SeriesChanged(SeriesChanged { series_id })),
-        Event::Imported { library, show, item_id, episodes } => libraries.contains(&library).then(|| {
+        Event::Imported { library, show, item_id, episodes } => viewer.sees(&library).then(|| {
             ServerEvent::EpisodesImported(EpisodesImported {
                 library,
                 show,
@@ -178,16 +204,28 @@ pub struct EventSubscription;
 #[Subscription]
 impl EventSubscription {
     async fn events(&self, ctx: &Context<'_>) -> async_graphql::Result<BoxStream<'static, ServerEvent>> {
-        let (state, user) = (ctx.state(), ctx.user()?);
+        let (state, user) = (ctx.state().clone(), ctx.user()?);
         let mut rx = state.events.subscribe();
-        let libraries = user.libraries(state).await?;
-        let me = user.id;
+        let mut viewer = Viewer::of(user, &state).await?;
 
         Ok(async_stream::stream! {
             loop {
                 match rx.recv().await {
                     Ok(event) => {
-                        if let Some(e) = translate(event, me, &libraries) {
+                        // Libraries and permissions can change while the subscription is open.
+                        if matches!(event, Event::ConfigChanged | Event::UsersChanged) {
+                            match load_user(&state, viewer.me).await {
+                                Ok(Some(user)) => {
+                                    if let Ok(v) = Viewer::of(&user, &state).await {
+                                        viewer = v;
+                                    }
+                                }
+                                Ok(None) => break,
+                                Err(_) => {}
+                            }
+                        }
+
+                        if let Some(e) = translate(event, &viewer) {
                             yield e;
                         }
                     }
@@ -197,5 +235,50 @@ impl EventSubscription {
             }
         }
         .boxed())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn viewer(admin: bool) -> Viewer {
+        Viewer { me: 1, admin, libraries: vec!["Movies".into()] }
+    }
+
+    #[test]
+    fn config_errors_only_reach_admins() {
+        let error = || Event::ConfigError { message: "api-key = \"abc".into() };
+
+        assert!(translate(error(), &viewer(false)).is_none());
+        assert!(matches!(
+            translate(error(), &viewer(true)),
+            Some(ServerEvent::ConfigChanged(ConfigChanged { error: Some(_) }))
+        ));
+        assert!(matches!(
+            translate(Event::ConfigChanged, &viewer(false)),
+            Some(ServerEvent::ConfigChanged(ConfigChanged { error: None }))
+        ));
+    }
+
+    #[test]
+    fn library_events_only_reach_who_sees_the_library() {
+        let events = |library: &str| {
+            let library = library.to_string();
+            [
+                Event::ScanStarted { library: library.clone() },
+                Event::ScanFinished { library: library.clone(), items: 1, media: 1, skipped: 0 },
+                Event::LibraryChanged { library: library.clone() },
+                Event::Imported { library, show: "Show".into(), item_id: None, episodes: vec![(1, 1)] },
+            ]
+        };
+
+        for event in events("Hidden") {
+            assert!(translate(event, &viewer(true)).is_none());
+        }
+
+        for event in events("Movies") {
+            assert!(translate(event, &viewer(false)).is_some());
+        }
     }
 }
