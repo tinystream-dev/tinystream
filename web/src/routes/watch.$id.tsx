@@ -2,7 +2,8 @@
 
 import { createFileRoute } from '@tanstack/react-router'
 import { preload } from '../lib/refreshing'
-import { Player } from '../player/Player'
+import { Player, playbackQuery } from '../player/Player'
+import { queryClient } from '../router'
 
 export const Route = createFileRoute('/watch/$id')({
   // `clip` opens the clip editor on one of your clips; `t` starts playback there.
@@ -13,7 +14,13 @@ export const Route = createFileRoute('/watch/$id')({
   // The still the player opens on is decoded before the page changes, so the
   // one that was clicked grows into it rather than into black.
   loader: ({ params }) => {
-    if (typeof window !== 'undefined') return preload([`/api/images/media/${params.id}`], 600)
+    if (typeof window === 'undefined') return
+    // Kept until the player takes it over, which drops it when it closes.
+    const ready = queryClient
+      .ensureQueryData({ ...playbackQuery(Number(params.id), null), gcTime: 10_000 })
+      .then((pb) => preload([pb.still], 600))
+      .catch(() => {})
+    return Promise.race([ready, new Promise<void>((r) => setTimeout(r, 600))])
   },
   component: Watch,
 })

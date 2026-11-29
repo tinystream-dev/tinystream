@@ -211,6 +211,13 @@ async function playback(mediaId: number, room: string | null): Promise<Playback>
   return { ...r.video, transcoding: r.server.transcoding }
 }
 
+export const playbackQuery = (mediaId: number, room: string | null) => ({
+  queryKey: ['playback', room, mediaId],
+  queryFn: () => playback(mediaId, room),
+  staleTime: Infinity,
+  gcTime: 0,
+})
+
 export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; room?: RoomContext; editClip?: number; startAt?: number }) {
   const navigate = useNavigate()
   const router = useRouter()
@@ -220,12 +227,10 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   // Rooms have their own copies of the media endpoints, so guests can play.
   const apiBase = room ? `/together/${room.info.code}` : ''
   const mediaBase = `/api${apiBase}/media/${mediaId}`
-  const { data: pb, error: infoError } = useQuery({
-    queryKey: ['playback', room?.info.code ?? null, mediaId],
-    queryFn: () => playback(mediaId, room?.info.code ?? null),
-    staleTime: Infinity,
-    gcTime: 0,
-  })
+  const playbackOptions = playbackQuery(mediaId, room?.info.code ?? null)
+  const { data: pb, error: infoError } = useQuery(playbackOptions)
+  // Where to resume changes as it plays, so the next time it opens asks again.
+  useEffect(() => () => qc.removeQueries({ queryKey: playbackOptions.queryKey, exact: true }), [qc, mediaId, room?.info.code])
   const snap = useRoomSnapshot(room)
   const rs = snap?.room ?? null
   /** Whether we may play, pause, seek and change episodes. */
