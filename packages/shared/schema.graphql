@@ -797,6 +797,7 @@ type Inbox {
 type Invite {
 	id: Int!
 	label: String!
+	createdBy: Int!
 	createdAt: Int!
 	expiresAt: Int!
 	maxUses: Int!
@@ -1252,7 +1253,7 @@ input NewUser {
 	username: String!
 	password: String!
 	isAdmin: Boolean! = false
-	permissions: PermissionOverridesInput! = {allLibraries: null, libraries: null, request: null, autoApprove: null, requestLimit: null, manageRequests: null, manageShows: null, downloads: null, editMetadata: null, watchTogether: null, shareLinks: null, clip: null, clipMaxLength: null, clipLimit: null, clipStorage: null, clipLinks: null, offlineDownloads: null}
+	permissions: PermissionOverridesInput! = {allLibraries: null, libraries: null, request: null, autoApprove: null, requestLimit: null, manageRequests: null, manageShows: null, downloads: null, editMetadata: null, watchTogether: null, shareLinks: null, clip: null, clipMaxLength: null, clipLimit: null, clipStorage: null, clipLinks: null, offlineDownloads: null, invite: null, inviteLimit: null}
 }
 
 type NextUp {
@@ -1336,6 +1337,8 @@ type PermissionOverrides {
 	clipStorage: Int
 	clipLinks: Boolean
 	offlineDownloads: Boolean
+	invite: Boolean
+	inviteLimit: Int
 }
 
 input PermissionOverridesInput {
@@ -1356,6 +1359,8 @@ input PermissionOverridesInput {
 	clipStorage: Int
 	clipLinks: Boolean
 	offlineDownloads: Boolean
+	invite: Boolean
+	inviteLimit: Int
 }
 
 type Permissions {
@@ -1376,6 +1381,8 @@ type Permissions {
 	clipStorage: Int!
 	clipLinks: Boolean!
 	offlineDownloads: Boolean!
+	invite: Boolean!
+	inviteLimit: Int!
 }
 
 input PermissionsInput {
@@ -1396,6 +1403,8 @@ input PermissionsInput {
 	clipStorage: Int!
 	clipLinks: Boolean!
 	offlineDownloads: Boolean!
+	invite: Boolean!
+	inviteLimit: Int!
 }
 
 type PlayQueue {
@@ -1503,6 +1512,9 @@ type Query {
 	viewer: User
 	server: Server!
 	signInProfiles: [SignInProfile!]!
+	"""
+	Everyone's for admins; otherwise only the ones you made.
+	"""
 	invites: [Invite!]!
 	invite(token: String!): InvitePreview
 	"""
@@ -1511,6 +1523,9 @@ type Query {
 	passwordReset(token: String!): String
 	users: [User!]!
 	user(id: Int!): User
+	"""
+	Admins and people who can invite, who pick an invite's scope on top of these.
+	"""
 	permissionDefaults: Permissions!
 	libraries: [Library!]!
 	library(name: String!): Library

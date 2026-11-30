@@ -731,6 +731,7 @@ export type Inbox = {
 
 export type Invite = {
   createdAt: Scalars['Int']['output'];
+  createdBy: Scalars['Int']['output'];
   expiresAt: Scalars['Int']['output'];
   id: Scalars['Int']['output'];
   label: Scalars['String']['output'];
@@ -1748,6 +1749,8 @@ export type PermissionOverrides = {
   clipStorage?: Maybe<Scalars['Int']['output']>;
   downloads?: Maybe<Scalars['Boolean']['output']>;
   editMetadata?: Maybe<Scalars['Boolean']['output']>;
+  invite?: Maybe<Scalars['Boolean']['output']>;
+  inviteLimit?: Maybe<Scalars['Int']['output']>;
   libraries?: Maybe<Array<Scalars['String']['output']>>;
   manageRequests?: Maybe<Scalars['Boolean']['output']>;
   manageShows?: Maybe<Scalars['Boolean']['output']>;
@@ -1768,6 +1771,8 @@ export type PermissionOverridesInput = {
   clipStorage?: InputMaybe<Scalars['Int']['input']>;
   downloads?: InputMaybe<Scalars['Boolean']['input']>;
   editMetadata?: InputMaybe<Scalars['Boolean']['input']>;
+  invite?: InputMaybe<Scalars['Boolean']['input']>;
+  inviteLimit?: InputMaybe<Scalars['Int']['input']>;
   libraries?: InputMaybe<Array<Scalars['String']['input']>>;
   manageRequests?: InputMaybe<Scalars['Boolean']['input']>;
   manageShows?: InputMaybe<Scalars['Boolean']['input']>;
@@ -1788,6 +1793,8 @@ export type Permissions = {
   clipStorage: Scalars['Int']['output'];
   downloads: Scalars['Boolean']['output'];
   editMetadata: Scalars['Boolean']['output'];
+  invite: Scalars['Boolean']['output'];
+  inviteLimit: Scalars['Int']['output'];
   libraries: Array<Scalars['String']['output']>;
   manageRequests: Scalars['Boolean']['output'];
   manageShows: Scalars['Boolean']['output'];
@@ -1808,6 +1815,8 @@ export type PermissionsInput = {
   clipStorage: Scalars['Int']['input'];
   downloads: Scalars['Boolean']['input'];
   editMetadata: Scalars['Boolean']['input'];
+  invite: Scalars['Boolean']['input'];
+  inviteLimit: Scalars['Int']['input'];
   libraries: Array<Scalars['String']['input']>;
   manageRequests: Scalars['Boolean']['input'];
   manageShows: Scalars['Boolean']['input'];
@@ -1949,6 +1958,7 @@ export type Query = {
   genres: Array<Genre>;
   home: Home;
   invite?: Maybe<InvitePreview>;
+  /** Everyone's for admins; otherwise only the ones you made. */
   invites: Array<Invite>;
   libraries: Array<Library>;
   library?: Maybe<Library>;
@@ -1961,6 +1971,7 @@ export type Query = {
   notifications: Inbox;
   /** Whose password a reset link is for, while it still works. */
   passwordReset?: Maybe<Scalars['String']['output']>;
+  /** Admins and people who can invite, who pick an invite's scope on top of these. */
   permissionDefaults: Permissions;
   playQueue: PlayQueue;
   playlist?: Maybe<Playlist>;

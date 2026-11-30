@@ -337,6 +337,8 @@ export type PermissionOverridesInput = {
   clipStorage?: number | null | undefined;
   downloads?: boolean | null | undefined;
   editMetadata?: boolean | null | undefined;
+  invite?: boolean | null | undefined;
+  inviteLimit?: number | null | undefined;
   libraries?: Array<string> | null | undefined;
   manageRequests?: boolean | null | undefined;
   manageShows?: boolean | null | undefined;
@@ -357,6 +359,8 @@ export type PermissionsInput = {
   clipStorage: number;
   downloads: boolean;
   editMetadata: boolean;
+  invite: boolean;
+  inviteLimit: number;
   libraries: Array<string>;
   manageRequests: boolean;
   manageShows: boolean;
