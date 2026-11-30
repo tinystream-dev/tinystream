@@ -736,11 +736,15 @@ export type Invite = {
   label: Scalars['String']['output'];
   maxUses: Scalars['Int']['output'];
   revoked: Scalars['Boolean']['output'];
+  /** What the accounts made with it start with; anything unset follows the defaults. */
+  scope: PermissionOverrides;
   uses: Scalars['Int']['output'];
 };
 
 export type InvitePreview = {
   expiresAt: Scalars['Int']['output'];
+  /** The libraries an account made with it can see; the rest of its scope stays private. */
+  libraries: Array<Scalars['String']['output']>;
   remainingUses: Scalars['Int']['output'];
 };
 
@@ -909,7 +913,10 @@ export type Mutation = {
   changePassword: Scalars['Boolean']['output'];
   createAppPassword: NewAppPassword;
   createClip: Clip;
-  /** With `email`, the link is also sent there; the address isn't kept. */
+  /**
+   * With `email`, the link is also sent there; the address isn't kept. `scope` is what the
+   * accounts made with it start with, like a user's overrides.
+   */
   createInvite: CreatedInvite;
   createPlaylist: Playlist;
   createQuote: Clip;
@@ -1098,6 +1105,7 @@ export type MutationCreateInviteArgs = {
   expiresInHours: Scalars['Int']['input'];
   label: Scalars['String']['input'];
   maxUses: Scalars['Int']['input'];
+  scope?: InputMaybe<PermissionOverridesInput>;
 };
 
 
