@@ -42,9 +42,10 @@ pub struct InviteQuery;
 
 #[Object]
 impl InviteQuery {
+    /// Everyone's for admins; otherwise only the ones you made.
     async fn invites(&self, ctx: &Context<'_>) -> ApiResult<Vec<Invite>> {
-        ctx.admin()?;
-        invites::list(&ctx.state().db).await
+        let me = ctx.allowed(|p| p.invite)?;
+        invites::list(&ctx.state().db, (!me.is_admin).then_some(me.id)).await
     }
 
     async fn invite(&self, ctx: &Context<'_>, token: String) -> ApiResult<Option<InvitePreview>> {
@@ -75,7 +76,7 @@ impl InviteMutation {
         email: Option<String>,
         scope: Option<Overrides>,
     ) -> ApiResult<CreatedInvite> {
-        let (state, admin) = (ctx.state(), ctx.admin()?);
+        let (state, me) = (ctx.state(), ctx.allowed(|p| p.invite)?);
         let config = state.config.current();
         let email = email.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
 
@@ -93,33 +94,32 @@ impl InviteMutation {
         };
 
         let (invite, token) =
-            invites::create(&state.db, admin.id, &label, max_uses, expires_in_hours, &scope.unwrap_or_default())
-                .await?;
+            invites::create(&state.db, me, &label, max_uses, expires_in_hours, &scope.unwrap_or_default()).await?;
         let link = format!("invite#{token}");
 
         if let (Some(to), Some(base)) = (&email, &base) {
             let body = format!(
                 "{} invited you to tinystream.\n\nMake your account here:\n{base}/{link}\n\nThe link works for {}.\n",
-                admin.username,
+                me.username,
                 lifetime(expires_in_hours),
             );
 
             if let Err(e) =
-                mail::send(&config.smtp, to, &format!("{} invited you to tinystream", admin.username), body).await
+                mail::send(&config.smtp, to, &format!("{} invited you to tinystream", me.username), body).await
             {
                 invites::delete(&state.db, invite.id).await?;
                 return Err(e.into());
             }
 
-            tracing::info!("{} emailed an invite ({})", admin.username, invite.label);
+            tracing::info!("{} emailed an invite ({})", me.username, invite.label);
         }
 
         Ok(CreatedInvite { invite, link: format!("/{link}") })
     }
 
     async fn revoke_invite(&self, ctx: &Context<'_>, id: i64) -> ApiResult<bool> {
-        ctx.admin()?;
-        invites::revoke(&ctx.state().db, id).await
+        let me = ctx.allowed(|p| p.invite)?;
+        invites::revoke(&ctx.state().db, id, (!me.is_admin).then_some(me.id)).await
     }
 
     async fn accept_invite(
