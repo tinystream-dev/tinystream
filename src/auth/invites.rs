@@ -267,4 +267,50 @@ mod tests {
         }
         assert!(create(&db, 1, " ", 1, 1, &Overrides::default()).await.is_err());
     }
+
+    fn scope() -> Overrides {
+        Overrides {
+            all_libraries: Some(false),
+            libraries: Some(vec!["Anime".into()]),
+            request: Some(true),
+            ..Default::default()
+        }
+    }
+
+    async fn permissions_of(db: &SqlitePool, username: &str) -> Overrides {
+        let json: String = sqlx::query_scalar("SELECT permissions FROM users WHERE username = ?")
+            .bind(username)
+            .fetch_one(db)
+            .await
+            .unwrap();
+        Overrides::parse(&json)
+    }
+
+    #[tokio::test]
+    async fn accounts_start_with_the_scope_and_follow_the_defaults_for_the_rest() {
+        let db = database().await;
+        let (invite, token) = create(&db, 1, "Anime friends", 2, 24, &scope()).await.unwrap();
+        assert_eq!(invite.scope, scope());
+        assert_eq!(available(&db, &token).await.unwrap().unwrap().2, scope());
+        redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
+        let got = permissions_of(&db, "Guest").await;
+        assert_eq!(got, scope());
+        assert_eq!(got.clip, None);
+        let admin: i64 =
+            sqlx::query_scalar("SELECT is_admin FROM users WHERE username = 'Guest'").fetch_one(&db).await.unwrap();
+        assert_eq!(admin, 0);
+    }
+
+    #[tokio::test]
+    async fn library_renames_and_removals_reach_invite_scopes() {
+        let db = database().await;
+        let both = Overrides { libraries: Some(vec!["Anime".into(), "Movies".into()]), ..Default::default() };
+        create(&db, 1, "Both", 1, 1, &both).await.unwrap();
+        create(&db, 1, "Unscoped", 1, 1, &Overrides::default()).await.unwrap();
+        rename_library(&db, "Anime", "Shows").await.unwrap();
+        forget_library(&db, "Movies").await.unwrap();
+        let invites = list(&db).await.unwrap();
+        assert_eq!(invites[1].scope.libraries, Some(vec!["Shows".to_string()]));
+        assert_eq!(invites[0].scope, Overrides::default());
+    }
 }
