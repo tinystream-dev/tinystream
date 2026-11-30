@@ -25,6 +25,8 @@ fragment PermissionsFields on Permissions {
   clipStorage
   clipLinks
   offlineDownloads
+  invite
+  inviteLimit
 }
 
 fragment Viewer on User {
