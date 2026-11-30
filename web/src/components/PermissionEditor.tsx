@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowDownToLine,
   Clock3,
@@ -21,10 +22,22 @@ import {
   Zap,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { graphql } from '../gql'
 import type { PermissionOverridesInput } from '../gql/graphql'
-import type { Permissions } from '../lib/api'
+import { type Permissions, request } from '../lib/api'
 import { Squircle } from './Squircle'
 import { Tip, Toggle } from './ui'
+
+const DefaultsQuery = graphql(`
+  query PermissionDefaults {
+    permissionDefaults {
+      ...PermissionsFields
+    }
+  }
+`)
+
+export const usePermissionDefaults = () =>
+  useQuery({ queryKey: ['permission-defaults'], queryFn: async () => (await request(DefaultsQuery)).permissionDefaults })
 
 /** Someone's departures from the defaults; a missing key follows them. */
 export type Overrides = PermissionOverridesInput
