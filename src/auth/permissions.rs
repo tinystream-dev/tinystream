@@ -247,5 +247,5 @@ pub async fn rename_library(state: &AppState, old: &str, new: &str) -> ApiResult
         }
     }
 
-    Ok(())
+    super::invites::rename_library(&state.db, old, new).await
 }
