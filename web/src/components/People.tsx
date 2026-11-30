@@ -31,6 +31,8 @@ const UsersQuery = graphql(`
         clipStorage
         clipLinks
         offlineDownloads
+        invite
+        inviteLimit
       }
     }
   }
@@ -99,6 +101,7 @@ function summary(p: Permissions, isAdmin: boolean, libraries: string[], download
   if (!p.clip) parts.push('can’t clip')
   else if (p.clipLinks) parts.push('shares public clips')
   if (p.offlineDownloads) parts.push('keeps offline copies')
+  if (p.invite) parts.push('invites people')
   return parts.join(' · ')
 }
 export function People() {

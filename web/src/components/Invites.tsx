@@ -41,6 +41,8 @@ const InvitesQuery = graphql(`
         clipStorage
         clipLinks
         offlineDownloads
+        invite
+        inviteLimit
       }
     }
   }
