@@ -167,7 +167,7 @@ export function People() {
         </div>
       </Card>
 
-      <Invites />
+      <Invites people={users} />
 
       {defaults && users && (
         <Card title="Default permissions">

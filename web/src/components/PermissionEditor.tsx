@@ -85,6 +85,8 @@ type EditorProps = {
   /** A line under a setting, e.g. how many people differ from a default. */
   note?: (keys: Key[]) => string | undefined
   disabled?: boolean
+  /** When someone who isn't an admin picks an invite's scope: what they have, which is as much as they can give. */
+  ceiling?: Permissions
 }
 
 export function PermissionEditor(props: EditorProps) {
@@ -102,7 +104,7 @@ export function PermissionEditor(props: EditorProps) {
           was={(d) => (d.allLibraries ? 'All libraries' : d.libraries.length ? d.libraries.join(', ') : 'None')}
           wide
         >
-          <LibraryPicker value={p} libraries={libraries} onChange={onChange} />
+          <LibraryPicker value={p} libraries={libraries} all={!props.ceiling || props.ceiling.allLibraries} onChange={onChange} />
         </Setting>
         <Setting
           {...row(['watchTogether'])}
@@ -248,25 +250,29 @@ export function PermissionEditor(props: EditorProps) {
         >
           <Toggle label="Fix details" checked={p.editMetadata} onChange={(v) => onChange({ editMetadata: v })} />
         </Setting>
-        <Setting
-          {...row(['invite'])}
-          icon={<UserPlus />}
-          label="Invite people"
-          hint="With no more than they have themselves"
-          was={(d) => onOff(d.invite)}
-        >
-          <Toggle label="Invite people" checked={p.invite} onChange={(v) => onChange({ invite: v })} />
-        </Setting>
-        <Setting
-          {...row(['inviteLimit'])}
-          icon={<Ticket />}
-          label="Working invites"
-          hint="At once"
-          was={(d) => limit(d.inviteLimit)}
-          dim={!p.invite}
-        >
-          <Stepper value={p.inviteLimit} label="Working invites" onChange={(n) => onChange({ inviteLimit: n })} />
-        </Setting>
+        {!props.ceiling && (
+          <>
+            <Setting
+              {...row(['invite'])}
+              icon={<UserPlus />}
+              label="Invite people"
+              hint="With no more than they have themselves"
+              was={(d) => onOff(d.invite)}
+            >
+              <Toggle label="Invite people" checked={p.invite} onChange={(v) => onChange({ invite: v })} />
+            </Setting>
+            <Setting
+              {...row(['inviteLimit'])}
+              icon={<Ticket />}
+              label="Working invites"
+              hint="At once"
+              was={(d) => limit(d.inviteLimit)}
+              dim={!p.invite}
+            >
+              <Stepper value={p.inviteLimit} label="Working invites" onChange={(n) => onChange({ inviteLimit: n })} />
+            </Setting>
+          </>
+        )}
       </Group>
     </div>
   )
@@ -290,10 +296,12 @@ function Setting({
   dim,
   wide,
   children,
+  value,
   defaults,
   overrides,
   onReset,
   note,
+  ceiling,
 }: EditorProps & {
   keys: Key[]
   icon: ReactNode
@@ -306,6 +314,8 @@ function Setting({
   children: ReactNode
 }) {
   const custom = !!overrides && keys.some((k) => k in overrides)
+  // What its creator doesn't have can't be switched on in an invite.
+  const locked = !!ceiling && keys.length === 1 && ceiling[keys[0]] === false && value[keys[0]] === false
   const line = note?.(keys)
   const reset = custom && defaults && onReset && (
     <Tip label={`Go back to the default: ${was(defaults)}`} className="flex">
@@ -320,7 +330,7 @@ function Setting({
     </Tip>
   )
   return (
-    <div className={`relative py-3 transition-opacity ${dim ? 'opacity-45' : ''}`}>
+    <div className={`relative py-3 transition-opacity ${dim || locked ? 'opacity-45' : ''} ${locked ? 'pointer-events-none' : ''}`} aria-disabled={locked || undefined}>
       {custom && <span className="absolute top-3 bottom-3 -left-3 w-0.5 rounded-full bg-info/70" />}
       <div className="flex items-center gap-3">
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel text-ink-2 [&>svg]:size-3.5">{icon}</span>
@@ -339,14 +349,29 @@ function Setting({
   )
 }
 
-function LibraryPicker({ value, libraries, onChange }: { value: Permissions; libraries: string[]; onChange: (c: Partial<Permissions>) => void }) {
+function LibraryPicker({
+  value,
+  libraries,
+  all,
+  onChange,
+}: {
+  value: Permissions
+  libraries: string[]
+  /** Whether "All" can be picked. */
+  all: boolean
+  onChange: (c: Partial<Permissions>) => void
+}) {
   if (libraries.length === 0) return <p className="text-xs text-ink-3">Add a library first.</p>
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Chip on={value.allLibraries} onClick={() => onChange({ allLibraries: !value.allLibraries, libraries: value.allLibraries ? libraries : value.libraries })}>
-        All
-      </Chip>
-      <span className="mx-1 h-4 w-px bg-line-strong" />
+      {all && (
+        <>
+          <Chip on={value.allLibraries} onClick={() => onChange({ allLibraries: !value.allLibraries, libraries: value.allLibraries ? libraries : value.libraries })}>
+            All
+          </Chip>
+          <span className="mx-1 h-4 w-px bg-line-strong" />
+        </>
+      )}
       {libraries.map((l) => {
         const on = value.allLibraries || value.libraries.includes(l)
         return (
