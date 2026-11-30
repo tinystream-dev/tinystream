@@ -17,6 +17,8 @@ import {
   RotateCcw,
   Scissors,
   Sparkles,
+  Ticket,
+  UserPlus,
   Users,
   Wand2,
   Zap,
@@ -245,6 +247,25 @@ export function PermissionEditor(props: EditorProps) {
           was={(d) => onOff(d.editMetadata)}
         >
           <Toggle label="Fix details" checked={p.editMetadata} onChange={(v) => onChange({ editMetadata: v })} />
+        </Setting>
+        <Setting
+          {...row(['invite'])}
+          icon={<UserPlus />}
+          label="Invite people"
+          hint="With no more than they have themselves"
+          was={(d) => onOff(d.invite)}
+        >
+          <Toggle label="Invite people" checked={p.invite} onChange={(v) => onChange({ invite: v })} />
+        </Setting>
+        <Setting
+          {...row(['inviteLimit'])}
+          icon={<Ticket />}
+          label="Working invites"
+          hint="At once"
+          was={(d) => limit(d.inviteLimit)}
+          dim={!p.invite}
+        >
+          <Stepper value={p.inviteLimit} label="Working invites" onChange={(n) => onChange({ inviteLimit: n })} />
         </Setting>
       </Group>
     </div>
