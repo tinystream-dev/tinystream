@@ -362,4 +362,52 @@ mod tests {
         assert_eq!(invites[1].scope.libraries, Some(vec!["Shows".to_string()]));
         assert_eq!(invites[0].scope, Overrides::default());
     }
+
+    fn friend(permissions: Permissions) -> User {
+        User { id: 2, handle: "friend".into(), username: "Friend".into(), is_admin: false, avatar: None, permissions }
+    }
+
+    async fn with_friend() -> SqlitePool {
+        let db = database().await;
+        sqlx::query("INSERT INTO users VALUES (2, 'friend', 'Friend', 'hash', 0, '{}', 0)").execute(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn only_people_with_the_permission_invite_and_only_within_it() {
+        let db = with_friend().await;
+        let none = Overrides::default();
+        assert!(create(&db, &friend(Permissions::default()), "Nope", 1, 1, &none).await.is_err());
+        let inviter = friend(Permissions { invite: true, ..Permissions::default() });
+        create(&db, &inviter, "Fine", 1, 1, &none).await.unwrap();
+        let more = Overrides { downloads: Some(true), ..Default::default() };
+        assert!(create(&db, &inviter, "Too much", 1, 1, &more).await.is_err());
+        create(&db, &admin(), "Admins can", 1, 1, &more).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_invite_limit_counts_working_invites_only() {
+        let db = with_friend().await;
+        let inviter = friend(Permissions { invite: true, invite_limit: 1, ..Permissions::default() });
+        let none = Overrides::default();
+        let (first, _) = create(&db, &inviter, "First", 1, 1, &none).await.unwrap();
+        assert!(create(&db, &inviter, "Second", 1, 1, &none).await.is_err());
+        assert!(revoke(&db, first.id, Some(inviter.id)).await.unwrap());
+        create(&db, &inviter, "Second", 1, 1, &none).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn people_who_are_not_admins_only_see_and_revoke_their_own_invites() {
+        let db = with_friend().await;
+        let inviter = friend(Permissions { invite: true, ..Permissions::default() });
+        let none = Overrides::default();
+        let (mine, _) = create(&db, &inviter, "Mine", 1, 1, &none).await.unwrap();
+        let (theirs, _) = create(&db, &admin(), "Theirs", 1, 1, &none).await.unwrap();
+        let seen: Vec<i64> = list(&db, Some(inviter.id)).await.unwrap().iter().map(|i| i.id).collect();
+        assert_eq!(seen, [mine.id]);
+        assert_eq!(list(&db, None).await.unwrap().len(), 2);
+        assert!(!revoke(&db, theirs.id, Some(inviter.id)).await.unwrap());
+        assert!(revoke(&db, mine.id, Some(inviter.id)).await.unwrap());
+        assert!(revoke(&db, theirs.id, None).await.unwrap());
+    }
 }

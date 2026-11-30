@@ -294,3 +294,50 @@ pub async fn rename_library(state: &AppState, old: &str, new: &str) -> ApiResult
 
     super::invites::rename_library(&state.db, old, new).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn own() -> Permissions {
+        Permissions {
+            all_libraries: false,
+            libraries: vec!["Anime".into()],
+            request: true,
+            request_limit: 5,
+            clip_max_length: 0,
+            invite: true,
+            invite_limit: 3,
+            ..Permissions::default()
+        }
+    }
+
+    #[test]
+    fn invites_give_only_what_their_creator_has() {
+        let fits = |o: Overrides| o.within(&own()).is_ok();
+        assert!(fits(Overrides::default()));
+        assert!(fits(Overrides { request: Some(true), downloads: Some(false), ..Default::default() }));
+        assert!(!fits(Overrides { downloads: Some(true), ..Default::default() }));
+        assert!(fits(Overrides { libraries: Some(vec!["Anime".into()]), ..Default::default() }));
+        assert!(!fits(Overrides { libraries: Some(vec!["Movies".into()]), ..Default::default() }));
+        assert!(!fits(Overrides { all_libraries: Some(true), ..Default::default() }));
+        assert!(fits(Overrides { all_libraries: Some(false), ..Default::default() }));
+    }
+
+    #[test]
+    fn limits_can_only_be_tighter_and_zero_means_none() {
+        let fits = |o: Overrides| o.within(&own()).is_ok();
+        assert!(fits(Overrides { request_limit: Some(5), ..Default::default() }));
+        assert!(fits(Overrides { request_limit: Some(1), ..Default::default() }));
+        assert!(!fits(Overrides { request_limit: Some(6), ..Default::default() }));
+        assert!(!fits(Overrides { request_limit: Some(0), ..Default::default() }));
+        assert!(fits(Overrides { clip_max_length: Some(0), ..Default::default() }));
+        assert!(fits(Overrides { clip_max_length: Some(9999), ..Default::default() }));
+    }
+
+    #[test]
+    fn only_admins_hand_out_the_invite_permission() {
+        assert!(Overrides { invite: Some(true), ..Default::default() }.within(&own()).is_err());
+        assert!(Overrides { invite: Some(false), invite_limit: Some(1), ..Default::default() }.within(&own()).is_ok());
+    }
+}
