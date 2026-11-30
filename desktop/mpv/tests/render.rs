@@ -175,7 +175,11 @@ impl Stream for FileStream {
 /// Plays the clip from a `tinystream://` stream, rendering what mpv has, until a frame with
 /// something on it arrives; returns the decoder mpv used.
 fn play(hwdec: &str, render_node: Option<&File>) -> String {
-    let mpv = Mpv::new(&[("vo", "libmpv"), ("ao", "null"), ("hwdec", hwdec), ("keep-open", "yes")]).unwrap();
+    // llvmpipe renders every frame of a run black about half the time through mpv's default
+    // rgba16f intermediate framebuffers; softpipe and real GPUs don't.
+    let mpv =
+        Mpv::new(&[("vo", "libmpv"), ("ao", "null"), ("hwdec", hwdec), ("keep-open", "yes"), ("fbo-format", "rgba8")])
+            .unwrap();
     mpv.add_protocol("tinystream", |uri| {
         assert_eq!(uri, "tinystream://testsrc");
         Some(Box::new(FileStream(File::open(CLIP).ok()?)) as Box<dyn Stream>)
