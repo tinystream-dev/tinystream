@@ -168,7 +168,7 @@ type Documents = {
     "\n  query Home {\n    home {\n      continueWatching {\n        position\n        upNext\n        newEpisode\n        watchedAt\n        video {\n          id\n          label\n          name\n          still\n          duration\n          title {\n            id\n            name\n            poster\n            backdrop\n            posterTint\n            backdropTint\n          }\n        }\n      }\n      recentlyAdded {\n        library\n        titles {\n          ...Card\n        }\n      }\n      popularHere {\n        people\n        title {\n          ...Card\n        }\n      }\n    }\n  }\n": typeof types.HomeDocument,
     "\n  query ComingUp($from: Int!, $to: Int!) {\n    calendar(from: $from, to: $to) {\n      ...CalendarEntryFields\n    }\n  }\n": typeof types.ComingUpDocument,
     "\n  query MusicHome {\n    musicHome {\n      recentlyPlayed {\n        ...AlbumCard\n      }\n      recentlyAdded {\n        ...AlbumCard\n      }\n    }\n  }\n": typeof types.MusicHomeDocument,
-    "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n    }\n  }\n": typeof types.InviteDocument,
+    "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n      libraries\n    }\n  }\n": typeof types.InviteDocument,
     "\n  mutation AcceptInvite($token: String!, $username: String!, $password: String!) {\n    acceptInvite(token: $token, username: $username, password: $password) {\n      user {\n        id\n      }\n    }\n  }\n": typeof types.AcceptInviteDocument,
     "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": typeof types.LibraryDocument,
     "\n  query ListenRoom($code: String!) {\n    listenRoom(code: $code) {\n      code\n      hostName\n      signedIn\n      isHost\n      canShare\n      canInvite\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": typeof types.ListenRoomDocument,
@@ -363,7 +363,7 @@ const documents: Documents = {
     "\n  query Home {\n    home {\n      continueWatching {\n        position\n        upNext\n        newEpisode\n        watchedAt\n        video {\n          id\n          label\n          name\n          still\n          duration\n          title {\n            id\n            name\n            poster\n            backdrop\n            posterTint\n            backdropTint\n          }\n        }\n      }\n      recentlyAdded {\n        library\n        titles {\n          ...Card\n        }\n      }\n      popularHere {\n        people\n        title {\n          ...Card\n        }\n      }\n    }\n  }\n": types.HomeDocument,
     "\n  query ComingUp($from: Int!, $to: Int!) {\n    calendar(from: $from, to: $to) {\n      ...CalendarEntryFields\n    }\n  }\n": types.ComingUpDocument,
     "\n  query MusicHome {\n    musicHome {\n      recentlyPlayed {\n        ...AlbumCard\n      }\n      recentlyAdded {\n        ...AlbumCard\n      }\n    }\n  }\n": types.MusicHomeDocument,
-    "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n    }\n  }\n": types.InviteDocument,
+    "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n      libraries\n    }\n  }\n": types.InviteDocument,
     "\n  mutation AcceptInvite($token: String!, $username: String!, $password: String!) {\n    acceptInvite(token: $token, username: $username, password: $password) {\n      user {\n        id\n      }\n    }\n  }\n": types.AcceptInviteDocument,
     "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": types.LibraryDocument,
     "\n  query ListenRoom($code: String!) {\n    listenRoom(code: $code) {\n      code\n      hostName\n      signedIn\n      isHost\n      canShare\n      canInvite\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": types.ListenRoomDocument,
@@ -1020,7 +1020,7 @@ export function graphql(source: "\n  query MusicHome {\n    musicHome {\n      r
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n    }\n  }\n"): typeof import('./graphql').InviteDocument;
+export function graphql(source: "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n      libraries\n    }\n  }\n"): typeof import('./graphql').InviteDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

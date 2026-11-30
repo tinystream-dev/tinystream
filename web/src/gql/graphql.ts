@@ -1717,7 +1717,7 @@ export type InviteQueryVariables = Exact<{
 }>;
 
 
-export type InviteQuery = { invite: { expiresAt: number } | null };
+export type InviteQuery = { invite: { expiresAt: number, libraries: Array<string> } | null };
 
 export type AcceptInviteMutationVariables = Exact<{
   token: string;
@@ -6903,6 +6903,7 @@ export const InviteDocument = new TypedDocumentString(`
     query Invite($token: String!) {
   invite(token: $token) {
     expiresAt
+    libraries
   }
 }
     `) as unknown as TypedDocumentString<InviteQuery, InviteQueryVariables>;
