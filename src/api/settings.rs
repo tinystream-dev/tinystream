@@ -6,7 +6,7 @@ use std::sync::Arc;
 use async_graphql::{Context, Object, SimpleObject};
 
 use super::schema::Ctx;
-use crate::auth::permissions;
+use crate::auth::{invites, permissions};
 use crate::config::{
     Automation, Clips, Config, Downloads, LibraryInput, LibraryKind, Log, Metadata, Music, Network, Profile, Provider,
     Requests, Scan, SettingsPatch, SignIn, Smtp, Source, Tailscale, Transcode,
@@ -354,6 +354,7 @@ impl SettingsMutation {
         ctx.admin()?;
         let index = library_index(state, &name)?;
         state.config.remove_library(index).await.map_err(ApiError::bad_request)?;
+        invites::forget_library(&state.db, &name).await?;
         Ok(Settings::now(state))
     }
 

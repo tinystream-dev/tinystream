@@ -4,6 +4,7 @@ use async_graphql::SimpleObject;
 use rand::RngCore;
 use sqlx::SqlitePool;
 
+use super::permissions::Overrides;
 use super::token_hash;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
@@ -17,11 +18,14 @@ pub struct Invite {
     pub max_uses: i64,
     pub uses: i64,
     pub revoked: bool,
+    /// What the accounts made with it start with; anything unset follows the defaults.
+    #[sqlx(json)]
+    pub scope: Overrides,
 }
 
 pub async fn list(db: &SqlitePool) -> ApiResult<Vec<Invite>> {
     Ok(sqlx::query_as(
-        "SELECT id, label, created_at, expires_at, max_uses, uses, revoked FROM invites ORDER BY id DESC",
+        "SELECT id, label, created_at, expires_at, max_uses, uses, revoked, scope FROM invites ORDER BY id DESC",
     )
     .fetch_all(db)
     .await?)
@@ -33,6 +37,7 @@ pub async fn create(
     label: &str,
     max_uses: i64,
     hours: i64,
+    scope: &Overrides,
 ) -> ApiResult<(Invite, String)> {
     let label = label.trim();
     if label.is_empty() || label.len() > 64 || label.chars().any(char::is_control) {
@@ -46,8 +51,8 @@ pub async fn create(
     let token = hex::encode(bytes);
     let created = now();
     let invite = sqlx::query_as(
-        "INSERT INTO invites (token_hash, label, created_by, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?)
-         RETURNING id, label, created_at, expires_at, max_uses, uses, revoked",
+        "INSERT INTO invites (token_hash, label, created_by, created_at, expires_at, max_uses, scope) VALUES (?, ?, ?, ?, ?, ?, ?)
+         RETURNING id, label, created_at, expires_at, max_uses, uses, revoked, scope",
     )
     .bind(token_hash(&token))
     .bind(label)
@@ -55,23 +60,26 @@ pub async fn create(
     .bind(created)
     .bind(created + hours * 3600)
     .bind(max_uses)
+    .bind(scope.to_json())
     .fetch_one(db)
     .await?;
     Ok((invite, token))
 }
 
-pub async fn available(db: &SqlitePool, token: &str) -> ApiResult<Option<(i64, i64)>> {
+/// When a working invite expires, how many accounts it can still make, and its scope.
+pub async fn available(db: &SqlitePool, token: &str) -> ApiResult<Option<(i64, i64, Overrides)>> {
     if token.len() != 64 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Ok(None);
     }
-    Ok(sqlx::query_as(
-        "SELECT expires_at, max_uses - uses FROM invites
+    let row: Option<(i64, i64, String)> = sqlx::query_as(
+        "SELECT expires_at, max_uses - uses, scope FROM invites
          WHERE token_hash = ? AND revoked = 0 AND expires_at > ? AND uses < max_uses",
     )
     .bind(token_hash(token))
     .bind(now())
     .fetch_optional(db)
-    .await?)
+    .await?;
+    Ok(row.map(|(expires_at, remaining, scope)| (expires_at, remaining, Overrides::parse(&scope))))
 }
 
 pub async fn revoke(db: &SqlitePool, id: i64) -> ApiResult<bool> {
@@ -83,26 +91,63 @@ pub async fn delete(db: &SqlitePool, id: i64) -> ApiResult<()> {
     Ok(())
 }
 
+pub async fn rename_library(db: &SqlitePool, old: &str, new: &str) -> ApiResult<()> {
+    edit_libraries(db, |list| {
+        let mut changed = false;
+
+        for l in list.iter_mut().filter(|l| *l == old) {
+            *l = new.to_string();
+            changed = true;
+        }
+
+        changed
+    })
+    .await
+}
+
+pub async fn forget_library(db: &SqlitePool, name: &str) -> ApiResult<()> {
+    edit_libraries(db, |list| {
+        let before = list.len();
+        list.retain(|l| l != name);
+        list.len() != before
+    })
+    .await
+}
+
+async fn edit_libraries(db: &SqlitePool, edit: impl Fn(&mut Vec<String>) -> bool) -> ApiResult<()> {
+    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, scope FROM invites").fetch_all(db).await?;
+
+    for (id, json) in rows {
+        let mut scope = Overrides::parse(&json);
+
+        if scope.libraries.as_mut().is_some_and(&edit) {
+            sqlx::query("UPDATE invites SET scope = ? WHERE id = ?").bind(scope.to_json()).bind(id).execute(db).await?;
+        }
+    }
+
+    Ok(())
+}
+
 pub async fn redeem(db: &SqlitePool, token: &str, username: &str, hash: &str, handle: &str) -> ApiResult<i64> {
     let mut tx = db.begin().await?;
-    let claimed = sqlx::query(
+    let scope: String = sqlx::query_scalar(
         "UPDATE invites SET uses = uses + 1
-         WHERE token_hash = ? AND revoked = 0 AND expires_at > ? AND uses < max_uses",
+         WHERE token_hash = ? AND revoked = 0 AND expires_at > ? AND uses < max_uses
+         RETURNING scope",
     )
     .bind(token_hash(token))
     .bind(now())
-    .execute(&mut *tx)
-    .await?;
-    if claimed.rows_affected() == 0 {
-        return Err(ApiError::bad_request("this invite doesn't work anymore"));
-    }
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::bad_request("this invite doesn't work anymore"))?;
     let id = sqlx::query_scalar(
-        "INSERT INTO users (handle, username, password_hash, is_admin, permissions, created_at) VALUES (?, ?, ?, 0, '{}', ?)
+        "INSERT INTO users (handle, username, password_hash, is_admin, permissions, created_at) VALUES (?, ?, ?, 0, ?, ?)
          ON CONFLICT(username) DO NOTHING RETURNING id",
     )
     .bind(handle)
     .bind(username.trim())
     .bind(hash)
+    .bind(Overrides::parse(&scope).to_json())
     .bind(now())
     .fetch_optional(&mut *tx)
     .await?
@@ -126,13 +171,14 @@ mod tests {
              INSERT INTO users VALUES (1, 'admin', 'Admin', 'hash', 1, '{}', 0);"
         ).execute(&db).await.unwrap();
         sqlx::raw_sql(include_str!("../../migrations/0016_invites.sql")).execute(&db).await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0018_invite_scopes.sql")).execute(&db).await.unwrap();
         db
     }
 
     #[tokio::test]
     async fn reusable_invites_stop_at_the_use_limit() {
         let db = database().await;
-        let (invite, token) = create(&db, 1, "Family", 2, 24).await.unwrap();
+        let (invite, token) = create(&db, 1, "Family", 2, 24, &Overrides::default()).await.unwrap();
         assert_eq!(available(&db, &token).await.unwrap().unwrap().1, 2);
         redeem(&db, &token, "One", "hash", "one").await.unwrap();
         redeem(&db, &token, "Two", "hash", "two").await.unwrap();
@@ -151,8 +197,8 @@ mod tests {
     #[tokio::test]
     async fn expired_revoked_and_unknown_links_create_no_accounts() {
         let db = database().await;
-        let (expired, a) = create(&db, 1, "Expired", 5, 1).await.unwrap();
-        let (revoked, b) = create(&db, 1, "Revoked", 5, 1).await.unwrap();
+        let (expired, a) = create(&db, 1, "Expired", 5, 1, &Overrides::default()).await.unwrap();
+        let (revoked, b) = create(&db, 1, "Revoked", 5, 1, &Overrides::default()).await.unwrap();
         sqlx::query("UPDATE invites SET expires_at = ? WHERE id = ?")
             .bind(now())
             .bind(expired.id)
@@ -171,7 +217,7 @@ mod tests {
     #[tokio::test]
     async fn taken_usernames_do_not_consume_invites() {
         let db = database().await;
-        let (_, token) = create(&db, 1, "Friends", 1, 1).await.unwrap();
+        let (_, token) = create(&db, 1, "Friends", 1, 1, &Overrides::default()).await.unwrap();
         assert!(redeem(&db, &token, " admin ", "hash", "other").await.is_err());
         assert_eq!(available(&db, &token).await.unwrap().unwrap().1, 1);
         redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
@@ -193,7 +239,7 @@ mod tests {
         let db =
             initialize(sqlx::sqlite::SqlitePoolOptions::new().max_connections(8).connect_with(options).await.unwrap())
                 .await;
-        let (_, token) = create(&db, 1, "Last spots", 5, 1).await.unwrap();
+        let (_, token) = create(&db, 1, "Last spots", 5, 1, &Overrides::default()).await.unwrap();
         let mut jobs = tokio::task::JoinSet::new();
         for i in 0..16 {
             let db = db.clone();
@@ -217,8 +263,8 @@ mod tests {
     async fn limits_must_be_positive_and_bounded() {
         let db = database().await;
         for (uses, hours) in [(0, 1), (-1, 1), (1001, 1), (1, 0), (1, 8761)] {
-            assert!(create(&db, 1, "Invalid", uses, hours).await.is_err());
+            assert!(create(&db, 1, "Invalid", uses, hours, &Overrides::default()).await.is_err());
         }
-        assert!(create(&db, 1, " ", 1, 1).await.is_err());
+        assert!(create(&db, 1, " ", 1, 1, &Overrides::default()).await.is_err());
     }
 }

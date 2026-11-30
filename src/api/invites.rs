@@ -6,6 +6,7 @@ use webauthn_rs::prelude::Uuid;
 use super::auth::{SignedIn, sign_in};
 use super::schema::Ctx;
 use crate::auth::invites::Invite;
+use crate::auth::permissions::{self, Overrides};
 use crate::auth::{self, invites};
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -32,6 +33,8 @@ pub struct CreatedInvite {
 pub struct InvitePreview {
     expires_at: i64,
     remaining_uses: i64,
+    /// The libraries an account made with it can see; the rest of its scope stays private.
+    libraries: Vec<String>,
 }
 
 #[derive(Default)]
@@ -45,9 +48,14 @@ impl InviteQuery {
     }
 
     async fn invite(&self, ctx: &Context<'_>, token: String) -> ApiResult<Option<InvitePreview>> {
-        Ok(invites::available(&ctx.state().db, &token)
-            .await?
-            .map(|(expires_at, remaining_uses)| InvitePreview { expires_at, remaining_uses }))
+        let state = ctx.state();
+        let Some((expires_at, remaining_uses, scope)) = invites::available(&state.db, &token).await? else {
+            return Ok(None);
+        };
+        let granted = scope.apply(&permissions::defaults(state).await?);
+        let libraries =
+            state.config.current().libraries.iter().map(|l| l.name.clone()).filter(|l| granted.can_see(l)).collect();
+        Ok(Some(InvitePreview { expires_at, remaining_uses, libraries }))
     }
 }
 
@@ -56,7 +64,8 @@ pub struct InviteMutation;
 
 #[Object]
 impl InviteMutation {
-    /// With `email`, the link is also sent there; the address isn't kept.
+    /// With `email`, the link is also sent there; the address isn't kept. `scope` is what the
+    /// accounts made with it start with, like a user's overrides.
     async fn create_invite(
         &self,
         ctx: &Context<'_>,
@@ -64,6 +73,7 @@ impl InviteMutation {
         max_uses: i64,
         expires_in_hours: i64,
         email: Option<String>,
+        scope: Option<Overrides>,
     ) -> ApiResult<CreatedInvite> {
         let (state, admin) = (ctx.state(), ctx.admin()?);
         let config = state.config.current();
@@ -82,7 +92,9 @@ impl InviteMutation {
             None => None,
         };
 
-        let (invite, token) = invites::create(&state.db, admin.id, &label, max_uses, expires_in_hours).await?;
+        let (invite, token) =
+            invites::create(&state.db, admin.id, &label, max_uses, expires_in_hours, &scope.unwrap_or_default())
+                .await?;
         let link = format!("invite#{token}");
 
         if let (Some(to), Some(base)) = (&email, &base) {
