@@ -921,7 +921,11 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         ))
         .boxed(),
     );
-    cards.push((card("Music apps", passwords, look)).boxed()).boxed()
+    cards = cards.push((card("Music apps", passwords, look)).boxed());
+    if app.browsing.can().invite && !app.browsing.viewer().is_some_and(|u| u.is_admin) {
+        cards = cards.push(invites_card(s, look));
+    }
+    cards.boxed()
 }
 
 fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
@@ -998,6 +1002,10 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             .boxed(),
         );
     }
+    cards.push(invites_card(s, look)).boxed()
+}
+
+fn invites_card<'a>(s: &'a super::Settings, look: &Look) -> Element<'a, AppMessage> {
     let mut invites = Column::new().spacing(12);
     if let Some(data) = s.data("Invites") {
         for i in array(data, "invites") {
@@ -1050,7 +1058,7 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         ))
         .boxed(),
     );
-    cards.push((card("Invites", invites, look)).boxed()).boxed()
+    card("Invites", invites, look).boxed()
 }
 
 fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
