@@ -16,6 +16,7 @@ const InviteQuery = graphql(`
   query Invite($token: String!) {
     invite(token: $token) {
       expiresAt
+      libraries
     }
   }
 `)
@@ -29,6 +30,12 @@ const AcceptInvite = graphql(`
     }
   }
 `)
+
+function subtitle(libraries: string[]) {
+  if (libraries.length === 0) return 'Pick a username and password.'
+  const names = libraries.length === 1 ? libraries[0] : `${libraries.slice(0, -1).join(', ')} and ${libraries.at(-1)}`
+  return `Pick a username and password. You’ll be able to watch ${names}.`
+}
 
 /** /invite#token: the token stays in the fragment, so it's never sent along with a request for the page. */
 function InvitePage() {
@@ -82,7 +89,7 @@ function InvitePage() {
   if (token === null || (token && isPending)) return null
 
   return (
-    <Frame title={data ? 'Join tinystream' : 'This invite doesn’t work anymore'} subtitle={data ? 'Pick a username and password.' : 'Ask whoever sent it for a new one.'}>
+    <Frame title={data ? 'Join tinystream' : 'This invite doesn’t work anymore'} subtitle={data ? subtitle(data.libraries) : 'Ask whoever sent it for a new one.'}>
       {data && (
         <Panel radius={20} className="p-5">
           <form onSubmit={submit} className="space-y-4">
