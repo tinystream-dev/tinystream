@@ -140,10 +140,10 @@ impl Session {
                 } else {
                     "This invite doesn’t work anymore"
                 }),
-                Subtitle::Text(if self.link_valid || self.busy {
-                    "Pick a username and password."
-                } else {
-                    "Ask whoever sent it for a new one."
+                Subtitle::Text(match &self.notice {
+                    Some(notice) if self.link_valid => notice.as_str(),
+                    _ if self.busy => "Pick a username and password.",
+                    _ => "Ask whoever sent it for a new one.",
                 }),
                 if self.link_valid { self.invite(l) } else { space().boxed() },
                 Some(back("Sign in instead", Message::Login, !self.busy, l)),
