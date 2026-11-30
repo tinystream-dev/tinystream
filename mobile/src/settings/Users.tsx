@@ -23,7 +23,9 @@ import {
   RotateCcw,
   Scissors,
   Sparkles,
+  Ticket,
   Trash2,
+  UserPlus,
   Users as UsersIcon,
   Wand2,
   Zap,
@@ -67,6 +69,8 @@ const UsersQuery = graphql(`
         clipStorage
         clipLinks
         offlineDownloads
+        invite
+        inviteLimit
       }
     }
   }
@@ -156,6 +160,7 @@ function summary(p: Permissions, isAdmin: boolean, libraries: string[], download
   if (!p.clip) parts.push('can’t clip')
   else if (p.clipLinks) parts.push('shares public clips')
   if (p.offlineDownloads) parts.push('keeps offline copies')
+  if (p.invite) parts.push('invites people')
   return parts.join(' · ')
 }
 
@@ -265,7 +270,7 @@ function PermissionEditor(props: EditorProps) {
   const row = (keys: Key[]) => ({ keys, ...props })
   const onOff = (v: boolean) => (v ? 'On' : 'Off')
   const limit = (n: number) => (n ? String(n) : 'No limit')
-  const toggle = (key: 'watchTogether' | 'shareLinks' | 'request' | 'autoApprove' | 'clip' | 'clipLinks' | 'manageRequests' | 'manageShows' | 'downloads' | 'editMetadata' | 'offlineDownloads', label: string) => (
+  const toggle = (key: 'watchTogether' | 'shareLinks' | 'request' | 'autoApprove' | 'clip' | 'clipLinks' | 'manageRequests' | 'manageShows' | 'downloads' | 'editMetadata' | 'offlineDownloads' | 'invite', label: string) => (
     <Toggle label={label} value={p[key]} onChange={(v) => onChange({ [key]: v })} disabled={disabled} />
   )
   return (
@@ -332,6 +337,12 @@ function PermissionEditor(props: EditorProps) {
       )}
       <Setting {...row(['editMetadata'])} icon={Wand2} label="Fix details" hint="Rematch and refresh titles" was={(d) => onOff(d.editMetadata)}>
         {toggle('editMetadata', 'Fix details')}
+      </Setting>
+      <Setting {...row(['invite'])} icon={UserPlus} label="Invite people" hint="With no more than they have themselves" was={(d) => onOff(d.invite)}>
+        {toggle('invite', 'Invite people')}
+      </Setting>
+      <Setting {...row(['inviteLimit'])} icon={Ticket} label="Working invites" hint="At once" was={(d) => limit(d.inviteLimit)} dim={!p.invite}>
+        <Stepper label="Working invites" value={p.inviteLimit} onChange={(n) => onChange({ inviteLimit: n })} />
       </Setting>
     </View>
   )
