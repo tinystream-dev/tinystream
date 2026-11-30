@@ -45,6 +45,10 @@ pub struct Permissions {
     pub clip_links: bool,
 
     pub offline_downloads: bool,
+
+    pub invite: bool,
+
+    pub invite_limit: u32,
 }
 
 impl Default for Permissions {
@@ -67,6 +71,8 @@ impl Default for Permissions {
             clip_storage: 2048,
             clip_links: false,
             offline_downloads: false,
+            invite: false,
+            invite_limit: 0,
         }
     }
 }
@@ -91,6 +97,8 @@ impl Permissions {
             clip_storage: 0,
             clip_links: true,
             offline_downloads: true,
+            invite: true,
+            invite_limit: 0,
         }
     }
 
@@ -150,6 +158,10 @@ pub struct Overrides {
     pub clip_links: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offline_downloads: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invite: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invite_limit: Option<u32>,
 }
 
 impl Overrides {
@@ -180,7 +192,40 @@ impl Overrides {
             clip_storage: self.clip_storage.unwrap_or(d.clip_storage),
             clip_links: self.clip_links.unwrap_or(d.clip_links),
             offline_downloads: self.offline_downloads.unwrap_or(d.offline_downloads),
+            invite: self.invite.unwrap_or(d.invite),
+            invite_limit: self.invite_limit.unwrap_or(d.invite_limit),
         }
+    }
+
+    /// Whether someone with `own` may hand this out as an invite's scope: nothing they don't
+    /// have themselves, and never `invite`. Anything left out follows the defaults, which every
+    /// new account gets anyway.
+    pub fn within(&self, own: &Permissions) -> Result<(), &'static str> {
+        if self.invite == Some(true) {
+            return Err("only admins can let invited people invite others");
+        }
+        let flag = |given: Option<bool>, have: bool| given != Some(true) || have;
+        // 0 is no limit, so only someone without a limit can give that.
+        let limit = |given: Option<u32>, have: u32| given.is_none_or(|n| have == 0 || (n != 0 && n <= have));
+        let fits = flag(self.all_libraries, own.all_libraries)
+            && self.libraries.as_ref().is_none_or(|l| l.iter().all(|l| own.can_see(l)))
+            && flag(self.request, own.request)
+            && flag(self.auto_approve, own.auto_approve)
+            && limit(self.request_limit, own.request_limit)
+            && flag(self.manage_requests, own.manage_requests)
+            && flag(self.manage_shows, own.manage_shows)
+            && flag(self.downloads, own.downloads)
+            && flag(self.edit_metadata, own.edit_metadata)
+            && flag(self.watch_together, own.watch_together)
+            && flag(self.share_links, own.share_links)
+            && flag(self.clip, own.clip)
+            && limit(self.clip_max_length, own.clip_max_length)
+            && limit(self.clip_limit, own.clip_limit)
+            && limit(self.clip_storage, own.clip_storage)
+            && flag(self.clip_links, own.clip_links)
+            && flag(self.offline_downloads, own.offline_downloads)
+            && limit(self.invite_limit, own.invite_limit);
+        if fits { Ok(()) } else { Err("an invite can't give more than you have yourself") }
     }
 }
 

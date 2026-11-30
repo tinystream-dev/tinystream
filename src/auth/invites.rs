@@ -5,7 +5,7 @@ use rand::RngCore;
 use sqlx::SqlitePool;
 
 use super::permissions::Overrides;
-use super::token_hash;
+use super::{User, token_hash};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 
@@ -13,6 +13,7 @@ use crate::error::{ApiError, ApiResult};
 pub struct Invite {
     pub id: i64,
     pub label: String,
+    pub created_by: i64,
     pub created_at: i64,
     pub expires_at: i64,
     pub max_uses: i64,
@@ -23,17 +24,22 @@ pub struct Invite {
     pub scope: Overrides,
 }
 
-pub async fn list(db: &SqlitePool) -> ApiResult<Vec<Invite>> {
+/// Everyone's invites, or only the ones `creator` made.
+pub async fn list(db: &SqlitePool, creator: Option<i64>) -> ApiResult<Vec<Invite>> {
     Ok(sqlx::query_as(
-        "SELECT id, label, created_at, expires_at, max_uses, uses, revoked, scope FROM invites ORDER BY id DESC",
+        "SELECT id, label, created_by, created_at, expires_at, max_uses, uses, revoked, scope FROM invites
+         WHERE ?1 IS NULL OR created_by = ?1 ORDER BY id DESC",
     )
+    .bind(creator)
     .fetch_all(db)
     .await?)
 }
 
+/// Everyone who isn't an admin needs the `invite` permission, stays under their `invite_limit`,
+/// and can only give what they have themselves (`Overrides::within`).
 pub async fn create(
     db: &SqlitePool,
-    creator: i64,
+    creator: &User,
     label: &str,
     max_uses: i64,
     hours: i64,
@@ -46,17 +52,30 @@ pub async fn create(
     if !(1..=1000).contains(&max_uses) || !(1..=8760).contains(&hours) {
         return Err(ApiError::bad_request("invites need 1–1000 uses and a lifetime of 1–8760 hours"));
     }
+    if !creator.is_admin {
+        if !creator.permissions.invite {
+            return Err(ApiError::forbidden());
+        }
+        scope.within(&creator.permissions).map_err(ApiError::bad_request)?;
+        let limit = creator.permissions.invite_limit;
+        if limit > 0 && open(db, creator.id).await? >= i64::from(limit) {
+            return Err(ApiError::bad_request(format!(
+                "you can have {limit} working {} at once; revoke one first",
+                if limit == 1 { "invite" } else { "invites" }
+            )));
+        }
+    }
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     let token = hex::encode(bytes);
     let created = now();
     let invite = sqlx::query_as(
         "INSERT INTO invites (token_hash, label, created_by, created_at, expires_at, max_uses, scope) VALUES (?, ?, ?, ?, ?, ?, ?)
-         RETURNING id, label, created_at, expires_at, max_uses, uses, revoked, scope",
+         RETURNING id, label, created_by, created_at, expires_at, max_uses, uses, revoked, scope",
     )
     .bind(token_hash(&token))
     .bind(label)
-    .bind(creator)
+    .bind(creator.id)
     .bind(created)
     .bind(created + hours * 3600)
     .bind(max_uses)
@@ -82,8 +101,26 @@ pub async fn available(db: &SqlitePool, token: &str) -> ApiResult<Option<(i64, i
     Ok(row.map(|(expires_at, remaining, scope)| (expires_at, remaining, Overrides::parse(&scope))))
 }
 
-pub async fn revoke(db: &SqlitePool, id: i64) -> ApiResult<bool> {
-    Ok(sqlx::query("UPDATE invites SET revoked = 1 WHERE id = ?").bind(id).execute(db).await?.rows_affected() > 0)
+/// Invites that can still make accounts.
+async fn open(db: &SqlitePool, creator: i64) -> ApiResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM invites WHERE created_by = ? AND revoked = 0 AND expires_at > ? AND uses < max_uses",
+    )
+    .bind(creator)
+    .bind(now())
+    .fetch_one(db)
+    .await?)
+}
+
+/// Any invite, or only one `creator` made.
+pub async fn revoke(db: &SqlitePool, id: i64, creator: Option<i64>) -> ApiResult<bool> {
+    Ok(sqlx::query("UPDATE invites SET revoked = 1 WHERE id = ?1 AND (?2 IS NULL OR created_by = ?2)")
+        .bind(id)
+        .bind(creator)
+        .execute(db)
+        .await?
+        .rows_affected()
+        > 0)
 }
 
 pub async fn delete(db: &SqlitePool, id: i64) -> ApiResult<()> {
@@ -159,6 +196,18 @@ pub async fn redeem(db: &SqlitePool, token: &str, username: &str, hash: &str, ha
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::permissions::Permissions;
+
+    fn admin() -> User {
+        User {
+            id: 1,
+            handle: "admin".into(),
+            username: "Admin".into(),
+            is_admin: true,
+            avatar: None,
+            permissions: Permissions::everything(),
+        }
+    }
 
     async fn database() -> SqlitePool {
         let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
@@ -178,7 +227,7 @@ mod tests {
     #[tokio::test]
     async fn reusable_invites_stop_at_the_use_limit() {
         let db = database().await;
-        let (invite, token) = create(&db, 1, "Family", 2, 24, &Overrides::default()).await.unwrap();
+        let (invite, token) = create(&db, &admin(), "Family", 2, 24, &Overrides::default()).await.unwrap();
         assert_eq!(available(&db, &token).await.unwrap().unwrap().1, 2);
         redeem(&db, &token, "One", "hash", "one").await.unwrap();
         redeem(&db, &token, "Two", "hash", "two").await.unwrap();
@@ -189,7 +238,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(row, (0, "{}".into()));
-        assert_eq!(list(&db).await.unwrap()[0].id, invite.id);
+        assert_eq!(list(&db, None).await.unwrap()[0].id, invite.id);
         let stored: String = sqlx::query_scalar("SELECT token_hash FROM invites").fetch_one(&db).await.unwrap();
         assert_ne!(stored, token);
     }
@@ -197,15 +246,15 @@ mod tests {
     #[tokio::test]
     async fn expired_revoked_and_unknown_links_create_no_accounts() {
         let db = database().await;
-        let (expired, a) = create(&db, 1, "Expired", 5, 1, &Overrides::default()).await.unwrap();
-        let (revoked, b) = create(&db, 1, "Revoked", 5, 1, &Overrides::default()).await.unwrap();
+        let (expired, a) = create(&db, &admin(), "Expired", 5, 1, &Overrides::default()).await.unwrap();
+        let (revoked, b) = create(&db, &admin(), "Revoked", 5, 1, &Overrides::default()).await.unwrap();
         sqlx::query("UPDATE invites SET expires_at = ? WHERE id = ?")
             .bind(now())
             .bind(expired.id)
             .execute(&db)
             .await
             .unwrap();
-        assert!(revoke(&db, revoked.id).await.unwrap());
+        assert!(revoke(&db, revoked.id, None).await.unwrap());
         for token in [a, b, "0".repeat(64), "bad".into()] {
             assert!(available(&db, &token).await.unwrap().is_none());
             assert!(redeem(&db, &token, "Guest", "hash", "guest").await.is_err());
@@ -217,7 +266,7 @@ mod tests {
     #[tokio::test]
     async fn taken_usernames_do_not_consume_invites() {
         let db = database().await;
-        let (_, token) = create(&db, 1, "Friends", 1, 1, &Overrides::default()).await.unwrap();
+        let (_, token) = create(&db, &admin(), "Friends", 1, 1, &Overrides::default()).await.unwrap();
         assert!(redeem(&db, &token, " admin ", "hash", "other").await.is_err());
         assert_eq!(available(&db, &token).await.unwrap().unwrap().1, 1);
         redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
@@ -239,7 +288,7 @@ mod tests {
         let db =
             initialize(sqlx::sqlite::SqlitePoolOptions::new().max_connections(8).connect_with(options).await.unwrap())
                 .await;
-        let (_, token) = create(&db, 1, "Last spots", 5, 1, &Overrides::default()).await.unwrap();
+        let (_, token) = create(&db, &admin(), "Last spots", 5, 1, &Overrides::default()).await.unwrap();
         let mut jobs = tokio::task::JoinSet::new();
         for i in 0..16 {
             let db = db.clone();
@@ -254,7 +303,7 @@ mod tests {
         let count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = 0").fetch_one(&db).await.unwrap();
         assert_eq!(count, 5);
-        assert_eq!(list(&db).await.unwrap()[0].uses, 5);
+        assert_eq!(list(&db, None).await.unwrap()[0].uses, 5);
         db.close().await;
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -263,9 +312,9 @@ mod tests {
     async fn limits_must_be_positive_and_bounded() {
         let db = database().await;
         for (uses, hours) in [(0, 1), (-1, 1), (1001, 1), (1, 0), (1, 8761)] {
-            assert!(create(&db, 1, "Invalid", uses, hours, &Overrides::default()).await.is_err());
+            assert!(create(&db, &admin(), "Invalid", uses, hours, &Overrides::default()).await.is_err());
         }
-        assert!(create(&db, 1, " ", 1, 1, &Overrides::default()).await.is_err());
+        assert!(create(&db, &admin(), " ", 1, 1, &Overrides::default()).await.is_err());
     }
 
     fn scope() -> Overrides {
@@ -289,7 +338,7 @@ mod tests {
     #[tokio::test]
     async fn accounts_start_with_the_scope_and_follow_the_defaults_for_the_rest() {
         let db = database().await;
-        let (invite, token) = create(&db, 1, "Anime friends", 2, 24, &scope()).await.unwrap();
+        let (invite, token) = create(&db, &admin(), "Anime friends", 2, 24, &scope()).await.unwrap();
         assert_eq!(invite.scope, scope());
         assert_eq!(available(&db, &token).await.unwrap().unwrap().2, scope());
         redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
@@ -305,11 +354,11 @@ mod tests {
     async fn library_renames_and_removals_reach_invite_scopes() {
         let db = database().await;
         let both = Overrides { libraries: Some(vec!["Anime".into(), "Movies".into()]), ..Default::default() };
-        create(&db, 1, "Both", 1, 1, &both).await.unwrap();
-        create(&db, 1, "Unscoped", 1, 1, &Overrides::default()).await.unwrap();
+        create(&db, &admin(), "Both", 1, 1, &both).await.unwrap();
+        create(&db, &admin(), "Unscoped", 1, 1, &Overrides::default()).await.unwrap();
         rename_library(&db, "Anime", "Shows").await.unwrap();
         forget_library(&db, "Movies").await.unwrap();
-        let invites = list(&db).await.unwrap();
+        let invites = list(&db, None).await.unwrap();
         assert_eq!(invites[1].scope.libraries, Some(vec!["Shows".to_string()]));
         assert_eq!(invites[0].scope, Overrides::default());
     }

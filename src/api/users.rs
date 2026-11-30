@@ -117,8 +117,9 @@ impl UserQuery {
         auth::load_user(ctx.state(), id).await
     }
 
+    /// Admins and people who can invite, who pick an invite's scope on top of these.
     async fn permission_defaults(&self, ctx: &Context<'_>) -> ApiResult<Permissions> {
-        ctx.admin()?;
+        ctx.allowed(|p| p.invite)?;
         permissions::defaults(ctx.state()).await
     }
 }
