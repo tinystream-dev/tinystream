@@ -394,6 +394,8 @@
         clipStorage
         clipLinks
         offlineDownloads
+        invite
+        inviteLimit
       }
     }
   }
@@ -464,6 +466,8 @@
         clipStorage
         clipLinks
         offlineDownloads
+        invite
+        inviteLimit
       }
     }
   }

@@ -64,6 +64,8 @@ fn label(name: &str) -> String {
         "dht" => "Find peers without trackers (DHT)".into(),
         "clipMaxLength" => "Longest clip (seconds)".into(),
         "scope" => "Permissions".into(),
+        "invite" => "Invite people".into(),
+        "inviteLimit" => "Working invites at once".into(),
         _ => {
             let mut result = String::new();
             for (i, c) in name.chars().enumerate() {
