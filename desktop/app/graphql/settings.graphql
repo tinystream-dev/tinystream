@@ -446,13 +446,38 @@
       maxUses
       uses
       revoked
+      scope {
+        allLibraries
+        libraries
+        request
+        autoApprove
+        requestLimit
+        manageRequests
+        manageShows
+        downloads
+        editMetadata
+        watchTogether
+        shareLinks
+        clip
+        clipMaxLength
+        clipLimit
+        clipStorage
+        clipLinks
+        offlineDownloads
+      }
     }
   }
 
 
 
-  mutation SettingsCreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String) {
-    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email) {
+  mutation SettingsCreateInvite(
+    $label: String!
+    $maxUses: Int!
+    $expiresInHours: Int!
+    $email: String
+    $scope: PermissionOverridesInput
+  ) {
+    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {
       link
     }
   }

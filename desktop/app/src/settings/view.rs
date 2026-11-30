@@ -63,6 +63,7 @@ fn label(name: &str) -> String {
         "upnp" => "Open the port on the router (UPnP)".into(),
         "dht" => "Find peers without trackers (DHT)".into(),
         "clipMaxLength" => "Longest clip (seconds)".into(),
+        "scope" => "Permissions".into(),
         _ => {
             let mut result = String::new();
             for (i, c) in name.chars().enumerate() {
@@ -1004,10 +1005,15 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                         text(name(i), type_::SM, look.ink),
                         text(
                             format!(
-                                "{} / {} accounts · expires {}{}",
+                                "{} / {} accounts · expires {}{}{}",
                                 scalar(&i["uses"]),
                                 scalar(&i["maxUses"]),
                                 scalar(&i["expiresAt"]),
+                                if i["scope"].as_object().is_some_and(|o| o.values().any(|v| !v.is_null())) {
+                                    " · own permissions"
+                                } else {
+                                    ""
+                                },
                                 if i["revoked"] == true { " · revoked" } else { "" }
                             ),
                             type_::XS,
@@ -1035,7 +1041,7 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 "CreateInvite",
                 "InviteFields",
                 "",
-                json!({"label":"","maxUses":1,"expiresInHours":168,"email":null}),
+                json!({"label":"","maxUses":1,"expiresInHours":168,"email":null,"scope":fields::default_value("PermissionOverridesInput")}),
             ),
             s.busy,
             look,
