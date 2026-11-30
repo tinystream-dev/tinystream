@@ -58,6 +58,7 @@ pub struct Permissions {
     pub watch_together: bool,
     pub clip: bool,
     pub offline_downloads: bool,
+    pub invite: bool,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

@@ -276,6 +276,7 @@ impl App {
                 self.session.generation,
                 self.session.revision,
                 self.browsing.viewer().is_some_and(|u| u.is_admin),
+                self.browsing.can().invite,
                 self.browsing.features(),
                 &api,
                 effects,

@@ -276,11 +276,13 @@ impl Settings {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn follow(
         &mut self,
         generation: u64,
         revision: u64,
         admin: bool,
+        invite: bool,
         downloads: bool,
         api: &Api,
         effects: &mut Vec<Effect>,
@@ -295,6 +297,7 @@ impl Settings {
         if !admin {
             self.cache.retain(|key, _| {
                 ["Passkeys", "MyEmail", "AppPasswords", "ColorSchemes", "AppearanceSettings"].contains(key)
+                    || (invite && *key == "Invites")
             });
         }
         if (self.tab.admin() && !admin) || (self.tab.downloads() && !downloads) {
@@ -305,6 +308,9 @@ impl Settings {
         let mut queries = self.tab.queries().to_vec();
         if admin && self.tab == Tab::Appearance {
             queries.push("ServerAppearance");
+        }
+        if invite && !admin && self.tab == Tab::Account {
+            queries.push("Invites");
         }
         for query in queries {
             let entry = self.cache.entry(query).or_default();
@@ -703,12 +709,21 @@ mod tests {
     fn regular_users_never_fetch_admin_settings() {
         let mut state = Settings { tab: Tab::General, ..Settings::default() };
         let mut effects = vec![];
-        state.follow(0, 0, false, false, &api(), &mut effects);
+        state.follow(0, 0, false, false, false, &api(), &mut effects);
         assert_eq!(state.tab, Tab::Account);
         assert!(state.cache.keys().all(|key| ["Passkeys", "MyEmail", "AppPasswords"].contains(key)));
         state.tab = Tab::Sources;
-        state.follow(0, 0, true, false, &api(), &mut effects);
+        state.follow(0, 0, true, false, false, &api(), &mut effects);
         assert_eq!(state.tab, Tab::Account);
+    }
+    #[test]
+    fn people_who_can_invite_fetch_their_own_invites_on_the_account_tab() {
+        let mut state = Settings { tab: Tab::Account, ..Settings::default() };
+        let mut effects = vec![];
+        state.follow(0, 0, false, true, false, &api(), &mut effects);
+        assert!(state.cache.contains_key("Invites"));
+        state.follow(0, 0, false, false, false, &api(), &mut effects);
+        assert!(!state.cache.contains_key("Invites"));
     }
     #[test]
     fn failed_save_retains_draft_and_invalid_numbers_block_save() {
@@ -740,7 +755,7 @@ mod tests {
     fn invalidation_during_load_and_old_sessions_do_not_lose_updates() {
         let mut state = Settings::default();
         let mut effects = vec![];
-        state.follow(0, 0, false, false, &api(), &mut effects);
+        state.follow(0, 0, false, false, false, &api(), &mut effects);
         let serial = state.cache["Passkeys"].serial;
         state.invalidate();
         state.update(
@@ -750,9 +765,9 @@ mod tests {
         );
         assert!(state.cache["Passkeys"].dirty);
         effects.clear();
-        state.follow(0, 0, false, false, &api(), &mut effects);
+        state.follow(0, 0, false, false, false, &api(), &mut effects);
         assert_eq!(effects.len(), 1);
-        state.follow(2, 0, false, false, &api(), &mut effects);
+        state.follow(2, 0, false, false, false, &api(), &mut effects);
         state.update(
             Message::Loaded(0, "Passkeys", serial, Ok(Arc::new(json!({"secret":"old"})))),
             &api(),
