@@ -876,7 +876,7 @@ impl Session {
                     api.request::<api::Invite>(api::invite::Variables { token })
                         .await?
                         .invite
-                        .map(|_| "Pick a username and password.".to_string())
+                        .map(|invite| invite_subtitle(&invite.libraries))
                 } else {
                     api.request::<api::PasswordReset>(api::password_reset::Variables { token })
                         .await?
@@ -918,6 +918,16 @@ impl Session {
     pub fn mismatch(&self) -> Option<&str> {
         let version = &self.connection.as_ref()?.server.version;
         (updates::mismatch(version) && !self.config.dismissed.contains(&self.mismatch_key()?)).then_some(version)
+    }
+}
+
+fn invite_subtitle(libraries: &[String]) -> String {
+    match libraries {
+        [] => "Pick a username and password.".into(),
+        [one] => format!("Pick a username and password. You'll be able to watch {one}."),
+        [rest @ .., last] => {
+            format!("Pick a username and password. You'll be able to watch {} and {last}.", rest.join(", "))
+        },
     }
 }
 

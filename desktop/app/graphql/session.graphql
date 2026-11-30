@@ -34,7 +34,7 @@ mutation FinishPasskeySignIn($challenge: String!, $credential: JSON!) {
 
 mutation SignOut { signOut }
 
-query Invite($token: String!) { invite(token: $token) { expiresAt } }
+query Invite($token: String!) { invite(token: $token) { expiresAt libraries } }
 mutation AcceptInvite($token: String!, $username: String!, $password: String!) {
   acceptInvite(token: $token, username: $username, password: $password) {
     token
