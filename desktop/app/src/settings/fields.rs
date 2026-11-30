@@ -84,6 +84,8 @@ pub fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
             ("clipStorage", "Int"),
             ("clipLinks", "Boolean"),
             ("offlineDownloads", "Boolean"),
+            ("invite", "Boolean"),
+            ("inviteLimit", "Int"),
         ],
         "PermissionsInput" => &[
             ("allLibraries", "Boolean!"),
@@ -103,6 +105,8 @@ pub fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
             ("clipStorage", "Int!"),
             ("clipLinks", "Boolean!"),
             ("offlineDownloads", "Boolean!"),
+            ("invite", "Boolean!"),
+            ("inviteLimit", "Int!"),
         ],
         "ProfileInput" => &[
             ("name", "String!"),
