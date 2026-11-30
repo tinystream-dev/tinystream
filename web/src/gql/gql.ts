@@ -66,8 +66,8 @@ type Documents = {
     "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": typeof types.ApplyRenamesDocument,
     "\n  mutation DismissRenames($ids: [Int!]!) {\n    dismissRenames(ids: $ids)\n  }\n": typeof types.DismissRenamesDocument,
     "\n  mutation UndoFileChanges($batch: String!) {\n    undoFileChanges(batch: $batch) {\n      undone\n      problems\n    }\n  }\n": typeof types.UndoFileChangesDocument,
-    "\n  query Invites {\n    invites {\n      id\n      label\n      expiresAt\n      maxUses\n      uses\n      revoked\n    }\n  }\n": typeof types.InvitesDocument,
-    "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email) {\n      link\n    }\n  }\n": typeof types.CreateInviteDocument,
+    "\n  query Invites {\n    invites {\n      id\n      label\n      expiresAt\n      maxUses\n      uses\n      revoked\n      scope {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n      }\n    }\n  }\n": typeof types.InvitesDocument,
+    "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {\n      link\n    }\n  }\n": typeof types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: Int!) {\n    revokeInvite(id: $id)\n  }\n": typeof types.RevokeInviteDocument,
     "\n  query SignInProfiles {\n    signInProfiles {\n      key\n      avatar\n      passkey\n    }\n  }\n": typeof types.SignInProfilesDocument,
     "\n  mutation Setup($username: String!, $password: String!) {\n    setup(username: $username, password: $password) {\n      user {\n        id\n      }\n    }\n  }\n": typeof types.SetupDocument,
@@ -79,11 +79,11 @@ type Documents = {
     "\n  mutation CreateAppPassword($name: String!) {\n    createAppPassword(name: $name) {\n      secret\n      password {\n        id\n        name\n      }\n    }\n  }\n": typeof types.CreateAppPasswordDocument,
     "\n  mutation DeleteAppPassword($id: Int!) {\n    deleteAppPassword(id: $id)\n  }\n": typeof types.DeleteAppPasswordDocument,
     "\n  query Users {\n    users {\n      ...Viewer\n      createdAt\n      lastSeen\n      overrides {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n      }\n    }\n  }\n": typeof types.UsersDocument,
-    "\n  query PermissionDefaults {\n    permissionDefaults {\n      ...PermissionsFields\n    }\n  }\n": typeof types.PermissionDefaultsDocument,
     "\n  mutation SetPermissionDefaults($permissions: PermissionsInput!) {\n    setPermissionDefaults(permissions: $permissions) {\n      ...PermissionsFields\n    }\n  }\n": typeof types.SetPermissionDefaultsDocument,
     "\n  mutation UpdateUser($id: Int!, $input: UserPatch!) {\n    updateUser(id: $id, input: $input) {\n      id\n    }\n  }\n": typeof types.UpdateUserDocument,
     "\n  mutation DeleteUser($id: Int!) {\n    deleteUser(id: $id)\n  }\n": typeof types.DeleteUserDocument,
     "\n  mutation CreateUser($input: NewUser!) {\n    createUser(input: $input) {\n      id\n    }\n  }\n": typeof types.CreateUserDocument,
+    "\n  query PermissionDefaults {\n    permissionDefaults {\n      ...PermissionsFields\n    }\n  }\n": typeof types.PermissionDefaultsDocument,
     "\n  query TitleSeries($id: Int!) {\n    title(id: $id) {\n      series {\n        ...SeriesFields\n      }\n    }\n  }\n": typeof types.TitleSeriesDocument,
     "\n  query TitleSchedule($id: Int!) {\n    title(id: $id) {\n      series {\n        id\n        monitor\n        status\n        next {\n          ...SeriesEpisodeFields\n        }\n      }\n    }\n  }\n": typeof types.TitleScheduleDocument,
     "\n  mutation ManageTitle($titleId: Int!) {\n    manageTitle(titleId: $titleId) {\n      id\n    }\n  }\n": typeof types.ManageTitleDocument,
@@ -261,8 +261,8 @@ const documents: Documents = {
     "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": types.ApplyRenamesDocument,
     "\n  mutation DismissRenames($ids: [Int!]!) {\n    dismissRenames(ids: $ids)\n  }\n": types.DismissRenamesDocument,
     "\n  mutation UndoFileChanges($batch: String!) {\n    undoFileChanges(batch: $batch) {\n      undone\n      problems\n    }\n  }\n": types.UndoFileChangesDocument,
-    "\n  query Invites {\n    invites {\n      id\n      label\n      expiresAt\n      maxUses\n      uses\n      revoked\n    }\n  }\n": types.InvitesDocument,
-    "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email) {\n      link\n    }\n  }\n": types.CreateInviteDocument,
+    "\n  query Invites {\n    invites {\n      id\n      label\n      expiresAt\n      maxUses\n      uses\n      revoked\n      scope {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n      }\n    }\n  }\n": types.InvitesDocument,
+    "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {\n      link\n    }\n  }\n": types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: Int!) {\n    revokeInvite(id: $id)\n  }\n": types.RevokeInviteDocument,
     "\n  query SignInProfiles {\n    signInProfiles {\n      key\n      avatar\n      passkey\n    }\n  }\n": types.SignInProfilesDocument,
     "\n  mutation Setup($username: String!, $password: String!) {\n    setup(username: $username, password: $password) {\n      user {\n        id\n      }\n    }\n  }\n": types.SetupDocument,
@@ -274,11 +274,11 @@ const documents: Documents = {
     "\n  mutation CreateAppPassword($name: String!) {\n    createAppPassword(name: $name) {\n      secret\n      password {\n        id\n        name\n      }\n    }\n  }\n": types.CreateAppPasswordDocument,
     "\n  mutation DeleteAppPassword($id: Int!) {\n    deleteAppPassword(id: $id)\n  }\n": types.DeleteAppPasswordDocument,
     "\n  query Users {\n    users {\n      ...Viewer\n      createdAt\n      lastSeen\n      overrides {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n      }\n    }\n  }\n": types.UsersDocument,
-    "\n  query PermissionDefaults {\n    permissionDefaults {\n      ...PermissionsFields\n    }\n  }\n": types.PermissionDefaultsDocument,
     "\n  mutation SetPermissionDefaults($permissions: PermissionsInput!) {\n    setPermissionDefaults(permissions: $permissions) {\n      ...PermissionsFields\n    }\n  }\n": types.SetPermissionDefaultsDocument,
     "\n  mutation UpdateUser($id: Int!, $input: UserPatch!) {\n    updateUser(id: $id, input: $input) {\n      id\n    }\n  }\n": types.UpdateUserDocument,
     "\n  mutation DeleteUser($id: Int!) {\n    deleteUser(id: $id)\n  }\n": types.DeleteUserDocument,
     "\n  mutation CreateUser($input: NewUser!) {\n    createUser(input: $input) {\n      id\n    }\n  }\n": types.CreateUserDocument,
+    "\n  query PermissionDefaults {\n    permissionDefaults {\n      ...PermissionsFields\n    }\n  }\n": types.PermissionDefaultsDocument,
     "\n  query TitleSeries($id: Int!) {\n    title(id: $id) {\n      series {\n        ...SeriesFields\n      }\n    }\n  }\n": types.TitleSeriesDocument,
     "\n  query TitleSchedule($id: Int!) {\n    title(id: $id) {\n      series {\n        id\n        monitor\n        status\n        next {\n          ...SeriesEpisodeFields\n        }\n      }\n    }\n  }\n": types.TitleScheduleDocument,
     "\n  mutation ManageTitle($titleId: Int!) {\n    manageTitle(titleId: $titleId) {\n      id\n    }\n  }\n": types.ManageTitleDocument,
@@ -612,11 +612,11 @@ export function graphql(source: "\n  mutation UndoFileChanges($batch: String!) {
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Invites {\n    invites {\n      id\n      label\n      expiresAt\n      maxUses\n      uses\n      revoked\n    }\n  }\n"): typeof import('./graphql').InvitesDocument;
+export function graphql(source: "\n  query Invites {\n    invites {\n      id\n      label\n      expiresAt\n      maxUses\n      uses\n      revoked\n      scope {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n      }\n    }\n  }\n"): typeof import('./graphql').InvitesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email) {\n      link\n    }\n  }\n"): typeof import('./graphql').CreateInviteDocument;
+export function graphql(source: "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {\n      link\n    }\n  }\n"): typeof import('./graphql').CreateInviteDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -664,10 +664,6 @@ export function graphql(source: "\n  query Users {\n    users {\n      ...Viewer
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query PermissionDefaults {\n    permissionDefaults {\n      ...PermissionsFields\n    }\n  }\n"): typeof import('./graphql').PermissionDefaultsDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
 export function graphql(source: "\n  mutation SetPermissionDefaults($permissions: PermissionsInput!) {\n    setPermissionDefaults(permissions: $permissions) {\n      ...PermissionsFields\n    }\n  }\n"): typeof import('./graphql').SetPermissionDefaultsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -681,6 +677,10 @@ export function graphql(source: "\n  mutation DeleteUser($id: Int!) {\n    delet
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation CreateUser($input: NewUser!) {\n    createUser(input: $input) {\n      id\n    }\n  }\n"): typeof import('./graphql').CreateUserDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query PermissionDefaults {\n    permissionDefaults {\n      ...PermissionsFields\n    }\n  }\n"): typeof import('./graphql').PermissionDefaultsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

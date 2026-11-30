@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
 import { relative } from '../lib/downloads'
-import { useEmailOn, useOrigin } from '../lib/hooks'
+import { useEmailOn, useOrigin, useStatus } from '../lib/hooks'
 import { ask, toastError } from './feedback'
 import { Copyable } from './MusicSettings'
-import { Card } from './SettingsKit'
+import { type Overrides, PermissionEditor, override, setOnly, usePermissionDefaults, without } from './PermissionEditor'
+import { Card, useSettings } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Button, Dialog, Field, IconButton, Input, Select } from './ui'
 
@@ -22,13 +23,32 @@ const InvitesQuery = graphql(`
       maxUses
       uses
       revoked
+      scope {
+        allLibraries
+        libraries
+        request
+        autoApprove
+        requestLimit
+        manageRequests
+        manageShows
+        downloads
+        editMetadata
+        watchTogether
+        shareLinks
+        clip
+        clipMaxLength
+        clipLimit
+        clipStorage
+        clipLinks
+        offlineDownloads
+      }
     }
   }
 `)
 
 const CreateInvite = graphql(`
-  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String) {
-    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email) {
+  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {
+    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {
       link
     }
   }
@@ -63,7 +83,7 @@ export function Invites() {
     <>
       <Card
         title="Invite links"
-        description="Send someone a link and they make their own account, with the default permissions."
+        description="Send someone a link and they make their own account, with the default permissions or ones you pick."
         aside={
           <Button onClick={() => setAdding(true)}>
             <Plus className="size-4" /> New link
@@ -78,6 +98,7 @@ export function Invites() {
                 <p className="truncate text-sm">{i.label}</p>
                 <p className="text-xs text-ink-3">
                   {i.uses} of {i.maxUses} used · expires {relative(i.expiresAt)}
+                  {Object.keys(setOnly(i.scope)).length > 0 && ' · own permissions'}
                 </p>
               </div>
               <IconButton
@@ -105,21 +126,26 @@ function NewInvite({ onClose }: { onClose: () => void }) {
   const [uses, setUses] = useState('5')
   const [lifetime, setLifetime] = useState('168')
   const [email, setEmail] = useState('')
+  const [scope, setScope] = useState<Overrides>({})
+  const [picking, setPicking] = useState(false)
   const [link, setLink] = useState<string | null>(null)
+  const { data: defaults } = usePermissionDefaults()
+  const { data: settings } = useSettings()
+  const downloads = !!useStatus().data?.server.downloads
   const emailOn = useEmailOn()
   const origin = useOrigin()
   const maxUses = Number(uses)
   const valid = !!label.trim() && Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 1000
   const create = useMutation({
     mutationFn: async () =>
-      (await request(CreateInvite, { label: label.trim(), maxUses, expiresInHours: Number(lifetime), email: email.trim() || null })).createInvite,
+      (await request(CreateInvite, { label: label.trim(), maxUses, expiresInHours: Number(lifetime), email: email.trim() || null, scope })).createInvite,
     onSuccess: (r) => {
       setLink(`${origin}${r.link}`)
       void qc.invalidateQueries({ queryKey: ['invites'] })
     },
   })
   return (
-    <Dialog onClose={onClose}>
+    <Dialog onClose={onClose} width={picking ? 'max-w-xl' : undefined}>
       <p className="text-[15px] font-medium">{link ? `Invite link for ${label.trim()}` : 'New invite link'}</p>
       {link ? (
         <>
@@ -158,6 +184,40 @@ function NewInvite({ onClose }: { onClose: () => void }) {
             <Field label="Email it to" hint="Optional; the address isn’t kept">
               <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="someone@example.com" />
             </Field>
+          )}
+          {defaults && (
+            <div>
+              <div className="flex items-center gap-3">
+                <p className="flex-1 text-[13px] text-ink-2">
+                  Permissions
+                  <span className="ml-2 text-xs text-ink-3">{Object.keys(scope).length ? 'Some settings are custom' : 'The defaults'}</span>
+                </p>
+                {picking ? (
+                  Object.keys(scope).length > 0 && (
+                    <Button type="button" size="sm" variant="plain" onClick={() => setScope({})}>
+                      <RotateCcw className="size-3.5" /> Reset all
+                    </Button>
+                  )
+                ) : (
+                  <Button type="button" size="sm" variant="plain" onClick={() => setPicking(true)}>
+                    <SlidersHorizontal className="size-3.5" /> Choose
+                  </Button>
+                )}
+              </div>
+              {picking && (
+                <div className="mt-3 pl-3">
+                  <PermissionEditor
+                    value={{ ...defaults, ...(scope as Partial<typeof defaults>) }}
+                    defaults={defaults}
+                    overrides={scope}
+                    libraries={settings?.libraries.map((l) => l.name) ?? []}
+                    downloads={downloads}
+                    onChange={(changes) => setScope(override(scope, defaults, changes))}
+                    onReset={(keys) => setScope(without(scope, keys))}
+                  />
+                </div>
+              )}
+            </div>
           )}
           <p className="text-xs text-ink-3">The link will point to {origin.replace(/^https?:\/\//, '')}.</p>
           {create.error && <p className="text-sm text-danger">{(create.error as Error).message}</p>}

@@ -1002,13 +1002,14 @@ export type UndoFileChangesMutation = { undoFileChanges: { undone: number, probl
 export type InvitesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type InvitesQuery = { invites: Array<{ id: number, label: string, expiresAt: number, maxUses: number, uses: number, revoked: boolean }> };
+export type InvitesQuery = { invites: Array<{ id: number, label: string, expiresAt: number, maxUses: number, uses: number, revoked: boolean, scope: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null } }> };
 
 export type CreateInviteMutationVariables = Exact<{
   label: string;
   maxUses: number;
   expiresInHours: number;
   email?: string | null | undefined;
+  scope?: PermissionOverridesInput | null | undefined;
 }>;
 
 
@@ -1090,11 +1091,6 @@ export type UsersQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type UsersQuery = { users: Array<{ createdAt: number, lastSeen: number | null, isAdmin: boolean, id: number, username: string, avatar: string | null, overrides: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null }, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean } }> };
 
-export type PermissionDefaultsQueryVariables = Exact<{ [key: string]: never; }>;
-
-
-export type PermissionDefaultsQuery = { permissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean } };
-
 export type SetPermissionDefaultsMutationVariables = Exact<{
   permissions: PermissionsInput;
 }>;
@@ -1123,6 +1119,11 @@ export type CreateUserMutationVariables = Exact<{
 
 
 export type CreateUserMutation = { createUser: { id: number } };
+
+export type PermissionDefaultsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type PermissionDefaultsQuery = { permissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean } };
 
 export type TitleSeriesQueryVariables = Exact<{
   id: number;
@@ -3761,16 +3762,36 @@ export const InvitesDocument = new TypedDocumentString(`
     maxUses
     uses
     revoked
+    scope {
+      allLibraries
+      libraries
+      request
+      autoApprove
+      requestLimit
+      manageRequests
+      manageShows
+      downloads
+      editMetadata
+      watchTogether
+      shareLinks
+      clip
+      clipMaxLength
+      clipLimit
+      clipStorage
+      clipLinks
+      offlineDownloads
+    }
   }
 }
     `) as unknown as TypedDocumentString<InvitesQuery, InvitesQueryVariables>;
 export const CreateInviteDocument = new TypedDocumentString(`
-    mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String) {
+    mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {
   createInvite(
     label: $label
     maxUses: $maxUses
     expiresInHours: $expiresInHours
     email: $email
+    scope: $scope
   ) {
     link
   }
@@ -3919,31 +3940,6 @@ fragment Viewer on User {
     ...PermissionsFields
   }
 }`) as unknown as TypedDocumentString<UsersQuery, UsersQueryVariables>;
-export const PermissionDefaultsDocument = new TypedDocumentString(`
-    query PermissionDefaults {
-  permissionDefaults {
-    ...PermissionsFields
-  }
-}
-    fragment PermissionsFields on Permissions {
-  allLibraries
-  libraries
-  request
-  autoApprove
-  requestLimit
-  manageRequests
-  manageShows
-  downloads
-  editMetadata
-  watchTogether
-  shareLinks
-  clip
-  clipMaxLength
-  clipLimit
-  clipStorage
-  clipLinks
-  offlineDownloads
-}`) as unknown as TypedDocumentString<PermissionDefaultsQuery, PermissionDefaultsQueryVariables>;
 export const SetPermissionDefaultsDocument = new TypedDocumentString(`
     mutation SetPermissionDefaults($permissions: PermissionsInput!) {
   setPermissionDefaults(permissions: $permissions) {
@@ -3988,6 +3984,31 @@ export const CreateUserDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<CreateUserMutation, CreateUserMutationVariables>;
+export const PermissionDefaultsDocument = new TypedDocumentString(`
+    query PermissionDefaults {
+  permissionDefaults {
+    ...PermissionsFields
+  }
+}
+    fragment PermissionsFields on Permissions {
+  allLibraries
+  libraries
+  request
+  autoApprove
+  requestLimit
+  manageRequests
+  manageShows
+  downloads
+  editMetadata
+  watchTogether
+  shareLinks
+  clip
+  clipMaxLength
+  clipLimit
+  clipStorage
+  clipLinks
+  offlineDownloads
+}`) as unknown as TypedDocumentString<PermissionDefaultsQuery, PermissionDefaultsQueryVariables>;
 export const TitleSeriesDocument = new TypedDocumentString(`
     query TitleSeries($id: Int!) {
   title(id: $id) {

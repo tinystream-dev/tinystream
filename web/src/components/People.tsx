@@ -36,14 +36,6 @@ const UsersQuery = graphql(`
   }
 `)
 
-const DefaultsQuery = graphql(`
-  query PermissionDefaults {
-    permissionDefaults {
-      ...PermissionsFields
-    }
-  }
-`)
-
 const SetDefaults = graphql(`
   mutation SetPermissionDefaults($permissions: PermissionsInput!) {
     setPermissionDefaults(permissions: $permissions) {
@@ -79,7 +71,7 @@ import { useMe, useStatus } from '../lib/hooks'
 import { Avatar, AvatarPicker } from './Avatar'
 import { ask, toast, toastError } from './feedback'
 import { Invites } from './Invites'
-import { type Key, type Overrides, PermissionEditor, override, setOnly, without } from './PermissionEditor'
+import { type Key, type Overrides, PermissionEditor, override, setOnly, usePermissionDefaults, without } from './PermissionEditor'
 import { Card, useSettings } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Badge, Button, Dialog, Field, Input, Segmented } from './ui'
@@ -115,7 +107,7 @@ export function People() {
     queryKey: ['users'],
     queryFn: async (): Promise<ManagedUser[]> => (await request(UsersQuery)).users.map((u) => ({ ...u, overrides: setOnly(u.overrides) })),
   })
-  const { data: defaults } = useQuery({ queryKey: ['permission-defaults'], queryFn: async () => (await request(DefaultsQuery)).permissionDefaults })
+  const { data: defaults } = usePermissionDefaults()
   const { data: settings } = useSettings()
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
