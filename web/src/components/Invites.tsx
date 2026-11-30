@@ -4,13 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { graphql } from '../gql'
-import { request } from '../lib/api'
+import { librariesQuery, request } from '../lib/api'
 import { relative } from '../lib/downloads'
-import { useEmailOn, useOrigin, useStatus } from '../lib/hooks'
+import { useEmailOn, useMe, useOrigin, useStatus } from '../lib/hooks'
 import { ask, toastError } from './feedback'
 import { Copyable } from './MusicSettings'
 import { type Overrides, PermissionEditor, override, setOnly, usePermissionDefaults, without } from './PermissionEditor'
-import { Card, useSettings } from './SettingsKit'
+import { Card } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Button, Dialog, Field, IconButton, Input, Select } from './ui'
 
@@ -19,6 +19,7 @@ const InvitesQuery = graphql(`
     invites {
       id
       label
+      createdBy
       expiresAt
       maxUses
       uses
@@ -69,8 +70,12 @@ const LIFETIMES = [
   { value: '8760', label: '1 year' },
 ]
 
-/** Settings → Users: links people make their own account with. */
-export function Invites() {
+/**
+ * Links people make their own account with: everyone's in Settings → Users, or your own in
+ * Account when you can invite without being an admin (pass `people` to name who made each).
+ */
+export function Invites({ people }: { people?: { id: number; username: string }[] }) {
+  const me = useMe()
   const qc = useQueryClient()
   const { data } = useQuery({ queryKey: ['invites'], queryFn: async () => (await request(InvitesQuery)).invites })
   const [adding, setAdding] = useState(false)
@@ -85,7 +90,11 @@ export function Invites() {
     <>
       <Card
         title="Invite links"
-        description="Send someone a link and they make their own account, with the default permissions or ones you pick."
+        description={
+          me?.isAdmin
+            ? 'Send someone a link and they make their own account, with the default permissions or ones you pick.'
+            : 'Send someone a link and they make their own account. You can give them as much as you have yourself.'
+        }
         aside={
           <Button onClick={() => setAdding(true)}>
             <Plus className="size-4" /> New link
@@ -101,6 +110,7 @@ export function Invites() {
                 <p className="text-xs text-ink-3">
                   {i.uses} of {i.maxUses} used · expires {relative(i.expiresAt)}
                   {Object.keys(setOnly(i.scope)).length > 0 && ' · own permissions'}
+                  {people && i.createdBy !== me?.id && ` · by ${people.find((p) => p.id === i.createdBy)?.username ?? 'someone who left'}`}
                 </p>
               </div>
               <IconButton
@@ -132,7 +142,8 @@ function NewInvite({ onClose }: { onClose: () => void }) {
   const [picking, setPicking] = useState(false)
   const [link, setLink] = useState<string | null>(null)
   const { data: defaults } = usePermissionDefaults()
-  const { data: settings } = useSettings()
+  const { data: libraries } = useQuery(librariesQuery)
+  const me = useMe()
   const downloads = !!useStatus().data?.server.downloads
   const emailOn = useEmailOn()
   const origin = useOrigin()
@@ -212,7 +223,8 @@ function NewInvite({ onClose }: { onClose: () => void }) {
                     value={{ ...defaults, ...(scope as Partial<typeof defaults>) }}
                     defaults={defaults}
                     overrides={scope}
-                    libraries={settings?.libraries.map((l) => l.name) ?? []}
+                    libraries={libraries?.map((l) => l.name) ?? []}
+                    ceiling={me?.isAdmin ? undefined : me?.permissions}
                     downloads={downloads}
                     onChange={(changes) => setScope(override(scope, defaults, changes))}
                     onReset={(keys) => setScope(without(scope, keys))}

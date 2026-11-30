@@ -31,6 +31,7 @@ import {
 import { type ReactNode, useEffect, useState } from 'react'
 import { ask, toast, toastError } from '../components/feedback'
 import { Page, PageTitle } from '../components/Page'
+import { Invites } from '../components/Invites'
 import { People, Profile } from '../components/People'
 import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSettings, SourcesSettings } from '../components/DownloadSettings'
 import { AppearanceSettings } from '../components/AppearanceSettings'
@@ -918,6 +919,7 @@ function TestEmail({ unsaved }: { unsaved: boolean }) {
 }
 
 function Account() {
+  const me = useMe()
   const qc = useQueryClient()
   const { data: keys } = useQuery({ queryKey: ['passkeys'], queryFn: async () => (await request(PasskeysQuery)).viewer?.passkeys ?? [] })
   const [name, setName] = useState('')
@@ -955,6 +957,7 @@ function Account() {
     <>
       <Profile />
       <Notifications />
+      {me?.permissions.invite && !me.isAdmin && <Invites />}
       <AppPasswords />
       <Card title="Passkeys">
         <div className="-mx-2 mb-4 space-y-0.5">

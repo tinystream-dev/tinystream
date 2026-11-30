@@ -1006,7 +1006,7 @@ export type UndoFileChangesMutation = { undoFileChanges: { undone: number, probl
 export type InvitesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type InvitesQuery = { invites: Array<{ id: number, label: string, expiresAt: number, maxUses: number, uses: number, revoked: boolean, scope: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null } }> };
+export type InvitesQuery = { invites: Array<{ id: number, label: string, createdBy: number, expiresAt: number, maxUses: number, uses: number, revoked: boolean, scope: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null } }> };
 
 export type CreateInviteMutationVariables = Exact<{
   label: string;
@@ -3766,6 +3766,7 @@ export const InvitesDocument = new TypedDocumentString(`
   invites {
     id
     label
+    createdBy
     expiresAt
     maxUses
     uses
