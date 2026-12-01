@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package tinystream:ext@0.1.0;
+
+/// Types the other interfaces share.
+interface types {
+    /// Why a call into tinystream failed.
+    variant error {
+        /// The extension didn't ask for this, or the admin didn't approve it.
+        denied(string),
+        /// There's nothing with that name or ID.
+        not-found(string),
+        /// tinystream understood the call but won't do it: a permission, a limit, or bad input.
+        refused(string),
+        /// Something went wrong along the way, like the network or the database.
+        failed(string),
+    }
+
+    /// A tinystream account.
+    type user-id = s64;
+
+    /// Header names and values, in order. A name can appear more than once.
+    type headers = list<tuple<string, string>>;
+}
