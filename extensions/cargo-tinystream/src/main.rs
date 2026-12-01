@@ -3,6 +3,7 @@
 //! `cargo tinystream`: makes, builds, tries and signs tinystream extensions.
 
 mod build;
+mod new;
 
 use std::process::ExitCode;
 
@@ -12,6 +13,9 @@ Make, build, try and sign tinystream extensions.
 Usage: cargo tinystream <command>
 
 Commands:
+  new <path> [--template <t>] [--id <id>] [--sdk <path>]
+        Makes an extension that works, from a template: notifier (the default), events,
+        section (in people's settings) or timers. --sdk uses the SDK at a path.
   build [--debug]
         Builds the extension in this directory into one .wasm, with its manifest.
 ";
@@ -24,6 +28,7 @@ fn main() -> ExitCode {
     }
 
     let result = match args.first().map(String::as_str) {
+        Some("new") => new::run(&args[1..]),
         Some("build") => build::run(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             print!("{HELP}");
