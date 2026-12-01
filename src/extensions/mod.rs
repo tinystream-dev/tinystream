@@ -36,6 +36,17 @@ use crate::state::AppState;
 #[cfg(not(feature = "extensions"))]
 const OFF: &str = "this tinystream was built without extensions";
 
+/// The biggest `.wasm` that can be installed.
+pub const MAX_SIZE: usize = 32 << 20;
+
+/// How long a `.wasm` waits to be installed after it was inspected.
+#[cfg(feature = "extensions")]
+const PENDING_FOR: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// How many inspected `.wasm` files wait at most; the oldest makes way.
+#[cfg(feature = "extensions")]
+const PENDING_AT_MOST: usize = 8;
+
 /// What an extension can plug into, besides what every extension does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Registry {
@@ -103,11 +114,22 @@ impl From<sqlx::Error> for SaveError {
     }
 }
 
+/// A `.wasm` that was inspected, waiting for the admin to install it.
+#[cfg(feature = "extensions")]
+struct Pending {
+    wasm: Arc<Vec<u8>>,
+    inspection: Inspection,
+    at: std::time::Instant,
+}
+
 /// The extension runtime, once the server has started it.
 #[derive(Default)]
 pub struct Extensions {
     #[cfg(feature = "extensions")]
     runtime: std::sync::OnceLock<Arc<runtime::Runtime>>,
+    /// Inspected `.wasm` files, by the token installing them takes.
+    #[cfg(feature = "extensions")]
+    pending: std::sync::Mutex<std::collections::HashMap<String, Pending>>,
 }
 
 impl Extensions {
@@ -128,13 +150,72 @@ impl Extensions {
     }
 
     pub async fn running(&self, id: &str) -> bool {
+        self.status(id).await == Some(Status::Running)
+    }
+
+    /// What `id` is doing, or `None` when it isn't installed or extensions don't run here.
+    pub async fn status(&self, id: &str) -> Option<Status> {
         #[cfg(feature = "extensions")]
         if let Ok(runtime) = self.runtime() {
-            return runtime.status(id).await == Some(Status::Running);
+            return runtime.status(id).await;
         }
 
         let _ = id;
-        false
+        None
+    }
+
+    /// Checks `wasm` and says what installing it would do, with the token that installs it. Errors
+    /// are meant for the admin.
+    pub async fn inspect(&self, wasm: Vec<u8>) -> Result<(String, Inspection), String> {
+        #[cfg(feature = "extensions")]
+        {
+            use rand::RngCore;
+
+            let inspection = self.runtime()?.inspect(&wasm).await.map_err(|e| format!("{e:#}"))?;
+            let mut bytes = [0u8; 16];
+            rand::rng().fill_bytes(&mut bytes);
+            let token = hex::encode(bytes);
+
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            pending.retain(|_, p| p.at.elapsed() < PENDING_FOR);
+            while pending.len() >= PENDING_AT_MOST {
+                let Some(oldest) = pending.iter().min_by_key(|(_, p)| p.at).map(|(t, _)| t.clone()) else { break };
+                pending.remove(&oldest);
+            }
+            let at = std::time::Instant::now();
+            pending.insert(token.clone(), Pending { wasm: Arc::new(wasm), inspection: inspection.clone(), at });
+            Ok((token, inspection))
+        }
+
+        #[cfg(not(feature = "extensions"))]
+        Err(OFF.into())
+    }
+
+    /// Installs the `.wasm` inspected with `token`, approving what it asks for. When it isn't
+    /// signed by the author key it's pinned to, it's only installed if `trust`, which pins its new
+    /// key. Errors are meant for the admin.
+    pub async fn install(&self, token: &str, trust: bool) -> Result<Manifest, String> {
+        #[cfg(feature = "extensions")]
+        {
+            let (wasm, approved) = {
+                let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                match pending.get(token).filter(|p| p.at.elapsed() < PENDING_FOR) {
+                    Some(p) => (p.wasm.clone(), p.inspection.manifest.capabilities.clone()),
+                    None => return Err("that upload expired; upload the extension again".into()),
+                }
+            };
+
+            let manifest =
+                self.runtime()?.install(wasm.to_vec(), &approved, trust).await.map_err(|e| format!("{e:#}"))?;
+            self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(token);
+            Ok(manifest)
+        }
+
+        #[cfg(not(feature = "extensions"))]
+        {
+            let _ = (token, trust);
+            Err(OFF.into())
+        }
     }
 
     /// `id`'s settings form, with nothing in it when it has no settings. Errors are meant for
