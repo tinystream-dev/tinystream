@@ -241,3 +241,4 @@ jobs:
       - run: cargo check --locked --no-default-features --features web-ui
       - run: cargo check --locked --no-default-features --features metadata
       - run: cargo check --locked --no-default-features --features web-ui,metadata
+      - run: cargo check --locked --no-default-features --features extensions
