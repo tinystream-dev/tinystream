@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/// Settings forms. tinystream draws them on every client with its own components.
+///
+/// A form's values are a JSON object with a key per field: a string for `text`, `url`, `select`
+/// and `secret`, a number for `number`, a boolean for `toggle`, and an object from library names to
+/// values for `library-map`.
+interface forms {
+    /// One of a select's options.
+    record choice {
+        value: string,
+        label: string,
+    }
+
+    record number-range {
+        min: option<f64>,
+        max: option<f64>,
+        /// Only whole numbers.
+        integer: bool,
+    }
+
+    /// What each library's value in a `library-map` is.
+    variant library-value {
+        text,
+        number(number-range),
+        toggle,
+        select(list<choice>),
+    }
+
+    variant field-kind {
+        text,
+        number(number-range),
+        toggle,
+        url,
+        select(list<choice>),
+        /// Sealed with the server's key, written but never shown again, and only ever handed to
+        /// the extension.
+        secret,
+        /// A value per library, drawn as a row per library. Libraries without one are left out.
+        library-map(library-value),
+    }
+
+    record field {
+        /// The field's key in the values.
+        name: string,
+        label: string,
+        /// Shown under the field.
+        help: option<string>,
+        kind: field-kind,
+        /// The value used while nothing is saved, as JSON.
+        default: option<string>,
+        required: bool,
+    }
+}
