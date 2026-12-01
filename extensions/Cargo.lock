@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "announcer"
+version = "0.1.0"
+dependencies = [
+ "tinystream",
+]
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -225,6 +232,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "nickname"
+version = "0.1.0"
+dependencies = [
+ "tinystream",
+]
+
+[[package]]
+name = "ntfy"
+version = "0.1.0"
+dependencies = [
+ "tinystream",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -443,6 +464,13 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "uptime"
+version = "0.1.0"
+dependencies = [
+ "tinystream",
+]
 
 [[package]]
 name = "url"
