@@ -915,3 +915,34 @@ async fn turns_extensions_off_and_on() {
     t.running("test.probe").await;
     assert!(!t.runtime.set_enabled("test.nothing", true).await.unwrap());
 }
+
+#[tokio::test]
+async fn events_need_approval() {
+    let t = Test::new().await;
+    let mut hooked = manifest("test.probe", everything());
+    hooked["events"] = json!([{"type": "imported"}]);
+    t.runtime.install(with_manifest(PROBE, &hooked), &caps(&everything()), false).await.unwrap();
+
+    let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
+    assert_eq!(missing, ["hear when something is added to a library"]);
+    t.hear(imported(1, 1)).await;
+    assert!(queue::next(&t.db, "test.probe", i64::MAX).await.unwrap().is_none(), "it wasn't allowed to hear it");
+
+    t.runtime.install(with_manifest(PROBE, &hooked), &approving(&hooked), false).await.unwrap();
+    t.running("test.probe").await;
+    t.hear(imported(1, 2)).await;
+    t.logged("test.probe", "handled").await;
+}
+
+#[tokio::test]
+async fn updates_ask_for_new_events() {
+    let t = Test::new().await;
+    let mut first = manifest("test.probe", everything());
+    first["events"] = json!([{"type": "imported"}]);
+    t.runtime.install(with_manifest(PROBE, &first), &approving(&first), false).await.unwrap();
+
+    let mut update = first.clone();
+    update["events"] = json!([{"type": "imported"}, {"type": "request-created"}]);
+    let inspection = t.runtime.inspect(&with_manifest(PROBE, &update)).await.unwrap();
+    assert_eq!(inspection.asks.describe(), ["hear about people's requests, and who made them"]);
+}
