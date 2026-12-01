@@ -5,7 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SecretState } from '@tinystream/shared/schema'
-import { type Branch, cards, inputValues, tree, typedNumber } from '@tinystream/shared/views'
+import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@tinystream/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
@@ -17,7 +17,7 @@ import type { ExtensionFieldFragment, ExtensionViewFieldsFragment } from '../gql
 import { useFollow } from '../nav'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
-import { Labeled } from './kit'
+import { Labeled, SaveBar } from './kit'
 
 const ContributionsQuery = graphql(`
   query ExtensionContributions {
@@ -315,4 +315,106 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
 export function ExtensionSections() {
   const { data } = useContributions()
   return data?.userSections.map((s) => <ExtensionSection key={s.extension} extension={s.extension} name={s.extensionName} />)
+}
+
+const SettingsQuery = graphql(`
+  query ExtensionSettings($extension: String!) {
+    extensionSettings(extension: $extension) {
+      ...ExtensionSettingsPage
+    }
+  }
+`)
+
+const SaveSettings = graphql(`
+  mutation SaveExtensionSettings($extension: String!, $values: JSON!) {
+    saveExtensionSettings(extension: $extension, values: $values) {
+      ...ExtensionSettingsPage
+    }
+  }
+`)
+
+graphql(`
+  fragment ExtensionSettingsPage on ExtensionSettings {
+    extension
+    extensionName
+    fields {
+      ...ExtensionField
+    }
+    values
+    secrets {
+      name
+      state
+    }
+  }
+`)
+
+/** An extension's settings page, for admins, with Save floating above the tab bar. Saving starts it again with them. */
+export function useExtensionSettings(extension: string) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const key = ['extension-settings', extension]
+  const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await api.request(SettingsQuery, { extension })).extensionSettings })
+  const [draft, setDraft] = useState<Values | null>(null)
+  const [secrets, setSecrets] = useState<Record<string, string | null>>({})
+  const [error, setError] = useState<string | null>(null)
+
+  const saved = (data?.values ?? {}) as Values
+  const values = draft ?? saved
+  const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
+  const patch = { ...changes(saved, values), ...typed }
+  const save = useMutation({
+    mutationFn: () => api.request(SaveSettings, { extension, values: patch }),
+    onSuccess: ({ saveExtensionSettings: page }) => {
+      qc.setQueryData(key, page)
+      setDraft(null)
+      setSecrets({})
+      setError(null)
+      toast({ title: 'Saved', body: `${page.extensionName} starts again with these settings.`, tone: 'ok' })
+    },
+    onError: (e) => setError((e as Error).message),
+  })
+  const discard = () => {
+    setDraft(null)
+    setSecrets({})
+    setError(null)
+  }
+
+  const footer = <SaveBar dirty={!!Object.keys(patch).length} error={error} busy={save.isPending} onSave={() => save.mutate()} onDiscard={discard} />
+  if (failed)
+    return {
+      title: 'Settings',
+      body: (
+        <View className="p-1">
+          <ErrorText>{(failed as Error).message}</ErrorText>
+        </View>
+      ),
+    }
+  if (!data) return { title: 'Settings', body: null }
+
+  return {
+    title: data.extensionName,
+    footer,
+    body: (
+      <Group description="Saving starts it again with these settings.">
+        {data.fields.length === 0 && <Text className="font-sans p-4 text-sm text-ink-3">It has no settings.</Text>}
+        {data.fields.map((f) => {
+          if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />
+          const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
+          const cleared = secrets[f.name] === null
+          return (
+            <View key={f.name}>
+              <FormInput field={f} value={secrets[f.name] ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => setSecrets({ ...secrets, [f.name]: v as string })} />
+              {state !== 'NOT_SET' && !cleared && (
+                <View className="flex-row justify-end px-3 pb-2">
+                  <Button size="sm" variant="plain" onPress={() => setSecrets({ ...secrets, [f.name]: null })}>
+                    {`Clear ${f.label}`}
+                  </Button>
+                </View>
+              )}
+            </View>
+          )
+        })}
+      </Group>
+    ),
+  }
 }

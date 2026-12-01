@@ -17,7 +17,7 @@ import { Libraries } from '../../../../src/settings/Libraries'
 import { ConfigFile, General, Skipped } from '../../../../src/settings/Server'
 import { Users } from '../../../../src/settings/Users'
 import { ConfigError } from '../../../../src/settings/kit'
-import { type SectionId, useSections } from '../../../../src/settings/sections'
+import { type SectionId, type SectionInfo, useSections } from '../../../../src/settings/sections'
 
 /** Each section's screen: its content, and whatever floats above the tab bar (a Save button). */
 const SCREENS: Record<SectionId, () => { body: ReactNode; footer?: ReactNode }> = {
@@ -43,7 +43,7 @@ export default function Section() {
   const { section } = useLocalSearchParams<{ section: SectionId }>()
   const info = useSections()
     .flatMap((g) => g.sections)
-    .find((s) => s.id === section)
+    .find((s): s is SectionInfo => s.id !== 'extension' && s.id === section)
   if (!info)
     return (
       <Page title="Settings">
