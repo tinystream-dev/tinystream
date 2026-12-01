@@ -902,3 +902,179 @@ fn with_library(map: &Value, library: &str, value: Value) -> Value {
     }
     if map.is_empty() { Value::Null } else { Value::Object(map) }
 }
+
+#[cfg(test)]
+mod tests_support {
+    use super::*;
+
+    pub fn field(name: &str, kind: &str, default: Value) -> Value {
+        let choices = if kind == "SELECT" {
+            json!([{"value": "a", "label": "A"}, {"value": "b", "label": "B"}])
+        } else {
+            json!([])
+        };
+        let each =
+            if kind == "LIBRARY_MAP" { json!({"kind": "TOGGLE", "range": null, "choices": []}) } else { Value::Null };
+        json!({"name": name, "label": name, "help": null, "kind": kind, "range": null, "choices": choices, "each": each,
+            "libraries": ["Shows", "Movies"], "default": default, "required": false})
+    }
+
+    pub fn view(extension: &str, user: i64) -> Value {
+        json!({"extension": extension, "extensionName": "Probe", "nodes": [
+            {"id": 0, "parent": null, "component": {"__typename": "ViewSection", "title": "Probe", "description": null}},
+            {"id": 1, "parent": 0, "component": {"__typename": "ViewRow", "label": "user", "detail": user.to_string()}},
+            {"id": 2, "parent": 0, "component": {"__typename": "ViewButton", "label": "Unlink", "action": "unlink", "style": "DANGER"}},
+            {"id": 3, "parent": 0, "component": {"__typename": "ViewInput", "value": null, "field": {
+                "name": "dms", "label": "DMs", "help": null, "kind": "TOGGLE", "range": null, "choices": [],
+                "each": null, "libraries": [], "default": true, "required": false}}},
+        ]})
+    }
+
+    pub fn loaded(extensions: &mut Extensions, id: &str, data: Value) {
+        extensions.sections.entry(id.into()).or_default().serial = 7;
+        extensions.update(Message::Loaded(0, id.into(), 7, Ok(Arc::new(json!({"extensionView": data})))));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tests_support::*;
+    use super::*;
+
+    #[test]
+    fn buttons_send_the_inputs_and_dangerous_ones_ask_first() {
+        let mut e = Extensions::default();
+        loaded(&mut e, "dev.example.probe", view("dev.example.probe", 1));
+        assert_eq!(e.sections["dev.example.probe"].values["dms"], true);
+
+        e.update(Message::Set(Target::Section("dev.example.probe".into()), "dms".into(), json!(false)));
+        let press = Message::Press {
+            extension: "dev.example.probe".into(),
+            action: "unlink".into(),
+            label: "Unlink".into(),
+            danger: true,
+        };
+        let action = e.update(press).unwrap();
+        assert_eq!(action.operation, "ExtensionAction");
+        assert_eq!(
+            action.variables,
+            json!({"extension": "dev.example.probe", "action": "unlink", "values": {"dms": false}})
+        );
+        assert_eq!(action.confirm.as_deref(), Some("Unlink?"));
+    }
+
+    #[test]
+    fn replies_change_the_view_or_go_to_the_app() {
+        let mut e = Extensions::default();
+        loaded(&mut e, "dev.example.probe", view("dev.example.probe", 1));
+
+        e.acting = Some("dev.example.probe".into());
+        assert!(e.done(&json!({"extensionAction": {"kind": "REFRESH", "view": null, "to": null, "message": null}})));
+        assert!(e.sections["dev.example.probe"].stale);
+
+        let replaced = json!({"extensionAction": {"kind": "REPLACE", "view": view("dev.example.probe", 2)}});
+        assert!(e.done(&replaced));
+        let shown = e.sections["dev.example.probe"].view.as_ref().unwrap();
+        assert_eq!(shown["nodes"][1]["component"]["detail"], "2");
+
+        e.done(&json!({"extensionAction": {"kind": "TOAST", "message": "hi 1"}}));
+        assert_eq!(e.toast.take().as_deref(), Some("hi 1"));
+        e.done(&json!({"extensionAction": {"kind": "NAVIGATE", "to": "/requests"}}));
+        assert_eq!(e.navigate.take().as_deref(), Some("/requests"));
+
+        assert!(!e.done(&json!({"updateSettings": {"raw": ""}})));
+    }
+
+    #[test]
+    fn settings_pages_save_only_what_changed_and_secrets_typed() {
+        let mut e = Extensions::default();
+        e.open("dev.example.probe".into());
+        let page = e.page.as_mut().unwrap();
+        page.data = Some(json!({"extension": "dev.example.probe", "values": {"run": "nothing", "count": 3}}));
+
+        e.update(Message::Set(Target::Page, "run".into(), json!("nothing")));
+        e.update(Message::Number(Target::Page, "count".into(), "".into()));
+        e.update(Message::Set(Target::Secrets, "token".into(), json!("hunter2")));
+        e.update(Message::Set(Target::Secrets, "other".into(), json!("")));
+        e.update(Message::Set(Target::Secrets, "old".into(), Value::Null));
+
+        let action = e.update(Message::Save).unwrap();
+        assert_eq!(
+            action.variables,
+            json!({"extension": "dev.example.probe", "values": {"count": null, "token": "hunter2", "old": null}})
+        );
+
+        e.update(Message::Discard);
+        assert!(e.update(Message::Save).is_none());
+    }
+
+    #[test]
+    fn channels_get_every_kind_until_some_are_left_out() {
+        let mut e = Extensions::default();
+        e.channels_loaded(&json!({"notificationChannels": [
+            {"extension": "dev.example.ntfy", "on": false, "recipient": {}, "kinds": null, "form": []},
+        ]}));
+        let id = || "dev.example.ntfy".to_string();
+
+        e.update(Message::Kind(id(), "CLIP"));
+        assert_eq!(e.channels[&id()].kinds.as_ref().unwrap().len(), KINDS.len() - 1);
+        e.update(Message::Kind(id(), "CLIP"));
+        assert!(e.channels[&id()].kinds.is_none());
+
+        e.update(Message::Set(Target::Channel(id()), "topic".into(), json!("news")));
+        let action = e.update(Message::SaveChannel(id())).unwrap();
+        assert_eq!(
+            action.variables,
+            json!({"extension": "dev.example.ntfy", "recipient": {"topic": "news"}, "kinds": null})
+        );
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod render_tests {
+    use iced_core::Size;
+
+    use super::tests_support::*;
+    use super::*;
+    use crate::settings::{Entry, Tab};
+
+    #[test]
+    #[ignore = "requires Vulkan; renders extensions' sections, channels and a settings page"]
+    fn extensions_render() {
+        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("tinystream-settings-qa"));
+        std::fs::create_dir_all(&output).unwrap();
+        let mut app = crate::app::App::new(crate::route::Route::Settings, crate::window_state::WindowState::default());
+        crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));
+        app.history = crate::route::History::new(crate::route::Route::Settings);
+        app.session.online = true;
+
+        let contributions = json!({"extensionContributions": {
+            "settingsPages": [{"extension": "dev.example.probe", "extensionName": "Probe"}],
+            "userSections": [{"extension": "dev.example.probe", "extensionName": "Probe"}],
+        }});
+        let channels = json!({"notificationChannels": [{"extension": "dev.example.probe", "extensionName": "Probe",
+            "on": true, "recipient": {"topic": "news"}, "kinds": ["AIRED", "CLIP"], "form": [field("topic", "TEXT", json!(null))]}]});
+        let s = &mut app.settings;
+        s.cache.insert("ExtensionContributions", Entry { value: Some(Arc::new(contributions)), ..Entry::default() });
+        s.cache.insert("NotificationChannels", Entry { value: Some(Arc::new(channels.clone())), ..Entry::default() });
+        s.extensions.channels_loaded(&channels);
+        loaded(&mut s.extensions, "dev.example.probe", view("dev.example.probe", 1));
+
+        let size = Size::new(1360, 1700);
+        crate::snapshot::snapshot(&mut app, size, 1.0, None, &output.join("extensions-account.png"), &[]).unwrap();
+
+        app.settings.tab = Tab::Extension;
+        app.settings.extensions.open("dev.example.probe".into());
+        app.settings.extensions.page.as_mut().unwrap().data = Some(json!({
+            "extension": "dev.example.probe", "extensionName": "Probe",
+            "fields": [field("run", "TEXT", json!(null)), field("token", "SECRET", json!(null)), field("count", "NUMBER", json!(1)),
+                field("mode", "SELECT", json!(null)), field("per-library", "LIBRARY_MAP", json!(null))],
+            "values": {"count": 3, "per-library": {"Shows": true}},
+            "secrets": [{"name": "token", "state": "SET"}],
+        }));
+        crate::snapshot::snapshot(&mut app, Size::new(1360, 1000), 1.0, None, &output.join("extensions-page.png"), &[])
+            .unwrap();
+    }
+}
