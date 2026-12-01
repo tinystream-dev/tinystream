@@ -218,6 +218,33 @@ impl Extensions {
         }
     }
 
+    /// Stops `id` and forgets it, keeping its data. Returns whether it was installed.
+    pub async fn uninstall(&self, id: &str) -> Result<bool, String> {
+        #[cfg(feature = "extensions")]
+        return self.runtime()?.uninstall(id).await.map_err(|e| format!("{e:#}"));
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(OFF.into());
+    }
+
+    /// Turns `id` on or off. Returns whether it's installed.
+    pub async fn set_enabled(&self, id: &str, enabled: bool) -> Result<bool, String> {
+        #[cfg(feature = "extensions")]
+        return self.runtime()?.set_enabled(id, enabled).await.map_err(|e| e.to_string());
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(OFF.into());
+    }
+
+    /// Takes a call off `id`'s failed list and queues it again. Returns whether there was one.
+    pub async fn retry(&self, id: &str, call: i64) -> Result<bool, String> {
+        #[cfg(feature = "extensions")]
+        return self.runtime()?.retry(id, call).await.map_err(|e| e.to_string());
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(OFF.into());
+    }
+
     /// `id`'s settings form, with nothing in it when it has no settings. Errors are meant for
     /// whoever asked.
     pub async fn settings_form(&self, id: &str) -> Result<Vec<Field>, String> {

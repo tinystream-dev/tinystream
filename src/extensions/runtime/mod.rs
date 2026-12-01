@@ -478,7 +478,6 @@ impl Runtime {
     }
 
     /// Takes a call off `id`'s failed list and queues it again. Returns whether there was one.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
     pub async fn retry(&self, id: &str, call: i64) -> sqlx::Result<bool> {
         let queued = queue::retry(&self.env.db, id, call, queue::millis()).await?;
         if queued {
