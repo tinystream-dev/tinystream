@@ -422,7 +422,6 @@ impl Runtime {
     }
 
     /// `id`'s settings form, with nothing in it when it has no settings.
-    #[cfg_attr(not(test), expect(dead_code, reason = "settings pages come with #162"))]
     pub async fn settings_form(&self, id: &str) -> Result<Vec<Field>, String> {
         self.form(id, Form::Settings).await
     }
@@ -477,7 +476,6 @@ impl Runtime {
 
     /// Checks `values` against `id`'s settings form, saves them, and starts it again with them.
     /// Settings left out stay as they are; `null` removes one.
-    #[cfg_attr(not(test), expect(dead_code, reason = "settings pages come with #162"))]
     pub async fn save_settings(&self, id: &str, values: &Map<String, Value>) -> Result<(), SaveError> {
         let form = self.form(id, Form::Settings).await.map_err(SaveError::Refused)?;
         let shown = settings::shown(&self.env.db, &self.env.secrets, id).await?;

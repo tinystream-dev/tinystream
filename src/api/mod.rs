@@ -9,6 +9,7 @@ mod clips;
 mod discovery;
 mod email;
 mod events;
+mod extension_ui;
 mod extensions;
 pub(crate) mod image_cache;
 mod images;

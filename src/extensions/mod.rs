@@ -3,7 +3,7 @@
 //! Extensions: WebAssembly components the server runs, which plug into registries and call the
 //! host API. Their data lives in the database whether or not this build can run them.
 
-#![cfg_attr(not(feature = "extensions"), allow(dead_code))]
+#![cfg_attr(not(feature = "extensions"), allow(dead_code, unused_variables))]
 
 #[cfg(feature = "extensions")]
 mod backend;
@@ -22,7 +22,13 @@ pub mod ui;
 
 use std::sync::Arc;
 
+use serde_json::{Map, Value};
+
+use self::forms::Field;
 use crate::state::AppState;
+
+#[cfg(not(feature = "extensions"))]
+const OFF: &str = "this tinystream was built without extensions";
 
 /// What an extension can plug into, besides what every extension does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +87,26 @@ impl Extensions {
 
         let _ = id;
         false
+    }
+
+    /// `id`'s settings form, with nothing in it when it has no settings. Errors are meant for
+    /// whoever asked.
+    pub async fn settings_form(&self, id: &str) -> Result<Vec<Field>, String> {
+        #[cfg(feature = "extensions")]
+        return self.runtime()?.settings_form(id).await;
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(OFF.into());
+    }
+
+    /// Checks `values` against `id`'s settings form, saves them, and starts it again with them.
+    /// Settings left out stay as they are; `null` removes one.
+    pub async fn save_settings(&self, id: &str, values: &Map<String, Value>) -> Result<(), SaveError> {
+        #[cfg(feature = "extensions")]
+        return self.runtime().map_err(SaveError::Refused)?.save_settings(id, values).await;
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(SaveError::Refused(OFF.into()));
     }
 
     /// Starts the runtime and every enabled extension.

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use async_graphql::{Context, Object, SimpleObject};
+use async_graphql::{Context, Json, Object, SimpleObject};
+use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 
+use super::extension_ui::{ExtensionSettings, refused};
 use super::schema::Ctx;
+use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
-use crate::extensions::{Registry, links};
+use crate::extensions::{Registry, SaveError, links, settings};
 
 /// What an extension's link would connect to your account.
 #[derive(SimpleObject)]
@@ -72,6 +75,16 @@ async fn name(db: &SqlitePool, extension: &str) -> ApiResult<String> {
         .unwrap_or_else(|| extension.to_string()))
 }
 
+async fn settings_page(ctx: &Context<'_>, me: &User, extension: String) -> ApiResult<ExtensionSettings> {
+    let state = ctx.state();
+    let extension_name = name(&state.db, &extension).await?;
+
+    let form = state.extensions.settings_form(&extension).await.map_err(|e| refused(&extension_name, e))?;
+    let shown = settings::shown(&state.db, &state.secrets, &extension).await?;
+    let libraries = me.libraries(state).await?;
+    Ok(ExtensionSettings::new(extension, extension_name, form, shown, &libraries))
+}
+
 #[derive(Default)]
 pub struct ExtensionQuery;
 
@@ -112,6 +125,12 @@ impl ExtensionQuery {
         })
     }
 
+    /// An extension's settings page, for admins.
+    async fn extension_settings(&self, ctx: &Context<'_>, extension: String) -> ApiResult<ExtensionSettings> {
+        let me = ctx.admin()?;
+        settings_page(ctx, me, extension).await
+    }
+
     /// The accounts elsewhere that extensions linked to yours.
     async fn linked_accounts(&self, ctx: &Context<'_>) -> ApiResult<Vec<LinkedAccount>> {
         let db = &ctx.state().db;
@@ -147,6 +166,26 @@ impl ExtensionMutation {
         let linked_at = crate::db::now();
 
         Ok(LinkedAccount { extension_name: name(db, &extension).await?, extension, identity: identity.name, linked_at })
+    }
+
+    /// Saves the settings in `values`, a JSON object with a key per field, and starts the
+    /// extension again with them. Settings left out stay as they are, and `null` removes one.
+    async fn save_extension_settings(
+        &self,
+        ctx: &Context<'_>,
+        extension: String,
+        values: Json<Map<String, Value>>,
+    ) -> ApiResult<ExtensionSettings> {
+        let state = ctx.state();
+        let me = ctx.admin()?;
+
+        match state.extensions.save_settings(&extension, &values).await {
+            Ok(()) => {},
+            Err(SaveError::Refused(e)) => return Err(refused(&name(&state.db, &extension).await?, e)),
+            Err(SaveError::Failed(e)) => return Err(e.into()),
+        }
+
+        settings_page(ctx, me, extension).await
     }
 
     async fn unlink_account(&self, ctx: &Context<'_>, extension: String) -> ApiResult<bool> {
