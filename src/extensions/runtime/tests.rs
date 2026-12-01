@@ -238,6 +238,38 @@ async fn a_failed_start_waits_for_new_settings() {
 }
 
 #[tokio::test]
+async fn timers_fire() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "tick"})).await;
+
+    t.logged("test.probe", "tick").await;
+    while t.count("test.probe", "tick").await < 3 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn stopping_stops_its_timers() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "tick"})).await;
+    t.logged("test.probe", "tick").await;
+
+    t.runtime.stop("test.probe").await;
+    assert!(t.runtime.status("test.probe").await.is_none());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let ticks = t.count("test.probe", "tick").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(t.count("test.probe", "tick").await, ticks);
+}
+
+#[tokio::test]
+async fn sleeps_without_blocking() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "sleep"})).await;
+    t.logged("test.probe", "slept").await;
+}
+
+#[tokio::test]
 async fn hands_secrets_to_the_extension_only() {
     let t = Test::new().await;
     t.settings("test.probe", json!({"token": "hunter2"}), &["token"]).await;

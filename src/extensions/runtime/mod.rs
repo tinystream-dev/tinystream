@@ -235,7 +235,7 @@ impl Runtime {
         }
     }
 
-    #[expect(dead_code, reason = "removing comes with #163")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "removing comes with #163"))]
     pub async fn stop(&self, id: &str) {
         if let Some(old) = self.running.lock().await.remove(id) {
             stop(old).await;
