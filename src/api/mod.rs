@@ -3,7 +3,7 @@
 mod appearance;
 mod auth;
 #[cfg(feature = "torrent")]
-mod automation;
+pub(crate) mod automation;
 mod books;
 mod clips;
 mod discovery;

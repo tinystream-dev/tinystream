@@ -935,13 +935,93 @@ async fn request(ctx: &Context<'_>, id: i64) -> ApiResult<Request> {
 
 #[derive(InputObject)]
 pub struct NewRequest {
-    library: String,
-    provider_id: String,
-    name: String,
-    year: Option<i64>,
-    poster: Option<String>,
-    overview: Option<String>,
-    note: Option<String>,
+    pub library: String,
+    pub provider_id: String,
+    pub name: String,
+    pub year: Option<i64>,
+    pub poster: Option<String>,
+    pub overview: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Asks for a title as `user`, with their permissions and limits. Returns the request's ID.
+pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: NewRequest) -> ApiResult<i64> {
+    let perms = &user.permissions;
+
+    if !perms.request {
+        return Err(ApiError::forbidden());
+    }
+
+    user.can_access(state, &input.library).await?;
+    let provider = library_provider(state, &input.library)?;
+
+    if perms.request_limit > 0 && !perms.manage_requests {
+        let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE user_id = ? AND state = 'pending'")
+            .bind(user.id)
+            .fetch_one(&state.db)
+            .await?;
+
+        if open >= perms.request_limit as i64 {
+            return Err(ApiError::bad_request(format!("you already have {open} requests waiting; that's the limit")));
+        }
+    }
+
+    let existing: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM requests WHERE provider = ? AND provider_id = ? AND state = 'pending'")
+            .bind(provider.as_str())
+            .bind(&input.provider_id)
+            .fetch_optional(&state.db)
+            .await?;
+
+    if existing.is_some() {
+        return Err(ApiError::conflict("someone already asked for this one"));
+    }
+
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO requests (user_id, provider, provider_id, title, year, poster, overview, library, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(user.id)
+    .bind(provider.as_str())
+    .bind(&input.provider_id)
+    .bind(&input.name)
+    .bind(input.year)
+    .bind(&input.poster)
+    .bind(&input.overview)
+    .bind(&input.library)
+    .bind(&input.note)
+    .bind(now())
+    .fetch_one(&state.db)
+    .await?;
+
+    if perms.auto_approve {
+        approve(state, id, None, None).await?;
+    } else {
+        let managers = notifications::everyone_who(state, |p| p.manage_requests).await;
+        let managers: Vec<i64> = managers.into_iter().filter(|&m| m != user.id).collect();
+
+        notifications::send(
+            state,
+            &managers,
+            notifications::New {
+                kind: "request",
+                title: format!("{} requested {}", user.username, input.name),
+                body: input
+                    .note
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .or_else(|| Some(format!("For {}.", input.library))),
+                image: input.poster.clone(),
+                link: Some("/requests".into()),
+                actor_id: Some(user.id),
+                ..Default::default()
+            },
+        )
+        .await;
+    }
+
+    state.events.send(Event::RequestsChanged);
+    Ok(id)
 }
 
 fn library_provider(state: &AppState, library: &str) -> ApiResult<Provider> {
@@ -1765,85 +1845,7 @@ impl AutomationMutation {
     }
 
     async fn create_request(&self, ctx: &Context<'_>, input: NewRequest) -> ApiResult<Request> {
-        let state = ctx.state();
-        let user = ctx.user()?;
-        let perms = &user.permissions;
-
-        if !perms.request {
-            return Err(ApiError::forbidden());
-        }
-
-        user.can_access(state, &input.library).await?;
-        let provider = library_provider(state, &input.library)?;
-
-        if perms.request_limit > 0 && !perms.manage_requests {
-            let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE user_id = ? AND state = 'pending'")
-                .bind(user.id)
-                .fetch_one(&state.db)
-                .await?;
-
-            if open >= perms.request_limit as i64 {
-                return Err(ApiError::bad_request(format!(
-                    "you already have {open} requests waiting; that's the limit"
-                )));
-            }
-        }
-
-        let existing: Option<i64> =
-            sqlx::query_scalar("SELECT id FROM requests WHERE provider = ? AND provider_id = ? AND state = 'pending'")
-                .bind(provider.as_str())
-                .bind(&input.provider_id)
-                .fetch_optional(&state.db)
-                .await?;
-
-        if existing.is_some() {
-            return Err(ApiError::conflict("someone already asked for this one"));
-        }
-
-        let id: i64 = sqlx::query_scalar(
-            "INSERT INTO requests (user_id, provider, provider_id, title, year, poster, overview, library, note, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        )
-        .bind(user.id)
-        .bind(provider.as_str())
-        .bind(&input.provider_id)
-        .bind(&input.name)
-        .bind(input.year)
-        .bind(&input.poster)
-        .bind(&input.overview)
-        .bind(&input.library)
-        .bind(&input.note)
-        .bind(now())
-        .fetch_one(&state.db)
-        .await?;
-
-        if perms.auto_approve {
-            approve(state, id, None, None).await?;
-        } else {
-            let managers = notifications::everyone_who(state, |p| p.manage_requests).await;
-            let managers: Vec<i64> = managers.into_iter().filter(|&m| m != user.id).collect();
-
-            notifications::send(
-                state,
-                &managers,
-                notifications::New {
-                    kind: "request",
-                    title: format!("{} requested {}", user.username, input.name),
-                    body: input
-                        .note
-                        .clone()
-                        .filter(|n| !n.trim().is_empty())
-                        .or_else(|| Some(format!("For {}.", input.library))),
-                    image: input.poster.clone(),
-                    link: Some("/requests".into()),
-                    actor_id: Some(user.id),
-                    ..Default::default()
-                },
-            )
-            .await;
-        }
-
-        state.events.send(Event::RequestsChanged);
+        let id = create_request(ctx.state(), ctx.user()?, input).await?;
         request(ctx, id).await
     }
 
