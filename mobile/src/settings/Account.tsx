@@ -15,6 +15,7 @@ import { graphql } from '../gql'
 import { useMe } from '../queries'
 import { useApi, useSession } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { ExtensionSections } from './Extensions'
 import { Labeled } from './kit'
 
 const PasskeysQuery = graphql(`
@@ -90,6 +91,7 @@ export function Account() {
       <AppPasswords />
       <Passkeys />
       <Password />
+      <ExtensionSections />
     </>
   )
 }

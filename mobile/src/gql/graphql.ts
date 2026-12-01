@@ -144,6 +144,16 @@ export type Expose =
   /** Serve puts tinystream behind HTTPS on the tailnet. */
   | 'TAILNET';
 
+export type ExtensionReplyKind =
+  /** Open `to`: a tinystream path like `/requests`, or an absolute URL. */
+  | 'NAVIGATE'
+  /** Ask for the view again. */
+  | 'REFRESH'
+  /** Show `view` instead. */
+  | 'REPLACE'
+  /** Show `message` for a moment. */
+  | 'TOAST';
+
 export type FieldKind =
   /** A value per library, drawn as a row per library. */
   | 'LIBRARY_MAP'
@@ -1549,6 +1559,43 @@ export type UndoFileChangesMutationVariables = Exact<{
 
 
 export type UndoFileChangesMutation = { undoFileChanges: { undone: number, problems: Array<string> } };
+
+export type ExtensionContributionsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ExtensionContributionsQuery = { extensionContributions: { settingsPages: Array<{ extension: string, extensionName: string }>, userSections: Array<{ extension: string, extensionName: string }> } };
+
+export type ExtensionViewQueryVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type ExtensionViewQuery = { extensionView: { extension: string, extensionName: string, nodes: Array<{ id: number, parent: number | null, component:
+        | { __typename: 'ViewButton', label: string, action: string, style: ViewButtonStyle }
+        | { __typename: 'ViewInput', value: unknown, field: { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null } }
+        | { __typename: 'ViewList', rows: number }
+        | { __typename: 'ViewNotice', level: ViewNoticeLevel, text: string }
+        | { __typename: 'ViewRow', label: string, detail: string | null }
+        | { __typename: 'ViewSection', title: string | null, description: string | null }
+        | { __typename: 'ViewText', text: string }
+       }> } };
+
+export type ExtensionActionMutationVariables = Exact<{
+  extension: string;
+  action: string;
+  values: unknown;
+}>;
+
+
+export type ExtensionActionMutation = { extensionAction: { kind: ExtensionReplyKind, to: string | null, message: string | null, view: { extension: string, extensionName: string, nodes: Array<{ id: number, parent: number | null, component:
+          | { __typename: 'ViewButton', label: string, action: string, style: ViewButtonStyle }
+          | { __typename: 'ViewInput', value: unknown, field: { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null } }
+          | { __typename: 'ViewList', rows: number }
+          | { __typename: 'ViewNotice', level: ViewNoticeLevel, text: string }
+          | { __typename: 'ViewRow', label: string, detail: string | null }
+          | { __typename: 'ViewSection', title: string | null, description: string | null }
+          | { __typename: 'ViewText', text: string }
+         }> } | null } };
 
 export type ScanMutationVariables = Exact<{
   library?: string | null | undefined;
@@ -5768,6 +5815,177 @@ export const UndoFileChangesDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<UndoFileChangesMutation, UndoFileChangesMutationVariables>;
+export const ExtensionContributionsDocument = new TypedDocumentString(`
+    query ExtensionContributions {
+  extensionContributions {
+    settingsPages {
+      extension
+      extensionName
+    }
+    userSections {
+      extension
+      extensionName
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ExtensionContributionsQuery, ExtensionContributionsQueryVariables>;
+export const ExtensionViewDocument = new TypedDocumentString(`
+    query ExtensionView($extension: String!) {
+  extensionView(extension: $extension) {
+    ...ExtensionViewFields
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}`) as unknown as TypedDocumentString<ExtensionViewQuery, ExtensionViewQueryVariables>;
+export const ExtensionActionDocument = new TypedDocumentString(`
+    mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {
+  extensionAction(extension: $extension, action: $action, values: $values) {
+    kind
+    to
+    message
+    view {
+      ...ExtensionViewFields
+    }
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}`) as unknown as TypedDocumentString<ExtensionActionMutation, ExtensionActionMutationVariables>;
 export const ScanDocument = new TypedDocumentString(`
     mutation Scan($library: String) {
   scan(library: $library)
