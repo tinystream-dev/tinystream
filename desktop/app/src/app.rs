@@ -511,6 +511,11 @@ impl App {
                     {
                         self.settings.invalidate();
                     }
+                    if let crate::api::Live::Event(event) = live
+                        && let crate::api::events::EventsEvents::ExtensionViewChanged(changed) = &event.events
+                    {
+                        self.settings.extensions.stale(&changed.extension);
+                    }
                 }
                 self.session.update(message, effects);
                 if (self.session.focus_target() != focus || self.session.generation != generation)
