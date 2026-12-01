@@ -10,9 +10,10 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::bindings::{lifecycle, settings, timer_handler};
+use super::bindings::{lifecycle, settings, timer_handler, websocket_handler};
 use super::wasm::field;
 use crate::timers::Timers;
+use crate::websocket::{Socket, Sockets};
 use crate::{Extension, Settings};
 
 thread_local! {
@@ -57,5 +58,21 @@ pub struct TimerHandler<T>(PhantomData<T>);
 impl<T: Timers> timer_handler::exports::tinystream::ext::timer_handler::Guest for TimerHandler<T> {
     async fn fired(name: String) -> Result<(), String> {
         running::<T>()?.fired(&name).await.map_err(|e| crate::error::shown(&e))
+    }
+}
+
+pub struct WebsocketHandler<T>(PhantomData<T>);
+
+impl<T: Sockets> websocket_handler::exports::tinystream::ext::websocket_handler::Guest for WebsocketHandler<T> {
+    async fn received(
+        socket: u64,
+        message: super::bindings::tinystream::ext::websocket::Message,
+    ) -> Result<(), String> {
+        let message = super::wasm::from_message(message);
+        running::<T>()?.received(Socket(socket), message).await.map_err(|e| crate::error::shown(&e))
+    }
+
+    async fn closed(socket: u64, code: u16, reason: String) -> Result<(), String> {
+        running::<T>()?.closed(Socket(socket), code, &reason).await.map_err(|e| crate::error::shown(&e))
     }
 }

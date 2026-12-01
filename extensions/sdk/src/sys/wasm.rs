@@ -5,6 +5,7 @@ use crate::HostError;
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::http::{Request, Response};
 use crate::log::Level;
+use crate::websocket::Message;
 
 fn error(e: wit::types::Error) -> HostError {
     use wit::types::Error;
@@ -76,6 +77,32 @@ pub async fn store_delete(key: &str) -> Result<(), HostError> {
 
 pub async fn store_keys(prefix: &str) -> Result<Vec<String>, HostError> {
     wit::store::keys(prefix.into()).await.map_err(error)
+}
+
+fn message(message: Message) -> wit::websocket::Message {
+    match message {
+        Message::Text(text) => wit::websocket::Message::Text(text),
+        Message::Binary(bytes) => wit::websocket::Message::Binary(bytes),
+    }
+}
+
+pub fn from_message(message: wit::websocket::Message) -> Message {
+    match message {
+        wit::websocket::Message::Text(text) => Message::Text(text),
+        wit::websocket::Message::Binary(bytes) => Message::Binary(bytes),
+    }
+}
+
+pub async fn ws_connect(url: &str, headers: Vec<(String, String)>) -> Result<u64, HostError> {
+    wit::websocket::connect(url.into(), headers).await.map_err(error)
+}
+
+pub async fn ws_send(socket: u64, m: Message) -> Result<(), HostError> {
+    wit::websocket::send(socket, message(m)).await.map_err(error)
+}
+
+pub async fn ws_close(socket: u64, code: u16, reason: &str) -> Result<(), HostError> {
+    wit::websocket::close(socket, code, reason.into()).await.map_err(error)
 }
 
 fn range(range: Range) -> wit::forms::NumberRange {

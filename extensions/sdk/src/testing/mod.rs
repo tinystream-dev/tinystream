@@ -26,10 +26,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use self::executor::run;
+pub use self::host::Connection;
 use self::host::State;
 use crate::form::Field;
 use crate::http::{self, Body, Response};
 use crate::log::Level;
+use crate::websocket::{Message, Socket, Sockets};
 use crate::{Extension, Result, Settings};
 
 /// A fake tinystream to run an extension against in tests: it holds the extension's settings,
@@ -69,6 +71,10 @@ impl<T: Extension> TestHost<T> {
         self.with(|s| {
             s.settings = settings.to_values();
             s.timers.clear();
+            s.closing.clear();
+            for connection in s.connections.values_mut() {
+                connection.open = false;
+            }
         });
         self.extension.replace(None);
         let extension = T::start(settings).await?;
@@ -113,9 +119,19 @@ impl<T: Extension> TestHost<T> {
         SystemTime::UNIX_EPOCH + self.with(|s| s.now)
     }
 
-    /// Moves the virtual clock on by `by`, firing the timers due on the way, in order.
+    /// Moves the virtual clock on by `by`, firing the timers due on the way, in order. Connections
+    /// the extension closed are heard closing first.
     pub async fn advance(&self, by: Duration) {
         let target = self.with(|s| s.now + by);
+
+        for (socket, code, reason) in self.with(|s| std::mem::take(&mut s.closing)) {
+            let (Some(closed), Some(extension)) = (T::handlers().closed, self.extension.borrow().clone()) else {
+                continue;
+            };
+            if let Err(e) = closed(&extension, socket, code, &reason).await {
+                self.with(|s| s.logs.push((Level::Warn, format!("a closed WebSocket failed: {e:#}"))));
+            }
+        }
 
         loop {
             let next = self.with(|s| {
@@ -146,6 +162,31 @@ impl<T: Extension> TestHost<T> {
     /// The timers set now, by name, with how long until each goes off.
     pub fn timers(&self) -> Vec<(String, Duration)> {
         self.with(|s| s.timers.iter().map(|(name, t)| (name.clone(), t.due.saturating_sub(s.now))).collect())
+    }
+
+    /// The WebSocket connections the extension opened, oldest first.
+    pub fn connections(&self) -> Vec<Connection> {
+        self.with(|s| s.connections.values().cloned().collect())
+    }
+
+    /// Hands `message` to the extension, as if it arrived on `socket`.
+    pub async fn receive(&self, socket: Socket, message: impl Into<Message>) -> Result<()>
+    where
+        T: Sockets,
+    {
+        let open = self.with(|s| s.connections.get(&socket.0).is_some_and(|c| c.open));
+        anyhow::ensure!(open, "the connection is closed");
+        self.extension().received(socket, message.into()).await
+    }
+
+    /// Closes `socket` from the other end, and tells the extension.
+    pub async fn hang_up(&self, socket: Socket, code: u16, reason: &str) -> Result<()>
+    where
+        T: Sockets,
+    {
+        let open = self.with(|s| s.connections.get_mut(&socket.0).map(|c| std::mem::replace(&mut c.open, false)));
+        anyhow::ensure!(open == Some(true), "the connection is closed");
+        self.extension().closed(socket, code, reason).await
     }
 
     /// Answers the extension's requests to `url` with `method`, or any method for `"*"`, from now

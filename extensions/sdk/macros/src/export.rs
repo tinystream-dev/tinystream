@@ -7,7 +7,7 @@ use syn::{Error, ImplItem, ItemImpl, Result, Type};
 
 use crate::manifest;
 
-const TRAITS: &str = "Extension or Timers";
+const TRAITS: &str = "Extension, Timers or Sockets";
 
 pub fn export(item: ItemImpl) -> Result<TokenStream> {
     let Some((path, _)) = &item.trait_ else {
@@ -21,6 +21,7 @@ pub fn export(item: ItemImpl) -> Result<TokenStream> {
     match name.as_str() {
         "Extension" => extension(item),
         "Timers" => registry(item, "ExportedTimers", "timer_handler", "TimerHandler"),
+        "Sockets" => registry(item, "ExportedSockets", "websocket_handler", "WebsocketHandler"),
         _ => Err(Error::new(path.span(), format!("#[export] goes on an impl of {TRAITS}"))),
     }
 }
@@ -66,7 +67,7 @@ fn extension(item: ItemImpl) -> Result<TokenStream> {
                 #[allow(unused_imports)]
                 use ::tinystream::__private::probe::*;
                 let probe = ::tinystream::__private::Probe::<Self>::new();
-                ::tinystream::__private::Handlers { fired: (&&probe).fired() }
+                ::tinystream::__private::Handlers { fired: (&&probe).fired(), closed: (&&probe).closed() }
             }
         }
 

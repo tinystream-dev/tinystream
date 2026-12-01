@@ -11,6 +11,7 @@ use crate::Result;
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::settings::{Choices, Setting};
 use crate::timers::Timers;
+use crate::websocket::{Socket, Sockets};
 
 /// What `#[export]` on `impl Extension` gives a type.
 #[diagnostic::on_unimplemented(
@@ -34,13 +35,22 @@ pub trait Exported {
 )]
 pub trait ExportedTimers {}
 
+#[diagnostic::on_unimplemented(
+    message = "`{Self}`'s sockets aren't exported",
+    label = "add `#[export]` to its `impl Sockets`"
+)]
+pub trait ExportedSockets {}
+
 pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
 /// The registries an extension plugs into, for calls a [`TestHost`](crate::testing::TestHost)
 /// makes by itself, as time passes.
 pub struct Handlers<T> {
     pub fired: Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>>,
+    pub closed: Option<Closed<T>>,
 }
+
+pub type Closed<T> = for<'a> fn(&'a T, Socket, u16, &'a str) -> Boxed<'a, Result<()>>;
 
 /// Finds which registries a type plugs into, for [`Handlers`]: `(&&Probe::<T>::new()).fired()`
 /// picks the impl for `&Probe<T>` when `T` implements the registry's trait, and the one for
@@ -77,6 +87,30 @@ pub mod probe {
 
     impl<T> NoTimers<T> for Probe<T> {
         fn fired(&self) -> Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>> {
+            None
+        }
+    }
+
+    fn closed<'a, T: Sockets>(extension: &'a T, socket: Socket, code: u16, reason: &'a str) -> Boxed<'a, Result<()>> {
+        Box::pin(extension.closed(socket, code, reason))
+    }
+
+    pub trait ViaSockets<T> {
+        fn closed(&self) -> Option<Closed<T>>;
+    }
+
+    impl<T: Sockets> ViaSockets<T> for &Probe<T> {
+        fn closed(&self) -> Option<Closed<T>> {
+            Some(closed::<T>)
+        }
+    }
+
+    pub trait NoSockets<T> {
+        fn closed(&self) -> Option<Closed<T>>;
+    }
+
+    impl<T> NoSockets<T> for Probe<T> {
+        fn closed(&self) -> Option<Closed<T>> {
             None
         }
     }

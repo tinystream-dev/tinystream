@@ -16,6 +16,7 @@ use super::capabilities;
 use crate::HostError;
 use crate::http::{Request, Response};
 use crate::log::Level;
+use crate::websocket::{Message, Socket};
 
 /// When a test's clock starts: 2026-01-01, midnight UTC.
 const START: Duration = Duration::from_secs(1_767_225_600);
@@ -39,6 +40,20 @@ pub(crate) struct State {
     pub store: BTreeMap<String, Vec<u8>>,
     /// The timers set, by name.
     pub timers: BTreeMap<String, Timer>,
+    pub connections: BTreeMap<u64, Connection>,
+    /// Connections the extension closed, which it hears about as time passes.
+    pub closing: Vec<(Socket, u16, String)>,
+}
+
+/// A WebSocket connection the extension opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connection {
+    pub socket: Socket,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    /// What the extension sent on it, oldest first.
+    pub sent: Vec<Message>,
+    pub open: bool,
 }
 
 pub(crate) struct Timer {
@@ -80,6 +95,8 @@ impl State {
             requests: Vec::new(),
             store: BTreeMap::new(),
             timers: BTreeMap::new(),
+            connections: BTreeMap::new(),
+            closing: Vec::new(),
         }
     }
 
@@ -246,4 +263,36 @@ pub async fn store_delete(key: &str) -> Result<(), HostError> {
 
 pub async fn store_keys(prefix: &str) -> Result<Vec<String>, HostError> {
     store(|store| store.keys().filter(|k| k.starts_with(prefix)).cloned().collect())
+}
+
+pub async fn ws_connect(url: &str, headers: Vec<(String, String)>) -> Result<u64, HostError> {
+    with(|s| {
+        capabilities::reach(&s.manifest, &s.settings, "websocket", ["wss", "ws"], url)?;
+        let id = s.connections.len() as u64 + 1;
+        let connection = Connection { socket: Socket(id), url: url.into(), headers, sent: Vec::new(), open: true };
+        s.connections.insert(id, connection);
+        Ok(id)
+    })
+}
+
+fn open(s: &mut State, socket: u64) -> Result<&mut Connection, HostError> {
+    match s.connections.get_mut(&socket) {
+        Some(c) if c.open => Ok(c),
+        _ => Err(HostError::Refused("that connection is closed".into())),
+    }
+}
+
+pub async fn ws_send(socket: u64, message: Message) -> Result<(), HostError> {
+    with(|s| {
+        open(s, socket)?.sent.push(message);
+        Ok(())
+    })
+}
+
+pub async fn ws_close(socket: u64, code: u16, reason: &str) -> Result<(), HostError> {
+    with(|s| {
+        open(s, socket)?.open = false;
+        s.closing.push((Socket(socket), code, reason.into()));
+        Ok(())
+    })
 }
