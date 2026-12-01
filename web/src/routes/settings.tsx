@@ -38,6 +38,7 @@ import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSetting
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { ClipSettings } from '../components/ClipSettings'
 import { Credits } from '../components/Credits'
+import { ExtensionSections } from '../components/Extensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Squircle } from '../components/Squircle'
@@ -1027,6 +1028,7 @@ function Account() {
 
       <Email />
       <LinkedAccounts />
+      <ExtensionSections />
     </>
   )
 }

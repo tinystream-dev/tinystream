@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import type { SecretState } from '@tinystream/shared/schema'
+import { type Branch, cards, inputValues, tree, typedNumber } from '@tinystream/shared/views'
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { graphql } from '../gql'
+import type { ExtensionFieldFragment, ExtensionViewFieldsFragment } from '../gql/graphql'
+import { request } from '../lib/api'
+import { ask, toast, toastError } from './feedback'
+import { Card, Row } from './SettingsKit'
+import { Squircle } from './Squircle'
+import { Button, Field, Input, Select, Toggle } from './ui'
+
+export const ContributionsQuery = graphql(`
+  query ExtensionContributions {
+    extensionContributions {
+      settingsPages {
+        extension
+        extensionName
+      }
+      userSections {
+        extension
+        extensionName
+      }
+    }
+  }
+`)
+
+const ViewQuery = graphql(`
+  query ExtensionView($extension: String!) {
+    extensionView(extension: $extension) {
+      ...ExtensionViewFields
+    }
+  }
+`)
+
+const Act = graphql(`
+  mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {
+    extensionAction(extension: $extension, action: $action, values: $values) {
+      kind
+      to
+      message
+      view {
+        ...ExtensionViewFields
+      }
+    }
+  }
+`)
+
+type Values = Record<string, unknown>
+type View = ExtensionViewFieldsFragment
+type Node = View['nodes'][number]
+
+export function useContributions() {
+  return useQuery({ queryKey: ['extension-contributions'], queryFn: async () => (await request(ContributionsQuery)).extensionContributions })
+}
+
+/** A form field an extension describes, drawn with tinystream's own inputs. */
+export function FormInput({ field, value, onChange, secret }: { field: ExtensionFieldFragment; value: unknown; onChange: (v: unknown) => void; secret?: SecretState }) {
+  const hint = field.help ?? undefined
+  switch (field.kind) {
+    case 'TOGGLE':
+      return (
+        <Row label={field.label} hint={hint}>
+          <Toggle label={field.label} checked={!!value} onChange={onChange} />
+        </Row>
+      )
+    case 'LIBRARY_MAP': {
+      const map = (value ?? {}) as Values
+      const each = field.each
+      if (!each) return null
+      return (
+        <div>
+          <p className="text-sm">{field.label}</p>
+          {hint && <p className="mt-0.5 text-xs text-ink-3">{hint}</p>}
+          <div className="mt-2 space-y-2">
+            {field.libraries.length === 0 && <p className="text-sm text-ink-3">No libraries yet.</p>}
+            {field.libraries.map((library) => {
+              const set = (v: unknown) => {
+                const next = { ...map }
+                if (v === null || v === '') delete next[library]
+                else next[library] = v
+                onChange(Object.keys(next).length ? next : null)
+              }
+              return (
+                <div key={library} className="flex items-center gap-3">
+                  <p className="min-w-0 flex-1 truncate text-sm text-ink-2">{library}</p>
+                  <div className={each.kind === 'TOGGLE' ? '' : 'w-56'}>
+                    <Control kind={each.kind} label={`${field.label} for ${library}`} choices={each.choices} required={false} value={map[library] ?? null} onChange={set} />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )
+    }
+    default:
+      return (
+        <Field label={field.label} hint={hint}>
+          <Control kind={field.kind} label={field.label} choices={field.choices} required={field.required} value={value} onChange={onChange} secret={secret} />
+        </Field>
+      )
+  }
+}
+
+function Control({
+  kind,
+  label,
+  choices,
+  required,
+  value,
+  onChange,
+  secret,
+}: {
+  kind: ExtensionFieldFragment['kind']
+  label: string
+  choices: { value: string; label: string }[]
+  required: boolean
+  value: unknown
+  onChange: (v: unknown) => void
+  secret?: SecretState
+}) {
+  switch (kind) {
+    case 'TOGGLE':
+      return <Toggle label={label} checked={!!value} onChange={onChange} />
+    case 'NUMBER':
+      return <NumberInput value={value} onChange={onChange} />
+    case 'SELECT': {
+      const none = value == null || !required ? [{ value: '', label: required ? 'Choose…' : 'None' }] : []
+      return <Select value={typeof value === 'string' ? value : ''} options={[...none, ...choices]} onChange={(v) => onChange(v || null)} />
+    }
+    case 'SECRET': {
+      const placeholder = secret === 'SET' ? 'Set; type to replace it' : secret === 'NEEDS_ENTERING' ? 'Needs entering again' : 'Not set'
+      return <Input type="password" autoComplete="new-password" placeholder={placeholder} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
+    }
+    case 'URL':
+      return <Input type="url" placeholder="https://" value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
+    default:
+      return <Input value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
+  }
+}
+
+/** Keeps what's typed, so `2.` stays while the number is still being written. */
+function NumberInput({ value, onChange }: { value: unknown; onChange: (v: unknown) => void }) {
+  const [text, setText] = useState(value == null ? '' : String(value))
+  useEffect(() => {
+    if (typedNumber(text) !== (value ?? null)) setText(value == null ? '' : String(value))
+  }, [value])
+  return (
+    <Input
+      inputMode="decimal"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        onChange(typedNumber(e.target.value))
+      }}
+    />
+  )
+}
+
+const notices = {
+  INFO: { icon: Info, className: 'bg-info/10 text-info' },
+  SUCCESS: { icon: CircleCheck, className: 'bg-ok/10 text-ok' },
+  WARNING: { icon: TriangleAlert, className: 'bg-warn/10 text-warn' },
+  ERROR: { icon: CircleAlert, className: 'bg-danger/10 text-danger' },
+}
+
+type Draw = { values: Values; setValue: (name: string, v: unknown) => void; press: (node: Extract<Node['component'], { __typename: 'ViewButton' }>) => void; busy: boolean }
+
+/** Nodes in a row, with buttons next to each other gathered at its end. */
+function Parts({ branches, draw }: { branches: Branch<Node>[]; draw: Draw }) {
+  const runs: Branch<Node>[][] = []
+  for (const b of branches) {
+    const last = runs[runs.length - 1]
+    if (b.node.component.__typename === 'ViewButton' && last?.[0].node.component.__typename === 'ViewButton') last.push(b)
+    else runs.push([b])
+  }
+  return (
+    <div className="space-y-4">
+      {runs.map((run) =>
+        run[0].node.component.__typename === 'ViewButton' ? (
+          <div key={run[0].node.id} className="flex flex-wrap justify-end gap-2">
+            {run.map((b) => (
+              <Part key={b.node.id} branch={b} draw={draw} />
+            ))}
+          </div>
+        ) : (
+          <Part key={run[0].node.id} branch={run[0]} draw={draw} />
+        ),
+      )}
+    </div>
+  )
+}
+
+function Part({ branch, draw }: { branch: Branch<Node>; draw: Draw }) {
+  const c = branch.node.component
+  switch (c.__typename) {
+    case 'ViewSection':
+      return (
+        <div>
+          {c.title && <h3 className="text-sm font-semibold">{c.title}</h3>}
+          {c.description && <p className="mt-0.5 mb-3 text-sm leading-relaxed text-ink-3">{c.description}</p>}
+          <Parts branches={branch.children} draw={draw} />
+        </div>
+      )
+    case 'ViewList':
+      return (
+        <div className="-mx-2 space-y-0.5">
+          {branch.children.map((b) => (
+            <Part key={b.node.id} branch={b} draw={draw} />
+          ))}
+        </div>
+      )
+    case 'ViewRow':
+      return (
+        <div className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-hover">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm">{c.label}</p>
+            {c.detail && <p className="text-xs text-ink-3">{c.detail}</p>}
+          </div>
+          {branch.children.map((b) => (
+            <Part key={b.node.id} branch={b} draw={draw} />
+          ))}
+        </div>
+      )
+    case 'ViewText':
+      return <p className="text-sm leading-relaxed text-ink-2">{c.text}</p>
+    case 'ViewNotice': {
+      const { icon: Icon, className } = notices[c.level]
+      return (
+        <Squircle radius={12} edge className={`flex gap-2.5 p-3 ${className}`}>
+          <Icon className="mt-0.5 size-4 shrink-0" />
+          <p className="text-sm leading-relaxed text-ink">{c.text}</p>
+        </Squircle>
+      )
+    }
+    case 'ViewButton':
+      return (
+        <Button variant={c.style === 'PRIMARY' ? 'primary' : c.style === 'DANGER' ? 'danger' : 'quiet'} disabled={draw.busy} onClick={() => draw.press(c)}>
+          {c.label}
+        </Button>
+      )
+    case 'ViewInput':
+      return <FormInput field={c.field} value={draw.values[c.field.name] ?? null} onChange={(v) => draw.setValue(c.field.name, v)} />
+  }
+}
+
+/** An extension's section in your settings, in cards: one per top-level section. */
+export function ExtensionSection({ extension, name }: { extension: string; name: string }) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const key = ['extension-view', extension]
+  const { data: fetched, error } = useQuery({ queryKey: key, queryFn: async () => (await request(ViewQuery, { extension })).extensionView })
+  const [replaced, setReplaced] = useState<View | null>(null)
+  const view = replaced ?? fetched
+  const [values, setValues] = useState<Values>({})
+  useEffect(() => setReplaced(null), [fetched])
+  useEffect(() => {
+    if (view) setValues(inputValues(view.nodes))
+  }, [view])
+
+  const act = useMutation({
+    mutationFn: (action: string) => request(Act, { extension, action, values }),
+    onSuccess: ({ extensionAction: r }) => {
+      if (r.kind === 'REFRESH') void qc.invalidateQueries({ queryKey: key })
+      else if (r.kind === 'REPLACE' && r.view) setReplaced(r.view)
+      else if (r.kind === 'NAVIGATE' && r.to) {
+        if (r.to.startsWith('/')) void navigate({ to: r.to })
+        else window.open(r.to, '_blank', 'noopener')
+      } else if (r.kind === 'TOAST' && r.message) toast({ title: r.message })
+    },
+    onError: toastError,
+  })
+
+  if (error)
+    return (
+      <Card title={name}>
+        <p className="text-sm text-danger">{(error as Error).message}</p>
+      </Card>
+    )
+  if (!view) return null
+
+  const draw: Draw = {
+    values,
+    setValue: (n, v) => setValues((old) => ({ ...old, [n]: v })),
+    press: async (b) => {
+      if (b.style === 'DANGER' && !(await ask({ title: `${b.label}?`, confirm: b.label, danger: true }))) return
+      act.mutate(b.action)
+    },
+    busy: act.isPending,
+  }
+  return cards(tree(view.nodes)).map((card) => {
+    const section = card.section?.component.__typename === 'ViewSection' ? card.section.component : null
+    return (
+      <Card key={card.section?.id ?? `run-${card.children[0]?.node.id}`} title={section?.title ?? name} description={section?.description ?? undefined}>
+        <Parts branches={card.children} draw={draw} />
+      </Card>
+    )
+  })
+}
+
+/** Every extension's section in your settings. */
+export function ExtensionSections() {
+  const { data } = useContributions()
+  return data?.userSections.map((s) => <ExtensionSection key={s.extension} extension={s.extension} name={s.extensionName} />)
+}

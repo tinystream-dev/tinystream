@@ -66,6 +66,9 @@ type Documents = {
     "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": typeof types.ApplyRenamesDocument,
     "\n  mutation DismissRenames($ids: [Int!]!) {\n    dismissRenames(ids: $ids)\n  }\n": typeof types.DismissRenamesDocument,
     "\n  mutation UndoFileChanges($batch: String!) {\n    undoFileChanges(batch: $batch) {\n      undone\n      problems\n    }\n  }\n": typeof types.UndoFileChangesDocument,
+    "\n  query ExtensionContributions {\n    extensionContributions {\n      settingsPages {\n        extension\n        extensionName\n      }\n      userSections {\n        extension\n        extensionName\n      }\n    }\n  }\n": typeof types.ExtensionContributionsDocument,
+    "\n  query ExtensionView($extension: String!) {\n    extensionView(extension: $extension) {\n      ...ExtensionViewFields\n    }\n  }\n": typeof types.ExtensionViewDocument,
+    "\n  mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {\n    extensionAction(extension: $extension, action: $action, values: $values) {\n      kind\n      to\n      message\n      view {\n        ...ExtensionViewFields\n      }\n    }\n  }\n": typeof types.ExtensionActionDocument,
     "\n  query Invites {\n    invites {\n      id\n      label\n      createdBy\n      expiresAt\n      maxUses\n      uses\n      revoked\n      scope {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n        invite\n        inviteLimit\n      }\n    }\n  }\n": typeof types.InvitesDocument,
     "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {\n      link\n    }\n  }\n": typeof types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: Int!) {\n    revokeInvite(id: $id)\n  }\n": typeof types.RevokeInviteDocument,
@@ -265,6 +268,9 @@ const documents: Documents = {
     "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": types.ApplyRenamesDocument,
     "\n  mutation DismissRenames($ids: [Int!]!) {\n    dismissRenames(ids: $ids)\n  }\n": types.DismissRenamesDocument,
     "\n  mutation UndoFileChanges($batch: String!) {\n    undoFileChanges(batch: $batch) {\n      undone\n      problems\n    }\n  }\n": types.UndoFileChangesDocument,
+    "\n  query ExtensionContributions {\n    extensionContributions {\n      settingsPages {\n        extension\n        extensionName\n      }\n      userSections {\n        extension\n        extensionName\n      }\n    }\n  }\n": types.ExtensionContributionsDocument,
+    "\n  query ExtensionView($extension: String!) {\n    extensionView(extension: $extension) {\n      ...ExtensionViewFields\n    }\n  }\n": types.ExtensionViewDocument,
+    "\n  mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {\n    extensionAction(extension: $extension, action: $action, values: $values) {\n      kind\n      to\n      message\n      view {\n        ...ExtensionViewFields\n      }\n    }\n  }\n": types.ExtensionActionDocument,
     "\n  query Invites {\n    invites {\n      id\n      label\n      createdBy\n      expiresAt\n      maxUses\n      uses\n      revoked\n      scope {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n        invite\n        inviteLimit\n      }\n    }\n  }\n": types.InvitesDocument,
     "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {\n      link\n    }\n  }\n": types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: Int!) {\n    revokeInvite(id: $id)\n  }\n": types.RevokeInviteDocument,
@@ -617,6 +623,18 @@ export function graphql(source: "\n  mutation DismissRenames($ids: [Int!]!) {\n 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation UndoFileChanges($batch: String!) {\n    undoFileChanges(batch: $batch) {\n      undone\n      problems\n    }\n  }\n"): typeof import('./graphql').UndoFileChangesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ExtensionContributions {\n    extensionContributions {\n      settingsPages {\n        extension\n        extensionName\n      }\n      userSections {\n        extension\n        extensionName\n      }\n    }\n  }\n"): typeof import('./graphql').ExtensionContributionsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ExtensionView($extension: String!) {\n    extensionView(extension: $extension) {\n      ...ExtensionViewFields\n    }\n  }\n"): typeof import('./graphql').ExtensionViewDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {\n    extensionAction(extension: $extension, action: $action, values: $values) {\n      kind\n      to\n      message\n      view {\n        ...ExtensionViewFields\n      }\n    }\n  }\n"): typeof import('./graphql').ExtensionActionDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
