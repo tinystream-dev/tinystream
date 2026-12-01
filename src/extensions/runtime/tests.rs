@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! These run `extensions/fixtures/probe.wasm`, built from `extensions/fixtures/probe`. Its
+//! settings name a command to run on start; it writes what happened to its log.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+
+use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
+use super::bindings::tinystream::ext::types::Error;
+use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
+use super::*;
+use crate::extensions::{logs, settings};
+
+const PROBE: &[u8] = include_bytes!("../../../extensions/fixtures/probe.wasm");
+
+struct Fake;
+
+impl Backend for Fake {
+    fn public_url(&self) -> Option<String> {
+        Some("https://tiny.example".into())
+    }
+
+    fn libraries(&self) -> Vec<LibraryInfo> {
+        Vec::new()
+    }
+
+    fn find_titles<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<Vec<Title>, Error>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn request(&self, _: i64, _: NewRequest) -> BoxFuture<'_, Result<Request, Error>> {
+        Box::pin(async { Err(Error::Refused("no".into())) })
+    }
+
+    fn invite(&self, _: i64, _: NewInvite) -> BoxFuture<'_, Result<Invite, Error>> {
+        Box::pin(async { Err(Error::Refused("no".into())) })
+    }
+}
+
+/// Adds a manifest to the end of a component, where a custom section can go.
+fn with_manifest(wasm: &[u8], manifest: &Value) -> Vec<u8> {
+    fn leb(mut n: usize, out: &mut Vec<u8>) {
+        loop {
+            let byte = (n & 0x7F) as u8;
+            n >>= 7;
+            if n == 0 {
+                out.push(byte);
+                return;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+
+    let data = manifest.to_string();
+    let mut section = Vec::new();
+    leb(manifest::SECTION.len(), &mut section);
+    section.extend_from_slice(manifest::SECTION.as_bytes());
+    section.extend_from_slice(data.as_bytes());
+
+    let mut out = wasm.to_vec();
+    out.push(0);
+    leb(section.len(), &mut out);
+    out.extend_from_slice(&section);
+    out
+}
+
+fn manifest(id: &str, capabilities: Value) -> Value {
+    json!({"id": id, "name": "Probe", "version": "1.0.0", "capabilities": capabilities})
+}
+
+fn everything() -> Value {
+    json!({"http": ["127.0.0.1"], "websocket": ["127.0.0.1"], "store": true, "accounts": true})
+}
+
+fn caps(value: &Value) -> Capabilities {
+    serde_json::from_value(value.clone()).unwrap()
+}
+
+struct Test {
+    runtime: Runtime,
+    db: SqlitePool,
+    secrets: Arc<Secrets>,
+}
+
+impl Test {
+    async fn new() -> Self {
+        Self::with(Limits {
+            memory: 32 << 20,
+            call: Duration::from_secs(2),
+            busy: Duration::from_millis(500),
+            backoff: Duration::from_millis(10),
+            longest_backoff: Duration::from_millis(50),
+        })
+        .await
+    }
+
+    async fn with(limits: Limits) -> Self {
+        let (db, key) = crate::secrets::tests::setup().await;
+        let secrets = Arc::new(Secrets::open(&key, &db).await.unwrap());
+        let dir = key.parent().unwrap().join("extensions");
+        let env = Env { db: db.clone(), secrets: secrets.clone(), backend: Arc::new(Fake), dir };
+        let runtime = Runtime::new(env, limits).unwrap();
+        Self { runtime, db, secrets }
+    }
+
+    async fn settings(&self, id: &str, values: Value, secret: &[&str]) {
+        settings::save(&self.db, &self.secrets, id, values.as_object().unwrap(), secret).await.unwrap();
+    }
+
+    /// Installs the probe as `id`, with every capability it uses approved, after saving `values`.
+    async fn probe(&self, id: &str, values: Value) {
+        self.settings(id, values, &[]).await;
+        let capabilities = everything();
+        self.runtime
+            .install(with_manifest(PROBE, &manifest(id, capabilities.clone())), &caps(&capabilities))
+            .await
+            .unwrap();
+    }
+
+    async fn rerun(&self, id: &str, values: Value) {
+        self.settings(id, values, &[]).await;
+        self.runtime.restart(id).await;
+    }
+
+    /// Waits for a line in `id`'s log that contains `needle`, and returns it.
+    async fn logged(&self, id: &str, needle: &str) -> String {
+        for _ in 0..500 {
+            let lines = logs::recent(&self.db, id, 1000).await.unwrap();
+            if let Some(line) = lines.iter().rev().find(|l| l.message.contains(needle)) {
+                return line.message.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let lines = logs::recent(&self.db, id, 1000).await.unwrap();
+        let shown: Vec<&str> = lines.iter().rev().map(|l| l.message.as_str()).collect();
+        panic!("{id} never logged {needle:?}; it logged {shown:#?}");
+    }
+
+    async fn count(&self, id: &str, needle: &str) -> usize {
+        logs::recent(&self.db, id, 1000).await.unwrap().iter().filter(|l| l.message.contains(needle)).count()
+    }
+
+    async fn status(&self, id: &str) -> Status {
+        self.runtime.status(id).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn starts_an_installed_extension() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({})).await;
+
+    t.logged("test.probe", "started").await;
+    assert_eq!(t.status("test.probe").await, Status::Running);
+}
+
+#[tokio::test]
+async fn refuses_what_it_cant_run() {
+    let t = Test::new().await;
+    let approve = caps(&everything());
+
+    let e = t.runtime.install(PROBE.to_vec(), &approve).await.unwrap_err();
+    assert!(e.to_string().contains("no manifest"), "{e}");
+
+    let module = b"\0asm\x01\0\0\0".to_vec();
+    let e = t.runtime.install(module, &approve).await.unwrap_err();
+    assert!(e.to_string().contains("not a component"), "{e}");
+
+    let e =
+        t.runtime.install(with_manifest(PROBE, &manifest("test.probe", json!({"telepathy": true}))), &approve).await;
+    assert!(e.unwrap_err().to_string().contains("telepathy"));
+
+    // The probe uses the store and account linking, so its manifest has to ask for them.
+    let wanting = json!({"http": ["127.0.0.1"], "websocket": ["127.0.0.1"]});
+    let e = t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanting)), &approve).await.unwrap_err();
+    assert!(e.to_string().contains("doesn't ask for: accounts, store"), "{e}");
+}
+
+#[tokio::test]
+async fn waits_for_approval() {
+    let t = Test::new().await;
+    let wanted = everything();
+    let approved = Capabilities { store: true, accounts: true, ..Default::default() };
+    t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanted)), &approved).await.unwrap();
+
+    let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
+    assert_eq!(missing, ["HTTP to 127.0.0.1", "WebSocket connections to 127.0.0.1"]);
+}
+
+#[tokio::test]
+async fn a_failed_start_waits_for_new_settings() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "fail"})).await;
+
+    t.logged("test.probe", "couldn't start: asked to").await;
+    assert_eq!(t.status("test.probe").await, Status::Failed("asked to".into()));
+
+    t.rerun("test.probe", json!({"run": "nothing"})).await;
+    t.logged("test.probe", "started").await;
+    assert_eq!(t.status("test.probe").await, Status::Running);
+}
+
+#[tokio::test]
+async fn hands_secrets_to_the_extension_only() {
+    let t = Test::new().await;
+    t.settings("test.probe", json!({"token": "hunter2"}), &["token"]).await;
+    t.probe("test.probe", json!({"run": "settings"})).await;
+
+    let line = t.logged("test.probe", "hunter2").await;
+    assert!(line.contains(r#""run":"settings""#), "{line}");
+    let shown = settings::shown(&t.db, &t.secrets, "test.probe").await.unwrap();
+    assert!(!Value::Object(shown.values).to_string().contains("hunter2"));
+}
+
+#[tokio::test]
+async fn compiles_once() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({})).await;
+    t.logged("test.probe", "started").await;
+
+    let compiled: Vec<_> = std::fs::read_dir(&t.runtime.env.dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "cwasm"))
+        .collect();
+    assert_eq!(compiled.len(), 1);
+
+    t.runtime.start("test.probe").await;
+    while t.count("test.probe", "started").await < 2 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(t.status("test.probe").await, Status::Running);
+}

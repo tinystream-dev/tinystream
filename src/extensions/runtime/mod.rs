@@ -152,7 +152,7 @@ impl Runtime {
         }
     }
 
-    #[expect(dead_code, reason = "the admin pages come with #163")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
     pub async fn status(&self, id: &str) -> Option<Status> {
         let running = self.running.lock().await;
         running.get(id).map(|r| r.status.lock().unwrap_or_else(|e| e.into_inner()).clone())
@@ -160,7 +160,7 @@ impl Runtime {
 
     /// Checks `wasm`, keeps it, and starts it with what `approved` allows. Replaces an installed
     /// extension with the same ID. Errors are meant for the admin.
-    #[expect(dead_code, reason = "installing comes with #163")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "installing comes with #163"))]
     pub async fn install(&self, wasm: Vec<u8>, approved: &Capabilities) -> anyhow::Result<Manifest> {
         let manifest = read_manifest(&wasm).map_err(anyhow::Error::msg)?;
         let component = self.compile(&manifest.id, &wasm).await?;
@@ -227,7 +227,7 @@ impl Runtime {
     }
 
     /// Starts `id` again with fresh settings, without loading it again.
-    #[expect(dead_code, reason = "settings pages come with #161")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "settings pages come with #161"))]
     pub async fn restart(&self, id: &str) {
         let running = self.running.lock().await;
         if let Some(r) = running.get(id) {
@@ -684,3 +684,6 @@ fn trap(e: &wasmtime::Error) -> String {
     }
     cause.lines().next().unwrap_or_default().to_string()
 }
+
+#[cfg(test)]
+mod tests;
