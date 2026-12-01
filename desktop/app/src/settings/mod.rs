@@ -34,6 +34,8 @@ pub enum Tab {
     File,
     Desktop,
     Credits,
+    /// An extension's settings page, the one `Extensions` has open.
+    Extension,
 }
 
 impl Tab {
@@ -55,6 +57,7 @@ impl Tab {
             Self::File => "Config file",
             Self::Desktop => "Desktop",
             Self::Credits => "Credits",
+            Self::Extension => "Extension",
         }
     }
 
@@ -77,6 +80,7 @@ impl Tab {
             Self::File => Icon::Keyboard,
             Self::Desktop => Icon::Settings,
             Self::Credits => Icon::Sparkles,
+            Self::Extension => Icon::Puzzle,
         }
     }
 
@@ -177,6 +181,8 @@ impl Editor {
 #[derive(Clone)]
 pub enum Message {
     Tab(Tab),
+    /// Opens an extension's settings page.
+    OpenExtension(String),
     Loaded(u64, &'static str, u64, Result<Arc<Value>, api::Error>),
     Done(u64, Result<Arc<Value>, api::Error>),
     Edit(Editor),
@@ -340,6 +346,9 @@ impl Settings {
                 ))
             })));
         }
+        if self.tab == Tab::Extension {
+            self.extensions.follow_page(generation, api, effects);
+        }
         if self.tab == Tab::Account {
             let sections: Vec<String> = self
                 .data("ExtensionContributions")
@@ -357,6 +366,16 @@ impl Settings {
             Message::Tab(tab) => {
                 if !self.busy {
                     self.tab = tab;
+                    self.editor = None;
+                    self.result = None;
+                    self.error = None;
+                    self.notice = None;
+                }
+            },
+            Message::OpenExtension(extension) => {
+                if !self.busy {
+                    self.tab = Tab::Extension;
+                    self.extensions.open(extension);
                     self.editor = None;
                     self.result = None;
                     self.error = None;
@@ -631,7 +650,8 @@ impl Settings {
                 effects.push(Effect::Copy(value));
                 self.notice = Some("Copied".into());
             },
-            Message::Extension(extensions::Message::Loaded(g, ..)) if g != self.generation => {},
+            Message::Extension(extensions::Message::Loaded(g, ..) | extensions::Message::PageLoaded(g, ..))
+                if g != self.generation => {},
             Message::Extension(message) => {
                 if let Some(action) = self.extensions.update(message) {
                     self.update(Message::Act(action), api, effects);

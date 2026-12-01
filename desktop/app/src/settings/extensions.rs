@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What extensions add to settings, drawn with the app's own controls from the views and forms
-//! the server sends: sections in people's account.
+//! the server sends: sections in people's account, and settings pages for admins.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -23,12 +23,17 @@ use crate::ui::text::{self as type_, SEMIBOLD, text};
 pub enum Target {
     /// An extension's section in your settings.
     Section(String),
+    /// The settings page open.
+    Page,
+    /// The secrets typed on the settings page; `null` clears one.
+    Secrets,
 }
 
 impl Target {
     fn id(&self) -> String {
         match self {
             Self::Section(extension) => format!("section:{extension}"),
+            Self::Page | Self::Secrets => "page".into(),
         }
     }
 }
@@ -45,6 +50,9 @@ pub enum Message {
         label: String,
         danger: bool,
     },
+    PageLoaded(u64, String, u64, Result<Arc<Value>, api::Error>),
+    Discard,
+    Save,
 }
 
 #[derive(Default)]
@@ -59,9 +67,49 @@ struct Section {
     serial: u64,
 }
 
+/// An extension's settings page, with what's been changed on it.
+#[derive(Default)]
+struct Page {
+    extension: String,
+    data: Option<Value>,
+    draft: Map<String, Value>,
+    secrets: Map<String, Value>,
+    typed: BTreeMap<String, String>,
+    error: Option<String>,
+    pending: bool,
+    serial: u64,
+}
+
+impl Page {
+    /// What to save: settings that differ from what's saved, emptied ones as `null`, and the
+    /// secrets typed or cleared.
+    fn patch(&self) -> Map<String, Value> {
+        let blank = |v: Option<&Value>| match v {
+            None | Some(Value::Null) => Value::Null,
+            Some(Value::String(s)) if s.is_empty() => Value::Null,
+            Some(v) => v.clone(),
+        };
+        let saved = self.data.as_ref().map(|d| &d["values"]);
+        let mut patch = Map::new();
+        for (name, value) in &self.draft {
+            let value = blank(Some(value));
+            if value != blank(saved.and_then(|s| s.get(name))) {
+                patch.insert(name.clone(), value);
+            }
+        }
+        for (name, value) in &self.secrets {
+            if value != "" {
+                patch.insert(name.clone(), value.clone());
+            }
+        }
+        patch
+    }
+}
+
 #[derive(Default)]
 pub struct Extensions {
     sections: BTreeMap<String, Section>,
+    page: Option<Page>,
     /// The extension whose button was pressed last.
     acting: Option<String>,
     serial: u64,
@@ -107,7 +155,7 @@ fn typed_number(s: &str) -> Value {
 
 /// Whether the answer to something sent to the server came from an extension.
 pub fn theirs(value: &Value) -> bool {
-    value.get("extensionAction").is_some()
+    value.get("extensionAction").is_some() || value.get("saveExtensionSettings").is_some()
 }
 
 impl Extensions {
@@ -134,6 +182,39 @@ impl Extensions {
                 )))
             })));
         }
+    }
+
+    /// Opens `extension`'s settings page, afresh.
+    pub fn open(&mut self, extension: String) {
+        if self.page.as_ref().is_none_or(|p| p.extension != extension) {
+            self.page = Some(Page { extension, ..Page::default() });
+        }
+    }
+
+    /// The extension whose settings page is open.
+    pub fn open_page(&self) -> Option<&str> {
+        self.page.as_ref().map(|p| p.extension.as_str())
+    }
+
+    /// Asks for the settings page open, if it isn't here yet.
+    pub fn follow_page(&mut self, generation: u64, api: &Api, effects: &mut Vec<Effect>) {
+        let Some(page) = &mut self.page else { return };
+        if page.pending || page.data.is_some() || page.error.is_some() {
+            return;
+        }
+        self.serial += 1;
+        page.serial = self.serial;
+        page.pending = true;
+        let (api, id, serial) = (api.clone(), page.extension.clone(), self.serial);
+        effects.push(Effect::Request(Box::pin(async move {
+            let page = requests::request(&api, "ExtensionSettings", json!({"extension": id})).await;
+            AppMessage::Settings(SettingsMessage::Extension(Message::PageLoaded(
+                generation,
+                id,
+                serial,
+                page.map(Arc::new),
+            )))
+        })));
     }
 
     /// The server says `extension`'s view changed.
@@ -173,6 +254,32 @@ impl Extensions {
                 typed.insert(name, text);
                 None
             },
+            Message::PageLoaded(_, id, serial, result) => {
+                let page = self.page.as_mut().filter(|p| p.extension == id && p.serial == serial)?;
+                page.pending = false;
+                match result {
+                    Ok(data) => {
+                        page.data = Some(data["extensionSettings"].clone());
+                        page.error = None;
+                    },
+                    Err(e) => page.error = Some(e.message),
+                }
+                None
+            },
+            Message::Discard => {
+                let page = self.page.as_mut()?;
+                page.draft.clear();
+                page.secrets.clear();
+                page.typed.clear();
+                None
+            },
+            Message::Save => {
+                let page = self.page.as_ref()?;
+                let patch = page.patch();
+                (!patch.is_empty()).then(|| {
+                    Action::new("SaveExtensionSettings", json!({"extension": page.extension, "values": patch}))
+                })
+            },
             Message::Press { extension, action, label, danger } => {
                 let values = Value::Object(self.sections.get(&extension)?.values.clone());
                 self.acting = Some(extension.clone());
@@ -186,6 +293,8 @@ impl Extensions {
     fn form(&mut self, target: &Target) -> Option<(&mut Map<String, Value>, &mut BTreeMap<String, String>)> {
         match target {
             Target::Section(id) => self.sections.get_mut(id).map(|s| (&mut s.values, &mut s.typed)),
+            Target::Page => self.page.as_mut().map(|p| (&mut p.draft, &mut p.typed)),
+            Target::Secrets => self.page.as_mut().map(|p| (&mut p.secrets, &mut p.typed)),
         }
     }
 
@@ -193,6 +302,16 @@ impl Extensions {
     pub fn done(&mut self, value: &Value) -> bool {
         if !theirs(value) {
             return false;
+        }
+        if let Some(saved) = value.get("saveExtensionSettings") {
+            if let Some(page) = self.page.as_mut().filter(|p| saved["extension"] == p.extension.as_str()) {
+                page.data = Some(saved.clone());
+                page.draft.clear();
+                page.secrets.clear();
+                page.typed.clear();
+            }
+            self.toast = Some(format!("Saved. {} starts again with these settings.", scalar(&saved["extensionName"])));
+            return true;
         }
         let reply = &value["extensionAction"];
         let acting = self.acting.take();
@@ -263,6 +382,72 @@ impl Extensions {
             }
         }
         cards
+    }
+}
+
+impl Extensions {
+    /// The settings page open, for admins: its form, and Save.
+    pub fn page<'a>(
+        &'a self,
+        busy: bool,
+        card: impl Fn(String, Element<'a, AppMessage>) -> Element<'a, AppMessage>,
+        look: &Look,
+    ) -> Element<'a, AppMessage> {
+        let Some(page) = &self.page else { return Space::new().boxed() };
+        if let Some(error) = &page.error {
+            return card("Settings".into(), text(error.clone(), type_::SM, look.danger).boxed());
+        }
+        let Some(data) = &page.data else { return text("Loading…", type_::SM, look.ink_3).boxed() };
+
+        let mut body = Column::new()
+            .spacing(16)
+            .push(text("Saving starts it again with these settings.", type_::SM, look.ink_3).boxed());
+        let fields = data["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
+        if fields.is_empty() {
+            body = body.push(text("It has no settings.", type_::SM, look.ink_3).boxed());
+        }
+        for field in fields {
+            let name = scalar(&field["name"]);
+            if field["kind"] != "SECRET" {
+                let value = page.draft.get(&name).or_else(|| data["values"].get(&name)).unwrap_or(&Value::Null);
+                body = body.push(input(field, value, page.typed.get(&name), Target::Page, None, look));
+                continue;
+            }
+            let cleared = page.secrets.get(&name).is_some_and(Value::is_null);
+            let state = data["secrets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|s| s["name"] == name.as_str())
+                .and_then(|s| s["state"].as_str())
+                .filter(|_| !cleared)
+                .unwrap_or("NOT_SET");
+            let typed = page.secrets.get(&name).filter(|v| !v.is_null()).unwrap_or(&Value::Null);
+            body = body.push(input(field, typed, None, Target::Secrets, Some(state), look));
+            if state != "NOT_SET" {
+                let clear = send(Message::Set(Target::Secrets, name, Value::Null));
+                let label = format!("Clear {}", scalar(&field["label"]));
+                body = body.push(
+                    row![
+                        Space::new().width(Length::Fill).boxed(),
+                        button(label, look).small().plain().on_press(clear).boxed()
+                    ]
+                    .boxed(),
+                );
+            }
+        }
+
+        let ready = !busy && !page.patch().is_empty();
+        body = body.push(
+            row![
+                Space::new().width(Length::Fill).boxed(),
+                button("Discard", look).on_press_maybe(ready.then(|| send(Message::Discard))).boxed(),
+                button("Save", look).primary().on_press_maybe(ready.then(|| send(Message::Save))).boxed()
+            ]
+            .spacing(8)
+            .boxed(),
+        );
+        card(scalar(&data["extensionName"]), body.boxed())
     }
 }
 

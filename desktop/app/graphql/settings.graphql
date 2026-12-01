@@ -653,3 +653,33 @@ mutation SettingsExtensionAction($extension: String!, $action: String!, $values:
     }
   }
 }
+
+query SettingsExtensionSettings($extension: String!) {
+  extensionSettings(extension: $extension) {
+    extension
+    extensionName
+    fields {
+      ...ExtensionField
+    }
+    values
+    secrets {
+      name
+      state
+    }
+  }
+}
+
+mutation SettingsSaveExtensionSettings($extension: String!, $values: JSON!) {
+  saveExtensionSettings(extension: $extension, values: $values) {
+    extension
+    extensionName
+    fields {
+      ...ExtensionField
+    }
+    values
+    secrets {
+      name
+      state
+    }
+  }
+}

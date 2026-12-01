@@ -70,6 +70,8 @@ pub async fn request(api: &Api, operation: &str, variables: Value) -> Result<Val
         "ExtensionContributions" => send!(SettingsExtensionContributions),
         "ExtensionView" => send!(SettingsExtensionView),
         "ExtensionAction" => send!(SettingsExtensionAction),
+        "ExtensionSettings" => send!(SettingsExtensionSettings),
+        "SaveExtensionSettings" => send!(SettingsSaveExtensionSettings),
         _ => Err(api::Error::message("Unknown settings operation.")),
     }
 }
