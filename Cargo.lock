@@ -4507,6 +4507,7 @@ dependencies = [
  "rand 0.9.5",
  "regex",
  "reqwest",
+ "ring",
  "rust-embed",
  "rustls",
  "rustyass",
