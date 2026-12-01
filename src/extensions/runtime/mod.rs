@@ -566,7 +566,7 @@ impl Runtime {
         let approved: Capabilities = serde_json::from_str(approved)?;
         let missing = manifest.capabilities.beyond(&approved);
         if !missing.is_empty() {
-            return Ok(Err(missing));
+            return Ok(Err(missing.describe()));
         }
 
         let component = self.compile(id, &wasm).await?;

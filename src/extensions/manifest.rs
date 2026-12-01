@@ -206,27 +206,51 @@ impl Capabilities {
         Ok(())
     }
 
-    /// Everything in `self` that `approved` doesn't cover, in plain words.
-    pub fn beyond(&self, approved: &Capabilities) -> Vec<String> {
+    /// What `self` asks for that `approved` doesn't cover.
+    pub fn beyond(&self, approved: &Capabilities) -> Capabilities {
+        let missing = |wanted: &[String], have: &[String]| -> Vec<String> {
+            wanted.iter().filter(|w| !have.contains(w)).cloned().collect()
+        };
+
+        Capabilities {
+            http: missing(&self.http, &approved.http),
+            websocket: missing(&self.websocket, &approved.websocket),
+            store: self.store && !approved.store,
+            library: self.library && !approved.library,
+            users: missing(&self.users, &approved.users),
+            accounts: self.accounts && !approved.accounts,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Capabilities::default()
+    }
+
+    /// Everything in it, in plain words, like "connect to discord.com".
+    pub fn describe(&self) -> Vec<String> {
         let mut out = Vec::new();
 
-        for host in self.http.iter().filter(|h| !approved.http.contains(h)) {
-            out.push(format!("HTTP to {host}"));
+        for host in &self.http {
+            out.push(format!("connect to {}", place(host)));
         }
-        for host in self.websocket.iter().filter(|h| !approved.websocket.contains(h)) {
-            out.push(format!("WebSocket connections to {host}"));
+        for host in &self.websocket {
+            out.push(format!("keep connections open to {}", place(host)));
         }
-        if self.store && !approved.store {
-            out.push("a store of its own".into());
+        if self.store {
+            out.push("keep data of its own on this server".into());
         }
-        if self.library && !approved.library {
-            out.push("reading the libraries".into());
+        if self.library {
+            out.push("look through your libraries".into());
         }
-        for op in self.users.iter().filter(|op| !approved.users.contains(op)) {
-            out.push(format!("{op} as a user"));
+        for op in &self.users {
+            out.push(match op.as_str() {
+                "request" => "request titles as the people who link their accounts".into(),
+                "invite" => "invite people as the people who link their accounts".into(),
+                other => format!("{other} as the people who link their accounts"),
+            });
         }
-        if self.accounts && !approved.accounts {
-            out.push("linking accounts".into());
+        if self.accounts {
+            out.push("link people's accounts elsewhere to theirs here".into());
         }
 
         out
@@ -255,6 +279,20 @@ impl Capabilities {
             "accounts" => self.accounts,
             _ => false,
         }
+    }
+}
+
+/// A host as the manifest writes it, in plain words.
+fn place(host: &str) -> String {
+    if let Some(setting) = host.strip_prefix("setting:") {
+        let label = setting.replace(['_', '-'], " ");
+        let mut chars = label.chars();
+        let label: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+        format!("the host you enter in {label}")
+    } else if let Some(domain) = host.strip_prefix("*.") {
+        format!("any host under {domain}")
+    } else {
+        host.to_string()
     }
 }
 
@@ -325,7 +363,10 @@ mod tests {
     fn says_what_approval_is_missing() {
         let wanted = manifest(r#"{"http": ["a.com", "b.com"], "accounts": true}"#).unwrap().capabilities;
         let approved = Capabilities { http: vec!["a.com".into()], ..Default::default() };
-        assert_eq!(wanted.beyond(&approved), ["HTTP to b.com", "linking accounts"]);
+        assert_eq!(
+            wanted.beyond(&approved).describe(),
+            ["connect to b.com", "link people's accounts elsewhere to theirs here"]
+        );
         assert!(wanted.beyond(&wanted).is_empty());
     }
 

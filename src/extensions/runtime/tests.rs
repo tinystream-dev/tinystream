@@ -275,7 +275,7 @@ async fn waits_for_approval() {
     t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanted)), &approved).await.unwrap();
 
     let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
-    assert_eq!(missing, ["HTTP to 127.0.0.1", "WebSocket connections to 127.0.0.1"]);
+    assert_eq!(missing, ["connect to 127.0.0.1", "keep connections open to 127.0.0.1"]);
 }
 
 #[tokio::test]
