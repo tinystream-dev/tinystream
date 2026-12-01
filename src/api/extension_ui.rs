@@ -374,3 +374,119 @@ impl ExtensionReply {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use async_graphql::{EmptyMutation, EmptySubscription, Object, Schema};
+    use serde_json::json;
+
+    use super::*;
+    use crate::extensions::forms::Field;
+
+    fn field(name: &str, kind: Kind) -> Field {
+        Field { name: name.into(), label: name.into(), help: None, kind, default: None, required: false }
+    }
+
+    struct ViewQuery(ExtensionView);
+
+    #[Object]
+    impl ViewQuery {
+        async fn view(&self) -> &ExtensionView {
+            &self.0
+        }
+    }
+
+    #[tokio::test]
+    async fn views_go_through_graphql_whole() {
+        let node = |parent, component| Node { parent, component };
+        let view = vec![
+            node(None, Component::Section { title: Some("Discord".into()), description: Some("Your bot".into()) }),
+            node(Some(0), Component::List),
+            node(Some(1), Component::Row { label: "Linked as".into(), detail: Some("alice".into()) }),
+            node(
+                Some(2),
+                Component::Button { label: "Unlink".into(), action: "unlink".into(), style: ButtonStyle::Danger },
+            ),
+            node(Some(0), Component::Input { field: field("dms", Kind::Toggle), value: Some(json!(true)) }),
+            node(None, Component::Notice { level: NoticeLevel::Warning, text: "Careful".into() }),
+            node(None, Component::Text("Hi".into())),
+            node(None, Component::Input { field: field("per", Kind::LibraryMap(PerLibrary::Toggle)), value: None }),
+        ];
+        let libraries = ["Anime".to_string()];
+        let view = ExtensionView::new("dev.example.bot".into(), "Bot".into(), view, &libraries);
+
+        let schema = Schema::new(ViewQuery(view), EmptyMutation, EmptySubscription);
+        let query = r#"{
+            view {
+                extension
+                nodes {
+                    id
+                    parent
+                    component {
+                        __typename
+                        ... on ViewSection { title description }
+                        ... on ViewList { rows }
+                        ... on ViewRow { label detail }
+                        ... on ViewText { text }
+                        ... on ViewNotice { level text }
+                        ... on ViewButton { label action style }
+                        ... on ViewInput { value field { name kind libraries each { kind } } }
+                    }
+                }
+            }
+        }"#;
+        let response = schema.execute(query).await;
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+
+        let toggle = json!({"name": "dms", "kind": "TOGGLE", "libraries": [], "each": null});
+        let per = json!({"name": "per", "kind": "LIBRARY_MAP", "libraries": ["Anime"], "each": {"kind": "TOGGLE"}});
+        assert_eq!(
+            response.data.into_json().unwrap(),
+            json!({"view": {"extension": "dev.example.bot", "nodes": [
+                {"id": 0, "parent": null, "component": {"__typename": "ViewSection", "title": "Discord", "description": "Your bot"}},
+                {"id": 1, "parent": 0, "component": {"__typename": "ViewList", "rows": 1}},
+                {"id": 2, "parent": 1, "component": {"__typename": "ViewRow", "label": "Linked as", "detail": "alice"}},
+                {"id": 3, "parent": 2, "component": {"__typename": "ViewButton", "label": "Unlink", "action": "unlink", "style": "DANGER"}},
+                {"id": 4, "parent": 0, "component": {"__typename": "ViewInput", "value": true, "field": toggle}},
+                {"id": 5, "parent": null, "component": {"__typename": "ViewNotice", "level": "WARNING", "text": "Careful"}},
+                {"id": 6, "parent": null, "component": {"__typename": "ViewText", "text": "Hi"}},
+                {"id": 7, "parent": null, "component": {"__typename": "ViewInput", "value": null, "field": per}},
+            ]}})
+        );
+    }
+
+    #[test]
+    fn secrets_never_come_back() {
+        let fields = vec![field("server", Kind::Url), field("token", Kind::Secret), field("old", Kind::Secret)];
+        // A setting saved in plain before it became a secret stays hidden too.
+        let shown = Shown {
+            values: [("server", json!("https://a.example")), ("old", json!("hunter2"))]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+            secrets: BTreeMap::from([("token".to_string(), Secret::Set)]),
+        };
+
+        let page = ExtensionSettings::new("bot".into(), "Bot".into(), fields, shown, &[]);
+        assert_eq!(page.values.0, json!({"server": "https://a.example"}).as_object().unwrap().clone());
+        assert_eq!(
+            page.secrets,
+            [
+                SecretSetting { name: "token".into(), state: SecretState::Set },
+                SecretSetting { name: "old".into(), state: SecretState::NotSet },
+            ]
+        );
+    }
+
+    #[test]
+    fn errors_name_the_extension() {
+        assert_eq!(refused("Bot", "it isn't running".into()).message, "Bot isn't running");
+        assert_eq!(
+            refused("Bot", "its view has two inputs called a".into()).message,
+            "Bot's view has two inputs called a"
+        );
+        assert_eq!(refused("Bot", "Token should be text".into()).message, "Token should be text");
+    }
+}
