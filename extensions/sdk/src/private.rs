@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! What the macros expand to. Not part of the SDK's API.
+
+pub use serde_json::{Map as Object, Value};
+
+use crate::form::{Choice, Each, Field, Kind, Range};
+use crate::settings::{Choices, Setting};
+
+/// Reads a field of a settings struct from its form's values.
+pub fn field<T: Setting>(
+    values: &Object<String, Value>,
+    name: &str,
+    label: &str,
+    default: Option<Value>,
+) -> Result<T, String> {
+    let value = values.get(name).filter(|v| !v.is_null()).or(default.as_ref());
+    T::parse(value).map_err(|e| format!("{label} {e}"))
+}
+
+/// Describes a field of a settings struct, of type `T` unless `kind` says otherwise.
+pub fn describe<T: Setting>(
+    name: &str,
+    label: &str,
+    help: Option<&str>,
+    default: Option<Value>,
+    kind: Option<Kind>,
+) -> Field {
+    Field {
+        name: name.into(),
+        label: label.into(),
+        help: help.map(Into::into),
+        kind: kind.unwrap_or_else(T::kind),
+        required: T::required() && default.is_none(),
+        default,
+    }
+}
+
+/// A field of type `T` whose options come from the extension.
+pub fn options<T: Setting, C: Into<Choice>>(choices: impl IntoIterator<Item = C>) -> Kind {
+    let choices = choices.into_iter().map(Into::into).collect();
+    match T::kind() {
+        Kind::LibraryMap(_) => Kind::LibraryMap(Each::Select(choices)),
+        _ => Kind::Select(choices),
+    }
+}
+
+/// What a `#[setting(options = …)]` function can give: choices, or a `Result` of them.
+pub trait IntoChoices {
+    fn into_choices(self) -> Vec<Choice>;
+}
+
+impl<C: Into<Choice>> IntoChoices for Vec<C> {
+    fn into_choices(self) -> Vec<Choice> {
+        self.into_iter().map(Into::into).collect()
+    }
+}
+
+impl<C: Into<Choice>, E: std::fmt::Display> IntoChoices for Result<Vec<C>, E> {
+    fn into_choices(self) -> Vec<Choice> {
+        match self {
+            Ok(choices) => choices.into_choices(),
+            Err(e) => {
+                crate::log::write(crate::log::Level::Warn, format_args!("couldn't list a setting's options: {e}"));
+                Vec::new()
+            },
+        }
+    }
+}
+
+/// Narrows a number field to `min` and `max`.
+pub fn ranged(kind: Kind, min: Option<f64>, max: Option<f64>) -> Kind {
+    let narrow = |range: Range| Range { min: min.or(range.min), max: max.or(range.max), ..range };
+    match kind {
+        Kind::Number(range) => Kind::Number(narrow(range)),
+        Kind::LibraryMap(Each::Number(range)) => Kind::LibraryMap(Each::Number(narrow(range))),
+        other => other,
+    }
+}
+
+pub fn choices_kind<T: Choices>() -> Kind {
+    Kind::Select(T::choices())
+}
+
+pub fn choices_each<T: Choices>() -> Each {
+    Each::Select(T::choices())
+}
+
+pub fn choices_parse<T: Choices>(value: Option<&Value>) -> Result<T, String> {
+    match value {
+        Some(Value::String(s)) => T::from_value(s).ok_or_else(|| "should be one of its choices".into()),
+        Some(_) => Err("should be one of its choices".into()),
+        None => Err("is needed".into()),
+    }
+}
+
+pub fn choices_value<T: Choices>(value: &T) -> Option<Value> {
+    Some(Value::String(value.value().into()))
+}
