@@ -162,6 +162,10 @@ type Documents = {
     "\n  query ExtensionSettings($extension: String!) {\n    extensionSettings(extension: $extension) {\n      ...ExtensionSettingsPage\n    }\n  }\n": typeof types.ExtensionSettingsDocument,
     "\n  mutation SaveExtensionSettings($extension: String!, $values: JSON!) {\n    saveExtensionSettings(extension: $extension, values: $values) {\n      ...ExtensionSettingsPage\n    }\n  }\n": typeof types.SaveExtensionSettingsDocument,
     "\n  fragment ExtensionSettingsPage on ExtensionSettings {\n    extension\n    extensionName\n    fields {\n      ...ExtensionField\n    }\n    values\n    secrets {\n      name\n      state\n    }\n  }\n": typeof types.ExtensionSettingsPageFragmentDoc,
+    "\n  query NotificationChannels {\n    notificationChannels {\n      ...ChannelFields\n    }\n  }\n": typeof types.NotificationChannelsDocument,
+    "\n  mutation SaveNotificationChannel($extension: String!, $recipient: JSON!, $kinds: [NotificationKind!]) {\n    saveNotificationChannel(extension: $extension, recipient: $recipient, kinds: $kinds) {\n      ...ChannelFields\n    }\n  }\n": typeof types.SaveNotificationChannelDocument,
+    "\n  mutation RemoveNotificationChannel($extension: String!) {\n    removeNotificationChannel(extension: $extension)\n  }\n": typeof types.RemoveNotificationChannelDocument,
+    "\n  fragment ChannelFields on NotificationChannel {\n    extension\n    extensionName\n    on\n    recipient\n    kinds\n    form {\n      ...ExtensionField\n    }\n  }\n": typeof types.ChannelFieldsFragmentDoc,
     "\n  mutation Scan($library: String) {\n    scan(library: $library)\n  }\n": typeof types.ScanDocument,
     "\n  mutation AddLibrary($input: LibraryInput!) {\n    addLibrary(input: $input) {\n      raw\n    }\n  }\n": typeof types.AddLibraryDocument,
     "\n  mutation UpdateLibrary($name: String!, $input: LibraryInput!) {\n    updateLibrary(name: $name, input: $input) {\n      raw\n    }\n  }\n": typeof types.UpdateLibraryDocument,
@@ -326,6 +330,10 @@ const documents: Documents = {
     "\n  query ExtensionSettings($extension: String!) {\n    extensionSettings(extension: $extension) {\n      ...ExtensionSettingsPage\n    }\n  }\n": types.ExtensionSettingsDocument,
     "\n  mutation SaveExtensionSettings($extension: String!, $values: JSON!) {\n    saveExtensionSettings(extension: $extension, values: $values) {\n      ...ExtensionSettingsPage\n    }\n  }\n": types.SaveExtensionSettingsDocument,
     "\n  fragment ExtensionSettingsPage on ExtensionSettings {\n    extension\n    extensionName\n    fields {\n      ...ExtensionField\n    }\n    values\n    secrets {\n      name\n      state\n    }\n  }\n": types.ExtensionSettingsPageFragmentDoc,
+    "\n  query NotificationChannels {\n    notificationChannels {\n      ...ChannelFields\n    }\n  }\n": types.NotificationChannelsDocument,
+    "\n  mutation SaveNotificationChannel($extension: String!, $recipient: JSON!, $kinds: [NotificationKind!]) {\n    saveNotificationChannel(extension: $extension, recipient: $recipient, kinds: $kinds) {\n      ...ChannelFields\n    }\n  }\n": types.SaveNotificationChannelDocument,
+    "\n  mutation RemoveNotificationChannel($extension: String!) {\n    removeNotificationChannel(extension: $extension)\n  }\n": types.RemoveNotificationChannelDocument,
+    "\n  fragment ChannelFields on NotificationChannel {\n    extension\n    extensionName\n    on\n    recipient\n    kinds\n    form {\n      ...ExtensionField\n    }\n  }\n": types.ChannelFieldsFragmentDoc,
     "\n  mutation Scan($library: String) {\n    scan(library: $library)\n  }\n": types.ScanDocument,
     "\n  mutation AddLibrary($input: LibraryInput!) {\n    addLibrary(input: $input) {\n      raw\n    }\n  }\n": types.AddLibraryDocument,
     "\n  mutation UpdateLibrary($name: String!, $input: LibraryInput!) {\n    updateLibrary(name: $name, input: $input) {\n      raw\n    }\n  }\n": types.UpdateLibraryDocument,
@@ -931,6 +939,22 @@ export function graphql(source: "\n  mutation SaveExtensionSettings($extension: 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  fragment ExtensionSettingsPage on ExtensionSettings {\n    extension\n    extensionName\n    fields {\n      ...ExtensionField\n    }\n    values\n    secrets {\n      name\n      state\n    }\n  }\n"): typeof import('./graphql').ExtensionSettingsPageFragmentDoc;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query NotificationChannels {\n    notificationChannels {\n      ...ChannelFields\n    }\n  }\n"): typeof import('./graphql').NotificationChannelsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SaveNotificationChannel($extension: String!, $recipient: JSON!, $kinds: [NotificationKind!]) {\n    saveNotificationChannel(extension: $extension, recipient: $recipient, kinds: $kinds) {\n      ...ChannelFields\n    }\n  }\n"): typeof import('./graphql').SaveNotificationChannelDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RemoveNotificationChannel($extension: String!) {\n    removeNotificationChannel(extension: $extension)\n  }\n"): typeof import('./graphql').RemoveNotificationChannelDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment ChannelFields on NotificationChannel {\n    extension\n    extensionName\n    on\n    recipient\n    kinds\n    form {\n      ...ExtensionField\n    }\n  }\n"): typeof import('./graphql').ChannelFieldsFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

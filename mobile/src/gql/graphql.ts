@@ -1620,6 +1620,29 @@ export type SaveExtensionSettingsMutation = { saveExtensionSettings: { extension
 
 export type ExtensionSettingsPageFragment = { extension: string, extensionName: string, values: unknown, fields: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }>, secrets: Array<{ name: string, state: SecretState }> };
 
+export type NotificationChannelsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type NotificationChannelsQuery = { notificationChannels: Array<{ extension: string, extensionName: string, on: boolean, recipient: unknown, kinds: Array<NotificationKind> | null, form: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }> }> };
+
+export type SaveNotificationChannelMutationVariables = Exact<{
+  extension: string;
+  recipient: unknown;
+  kinds?: Array<NotificationKind> | NotificationKind | null | undefined;
+}>;
+
+
+export type SaveNotificationChannelMutation = { saveNotificationChannel: { extension: string, extensionName: string, on: boolean, recipient: unknown, kinds: Array<NotificationKind> | null, form: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }> } };
+
+export type RemoveNotificationChannelMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type RemoveNotificationChannelMutation = { removeNotificationChannel: boolean };
+
+export type ChannelFieldsFragment = { extension: string, extensionName: string, on: boolean, recipient: unknown, kinds: Array<NotificationKind> | null, form: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }> };
+
 export type ScanMutationVariables = Exact<{
   library?: string | null | undefined;
 }>;
@@ -2041,6 +2064,47 @@ export const ExtensionSettingsPageFragmentDoc = new TypedDocumentString(`
   default
   required
 }`, {"fragmentName":"ExtensionSettingsPage"}) as unknown as TypedDocumentString<ExtensionSettingsPageFragment, unknown>;
+export const ChannelFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ChannelFields on NotificationChannel {
+  extension
+  extensionName
+  on
+  recipient
+  kinds
+  form {
+    ...ExtensionField
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`, {"fragmentName":"ChannelFields"}) as unknown as TypedDocumentString<ChannelFieldsFragment, unknown>;
 export const PermissionsFieldsFragmentDoc = new TypedDocumentString(`
     fragment PermissionsFields on Permissions {
   allLibraries
@@ -6148,6 +6212,107 @@ fragment ExtensionField on FormField {
   default
   required
 }`) as unknown as TypedDocumentString<SaveExtensionSettingsMutation, SaveExtensionSettingsMutationVariables>;
+export const NotificationChannelsDocument = new TypedDocumentString(`
+    query NotificationChannels {
+  notificationChannels {
+    ...ChannelFields
+  }
+}
+    fragment ChannelFields on NotificationChannel {
+  extension
+  extensionName
+  on
+  recipient
+  kinds
+  form {
+    ...ExtensionField
+  }
+}
+fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`) as unknown as TypedDocumentString<NotificationChannelsQuery, NotificationChannelsQueryVariables>;
+export const SaveNotificationChannelDocument = new TypedDocumentString(`
+    mutation SaveNotificationChannel($extension: String!, $recipient: JSON!, $kinds: [NotificationKind!]) {
+  saveNotificationChannel(
+    extension: $extension
+    recipient: $recipient
+    kinds: $kinds
+  ) {
+    ...ChannelFields
+  }
+}
+    fragment ChannelFields on NotificationChannel {
+  extension
+  extensionName
+  on
+  recipient
+  kinds
+  form {
+    ...ExtensionField
+  }
+}
+fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`) as unknown as TypedDocumentString<SaveNotificationChannelMutation, SaveNotificationChannelMutationVariables>;
+export const RemoveNotificationChannelDocument = new TypedDocumentString(`
+    mutation RemoveNotificationChannel($extension: String!) {
+  removeNotificationChannel(extension: $extension)
+}
+    `) as unknown as TypedDocumentString<RemoveNotificationChannelMutation, RemoveNotificationChannelMutationVariables>;
 export const ScanDocument = new TypedDocumentString(`
     mutation Scan($library: String) {
   scan(library: $library)

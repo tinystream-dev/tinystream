@@ -10,10 +10,10 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-nati
 import { useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
 import { ask, toast, toastError } from '../components/Feedback'
-import { Button, Divider, ErrorText, Group, Input, ListRow, Select, Toggle } from '../components/ui'
+import { Button, Chip, Divider, ErrorText, Group, Input, ListRow, Select, Toggle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
-import type { ExtensionFieldFragment, ExtensionViewFieldsFragment } from '../gql/graphql'
+import type { ChannelFieldsFragment, ExtensionFieldFragment, ExtensionViewFieldsFragment, NotificationKind } from '../gql/graphql'
 import { useFollow } from '../nav'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
@@ -417,4 +417,131 @@ export function useExtensionSettings(extension: string) {
       </Group>
     ),
   }
+}
+
+const ChannelsQuery = graphql(`
+  query NotificationChannels {
+    notificationChannels {
+      ...ChannelFields
+    }
+  }
+`)
+
+const SaveChannel = graphql(`
+  mutation SaveNotificationChannel($extension: String!, $recipient: JSON!, $kinds: [NotificationKind!]) {
+    saveNotificationChannel(extension: $extension, recipient: $recipient, kinds: $kinds) {
+      ...ChannelFields
+    }
+  }
+`)
+
+const RemoveChannel = graphql(`
+  mutation RemoveNotificationChannel($extension: String!) {
+    removeNotificationChannel(extension: $extension)
+  }
+`)
+
+graphql(`
+  fragment ChannelFields on NotificationChannel {
+    extension
+    extensionName
+    on
+    recipient
+    kinds
+    form {
+      ...ExtensionField
+    }
+  }
+`)
+
+const KINDS: { kind: NotificationKind; label: string }[] = [
+  { kind: 'AIRED', label: 'New episodes' },
+  { kind: 'READY', label: 'Ready to watch' },
+  { kind: 'REQUEST', label: 'Requests' },
+  { kind: 'REQUEST_APPROVED', label: 'Approved requests' },
+  { kind: 'REQUEST_DECLINED', label: 'Declined requests' },
+  { kind: 'INVITE', label: 'Invites' },
+  { kind: 'CLIP', label: 'Shared clips' },
+  { kind: 'CLIP_READY', label: 'Finished clips' },
+]
+
+/** Extensions that deliver your notifications somewhere else too, like ntfy. */
+export function NotificationChannels() {
+  const api = useApi()
+  const { data } = useQuery({ queryKey: ['notification-channels'], queryFn: async () => (await api.request(ChannelsQuery)).notificationChannels })
+  if (!data?.length) return null
+  return (
+    <Group title="Notification channels" description="Get your notifications somewhere else too, besides tinystream.">
+      {data.map((c, i) => (
+        <View key={c.extension}>
+          {i > 0 && <Divider />}
+          <Channel channel={c} />
+        </View>
+      ))}
+    </Group>
+  )
+}
+
+function Channel({ channel }: { channel: ChannelFieldsFragment }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(channel.on)
+  const [recipient, setRecipient] = useState<Values>(channel.recipient as Values)
+  const [kinds, setKinds] = useState<NotificationKind[] | null>(channel.kinds ?? null)
+  const [error, setError] = useState<string | null>(null)
+  const done = () => void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+  const save = useMutation({
+    mutationFn: () => api.request(SaveChannel, { extension: channel.extension, recipient, kinds }),
+    onSuccess: () => {
+      setError(null)
+      toast({ title: channel.on ? 'Saved' : `${channel.extensionName} is on`, tone: 'ok' })
+      done()
+    },
+    onError: (e) => setError((e as Error).message),
+  })
+  const remove = useMutation({
+    mutationFn: () => api.request(RemoveChannel, { extension: channel.extension }),
+    onSuccess: () => {
+      setOpen(false)
+      done()
+    },
+    onError: toastError,
+  })
+  const picked = (k: NotificationKind) => kinds === null || kinds.includes(k)
+  const pick = (k: NotificationKind) => {
+    const next = picked(k) ? KINDS.map((x) => x.kind).filter((x) => x !== k && picked(x)) : [...(kinds ?? []), k]
+    setKinds(next.length === KINDS.length ? null : next)
+  }
+
+  return (
+    <View>
+      <ListRow
+        label={channel.extensionName}
+        hint={channel.on ? 'On' : undefined}
+        right={<Toggle label={channel.extensionName} value={open} onChange={(v) => (v ? setOpen(true) : channel.on ? remove.mutate() : setOpen(false))} />}
+      />
+      {open && (
+        <View className="pb-2">
+          {channel.form.map((f) => (
+            <FormInput key={f.name} field={f} value={recipient[f.name] ?? null} onChange={(v) => setRecipient({ ...recipient, [f.name]: v === '' ? null : v })} />
+          ))}
+          <Labeled label="What it gets">
+            <View className="flex-row flex-wrap gap-1.5">
+              {KINDS.map((k) => (
+                <Chip key={k.kind} on={picked(k.kind)} onPress={() => pick(k.kind)}>
+                  {k.label}
+                </Chip>
+              ))}
+            </View>
+          </Labeled>
+          <View className="gap-2 px-3 pt-1">
+            {error && <ErrorText>{error}</ErrorText>}
+            <Button variant="primary" disabled={save.isPending || kinds?.length === 0} onPress={() => save.mutate()}>
+              {channel.on ? 'Save' : 'Turn on'}
+            </Button>
+          </View>
+        </View>
+      )}
+    </View>
+  )
 }
