@@ -68,6 +68,7 @@ pub struct Due {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
 pub struct Failed {
     pub id: i64,
     pub kind: Kind,
