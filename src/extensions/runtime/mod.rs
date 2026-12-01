@@ -19,11 +19,12 @@ use futures::stream::FuturesUnordered;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
-use self::bindings::exports::tinystream::ext::{lifecycle, timer_handler};
+use self::bindings::exports::tinystream::ext::{lifecycle, timer_handler, websocket_handler};
+use self::bindings::tinystream::ext::websocket::Message;
 pub use self::host::Backend;
 use self::host::{Context, Ext, State};
 use super::logs::{Level, Logs};
@@ -84,6 +85,16 @@ pub enum Status {
 
 pub enum Call {
     Fired(String),
+    Received {
+        socket: u64,
+        message: Message,
+        done: oneshot::Sender<()>,
+    },
+    Closed {
+        socket: u64,
+        code: u16,
+        reason: String,
+    },
     /// Start again with a fresh instance, after the settings changed.
     Restart,
     Stop,
@@ -268,6 +279,7 @@ impl Runtime {
         let exports = Exports {
             lifecycle: lifecycle::GuestIndices::new(&pre)?,
             timers: timer_handler::GuestIndices::new(&pre).ok(),
+            websockets: websocket_handler::GuestIndices::new(&pre).ok(),
         };
 
         let (calls, _) = mpsc::unbounded_channel();
@@ -426,11 +438,13 @@ enum Loaded {
 struct Exports {
     lifecycle: lifecycle::GuestIndices,
     timers: Option<timer_handler::GuestIndices>,
+    websockets: Option<websocket_handler::GuestIndices>,
 }
 
 struct Guest {
     lifecycle: lifecycle::Guest,
     timers: Option<timer_handler::Guest>,
+    websockets: Option<websocket_handler::Guest>,
 }
 
 enum Outcome {
@@ -573,7 +587,7 @@ impl Actor {
                         call = calls.recv() => match call {
                             None | Some(Call::Stop) => return Outcome::Stop,
                             Some(Call::Restart) => return Outcome::Restart,
-                            Some(call) => running.push(self.deliver(accessor, &guest, call)),
+                            Some(call) => running.push(self.deliver(accessor, &guest, &host, call)),
                         },
                         Some(Err(crash)) = running.next(), if !running.is_empty() => return Outcome::Crashed(crash),
                     }
@@ -589,11 +603,18 @@ impl Actor {
         Ok(Guest {
             lifecycle: self.exports.lifecycle.load(&mut *store, &instance)?,
             timers: self.exports.timers.as_ref().map(|t| t.load(&mut *store, &instance)).transpose()?,
+            websockets: self.exports.websockets.as_ref().map(|w| w.load(&mut *store, &instance)).transpose()?,
         })
     }
 
     /// Hands one call to the guest. An `Err` is a crash; the guest's own errors are only logged.
-    async fn deliver(&self, accessor: &Accessor<State>, guest: &Guest, call: Call) -> Result<(), String> {
+    async fn deliver(
+        &self,
+        accessor: &Accessor<State>,
+        guest: &Guest,
+        host: &Context,
+        call: Call,
+    ) -> Result<(), String> {
         let limit = self.limits.call;
         let timed = |what: &'static str| move |_| format!("{what} took longer than {}s", limit.as_secs());
 
@@ -602,6 +623,20 @@ impl Actor {
                 let Some(timers) = &guest.timers else { return Ok(()) };
                 let what = "a timer";
                 (what, tokio::time::timeout(limit, timers.call_fired(accessor, name)).await.map_err(timed(what))?)
+            },
+            Call::Received { socket, message, done } => {
+                let Some(websockets) = &guest.websockets else { return Ok(()) };
+                let what = "a WebSocket message";
+                let result = tokio::time::timeout(limit, websockets.call_received(accessor, socket, message)).await;
+                let _ = done.send(());
+                (what, result.map_err(timed(what))?)
+            },
+            Call::Closed { socket, code, reason } => {
+                net::forget(host, socket);
+                let Some(websockets) = &guest.websockets else { return Ok(()) };
+                let what = "a closed WebSocket";
+                let result = tokio::time::timeout(limit, websockets.call_closed(accessor, socket, code, reason)).await;
+                (what, result.map_err(timed(what))?)
             },
             Call::Restart | Call::Stop => return Ok(()),
         };

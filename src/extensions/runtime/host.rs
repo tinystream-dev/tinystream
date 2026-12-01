@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::{http, log, server, store, timers, types};
+use super::bindings::tinystream::ext::{http, log, server, store, timers, types, websocket};
 use super::{Call, Env, net};
 use crate::extensions::logs::{Level, Logs};
 use crate::extensions::manifest::{Capabilities, host_matches};
@@ -50,6 +51,9 @@ pub struct Context {
     pub http: reqwest::Client,
     /// The approved hosts, with `setting:` ones replaced by what's in those settings.
     pub http_hosts: Arc<Vec<String>>,
+    pub websocket_hosts: Vec<String>,
+    pub sockets: Mutex<HashMap<u64, net::Socket>>,
+    next_socket: AtomicU64,
 }
 
 impl Context {
@@ -62,9 +66,21 @@ impl Context {
         calls: mpsc::UnboundedSender<Call>,
     ) -> anyhow::Result<Self> {
         let http_hosts = Arc::new(resolve(&approved.http, settings));
+        let websocket_hosts = resolve(&approved.websocket, settings);
         let http = net::client(http_hosts.clone())?;
 
-        Ok(Self { id: id.to_string(), approved, env, logs, calls, http, http_hosts })
+        Ok(Self {
+            id: id.to_string(),
+            approved,
+            env,
+            logs,
+            calls,
+            http,
+            http_hosts,
+            websocket_hosts,
+            sockets: Mutex::new(HashMap::new()),
+            next_socket: AtomicU64::new(1),
+        })
     }
 
     pub fn log(&self, level: Level, message: impl Into<String>) {
@@ -76,6 +92,16 @@ impl Context {
             Ok(())
         } else {
             Err(Error::Denied(format!("this extension wasn't allowed `{capability}`")))
+        }
+    }
+
+    pub fn next_socket(&self) -> u64 {
+        self.next_socket.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn shutdown(&self) {
+        for (_, socket) in self.sockets.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+            socket.abort();
         }
     }
 }
@@ -136,6 +162,7 @@ impl Drop for State {
         for (_, timer) in self.timers.drain() {
             timer.abort();
         }
+        self.host.shutdown();
     }
 }
 
@@ -292,6 +319,37 @@ impl http::HostWithStore<State> for Ext {
         let host = context(accessor);
         host.allow("http")?;
         net::send(&host, request).await
+    }
+}
+
+impl websocket::Host for State {}
+
+impl websocket::HostWithStore<State> for Ext {
+    async fn connect(
+        accessor: &Accessor<State, Self>,
+        url: String,
+        headers: Vec<(String, String)>,
+    ) -> Result<websocket::Socket, Error> {
+        let host = context(accessor);
+        host.allow("websocket")?;
+        net::connect(&host, &url, headers).await
+    }
+
+    async fn send(
+        accessor: &Accessor<State, Self>,
+        socket: websocket::Socket,
+        message: websocket::Message,
+    ) -> Result<(), Error> {
+        net::send_message(&context(accessor), socket, net::Outgoing::Message(message)).await
+    }
+
+    async fn close(
+        accessor: &Accessor<State, Self>,
+        socket: websocket::Socket,
+        code: u16,
+        reason: String,
+    ) -> Result<(), Error> {
+        net::send_message(&context(accessor), socket, net::Outgoing::Close(code, reason)).await
     }
 }
 
