@@ -1,0 +1,17 @@
+[package]
+name = "announcer"
+description = "Posts what was added and requested to a chat webhook"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tinystream = { path = "../.." }
+
+[package.metadata.tinystream]
+id = "dev.tinystream.examples.announcer"
+http = ["setting:webhook"]
