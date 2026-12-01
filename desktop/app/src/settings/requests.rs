@@ -75,6 +75,16 @@ pub async fn request(api: &Api, operation: &str, variables: Value) -> Result<Val
         "NotificationChannels" => send!(SettingsNotificationChannels),
         "SaveNotificationChannel" => send!(SettingsSaveNotificationChannel),
         "RemoveNotificationChannel" => send!(SettingsRemoveNotificationChannel),
+        "InstalledExtensions" => send!(SettingsInstalledExtensions),
+        "InstalledExtension" => send!(SettingsInstalledExtension),
+        "InspectExtension" => send!(SettingsInspectExtension),
+        "InstallExtension" => send!(SettingsInstallExtension),
+        "UninstallExtension" => send!(SettingsUninstallExtension),
+        "RemoveExtensionData" => send!(SettingsRemoveExtensionData),
+        "SetExtensionEnabled" => send!(SettingsSetExtensionEnabled),
+        "RetryExtensionCall" => send!(SettingsRetryExtensionCall),
+        "PinExtensionKey" => send!(SettingsPinExtensionKey),
+        "UnpinExtensionKey" => send!(SettingsUnpinExtensionKey),
         _ => Err(api::Error::message("Unknown settings operation.")),
     }
 }

@@ -709,3 +709,72 @@ mutation SettingsSaveNotificationChannel($extension: String!, $recipient: JSON!,
 mutation SettingsRemoveNotificationChannel($extension: String!) {
   removeNotificationChannel(extension: $extension)
 }
+
+query SettingsInstalledExtensions {
+  installedExtensions {
+    ...InstalledExtensionFields
+  }
+  keptExtensionData
+}
+
+query SettingsInstalledExtension($extension: String!) {
+  installedExtension(extension: $extension) {
+    ...InstalledExtensionFields
+    logs(limit: 200) {
+      id
+      at
+      level
+      message
+    }
+    failedCalls {
+      id
+      kind
+      summary
+      attempts
+      error
+      failedAt
+    }
+  }
+}
+
+mutation SettingsInspectExtension($file: Upload, $url: String) {
+  inspectExtension(file: $file, url: $url) {
+    ...ExtensionPackageFields
+  }
+}
+
+mutation SettingsInstallExtension($token: String!, $trustNewKey: Boolean!) {
+  installExtension(token: $token, trustNewKey: $trustNewKey) {
+    ...InstalledExtensionFields
+  }
+}
+
+mutation SettingsUninstallExtension($extension: String!, $removeData: Boolean!) {
+  uninstallExtension(extension: $extension, removeData: $removeData)
+}
+
+mutation SettingsRemoveExtensionData($extension: String!) {
+  removeExtensionData(extension: $extension)
+}
+
+mutation SettingsSetExtensionEnabled($extension: String!, $enabled: Boolean!) {
+  setExtensionEnabled(extension: $extension, enabled: $enabled) {
+    ...InstalledExtensionFields
+  }
+}
+
+mutation SettingsRetryExtensionCall($extension: String!, $call: Int!) {
+  retryExtensionCall(extension: $extension, call: $call)
+}
+
+mutation SettingsPinExtensionKey($extension: String!, $key: String!) {
+  pinExtensionKey(extension: $extension, key: $key) {
+    ...InstalledExtensionFields
+  }
+}
+
+mutation SettingsUnpinExtensionKey($extension: String!) {
+  unpinExtensionKey(extension: $extension) {
+    ...InstalledExtensionFields
+  }
+}
