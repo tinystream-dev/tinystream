@@ -1045,6 +1045,7 @@ export type Mutation = {
   startRoom: Room;
   takeScreenshot: Clip;
   undoFileChanges: UndoReport;
+  unlinkAccount: Scalars['Boolean']['output'];
   unshareClip: Clip;
   updateClip: Clip;
   updateLibrary: Settings;
@@ -1548,6 +1549,11 @@ export type MutationUndoFileChangesArgs = {
 };
 
 
+export type MutationUnlinkAccountArgs = {
+  extension: Scalars['String']['input'];
+};
+
+
 export type MutationUnshareClipArgs = {
   id: Scalars['Int']['input'];
   userId: Scalars['Int']['input'];
@@ -1989,6 +1995,8 @@ export type Query = {
   invites: Array<Invite>;
   libraries: Array<Library>;
   library?: Maybe<Library>;
+  /** The accounts elsewhere that extensions linked to yours. */
+  linkedAccounts: Array<LinkedAccount>;
   listenRoom: ListenRoom;
   lyrics?: Maybe<Lyrics>;
   musicHome: MusicHome;

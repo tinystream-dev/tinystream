@@ -1048,6 +1048,7 @@ type Mutation {
 	Links the account in the code to yours, replacing what either was linked to before.
 	"""
 	confirmAccountLink(code: String!): LinkedAccount!
+	unlinkAccount(extension: String!): Boolean!
 	createUser(input: NewUser!): User!
 	updateUser(id: Int!, input: UserPatch!): User!
 	deleteUser(id: Int!): Int!
@@ -1553,6 +1554,10 @@ type Query {
 	"""
 	passwordReset(token: String!): String
 	accountLink(code: String!): AccountLink
+	"""
+	The accounts elsewhere that extensions linked to yours.
+	"""
+	linkedAccounts: [LinkedAccount!]!
 	users: [User!]!
 	user(id: Int!): User
 	"""
