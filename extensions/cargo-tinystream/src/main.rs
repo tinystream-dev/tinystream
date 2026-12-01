@@ -3,6 +3,7 @@
 //! `cargo tinystream`: makes, builds, tries and signs tinystream extensions.
 
 mod build;
+mod dev;
 mod new;
 mod sign;
 
@@ -24,6 +25,12 @@ Commands:
         Makes the key `sign` signs with, and shows its public half.
   sign [<file.wasm>] [--key <file>]
         Adds a signature to a .wasm, the one `build` made by default.
+  login <server> <username>
+        Signs in to a tinystream server for `dev`. The password is read from
+        TINYSTREAM_PASSWORD, or asked for.
+  dev [--server <url>] [--token <token>]
+        Builds the extension, installs it unsigned on the server, shows its log, and
+        builds and installs it again whenever its files change.
 ";
 
 fn main() -> ExitCode {
@@ -38,6 +45,8 @@ fn main() -> ExitCode {
         Some("build") => build::run(&args[1..]),
         Some("key") => sign::key(&args[1..]),
         Some("sign") => sign::run(&args[1..]),
+        Some("login") => dev::login(&args[1..]),
+        Some("dev") => dev::run(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             print!("{HELP}");
             Ok(())

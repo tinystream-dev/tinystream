@@ -3,7 +3,7 @@
 //! Building an extension into one `.wasm`, with the manifest its `#[export]`s embedded.
 
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::{Map, Value};
@@ -189,4 +189,25 @@ pub fn last_built() -> Result<PathBuf, String> {
         .filter(|p| p.extension().is_some_and(|e| e == "wasm"))
         .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
     newest.ok_or_else(|| format!("there's no .wasm in {}; run `cargo tinystream build` first", dir.display()))
+}
+
+/// When the extension's sources last changed, and how many there are.
+pub fn sources_changed(dir: &Path) -> (std::time::SystemTime, usize) {
+    fn walk(path: &Path, out: &mut (std::time::SystemTime, usize)) {
+        let Ok(meta) = path.metadata() else { return };
+        if meta.is_dir() {
+            let Ok(entries) = std::fs::read_dir(path) else { return };
+            for entry in entries.flatten() {
+                walk(&entry.path(), out);
+            }
+        } else if let Ok(modified) = meta.modified() {
+            out.0 = out.0.max(modified);
+            out.1 += 1;
+        }
+    }
+
+    let mut out = (std::time::SystemTime::UNIX_EPOCH, 0);
+    walk(&dir.join("src"), &mut out);
+    walk(&dir.join("Cargo.toml"), &mut out);
+    out
 }
