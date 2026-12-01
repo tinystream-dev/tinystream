@@ -3,9 +3,14 @@
 //! These run `extensions/fixtures/probe.wasm`, built from `extensions/fixtures/probe`. Its
 //! settings name a command to run on start; it writes what happened to its log.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Router;
+use axum::extract::ws::{Message as WsMessage, WebSocketUpgrade};
+use axum::response::{IntoResponse, Redirect};
+use axum::routing::get;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -85,6 +90,7 @@ struct Test {
     runtime: Runtime,
     db: SqlitePool,
     secrets: Arc<Secrets>,
+    port: u16,
 }
 
 impl Test {
@@ -105,7 +111,11 @@ impl Test {
         let dir = key.parent().unwrap().join("extensions");
         let env = Env { db: db.clone(), secrets: secrets.clone(), backend: Arc::new(Fake), dir };
         let runtime = Runtime::new(env, limits).unwrap();
-        Self { runtime, db, secrets }
+        Self { runtime, db, secrets, port: serve().await.port() }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.port)
     }
 
     async fn settings(&self, id: &str, values: Value, secret: &[&str]) {
@@ -150,6 +160,32 @@ impl Test {
     }
 }
 
+async fn serve() -> SocketAddr {
+    async fn echo(ws: WebSocketUpgrade) -> impl IntoResponse {
+        ws.on_upgrade(|mut socket| async move {
+            if let Some(Ok(WsMessage::Text(text))) = socket.recv().await {
+                let _ = socket.send(WsMessage::Text(text)).await;
+            }
+            let _ = socket
+                .send(WsMessage::Close(Some(axum::extract::ws::CloseFrame { code: 1000, reason: "bye".into() })))
+                .await;
+        })
+    }
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new()
+        .route("/hello", get(|| async { "hi" }))
+        .route(
+            "/away",
+            get(move || async move { Redirect::temporary(&format!("http://localhost:{}/hello", addr.port())) }),
+        )
+        .route("/ws", get(echo));
+
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
+}
+
 #[tokio::test]
 async fn starts_an_installed_extension() {
     let t = Test::new().await;
@@ -190,6 +226,43 @@ async fn waits_for_approval() {
 
     let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
     assert_eq!(missing, ["HTTP to 127.0.0.1", "WebSocket connections to 127.0.0.1"]);
+}
+
+#[tokio::test]
+async fn reaches_only_approved_hosts() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "http", "url": t.url("/hello")})).await;
+    t.logged("test.probe", "status 200 hi").await;
+
+    let elsewhere = t.url("/hello").replace("127.0.0.1", "localhost");
+    t.rerun("test.probe", json!({"run": "http", "url": elsewhere})).await;
+    let line = t.logged("test.probe", "couldn't start").await;
+    assert!(line.contains("denied: this extension wasn't allowed to reach localhost"), "{line}");
+
+    // A redirect to a host it can't reach comes back as it is.
+    t.rerun("test.probe", json!({"run": "http", "url": t.url("/away")})).await;
+    t.logged("test.probe", "status 307").await;
+}
+
+#[tokio::test]
+async fn setting_hosts_follow_the_setting() {
+    let t = Test::new().await;
+    let capabilities = json!({"http": ["setting:server"], "websocket": ["127.0.0.1"], "store": true, "accounts": true});
+    t.settings(
+        "test.probe",
+        json!({"server": format!("http://127.0.0.1:{}", t.port), "run": "http", "url": t.url("/hello")}),
+        &[],
+    )
+    .await;
+    t.runtime
+        .install(with_manifest(PROBE, &manifest("test.probe", capabilities.clone())), &caps(&capabilities))
+        .await
+        .unwrap();
+    t.logged("test.probe", "status 200 hi").await;
+
+    t.rerun("test.probe", json!({"server": "https://ntfy.example"})).await;
+    let line = t.logged("test.probe", "couldn't start").await;
+    assert!(line.contains("wasn't allowed to reach 127.0.0.1"), "{line}");
 }
 
 #[tokio::test]
@@ -267,6 +340,15 @@ async fn sleeps_without_blocking() {
     let t = Test::new().await;
     t.probe("test.probe", json!({"run": "sleep"})).await;
     t.logged("test.probe", "slept").await;
+}
+
+#[tokio::test]
+async fn talks_over_websockets() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "socket", "url": t.url("/ws").replace("http", "ws")})).await;
+
+    t.logged("test.probe", "got hello").await;
+    t.logged("test.probe", "closed 1000").await;
 }
 
 #[tokio::test]
