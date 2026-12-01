@@ -336,6 +336,7 @@ export type PermissionOverridesInput = {
   invite?: boolean | null | undefined;
   inviteLimit?: number | null | undefined;
   libraries?: Array<string> | null | undefined;
+  manageExtensions?: boolean | null | undefined;
   manageRequests?: boolean | null | undefined;
   manageShows?: boolean | null | undefined;
   offlineDownloads?: boolean | null | undefined;
@@ -358,6 +359,7 @@ export type PermissionsInput = {
   invite: boolean;
   inviteLimit: number;
   libraries: Array<string>;
+  manageExtensions: boolean;
   manageRequests: boolean;
   manageShows: boolean;
   offlineDownloads: boolean;
