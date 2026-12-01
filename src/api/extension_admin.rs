@@ -2,16 +2,17 @@
 
 //! Installing, updating and removing extensions, for people who manage them.
 
-use async_graphql::{ComplexObject, Context, Enum, Json, Object, SimpleObject};
+use async_graphql::{ComplexObject, Context, Enum, Json, Object, SimpleObject, Upload};
 use serde_json::Value;
 
+use super::extension_ui::refused;
 use super::schema::Ctx;
 use crate::error::{ApiError, ApiResult};
 use crate::extensions::logs::{self, Level};
 use crate::extensions::manifest::{Capabilities, Manifest};
 use crate::extensions::queue::{self, Kind};
 use crate::extensions::signing::{self, Signers};
-use crate::extensions::{Registry, Status, data, keys};
+use crate::extensions::{Inspection, MAX_SIZE, Registry, Status, data, keys};
 use crate::state::AppState;
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,6 +231,74 @@ async fn get(state: &AppState, id: &str) -> ApiResult<InstalledExtension> {
     installed(state, row.ok_or_else(|| ApiError::not_found("extension"))?).await
 }
 
+/// A `.wasm` that was looked at before installing it.
+#[derive(SimpleObject)]
+pub struct ExtensionPackage {
+    /// What installing it takes.
+    token: String,
+    id: String,
+    name: String,
+    version: String,
+    description: Option<String>,
+    authors: Vec<String>,
+    license: Option<String>,
+    signing: ExtensionSigning,
+    /// The version installed now, when it's an update.
+    installed_version: Option<String>,
+    /// What installing it approves, in plain words: everything it asks for, or for an update,
+    /// only what's new.
+    asks: Vec<String>,
+    /// It isn't signed by the author key it's pinned to, so installing it trusts its new key.
+    key_changed: bool,
+}
+
+impl ExtensionPackage {
+    fn new(token: String, inspection: Inspection, pinned: Option<keys::Pinned>) -> Self {
+        let key_changed = inspection.key_changed();
+        let m = inspection.manifest;
+        Self {
+            token,
+            signing: ExtensionSigning::new(&inspection.signers, pinned),
+            installed_version: inspection.installed,
+            asks: inspection.asks.describe(),
+            key_changed,
+            id: m.id,
+            name: m.name,
+            version: m.version,
+            description: m.description,
+            authors: m.authors,
+            license: m.license,
+        }
+    }
+}
+
+async fn download(http: &reqwest::Client, url: &str) -> ApiResult<Vec<u8>> {
+    let url = url::Url::parse(url.trim()).map_err(|_| ApiError::bad_request("that isn't a link"))?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return Err(ApiError::bad_request("only http and https links can be downloaded"));
+    }
+
+    let failed = |e: reqwest::Error| ApiError::bad_request(format!("couldn't download it: {e}"));
+    let mut response = http.get(url).send().await.map_err(failed)?;
+    if !response.status().is_success() {
+        return Err(ApiError::bad_request(format!("couldn't download it: the server said {}", response.status())));
+    }
+
+    let too_big = || ApiError::bad_request(format!("it's bigger than {} MB", MAX_SIZE >> 20));
+    if response.content_length().is_some_and(|n| n > MAX_SIZE as u64) {
+        return Err(too_big());
+    }
+
+    let mut wasm = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        wasm.extend_from_slice(&chunk);
+        if wasm.len() > MAX_SIZE {
+            return Err(too_big());
+        }
+    }
+    Ok(wasm)
+}
+
 #[derive(Default)]
 pub struct ExtensionAdminQuery;
 
@@ -260,5 +329,63 @@ impl ExtensionAdminQuery {
     async fn kept_extension_data(&self, ctx: &Context<'_>) -> ApiResult<Vec<String>> {
         ctx.allowed(|p| p.manage_extensions)?;
         Ok(data::kept(&ctx.state().db).await?)
+    }
+}
+
+#[derive(Default)]
+pub struct ExtensionAdminMutation;
+
+#[Object]
+impl ExtensionAdminMutation {
+    /// Checks a `.wasm`, uploaded as `file` or downloaded from `url`, and says what installing it
+    /// would do. Nothing is installed until `installExtension` is called with its token.
+    async fn inspect_extension(
+        &self,
+        ctx: &Context<'_>,
+        file: Option<Upload>,
+        url: Option<String>,
+    ) -> ApiResult<ExtensionPackage> {
+        let me = ctx.allowed(|p| p.manage_extensions)?;
+        let state = ctx.state();
+
+        let wasm = match (file, url) {
+            (Some(file), None) => {
+                let content = file.value(ctx).map_err(|e| ApiError::bad_request(e.to_string()))?.content;
+                if content.len() > MAX_SIZE {
+                    return Err(ApiError::bad_request(format!("it's bigger than {} MB", MAX_SIZE >> 20)));
+                }
+                content.to_vec()
+            },
+            (None, Some(url)) => download(&state.http, &url).await?,
+            _ => return Err(ApiError::bad_request("give either a file or a link")),
+        };
+
+        let (token, inspection) = state.extensions.inspect(wasm).await.map_err(|e| refused("This extension", e))?;
+        tracing::info!(
+            "{} looked at {} {} to install it",
+            me.username,
+            inspection.manifest.id,
+            inspection.manifest.version
+        );
+        let pinned = keys::pinned(&state.db, &inspection.manifest.id).await?;
+        Ok(ExtensionPackage::new(token, inspection, pinned))
+    }
+
+    /// Installs or updates the extension that `inspectExtension` gave `token` for, approving what
+    /// it asks for. When it isn't signed by the author key it's pinned to, `trustNewKey` has to be
+    /// set, and its new key is pinned.
+    async fn install_extension(
+        &self,
+        ctx: &Context<'_>,
+        token: String,
+        #[graphql(default)] trust_new_key: bool,
+    ) -> ApiResult<InstalledExtension> {
+        let me = ctx.allowed(|p| p.manage_extensions)?;
+        let state = ctx.state();
+
+        let manifest =
+            state.extensions.install(&token, trust_new_key).await.map_err(|e| refused("This extension", e))?;
+        tracing::info!("{} installed {} {}", me.username, manifest.id, manifest.version);
+        get(state, &manifest.id).await
     }
 }
