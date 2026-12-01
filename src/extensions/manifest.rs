@@ -115,6 +115,54 @@ pub struct Capabilities {
     pub accounts: bool,
 }
 
+/// What an admin allows an extension by installing it: its capabilities, and the kinds of server
+/// events it hears about.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Approval {
+    #[serde(flatten)]
+    pub capabilities: Capabilities,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<String>,
+}
+
+impl Approval {
+    /// What `self` asks for that `approved` doesn't cover.
+    pub fn beyond(&self, approved: &Approval) -> Approval {
+        Approval {
+            capabilities: self.capabilities.beyond(&approved.capabilities),
+            events: self.events.iter().filter(|e| !approved.events.contains(e)).cloned().collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.capabilities.is_empty() && self.events.is_empty()
+    }
+
+    /// Everything in it, in plain words: its capabilities, then the events it hears about.
+    pub fn describe(&self) -> Vec<String> {
+        let mut out = self.capabilities.describe();
+        out.extend(self.events.iter().map(|kind| hearing(kind)));
+        out
+    }
+
+    pub fn hears(&self, kind: &str) -> bool {
+        self.events.iter().any(|e| e == kind)
+    }
+}
+
+/// Hearing about a kind of server event, in plain words.
+fn hearing(kind: &str) -> String {
+    match kind {
+        "imported" => "hear when something is added to a library".into(),
+        "scan-started" => "hear when a library scan starts".into(),
+        "scan-finished" => "hear when a library scan finishes, and what it found".into(),
+        "request-created" => "hear about people's requests, and who made them".into(),
+        "request-approved" => "hear when a request is approved".into(),
+        "request-declined" => "hear when a request is declined".into(),
+        other => format!("hear about {other} events"),
+    }
+}
+
 const KNOWN: [&str; 6] = ["http", "websocket", "store", "library", "users", "accounts"];
 const OPERATIONS: [&str; 2] = ["request", "invite"];
 
@@ -173,6 +221,14 @@ impl Manifest {
 
     pub fn subscription(&self, kind: &str) -> Option<&Subscription> {
         self.events.iter().find(|sub| sub.kind == kind)
+    }
+
+    /// What installing it approves: everything it asks for.
+    pub fn approval(&self) -> Approval {
+        Approval {
+            capabilities: self.capabilities.clone(),
+            events: self.events.iter().map(|sub| sub.kind.clone()).collect(),
+        }
     }
 }
 

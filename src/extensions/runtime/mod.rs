@@ -34,7 +34,7 @@ use super::channels::{self, Queued};
 use super::forms::{self, Field};
 use super::hooks::Hooked;
 use super::logs::{Level, Logs};
-use super::manifest::{self, Capabilities, Manifest};
+use super::manifest::{self, Approval, Capabilities, Manifest};
 use super::queue::{self, Retry};
 use super::settings::{self, Secret};
 use super::signing::{self, Maintainer, Signers};
@@ -256,10 +256,10 @@ impl Runtime {
         let (installed, asks) = match installed {
             Some((old, approved)) => {
                 let old: Manifest = serde_json::from_str(&old)?;
-                let approved: Capabilities = serde_json::from_str(&approved)?;
-                (Some(old.version), manifest.capabilities.beyond(&approved))
+                let approved: Approval = serde_json::from_str(&approved)?;
+                (Some(old.version), manifest.approval().beyond(&approved))
             },
-            None => (None, manifest.capabilities.clone()),
+            None => (None, manifest.approval()),
         };
 
         Ok(Inspection { signers: Signers::of(&keys, &self.env.maintainers), keys, manifest, pinned, installed, asks })
@@ -268,7 +268,7 @@ impl Runtime {
     /// Checks `wasm`, keeps it, and starts it with what `approved` allows. Replaces an installed
     /// extension with the same ID. When it isn't signed by the author key it's pinned to, it's only
     /// installed if `trust`, which pins its new key. Errors are meant for the admin.
-    pub async fn install(&self, wasm: Vec<u8>, approved: &Capabilities, trust: bool) -> anyhow::Result<Manifest> {
+    pub async fn install(&self, wasm: Vec<u8>, approved: &Approval, trust: bool) -> anyhow::Result<Manifest> {
         let inspection = self.inspect(&wasm).await?;
         anyhow::ensure!(
             trust || !inspection.key_changed(),
@@ -429,14 +429,18 @@ impl Runtime {
         let item = serde_json::to_value(&hooked).unwrap_or_default();
         let now = queue::millis();
 
-        let installed: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, manifest FROM extensions WHERE enabled ORDER BY id")
+        let installed: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT id, manifest, approved FROM extensions WHERE enabled ORDER BY id")
                 .fetch_all(&self.env.db)
                 .await?;
 
-        for (id, manifest) in installed {
-            let Some(sub) =
-                serde_json::from_str::<Manifest>(&manifest).ok().and_then(|m| m.subscription(hooked.kind()).cloned())
+        for (id, manifest, approved) in installed {
+            // Only the events the admin let it hear about.
+            let approved = serde_json::from_str::<Approval>(&approved).unwrap_or_default();
+            let Some(sub) = serde_json::from_str::<Manifest>(&manifest)
+                .ok()
+                .and_then(|m| m.subscription(hooked.kind()).cloned())
+                .filter(|_| approved.hears(hooked.kind()))
             else {
                 continue;
             };
@@ -635,8 +639,8 @@ impl Runtime {
         );
 
         let manifest: Manifest = serde_json::from_str(manifest)?;
-        let approved: Capabilities = serde_json::from_str(approved)?;
-        let missing = manifest.capabilities.beyond(&approved);
+        let approved: Approval = serde_json::from_str(approved)?;
+        let missing = manifest.approval().beyond(&approved);
         if !missing.is_empty() {
             return Ok(Err(missing.describe()));
         }
@@ -664,7 +668,7 @@ impl Runtime {
             env: self.env.clone(),
             limits: self.limits.clone(),
             logs: self.logs.clone(),
-            approved,
+            approved: approved.capabilities,
             calls,
             status: watch::Sender::new(Status::Starting),
         }))

@@ -90,8 +90,14 @@ fn everything() -> Value {
     json!({"http": ["127.0.0.1"], "websocket": ["127.0.0.1"], "store": true, "accounts": true})
 }
 
-fn caps(value: &Value) -> Capabilities {
-    serde_json::from_value(value.clone()).unwrap()
+/// An approval of the capabilities in `value`, without any events.
+fn caps(value: &Value) -> Approval {
+    Approval { capabilities: serde_json::from_value(value.clone()).unwrap(), events: Vec::new() }
+}
+
+/// An approval of everything `manifest` asks for.
+fn approving(manifest: &Value) -> Approval {
+    Manifest::parse(manifest.to_string().as_bytes()).unwrap().approval()
 }
 
 struct Test {
@@ -157,7 +163,7 @@ impl Test {
         self.settings(id, values, &[]).await;
         let mut manifest = manifest(id, everything());
         manifest["events"] = events;
-        self.runtime.install(with_manifest(PROBE, &manifest), &caps(&everything()), false).await.unwrap();
+        self.runtime.install(with_manifest(PROBE, &manifest), &approving(&manifest), false).await.unwrap();
     }
 
     /// A runtime like a restarted server's, on the same database and files.
@@ -280,7 +286,10 @@ async fn refuses_what_it_cant_run() {
 async fn waits_for_approval() {
     let t = Test::new().await;
     let wanted = everything();
-    let approved = Capabilities { store: true, accounts: true, ..Default::default() };
+    let approved = Approval {
+        capabilities: Capabilities { store: true, accounts: true, ..Default::default() },
+        events: Vec::new(),
+    };
     t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanted)), &approved, false).await.unwrap();
 
     let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
@@ -508,7 +517,7 @@ async fn refuses_events_it_cant_handle() {
     let t = Test::new().await;
     let mut wanting = manifest("test.probe", everything());
     wanting["events"] = json!([{"type": "imported", "batch": {"by": "item", "quiet": "1m", "at_most": "1m"}}]);
-    t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything()), false).await.unwrap();
+    t.runtime.install(with_manifest(PROBE, &wanting), &approving(&wanting), false).await.unwrap();
 
     wanting["events"] = json!([{"type": "imported", "batch": {"by": "episodes", "quiet": "1m", "at_most": "1m"}}]);
     let e = t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything()), false).await.unwrap_err();

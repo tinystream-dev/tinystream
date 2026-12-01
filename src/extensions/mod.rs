@@ -28,7 +28,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use self::forms::Field;
-use self::manifest::{Capabilities, Manifest};
+use self::manifest::{Approval, Manifest};
 use self::signing::Signers;
 use self::ui::{Node, Reply};
 use crate::state::AppState;
@@ -83,7 +83,7 @@ pub struct Inspection {
     /// The version installed now, when it's an update.
     pub installed: Option<String>,
     /// What installing it approves: everything it asks for, or for an update, only what's new.
-    pub asks: Capabilities,
+    pub asks: Approval,
 }
 
 impl Inspection {
@@ -200,7 +200,7 @@ impl Extensions {
             let (wasm, approved) = {
                 let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                 match pending.get(token).filter(|p| p.at.elapsed() < PENDING_FOR) {
-                    Some(p) => (p.wasm.clone(), p.inspection.manifest.capabilities.clone()),
+                    Some(p) => (p.wasm.clone(), p.inspection.manifest.approval()),
                     None => return Err("that upload expired; upload the extension again".into()),
                 }
             };

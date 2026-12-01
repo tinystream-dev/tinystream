@@ -9,7 +9,7 @@ use super::extension_ui::refused;
 use super::schema::Ctx;
 use crate::error::{ApiError, ApiResult};
 use crate::extensions::logs::{self, Level};
-use crate::extensions::manifest::{Capabilities, Manifest};
+use crate::extensions::manifest::{Approval, Manifest};
 use crate::extensions::queue::{self, Kind};
 use crate::extensions::signing::{self, Signers};
 use crate::extensions::{Inspection, MAX_SIZE, Registry, Status, data, keys};
@@ -69,7 +69,7 @@ pub struct InstalledExtension {
     problem: Option<String>,
     enabled: bool,
     signing: ExtensionSigning,
-    /// What it's allowed, in plain words.
+    /// What it's allowed, in plain words: its capabilities and the events it hears about.
     capabilities: Vec<String>,
     has_settings: bool,
     installed_at: i64,
@@ -186,7 +186,7 @@ type Row = (String, String, String, String, bool, i64, i64);
 async fn installed(state: &AppState, row: Row) -> ApiResult<InstalledExtension> {
     let (id, manifest, approved, signers, enabled, installed_at, updated_at) = row;
     let manifest: Manifest = serde_json::from_str(&manifest).map_err(anyhow::Error::from)?;
-    let approved: Capabilities = serde_json::from_str(&approved).unwrap_or_default();
+    let approved: Approval = serde_json::from_str(&approved).unwrap_or_default();
     let keys: Vec<String> = serde_json::from_str(&signers).unwrap_or_default();
     let signers = Signers::of(&keys, &signing::maintainers());
 
@@ -245,8 +245,8 @@ pub struct ExtensionPackage {
     signing: ExtensionSigning,
     /// The version installed now, when it's an update.
     installed_version: Option<String>,
-    /// What installing it approves, in plain words: everything it asks for, or for an update,
-    /// only what's new.
+    /// What installing it approves, in plain words: everything it asks for and the events it
+    /// hears about, or for an update, only what's new.
     asks: Vec<String>,
     /// It isn't signed by the author key it's pinned to, so installing it trusts its new key.
     key_changed: bool,

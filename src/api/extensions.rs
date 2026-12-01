@@ -97,8 +97,8 @@ async fn approved(db: &SqlitePool, extension: &str) -> ApiResult<Vec<String>> {
         sqlx::query_scalar("SELECT approved FROM extensions WHERE id = ?").bind(extension).fetch_optional(db).await?;
 
     Ok(approved
-        .and_then(|a| serde_json::from_str::<crate::extensions::manifest::Capabilities>(&a).ok())
-        .map(|a| a.users)
+        .and_then(|a| serde_json::from_str::<crate::extensions::manifest::Approval>(&a).ok())
+        .map(|a| a.capabilities.users)
         .unwrap_or_default())
 }
 
