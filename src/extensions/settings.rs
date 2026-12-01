@@ -61,7 +61,6 @@ pub struct Shown {
     pub secrets: BTreeMap<String, Secret>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "the settings pages come with #161"))]
 pub async fn shown(db: &SqlitePool, secrets: &Secrets, extension: &str) -> anyhow::Result<Shown> {
     let mut shown = Shown { values: Map::new(), secrets: BTreeMap::new() };
 
@@ -87,7 +86,6 @@ pub async fn shown(db: &SqlitePool, secrets: &Secrets, extension: &str) -> anyho
 /// Writes the settings in `values`; `null` removes one. Settings that aren't in `values` stay as
 /// they are, which is how a client leaves a secret it can't see alone. Names in `secret` are
 /// sealed.
-#[cfg_attr(not(test), expect(dead_code, reason = "the settings pages come with #161"))]
 pub async fn save(
     db: &SqlitePool,
     secrets: &Secrets,

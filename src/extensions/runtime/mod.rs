@@ -24,16 +24,19 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
-use self::bindings::exports::tinystream::ext::{event_hook, lifecycle, notifier, timer_handler, websocket_handler};
+use self::bindings::exports::tinystream::ext::{
+    event_hook, lifecycle, notifier, settings as settings_page, timer_handler, websocket_handler,
+};
 use self::bindings::tinystream::ext::websocket::Message;
 pub use self::host::Backend;
 use self::host::{Context, Ext, State};
 use super::channels::{self, Queued};
+use super::forms::{self, Field};
 use super::hooks::Hooked;
 use super::logs::{Level, Logs};
 use super::manifest::{self, Capabilities, Manifest};
 use super::queue::{self, Retry};
-use super::settings;
+use super::settings::{self, Secret};
 use crate::db::now;
 use crate::events::Event;
 use crate::secrets::Secrets;
@@ -103,6 +106,12 @@ pub enum Call {
         code: u16,
         reason: String,
     },
+    /// Asks for one of its forms. When it isn't running, a fresh instance that isn't started is
+    /// asked.
+    Form {
+        form: Form,
+        done: oneshot::Sender<Result<Vec<Field>, String>>,
+    },
     /// A call from the queue. The answer says whether it's done.
     Deliver {
         delivery: Delivery,
@@ -111,6 +120,27 @@ pub enum Call {
     /// Start again with a fresh instance, after the settings changed.
     Restart,
     Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Settings,
+}
+
+/// Why settings weren't saved.
+#[derive(Debug, thiserror::Error)]
+pub enum SaveError {
+    /// Meant for whoever filled the form in.
+    #[error("{0}")]
+    Refused(String),
+    #[error(transparent)]
+    Failed(#[from] anyhow::Error),
+}
+
+impl From<sqlx::Error> for SaveError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Failed(e.into())
+    }
 }
 
 pub enum Delivery {
@@ -243,9 +273,12 @@ impl Runtime {
                 worker = Some(tokio::spawn(queue.run()));
                 Some(tokio::spawn(actor.run(rx)))
             },
-            Ok(Loaded::Disabled) => {
+            Ok(Loaded::Disabled(actor)) => {
                 status.send_replace(Status::Disabled);
-                None
+                actor.map(|actor| {
+                    let actor = Actor { calls: tx.clone(), status: status.clone(), ..*actor };
+                    tokio::spawn(actor.park(rx))
+                })
             },
             Ok(Loaded::NeedsApproval(missing)) => {
                 self.logs.write(id, Level::Warn, format!("waiting for approval of: {}", missing.join(", ")));
@@ -339,12 +372,62 @@ impl Runtime {
     }
 
     /// Starts `id` again with fresh settings, without loading it again.
-    #[cfg_attr(not(test), expect(dead_code, reason = "settings pages come with #161"))]
     pub async fn restart(&self, id: &str) {
         let running = self.running.lock().await;
         if let Some(r) = running.get(id) {
             let _ = r.calls.send(Call::Restart);
         }
+    }
+
+    /// `id`'s settings form, with nothing in it when it has no settings.
+    #[cfg_attr(not(test), expect(dead_code, reason = "settings pages come with #162"))]
+    pub async fn settings_form(&self, id: &str) -> Result<Vec<Field>, String> {
+        self.form(id, Form::Settings).await
+    }
+
+    /// Asks `id` for a form. Errors are meant for whoever wanted to fill it in.
+    async fn form(&self, id: &str, form: Form) -> Result<Vec<Field>, String> {
+        let (done, answer) = oneshot::channel();
+        let sent = {
+            let running = self.running.lock().await;
+            let Some(r) = running.get(id) else { return Err("it isn't installed".into()) };
+            match r.calls.send(Call::Form { form, done }) {
+                Ok(()) => Ok(()),
+                Err(_) => Err(r.status.borrow().clone()),
+            }
+        };
+
+        match sent {
+            Ok(()) => {},
+            Err(Status::NeedsApproval(_)) => return Err("it's waiting for approval".into()),
+            Err(Status::Broken(e)) => return Err(format!("it can't be loaded: {e}")),
+            Err(_) => return Err("it can't be asked right now".into()),
+        }
+
+        match tokio::time::timeout(self.limits.call * 2, answer).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Err("it stopped before it answered".into()),
+            Err(_) => Err("it didn't answer in time".into()),
+        }
+    }
+
+    /// Checks `values` against `id`'s settings form, saves them, and starts it again with them.
+    /// Settings left out stay as they are; `null` removes one.
+    #[cfg_attr(not(test), expect(dead_code, reason = "settings pages come with #162"))]
+    pub async fn save_settings(&self, id: &str, values: &Map<String, Value>) -> Result<(), SaveError> {
+        let form = self.form(id, Form::Settings).await.map_err(SaveError::Refused)?;
+        let shown = settings::shown(&self.env.db, &self.env.secrets, id).await?;
+        let set = shown.secrets.iter().filter(|(_, s)| **s == Secret::Set).map(|(name, _)| name);
+        let saved: Vec<&str> = shown.values.keys().chain(set).map(String::as_str).collect();
+
+        forms::check(&form, values, &saved, &self.libraries()).map_err(SaveError::Refused)?;
+        settings::save(&self.env.db, &self.env.secrets, id, values, &forms::secrets(&form)).await?;
+        self.restart(id).await;
+        Ok(())
+    }
+
+    fn libraries(&self) -> Vec<String> {
+        self.env.backend.libraries().into_iter().map(|l| l.name).collect()
     }
 
     #[cfg_attr(not(test), expect(dead_code, reason = "removing comes with #163"))]
@@ -366,9 +449,25 @@ impl Runtime {
         };
 
         if !enabled {
-            return Ok(Loaded::Disabled);
+            // Kept ready to describe its forms, when it can be.
+            let actor = self.prepare(id, &manifest, &approved, &hash).await.ok().and_then(Result::ok);
+            return Ok(Loaded::Disabled(actor.map(Box::new)));
         }
 
+        Ok(match self.prepare(id, &manifest, &approved, &hash).await? {
+            Ok(actor) => Loaded::Ready(Box::new(actor)),
+            Err(missing) => Loaded::NeedsApproval(missing),
+        })
+    }
+
+    /// Readies `id` to run, or says what's missing from its approval.
+    async fn prepare(
+        &self,
+        id: &str,
+        manifest: &str,
+        approved: &str,
+        hash: &str,
+    ) -> anyhow::Result<Result<Actor, Vec<String>>> {
         let file = self.env.dir.join(format!("{id}.wasm"));
         let wasm = std::fs::read(&file).with_context(|| format!("can't read {}", file.display()))?;
         anyhow::ensure!(
@@ -377,11 +476,11 @@ impl Runtime {
             file.display()
         );
 
-        let manifest: Manifest = serde_json::from_str(&manifest)?;
-        let approved: Capabilities = serde_json::from_str(&approved)?;
+        let manifest: Manifest = serde_json::from_str(manifest)?;
+        let approved: Capabilities = serde_json::from_str(approved)?;
         let missing = manifest.capabilities.beyond(&approved);
         if !missing.is_empty() {
-            return Ok(Loaded::NeedsApproval(missing));
+            return Ok(Err(missing));
         }
 
         let component = self.compile(id, &wasm).await?;
@@ -394,10 +493,11 @@ impl Runtime {
             websockets: websocket_handler::GuestIndices::new(&pre).ok(),
             events: event_hook::GuestIndices::new(&pre).ok(),
             notifier: notifier::GuestIndices::new(&pre).ok(),
+            settings: settings_page::GuestIndices::new(&pre).ok(),
         };
 
         let (calls, _) = mpsc::unbounded_channel();
-        Ok(Loaded::Ready(Box::new(Actor {
+        Ok(Ok(Actor {
             id: id.to_string(),
             pre,
             exports,
@@ -408,7 +508,7 @@ impl Runtime {
             approved,
             calls,
             status: watch::Sender::new(Status::Starting),
-        })))
+        }))
     }
 
     /// Compiles `wasm`, or reads the code compiled for it last time.
@@ -554,7 +654,8 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
 enum Loaded {
     Ready(Box<Actor>),
     NeedsApproval(Vec<String>),
-    Disabled,
+    /// Ready to describe its forms, when it could be loaded.
+    Disabled(Option<Box<Actor>>),
     Gone,
 }
 
@@ -564,6 +665,7 @@ struct Exports {
     websockets: Option<websocket_handler::GuestIndices>,
     events: Option<event_hook::GuestIndices>,
     notifier: Option<notifier::GuestIndices>,
+    settings: Option<settings_page::GuestIndices>,
 }
 
 struct Guest {
@@ -572,6 +674,7 @@ struct Guest {
     websockets: Option<websocket_handler::Guest>,
     events: Option<event_hook::Guest>,
     notifier: Option<notifier::Guest>,
+    settings: Option<settings_page::Guest>,
 }
 
 enum Outcome {
@@ -634,7 +737,7 @@ impl Actor {
                         match calls.recv().await {
                             None | Some(Call::Stop) => return,
                             Some(Call::Restart) => break,
-                            Some(_) => {},
+                            Some(call) => self.idle(call).await,
                         }
                     }
                     crashes = 0;
@@ -660,7 +763,7 @@ impl Actor {
                             call = calls.recv() => match call {
                                 None | Some(Call::Stop) => return,
                                 Some(Call::Restart) => { crashes = 0; break },
-                                Some(_) => {},
+                                Some(call) => self.idle(call).await,
                             },
                         }
                     }
@@ -669,23 +772,72 @@ impl Actor {
         }
     }
 
-    async fn instance(&self, settings: Map<String, Value>, calls: &mut mpsc::UnboundedReceiver<Call>) -> Outcome {
-        let host = match Context::new(
+    /// While it's disabled: nothing runs, but its forms can still be asked for.
+    async fn park(self, mut calls: mpsc::UnboundedReceiver<Call>) {
+        while let Some(call) = calls.recv().await {
+            match call {
+                Call::Stop => return,
+                call => self.idle(call).await,
+            }
+        }
+    }
+
+    /// Answers a call while no instance runs. Forms come from a fresh instance that isn't started;
+    /// other calls are dropped.
+    async fn idle(&self, call: Call) {
+        let Call::Form { form, done } = call else { return };
+
+        let settings = match settings::open(&self.env.db, &self.env.secrets, &self.id).await {
+            Ok(settings) => settings.values,
+            Err(e) => {
+                let _ = done.send(Err(format!("can't read its settings: {e:#}")));
+                return;
+            },
+        };
+
+        let (mut store, _) = match self.store(&settings) {
+            Ok(store) => store,
+            Err(e) => {
+                let _ = done.send(Err(e));
+                return;
+            },
+        };
+
+        let answer = match self.instantiate(&mut store).await {
+            Ok(guest) => match store.run_concurrent(async |accessor| self.form(accessor, &guest, form).await).await {
+                Ok(Ok(answer)) => answer,
+                Ok(Err(crash)) => Err(format!("it crashed: {crash}")),
+                Err(e) => Err(format!("it crashed: {}", trap(&e))),
+            },
+            Err(e) => Err(format!("it crashed: {}", trap(&e))),
+        };
+        let _ = done.send(answer);
+    }
+
+    fn store(&self, settings: &Map<String, Value>) -> Result<(Store<State>, Arc<Context>), String> {
+        let host = Context::new(
             &self.id,
             self.approved.clone(),
-            &settings,
+            settings,
             self.env.clone(),
             self.logs.clone(),
             self.calls.clone(),
-        ) {
-            Ok(host) => Arc::new(host),
-            Err(e) => return Outcome::Failed(format!("{e:#}")),
-        };
+        )
+        .map_err(|e| format!("{e:#}"))?;
+        let host = Arc::new(host);
 
         let mut store = Store::new(&self.engine, State::new(host.clone(), self.limits.memory));
         store.limiter(|state| &mut state.limits);
         store.epoch_deadline_callback(busy(self.limits.busy));
         store.set_epoch_deadline(1);
+        Ok((store, host))
+    }
+
+    async fn instance(&self, settings: Map<String, Value>, calls: &mut mpsc::UnboundedReceiver<Call>) -> Outcome {
+        let (mut store, host) = match self.store(&settings) {
+            Ok(store) => store,
+            Err(e) => return Outcome::Failed(e),
+        };
 
         self.set_status(Status::Starting);
         let guest = match self.instantiate(&mut store).await {
@@ -733,6 +885,7 @@ impl Actor {
             websockets: self.exports.websockets.as_ref().map(|w| w.load(&mut *store, &instance)).transpose()?,
             events: self.exports.events.as_ref().map(|e| e.load(&mut *store, &instance)).transpose()?,
             notifier: self.exports.notifier.as_ref().map(|n| n.load(&mut *store, &instance)).transpose()?,
+            settings: self.exports.settings.as_ref().map(|s| s.load(&mut *store, &instance)).transpose()?,
         })
     }
 
@@ -767,6 +920,7 @@ impl Actor {
                 let result = timed(limit, what, websockets.call_closed(accessor, socket, code, reason)).await?;
                 self.handled(what, result);
             },
+            Call::Form { form, done } => return answer(done, self.form(accessor, guest, form).await),
             Call::Deliver { delivery, done } => {
                 let result = match delivery {
                     Delivery::Events(events) => match &guest.events {
@@ -790,6 +944,29 @@ impl Actor {
         }
 
         Ok(())
+    }
+
+    /// Asks the guest for a form and checks it. An `Err` is a crash.
+    async fn form(
+        &self,
+        accessor: &Accessor<State>,
+        guest: &Guest,
+        form: Form,
+    ) -> Result<Result<Vec<Field>, String>, String> {
+        let limit = self.limits.call;
+        let fields = match form {
+            Form::Settings => match &guest.settings {
+                Some(page) => timed(limit, "its settings form", page.call_schema(accessor)).await?,
+                None => return Ok(Ok(Vec::new())),
+            },
+        };
+
+        let libraries: Vec<String> = self.env.backend.libraries().into_iter().map(|l| l.name).collect();
+        Ok(fields
+            .into_iter()
+            .map(Field::try_from)
+            .collect::<Result<Vec<_>, String>>()
+            .and_then(|fields| forms::check_form(&fields, &libraries).map(|()| fields)))
     }
 
     fn handled(&self, what: &str, result: Result<(), String>) {
