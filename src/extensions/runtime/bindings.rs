@@ -13,6 +13,7 @@ wasmtime::component::bindgen!({
             import tinystream:ext/websocket@0.1.0;
             import tinystream:ext/store@0.1.0;
             import tinystream:ext/library@0.1.0;
+            import tinystream:ext/users@0.1.0;
             export tinystream:ext/lifecycle@0.1.0;
             export tinystream:ext/timer-handler@0.1.0;
             export tinystream:ext/websocket-handler@0.1.0;

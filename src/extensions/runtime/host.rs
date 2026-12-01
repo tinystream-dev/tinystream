@@ -22,7 +22,8 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::{http, library, log, server, store, timers, types, websocket};
+use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
+use super::bindings::tinystream::ext::{http, library, log, server, store, timers, types, users, websocket};
 use super::{Call, Env, net};
 use crate::extensions::logs::{Level, Logs};
 use crate::extensions::manifest::{Capabilities, host_matches};
@@ -38,12 +39,29 @@ pub trait Backend: Send + Sync + 'static {
     fn libraries(&self) -> Vec<LibraryInfo>;
 
     fn find_titles<'a>(&'a self, library: &'a str, query: &'a str) -> BoxFuture<'a, Result<Vec<Title>, Error>>;
+
+    fn request(&self, user: i64, request: NewRequest) -> BoxFuture<'_, Result<Request, Error>>;
+
+    fn invite(&self, user: i64, invite: NewInvite) -> BoxFuture<'_, Result<Invite, Error>>;
 }
 
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
         tracing::error!("database error in an extension call: {e}");
         Error::Failed("database error, see the server log".into())
+    }
+}
+
+impl From<crate::error::ApiError> for Error {
+    fn from(e: crate::error::ApiError) -> Self {
+        use axum::http::StatusCode;
+
+        match e.status {
+            StatusCode::NOT_FOUND => Error::NotFound(e.message),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Error::Denied(e.message),
+            s if s.is_client_error() => Error::Refused(e.message),
+            _ => Error::Failed(e.message),
+        }
     }
 }
 
@@ -98,6 +116,14 @@ impl Context {
             Ok(())
         } else {
             Err(Error::Denied(format!("this extension wasn't allowed `{capability}`")))
+        }
+    }
+
+    fn allow_user(&self, operation: &str) -> Result<(), Error> {
+        if self.approved.users.iter().any(|o| o == operation) {
+            Ok(())
+        } else {
+            Err(Error::Denied(format!("this extension wasn't allowed to {operation} as a user")))
         }
     }
 
@@ -465,5 +491,33 @@ impl library::HostWithStore<State> for Ext {
         let host = context(accessor);
         host.allow("library")?;
         host.env.backend.find_titles(&library, &query).await
+    }
+}
+
+impl users::Host for State {}
+
+impl users::HostWithStore<State> for Ext {
+    async fn get(accessor: &Accessor<State, Self>, user: i64) -> Result<Option<users::User>, Error> {
+        let host = context(accessor);
+        if !host.approved.has("users") && !host.approved.accounts {
+            return Err(Error::Denied("this extension wasn't allowed `users` or `accounts`".into()));
+        }
+        let row: Option<(i64, String, bool)> = sqlx::query_as("SELECT id, username, is_admin FROM users WHERE id = ?")
+            .bind(user)
+            .fetch_optional(&host.env.db)
+            .await?;
+        Ok(row.map(|(id, username, admin)| users::User { id, username, admin }))
+    }
+
+    async fn request_title(accessor: &Accessor<State, Self>, user: i64, request: NewRequest) -> Result<Request, Error> {
+        let host = context(accessor);
+        host.allow_user("request")?;
+        host.env.backend.request(user, request).await
+    }
+
+    async fn create_invite(accessor: &Accessor<State, Self>, user: i64, invite: NewInvite) -> Result<Invite, Error> {
+        let host = context(accessor);
+        host.allow_user("invite")?;
+        host.env.backend.invite(user, invite).await
     }
 }
