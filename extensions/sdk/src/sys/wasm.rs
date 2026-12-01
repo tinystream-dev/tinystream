@@ -6,6 +6,7 @@ use crate::http::{Request, Response};
 use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
 use crate::log::Level;
 use crate::metadata::Title;
+use crate::users::{Account, Invite, NewInvite, NewRequest, RequestState, Requested, User};
 use crate::websocket::Message;
 use crate::{HostError, Library};
 
@@ -169,6 +170,41 @@ pub async fn find_titles(library: &str, query: &str) -> Result<Vec<Title>, HostE
             poster: t.poster,
         })
         .collect())
+}
+
+pub async fn user(id: i64) -> Result<Option<Account>, HostError> {
+    let user = wit::users::get(id).await.map_err(error)?;
+    Ok(user.map(|u| Account { user: User::from_id(u.id), username: u.username, admin: u.admin }))
+}
+
+pub async fn request_title(user: i64, r: NewRequest) -> Result<Requested, HostError> {
+    let request = wit::users::NewRequest {
+        library: r.library,
+        title_id: r.title_id,
+        name: r.name,
+        year: r.year,
+        poster: r.poster,
+        overview: r.overview,
+        note: r.note,
+    };
+    let made = wit::users::request_title(user, request).await.map_err(error)?;
+    let state = match made.state {
+        wit::users::RequestState::Pending => RequestState::Pending,
+        wit::users::RequestState::Approved => RequestState::Approved,
+        wit::users::RequestState::Declined => RequestState::Declined,
+    };
+    Ok(Requested { id: made.id, state })
+}
+
+pub async fn create_invite(user: i64, i: NewInvite) -> Result<Invite, HostError> {
+    let invite = wit::users::NewInvite {
+        label: i.label,
+        max_uses: i.max_uses,
+        hours: i.hours,
+        scope: i.scope.map(|s| s.to_string()),
+    };
+    let made = wit::users::create_invite(user, invite).await.map_err(error)?;
+    Ok(Invite { id: made.id, url: made.url, expires_at: made.expires_at })
 }
 
 fn range(range: Range) -> wit::forms::NumberRange {

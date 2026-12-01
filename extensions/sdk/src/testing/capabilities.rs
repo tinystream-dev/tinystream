@@ -27,6 +27,18 @@ pub fn require(manifest: &Value, capability: &str) -> Result<(), HostError> {
     }
 }
 
+/// Errors unless the manifest lists `operation` under `users`.
+pub fn require_operation(manifest: &Value, operation: &str) -> Result<(), HostError> {
+    let listed = manifest["capabilities"]["users"].as_array().is_some_and(|ops| ops.iter().any(|op| op == operation));
+    if listed {
+        Ok(())
+    } else {
+        Err(HostError::Denied(format!(
+            "this extension wasn't allowed to {operation} as a user: add {operation:?} to `users` in {WHERE}"
+        )))
+    }
+}
+
 /// The hosts listed under `capability`, with `setting:<name>` read from `settings`.
 fn hosts(manifest: &Value, capability: &str, settings: &Map<String, Value>) -> Vec<String> {
     let patterns = manifest["capabilities"][capability].as_array().cloned().unwrap_or_default();

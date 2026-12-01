@@ -18,6 +18,7 @@ use crate::http::{Request, Response};
 use crate::library::{Item, LibraryInfo};
 use crate::log::Level;
 use crate::metadata::Title;
+use crate::users::{Account, Invite, NewInvite, NewRequest, RequestState, Requested, User};
 use crate::websocket::{Message, Socket};
 
 /// When a test's clock starts: 2026-01-01, midnight UTC.
@@ -49,6 +50,10 @@ pub(crate) struct State {
     pub items: Vec<Item>,
     /// What each library's provider knows, by library.
     pub titles: Vec<(String, Title)>,
+    pub accounts: Vec<Account>,
+    /// What the extension asked for on people's behalf.
+    pub title_requests: Vec<(User, NewRequest)>,
+    pub invites: Vec<(User, NewInvite)>,
 }
 
 /// A WebSocket connection the extension opened.
@@ -106,6 +111,9 @@ impl State {
             libraries: Vec::new(),
             items: Vec::new(),
             titles: Vec::new(),
+            accounts: Vec::new(),
+            title_requests: Vec::new(),
+            invites: Vec::new(),
         }
     }
 
@@ -334,5 +342,45 @@ pub async fn find_titles(library: &str, query: &str) -> Result<Vec<Title>, HostE
     allowed("library", |s| {
         let found = s.titles.iter().filter(|(l, t)| l == library && matches(&t.name, query));
         found.map(|(_, t)| t.clone()).collect()
+    })
+}
+
+fn account(s: &State, user: i64) -> Result<(), HostError> {
+    if s.accounts.iter().any(|a| a.user.id() == user) {
+        Ok(())
+    } else {
+        Err(HostError::NotFound(format!("there's no user {user}: add them with TestHost::add_user")))
+    }
+}
+
+pub async fn user(id: i64) -> Result<Option<Account>, HostError> {
+    with(|s| {
+        if !capabilities::has(&s.manifest, "users") && !capabilities::has(&s.manifest, "accounts") {
+            return Err(HostError::Denied("this extension wasn't allowed `users` or `accounts`".into()));
+        }
+        Ok(s.accounts.iter().find(|a| a.user.id() == id).cloned())
+    })
+}
+
+pub async fn request_title(user: i64, request: NewRequest) -> Result<Requested, HostError> {
+    with(|s| {
+        capabilities::require_operation(&s.manifest, "request")?;
+        account(s, user)?;
+        s.title_requests.push((User::from_id(user), request));
+        Ok(Requested { id: s.title_requests.len() as i64, state: RequestState::Pending })
+    })
+}
+
+pub async fn create_invite(user: i64, invite: NewInvite) -> Result<Invite, HostError> {
+    with(|s| {
+        capabilities::require_operation(&s.manifest, "invite")?;
+        account(s, user)?;
+        if !(1..=1000).contains(&invite.max_uses) || !(1..=8760).contains(&invite.hours) {
+            return Err(HostError::Refused("invites work for 1 to 1000 accounts, for 1 to 8760 hours".into()));
+        }
+        let expires_at = (s.now + Duration::from_secs(u64::from(invite.hours) * 3600)).as_secs() as i64;
+        s.invites.push((User::from_id(user), invite));
+        let id = s.invites.len() as i64;
+        Ok(Invite { id, url: format!("https://tinystream.test/invite#test-{id}"), expires_at })
     })
 }

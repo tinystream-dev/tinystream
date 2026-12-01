@@ -19,13 +19,10 @@ library = true
 
 [dependencies]
 anyhow = "1"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tinystream-macros = { version = "=0.1.0", path = "macros" }
 url = { version = "2", features = ["serde"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wit-bindgen = "0.63"
-
-[dev-dependencies]
-serde = { version = "1", features = ["derive"] }

@@ -33,6 +33,7 @@ use crate::http::{self, Body, Response};
 use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
 use crate::log::Level;
 use crate::metadata::Title;
+use crate::users::{Account, NewInvite, NewRequest, User};
 use crate::websocket::{Message, Socket, Sockets};
 use crate::{Extension, Library, Result, Settings};
 
@@ -199,6 +200,25 @@ impl<T: Extension> TestHost<T> {
     /// [`metadata::find_titles`](crate::metadata::find_titles).
     pub fn add_title(&self, library: &str, title: Title) {
         self.with(|s| s.titles.push((library.into(), title)));
+    }
+
+    /// Adds a tinystream account, and gives it.
+    pub fn add_user(&self, username: &str, admin: bool) -> User {
+        self.with(|s| {
+            let user = User::from_id(s.accounts.len() as i64 + 1);
+            s.accounts.push(Account { user, username: username.into(), admin });
+            user
+        })
+    }
+
+    /// The shows and movies the extension asked for on people's behalf, oldest first.
+    pub fn title_requests(&self) -> Vec<(User, NewRequest)> {
+        self.with(|s| s.title_requests.clone())
+    }
+
+    /// The invites the extension made on people's behalf, oldest first.
+    pub fn invites(&self) -> Vec<(User, NewInvite)> {
+        self.with(|s| s.invites.clone())
     }
 
     /// The WebSocket connections the extension opened, oldest first.

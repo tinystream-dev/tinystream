@@ -20,6 +20,7 @@ pub mod sys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod testing;
 pub mod timers;
+pub mod users;
 pub mod websocket;
 
 pub use anyhow::{Context, Error, Result, anyhow, bail, ensure};
@@ -30,4 +31,5 @@ pub use crate::error::HostError;
 pub use crate::extension::Extension;
 pub use crate::settings::{Choices, Library, Map, PerLibrary, Secret, Setting, Settings};
 pub use crate::timers::Timers;
+pub use crate::users::User;
 pub use crate::websocket::Sockets;
