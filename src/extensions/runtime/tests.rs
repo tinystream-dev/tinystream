@@ -19,7 +19,7 @@ use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
 use super::*;
-use crate::extensions::{logs, settings};
+use crate::extensions::{links, logs, settings};
 
 const PROBE: &[u8] = include_bytes!("../../../extensions/fixtures/probe.wasm");
 
@@ -266,6 +266,19 @@ async fn setting_hosts_follow_the_setting() {
 }
 
 #[tokio::test]
+async fn stores_are_separate() {
+    let t = Test::new().await;
+    t.probe("test.one", json!({"run": "store", "value": "mine"})).await;
+    t.logged("test.one", "keys probe/value").await;
+
+    t.probe("test.two", json!({"run": "read"})).await;
+    t.logged("test.two", "value none").await;
+
+    t.rerun("test.one", json!({"run": "read"})).await;
+    t.logged("test.one", "value mine").await;
+}
+
+#[tokio::test]
 async fn a_loop_is_interrupted() {
     let t = Test::new().await;
     t.probe("test.probe", json!({"run": "count", "then": "loop"})).await;
@@ -349,6 +362,25 @@ async fn talks_over_websockets() {
 
     t.logged("test.probe", "got hello").await;
     t.logged("test.probe", "closed 1000").await;
+}
+
+#[tokio::test]
+async fn links_accounts() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "link"})).await;
+
+    let url = t.logged("test.probe", "https://tiny.example/link#").await;
+    let code = url.rsplit('#').next().unwrap();
+    let user: i64 = sqlx::query_scalar(
+        "INSERT INTO users (handle, username, password_hash, created_at) VALUES ('h', 'alice', '', 0) RETURNING id",
+    )
+    .fetch_one(&t.db)
+    .await
+    .unwrap();
+    assert_eq!(links::confirm(&t.db, code, user).await.unwrap().as_deref(), Some("test.probe"));
+
+    t.rerun("test.probe", json!({"run": "linked"})).await;
+    t.logged("test.probe", &format!("linked Some({user})")).await;
 }
 
 #[tokio::test]
