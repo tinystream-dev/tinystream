@@ -52,7 +52,7 @@ pub mod prelude {
     pub use crate::view::{self, Reply, View};
     pub use crate::{
         Action, Choices, Context, Events, Extension, Library, Map, Notification, NotificationKind, Notifier, Result,
-        Secret, Settings, Sockets, Timers, Url, User, UserSettings, Values, accounts, bail, debug, ensure, error,
-        export, http, info, json, library, metadata, store, timers, warn, websocket,
+        Secret, Settings, Sockets, Timers, Url, User, UserSettings, Values, accounts, anyhow, bail, debug, ensure,
+        error, export, http, info, json, library, metadata, store, timers, warn, websocket,
     };
 }
