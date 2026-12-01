@@ -19,6 +19,9 @@ use crate::ui::controls::{banner, button, owned_input, toggle};
 use crate::ui::icon::Icon;
 use crate::ui::text::{self as type_, SEMIBOLD, text};
 
+/// A form's values, and the numbers in it as typed.
+type Form<'a> = (&'a mut Map<String, Value>, &'a mut BTreeMap<String, String>);
+
 /// Where a form's values are kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -373,7 +376,7 @@ impl Extensions {
         }
     }
 
-    fn form(&mut self, target: &Target) -> Option<(&mut Map<String, Value>, &mut BTreeMap<String, String>)> {
+    fn form(&mut self, target: &Target) -> Option<Form<'_>> {
         match target {
             Target::Section(id) => self.sections.get_mut(id).map(|s| (&mut s.values, &mut s.typed)),
             Target::Page => self.page.as_mut().map(|p| (&mut p.draft, &mut p.typed)),
