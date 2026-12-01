@@ -1,0 +1,18 @@
+[package]
+name = "uptime"
+description = "Checks that a site is up, and says when it goes down"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tinystream = { path = "../.." }
+
+[package.metadata.tinystream]
+id = "dev.tinystream.examples.uptime"
+http = ["setting:url", "setting:alert"]
+store = true
