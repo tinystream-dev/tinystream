@@ -388,4 +388,91 @@ impl ExtensionAdminMutation {
         tracing::info!("{} installed {} {}", me.username, manifest.id, manifest.version);
         get(state, &manifest.id).await
     }
+
+    /// Uninstalls an extension. Its data stays, so installing it again brings it back, unless
+    /// `removeData`.
+    async fn uninstall_extension(
+        &self,
+        ctx: &Context<'_>,
+        extension: String,
+        #[graphql(default)] remove_data: bool,
+    ) -> ApiResult<bool> {
+        let me = ctx.allowed(|p| p.manage_extensions)?;
+        let state = ctx.state();
+
+        let removed = state.extensions.uninstall(&extension).await.map_err(ApiError::bad_request)?;
+        if remove_data {
+            data::remove(&state.db, &extension).await?;
+        }
+        if removed {
+            tracing::info!("{} uninstalled {extension}{}", me.username, if remove_data { " and its data" } else { "" });
+        }
+        Ok(removed)
+    }
+
+    /// Deletes what an uninstalled extension kept: its settings, store, linked accounts, people's
+    /// channels and pinned key.
+    async fn remove_extension_data(&self, ctx: &Context<'_>, extension: String) -> ApiResult<bool> {
+        let me = ctx.allowed(|p| p.manage_extensions)?;
+
+        if !data::remove(&ctx.state().db, &extension).await? {
+            return Err(ApiError::conflict("uninstall it before removing its data"));
+        }
+        tracing::info!("{} removed {extension}'s data", me.username);
+        Ok(true)
+    }
+
+    async fn set_extension_enabled(
+        &self,
+        ctx: &Context<'_>,
+        extension: String,
+        enabled: bool,
+    ) -> ApiResult<InstalledExtension> {
+        ctx.allowed(|p| p.manage_extensions)?;
+        let state = ctx.state();
+
+        if !state.extensions.set_enabled(&extension, enabled).await.map_err(ApiError::bad_request)? {
+            return Err(ApiError::not_found("extension"));
+        }
+        get(state, &extension).await
+    }
+
+    /// Takes a call off an extension's failed list and tries it again.
+    async fn retry_extension_call(&self, ctx: &Context<'_>, extension: String, call: i64) -> ApiResult<bool> {
+        ctx.allowed(|p| p.manage_extensions)?;
+        let retried = ctx.state().extensions.retry(&extension, call).await.map_err(ApiError::bad_request)?;
+        if retried { Ok(true) } else { Err(ApiError::not_found("failed call")) }
+    }
+
+    /// Pins an extension to another author key, in base64: its updates have to be signed with it.
+    async fn pin_extension_key(
+        &self,
+        ctx: &Context<'_>,
+        extension: String,
+        key: String,
+    ) -> ApiResult<InstalledExtension> {
+        let me = ctx.allowed(|p| p.manage_extensions)?;
+        let state = ctx.state();
+        let key = key.trim();
+
+        if !signing::valid_key(key) {
+            return Err(ApiError::bad_request("that isn't a key: keys are 32 bytes in base64"));
+        }
+        let installed = get(state, &extension).await?;
+        keys::pin(&state.db, &extension, key).await?;
+        tracing::info!("{} pinned {extension} to the key {key}", me.username);
+        get(state, &installed.id).await
+    }
+
+    /// Forgets the author key an extension is pinned to, so the next update pins its own.
+    async fn unpin_extension_key(&self, ctx: &Context<'_>, extension: String) -> ApiResult<InstalledExtension> {
+        let me = ctx.allowed(|p| p.manage_extensions)?;
+        let state = ctx.state();
+
+        let installed = get(state, &extension).await?;
+        if keys::unpin(&state.db, &extension).await? {
+            tracing::info!("{} unpinned {extension}'s key", me.username);
+        }
+        get(state, &installed.id).await
+    }
 }
