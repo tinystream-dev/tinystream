@@ -68,7 +68,6 @@ pub struct Due {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
 pub struct Failed {
     pub id: i64,
     pub kind: Kind,
@@ -264,7 +263,6 @@ pub async fn failed(db: &SqlitePool, id: i64, error: &str, retry: &Retry, now: i
 type FailedRow = (i64, String, String, i64, Option<String>, i64, i64);
 
 /// The failed list, newest first.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
 pub async fn failures(db: &SqlitePool, extension: &str) -> sqlx::Result<Vec<Failed>> {
     let rows: Vec<FailedRow> = sqlx::query_as(
         "SELECT id, kind, items, attempts, error, created_at, failed_at FROM extension_queue

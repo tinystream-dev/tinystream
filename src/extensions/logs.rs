@@ -39,7 +39,6 @@ impl Level {
 }
 
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
 pub struct Line {
     pub id: i64,
     pub at: i64,
@@ -122,7 +121,6 @@ async fn insert(db: &SqlitePool, lines: &[(String, Level, String)]) -> sqlx::Res
 }
 
 /// The newest lines, newest first.
-#[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
 pub async fn recent(db: &SqlitePool, extension: &str, limit: i64) -> sqlx::Result<Vec<Line>> {
     let rows: Vec<(i64, i64, String, String)> = sqlx::query_as(
         "SELECT id, at, level, message FROM extension_logs WHERE extension_id = ? ORDER BY id DESC LIMIT ?",
