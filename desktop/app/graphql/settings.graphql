@@ -396,6 +396,7 @@
         offlineDownloads
         invite
         inviteLimit
+        manageExtensions
       }
     }
   }
@@ -468,6 +469,7 @@
         offlineDownloads
         invite
         inviteLimit
+        manageExtensions
       }
     }
   }
