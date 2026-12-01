@@ -39,7 +39,7 @@ import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSetting
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { ClipSettings } from '../components/ClipSettings'
 import { Credits } from '../components/Credits'
-import { ExtensionSections, ExtensionSettings, useContributions } from '../components/Extensions'
+import { ExtensionSections, ExtensionSettings, NotificationChannels, useContributions } from '../components/Extensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Squircle } from '../components/Squircle'
@@ -991,6 +991,7 @@ function Account() {
     <>
       <Profile />
       <Notifications />
+      <NotificationChannels />
       {me?.permissions.invite && !me.isAdmin && <Invites />}
       <AppPasswords />
       <Card title="Passkeys">
