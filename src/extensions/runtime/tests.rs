@@ -19,7 +19,7 @@ use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
 use super::*;
-use crate::extensions::{links, logs, settings};
+use crate::extensions::{links, logs, queue, settings};
 
 const PROBE: &[u8] = include_bytes!("../../../extensions/fixtures/probe.wasm");
 
@@ -137,6 +137,29 @@ impl Test {
             .unwrap();
     }
 
+    /// Installs the probe as `id` like `probe` does, hooked into `events`.
+    async fn hooked(&self, id: &str, values: Value, events: Value) {
+        self.settings(id, values, &[]).await;
+        let mut manifest = manifest(id, everything());
+        manifest["events"] = events;
+        self.runtime.install(with_manifest(PROBE, &manifest), &caps(&everything())).await.unwrap();
+    }
+
+    /// A runtime like a restarted server's, on the same database and files.
+    fn again(&self) -> Runtime {
+        let env = Env {
+            db: self.db.clone(),
+            secrets: self.secrets.clone(),
+            backend: Arc::new(Fake),
+            dir: self.runtime.env.dir.clone(),
+        };
+        Runtime::new(env, self.runtime.limits.clone()).unwrap()
+    }
+
+    async fn hear(&self, event: Event) {
+        self.runtime.hear(&event).await.unwrap();
+    }
+
     async fn rerun(&self, id: &str, values: Value) {
         self.settings(id, values, &[]).await;
         self.runtime.restart(id).await;
@@ -157,7 +180,19 @@ impl Test {
     }
 
     async fn count(&self, id: &str, needle: &str) -> usize {
-        logs::recent(&self.db, id, 1000).await.unwrap().iter().filter(|l| l.message.contains(needle)).count()
+        self.lines(id, needle).await.len()
+    }
+
+    /// The lines in `id`'s log that contain `needle`, oldest first.
+    async fn lines(&self, id: &str, needle: &str) -> Vec<String> {
+        let lines = logs::recent(&self.db, id, 1000).await.unwrap();
+        lines.into_iter().rev().map(|l| l.message).filter(|m| m.contains(needle)).collect()
+    }
+
+    async fn running(&self, id: &str) {
+        while self.status(id).await != Status::Running {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     async fn status(&self, id: &str) -> Status {
@@ -418,4 +453,64 @@ async fn compiles_once() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(t.status("test.probe").await, Status::Running);
+}
+
+fn imported(item: i64, episode: u32) -> Event {
+    Event::Imported {
+        library: "Anime".into(),
+        show: "Frieren".into(),
+        item_id: Some(item),
+        episodes: vec![(1, episode)],
+    }
+}
+
+#[tokio::test]
+async fn hands_events_to_the_extensions_that_hook_into_them() {
+    let t = Test::new().await;
+    t.hooked("test.one", json!({}), json!([{"type": "imported"}])).await;
+    t.hooked("test.two", json!({}), json!([{"type": "imported"}, {"type": "scan-started"}])).await;
+    t.probe("test.none", json!({})).await;
+
+    t.hear(imported(1, 1)).await;
+    t.hear(Event::ScanStarted { library: "Anime".into() }).await;
+    t.hear(Event::DownloadsChanged).await;
+
+    t.logged("test.one", "handled 1: imported Frieren 1x1").await;
+    t.logged("test.two", "handled 1: imported Frieren 1x1").await;
+    t.logged("test.two", "handled 1: scan-started Anime").await;
+    t.logged("test.none", "started").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(t.count("test.one", "scan-started").await, 0);
+    assert_eq!(t.count("test.none", "handled").await, 0);
+}
+
+#[tokio::test]
+async fn refuses_events_it_cant_handle() {
+    let t = Test::new().await;
+    let mut wanting = manifest("test.probe", everything());
+    wanting["events"] = json!([{"type": "imported", "batch": {"by": "item", "quiet": "1m", "at_most": "1m"}}]);
+    t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything())).await.unwrap();
+
+    wanting["events"] = json!([{"type": "imported", "batch": {"by": "episodes", "quiet": "1m", "at_most": "1m"}}]);
+    let e = t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything())).await.unwrap_err();
+    assert!(e.to_string().contains("can only be batched by"), "{e}");
+}
+
+#[tokio::test]
+async fn events_wait_while_it_doesnt_run() {
+    let t = Test::new().await;
+    t.hooked("test.probe", json!({}), json!([{"type": "imported"}])).await;
+    t.logged("test.probe", "started").await;
+
+    t.runtime.stop("test.probe").await;
+    for episode in 1..=3 {
+        t.hear(imported(1, episode)).await;
+    }
+
+    let again = t.again();
+    again.start_all().await;
+    t.logged("test.probe", "1x3").await;
+    let handled = t.lines("test.probe", "handled").await;
+    assert_eq!(handled.len(), 3);
+    assert!(handled[0].ends_with("1x1") && handled[1].ends_with("1x2"), "{handled:?}");
 }
