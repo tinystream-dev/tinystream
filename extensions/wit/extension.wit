@@ -18,6 +18,67 @@ interface settings {
     schema: async func() -> list<field>;
 }
 
+/// Things that happen in tinystream. An extension gets the kinds its manifest subscribes to.
+///
+/// They wait in a queue that outlives restarts, so none are lost while the extension isn't running.
+interface event-hook {
+    use types.{user-id};
+
+    record episode {
+        season: u32,
+        number: u32,
+    }
+
+    /// New episodes or a movie were brought into a library.
+    record imported {
+        library: string,
+        show: string,
+        /// The show or movie, when the library has it yet.
+        item: option<s64>,
+        episodes: list<episode>,
+    }
+
+    record scan-started {
+        library: string,
+    }
+
+    record scan-finished {
+        library: string,
+        titles: u64,
+        videos: u64,
+        skipped: u64,
+    }
+
+    /// A show or movie someone asked for.
+    record request {
+        id: s64,
+        user: user-id,
+        library: option<string>,
+        /// The title's ID at the library's provider.
+        title-id: string,
+        name: string,
+        year: option<s32>,
+        poster: option<string>,
+        note: option<string>,
+    }
+
+    variant event {
+        imported(imported),
+        scan-started(scan-started),
+        scan-finished(scan-finished),
+        request-created(request),
+        request-approved(request),
+        request-declined(request),
+    }
+
+    /// Handles events, in the order they happened. Events of a kind the manifest batches come
+    /// together once the batch's window closes; others come one at a time.
+    ///
+    /// An error hands the same events again later, waiting longer each time, for up to 24 hours.
+    /// After that they go on the failed list on the extension's admin page.
+    handle: async func(events: list<event>) -> result<_, string>;
+}
+
 /// Delivers the timers set with `timers.set`.
 interface timer-handler {
     fired: async func(name: string) -> result<_, string>;
