@@ -67,6 +67,9 @@ pub async fn request(api: &Api, operation: &str, variables: Value) -> Result<Val
         "ImportScheme" => send!(SettingsImportScheme),
         "DeleteScheme" => send!(SettingsDeleteScheme),
         "PublishScheme" => send!(SettingsPublishScheme),
+        "ExtensionContributions" => send!(SettingsExtensionContributions),
+        "ExtensionView" => send!(SettingsExtensionView),
+        "ExtensionAction" => send!(SettingsExtensionAction),
         _ => Err(api::Error::message("Unknown settings operation.")),
     }
 }

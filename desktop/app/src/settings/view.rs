@@ -925,6 +925,18 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     if app.browsing.can().invite && !app.browsing.viewer().is_some_and(|u| u.is_admin) {
         cards = cards.push(invites_card(s, look));
     }
+    if app.session.online {
+        let contributions =
+            s.data("ExtensionContributions").map(|v| array(&v["extensionContributions"], "userSections"));
+        for section in s.extensions.sections(
+            contributions.unwrap_or_default(),
+            s.busy,
+            |title, body| card(title, container(body), look),
+            look,
+        ) {
+            cards = cards.push(section);
+        }
+    }
     cards.boxed()
 }
 

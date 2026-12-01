@@ -11,6 +11,7 @@ use crate::api::{self, Api};
 use crate::app::{Effect, Message as AppMessage};
 use crate::passkeys::{self, Ceremony};
 
+pub mod extensions;
 mod fields;
 mod requests;
 pub mod view;
@@ -203,6 +204,7 @@ pub enum Message {
     PasskeySubmit,
     PasskeyClose,
     PasskeyDone(u64, Result<(), passkeys::Error>),
+    Extension(extensions::Message),
 }
 
 impl std::fmt::Debug for Message {
@@ -235,6 +237,7 @@ pub struct Settings {
     /// The name for the next passkey, and the one being added with its number.
     pub passkey_name: String,
     pub passkey: Option<(u64, Ceremony)>,
+    pub extensions: extensions::Extensions,
     passkeys: u64,
     downloads: bool,
     generation: u64,
@@ -257,6 +260,7 @@ impl Default for Settings {
             show_low: false,
             passkey_name: String::new(),
             passkey: None,
+            extensions: Default::default(),
             passkeys: 0,
             downloads: false,
             generation: 0,
@@ -296,7 +300,8 @@ impl Settings {
         }
         if !admin {
             self.cache.retain(|key, _| {
-                ["Passkeys", "MyEmail", "AppPasswords", "ColorSchemes", "AppearanceSettings"].contains(key)
+                ["Passkeys", "MyEmail", "AppPasswords", "ColorSchemes", "AppearanceSettings", "ExtensionContributions"]
+                    .contains(key)
                     || (invite && *key == "Invites")
             });
         }
@@ -312,6 +317,9 @@ impl Settings {
         if invite && !admin && self.tab == Tab::Account {
             queries.push("Invites");
         }
+        // Not one of the tab's own: views need the server, so they're left out offline without
+        // saying so.
+        queries.push("ExtensionContributions");
         for query in queries {
             let entry = self.cache.entry(query).or_default();
             if entry.pending || (!entry.dirty && (entry.value.is_some() || entry.error.is_some())) {
@@ -331,6 +339,16 @@ impl Settings {
                     requests::request(&api, query, json!({})).await.map(Arc::new),
                 ))
             })));
+        }
+        if self.tab == Tab::Account {
+            let sections: Vec<String> = self
+                .data("ExtensionContributions")
+                .and_then(|v| v["extensionContributions"]["userSections"].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s["extension"].as_str().map(str::to_owned))
+                .collect();
+            self.extensions.follow(generation, &sections, api, effects);
         }
     }
 
@@ -365,6 +383,7 @@ impl Settings {
                 }
                 self.busy = false;
                 match result {
+                    Ok(value) if self.extensions.done(&value) => self.error = None,
                     Ok(value) => {
                         if let Some(detected) = value.get("detectSource") {
                             let mut input = fields::default_value("SourceInput");
@@ -611,6 +630,12 @@ impl Settings {
             Message::Copy(value) => {
                 effects.push(Effect::Copy(value));
                 self.notice = Some("Copied".into());
+            },
+            Message::Extension(extensions::Message::Loaded(g, ..)) if g != self.generation => {},
+            Message::Extension(message) => {
+                if let Some(action) = self.extensions.update(message) {
+                    self.update(Message::Act(action), api, effects);
+                }
             },
             Message::PasskeyName(name) => self.passkey_name = name,
             Message::AddPasskey => {

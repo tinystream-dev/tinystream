@@ -623,3 +623,33 @@
 mutation SettingsSetAvatar($image: Upload!, $userId: Int) { setAvatar(image: $image, userId: $userId) { id avatar } }
 
 mutation SettingsRemoveAvatar($userId: Int) { removeAvatar(userId: $userId) { id avatar } }
+
+query SettingsExtensionContributions {
+  extensionContributions {
+    settingsPages {
+      extension
+      extensionName
+    }
+    userSections {
+      extension
+      extensionName
+    }
+  }
+}
+
+query SettingsExtensionView($extension: String!) {
+  extensionView(extension: $extension) {
+    ...ExtensionViewFields
+  }
+}
+
+mutation SettingsExtensionAction($extension: String!, $action: String!, $values: JSON!) {
+  extensionAction(extension: $extension, action: $action, values: $values) {
+    kind
+    to
+    message
+    view {
+      ...ExtensionViewFields
+    }
+  }
+}

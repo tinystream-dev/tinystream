@@ -1,0 +1,542 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What extensions add to settings, drawn with the app's own controls from the views and forms
+//! the server sends: sections in people's account.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use iced_core::{Alignment, Length};
+use iced_widget::{Column, Element, Row, Space, Widget as _, column, container, row};
+use serde_json::{Map, Value, json};
+
+use super::{Action, Message as SettingsMessage, requests};
+use crate::api::{self, Api};
+use crate::app::{Effect, Message as AppMessage};
+use crate::ui::Look;
+use crate::ui::controls::{banner, button, owned_input, toggle};
+use crate::ui::icon::Icon;
+use crate::ui::text::{self as type_, SEMIBOLD, text};
+
+/// Where a form's values are kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// An extension's section in your settings.
+    Section(String),
+}
+
+impl Target {
+    fn id(&self) -> String {
+        match self {
+            Self::Section(extension) => format!("section:{extension}"),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum Message {
+    Loaded(u64, String, u64, Result<Arc<Value>, api::Error>),
+    Set(Target, String, Value),
+    /// A number as it's typed, kept so `2.` stays while it's written.
+    Number(Target, String, String),
+    Press {
+        extension: String,
+        action: String,
+        label: String,
+        danger: bool,
+    },
+}
+
+#[derive(Default)]
+struct Section {
+    /// The view, with its nodes.
+    view: Option<Value>,
+    values: Map<String, Value>,
+    typed: BTreeMap<String, String>,
+    error: Option<String>,
+    pending: bool,
+    stale: bool,
+    serial: u64,
+}
+
+#[derive(Default)]
+pub struct Extensions {
+    sections: BTreeMap<String, Section>,
+    /// The extension whose button was pressed last.
+    acting: Option<String>,
+    serial: u64,
+    /// A passing notice for the app to show.
+    pub toast: Option<String>,
+    /// A path or address for the app to open.
+    pub navigate: Option<String>,
+}
+
+/// What each input of a view shows to start with, by name: its value, or its field's default.
+fn input_values(view: &Value) -> Map<String, Value> {
+    let mut values = Map::new();
+    for node in nodes(view) {
+        let c = &node["component"];
+        if c["__typename"] == "ViewInput" {
+            let value = if c["value"].is_null() { c["field"]["default"].clone() } else { c["value"].clone() };
+            values.insert(scalar(&c["field"]["name"]), value);
+        }
+    }
+    values
+}
+
+fn nodes(view: &Value) -> &[Value] {
+    view["nodes"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn scalar(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        v => v.to_string(),
+    }
+}
+
+/// A number as typed: empty is none, and anything that isn't a number stays as typed for the
+/// server to refuse.
+fn typed_number(s: &str) -> Value {
+    match s.trim() {
+        "" => Value::Null,
+        t => t.parse::<f64>().ok().filter(|n| n.is_finite()).map_or_else(|| json!(s), |n| json!(n)),
+    }
+}
+
+/// Whether the answer to something sent to the server came from an extension.
+pub fn theirs(value: &Value) -> bool {
+    value.get("extensionAction").is_some()
+}
+
+impl Extensions {
+    /// Asks for the views of `sections` that aren't here yet or went stale.
+    pub fn follow(&mut self, generation: u64, sections: &[String], api: &Api, effects: &mut Vec<Effect>) {
+        self.sections.retain(|id, _| sections.contains(id));
+        for id in sections {
+            let section = self.sections.entry(id.clone()).or_default();
+            if section.pending || (!section.stale && (section.view.is_some() || section.error.is_some())) {
+                continue;
+            }
+            self.serial += 1;
+            section.serial = self.serial;
+            section.pending = true;
+            section.stale = false;
+            let (api, id, serial) = (api.clone(), id.clone(), self.serial);
+            effects.push(Effect::Request(Box::pin(async move {
+                let view = requests::request(&api, "ExtensionView", json!({"extension": id})).await;
+                AppMessage::Settings(SettingsMessage::Extension(Message::Loaded(
+                    generation,
+                    id,
+                    serial,
+                    view.map(Arc::new),
+                )))
+            })));
+        }
+    }
+
+    /// The server says `extension`'s view changed.
+    pub fn stale(&mut self, extension: &str) {
+        if let Some(section) = self.sections.get_mut(extension) {
+            section.stale = true;
+        }
+    }
+
+    /// Handles `message`, and returns what to send to the server, if anything.
+    pub fn update(&mut self, message: Message) -> Option<Action> {
+        match message {
+            Message::Loaded(_, id, serial, result) => {
+                let section = self.sections.get_mut(&id).filter(|s| s.serial == serial)?;
+                section.pending = false;
+                match result {
+                    Ok(data) => {
+                        let view = data["extensionView"].clone();
+                        section.values = input_values(&view);
+                        section.typed.clear();
+                        section.view = Some(view);
+                        section.error = None;
+                    },
+                    Err(e) => section.error = Some(e.message),
+                }
+                None
+            },
+            Message::Set(target, name, value) => {
+                let (values, typed) = self.form(&target)?;
+                typed.remove(&name);
+                values.insert(name, value);
+                None
+            },
+            Message::Number(target, name, text) => {
+                let (values, typed) = self.form(&target)?;
+                values.insert(name.clone(), typed_number(&text));
+                typed.insert(name, text);
+                None
+            },
+            Message::Press { extension, action, label, danger } => {
+                let values = Value::Object(self.sections.get(&extension)?.values.clone());
+                self.acting = Some(extension.clone());
+                let pressed =
+                    Action::new("ExtensionAction", json!({"extension": extension, "action": action, "values": values}));
+                Some(if danger { pressed.confirm(format!("{label}?")) } else { pressed })
+            },
+        }
+    }
+
+    fn form(&mut self, target: &Target) -> Option<(&mut Map<String, Value>, &mut BTreeMap<String, String>)> {
+        match target {
+            Target::Section(id) => self.sections.get_mut(id).map(|s| (&mut s.values, &mut s.typed)),
+        }
+    }
+
+    /// Takes the answer to something extensions sent, and says whether it was theirs.
+    pub fn done(&mut self, value: &Value) -> bool {
+        if !theirs(value) {
+            return false;
+        }
+        let reply = &value["extensionAction"];
+        let acting = self.acting.take();
+        match reply["kind"].as_str() {
+            Some("REFRESH") => {
+                if let Some(id) = acting {
+                    self.stale(&id);
+                }
+            },
+            Some("REPLACE") => {
+                let view = &reply["view"];
+                if let Some(section) = view["extension"].as_str().and_then(|id| self.sections.get_mut(id)) {
+                    section.values = input_values(view);
+                    section.typed.clear();
+                    section.view = Some(view.clone());
+                }
+            },
+            Some("NAVIGATE") => self.navigate = reply["to"].as_str().map(str::to_owned),
+            Some("TOAST") => self.toast = reply["message"].as_str().map(str::to_owned),
+            _ => {},
+        }
+        true
+    }
+
+    /// Every extension's section in your settings, in cards: one per top-level section.
+    pub fn sections<'a>(
+        &'a self,
+        contributions: &'a [Value],
+        busy: bool,
+        card: impl Fn(String, Element<'a, AppMessage>) -> Element<'a, AppMessage>,
+        look: &Look,
+    ) -> Vec<Element<'a, AppMessage>> {
+        let mut cards = Vec::new();
+        for contribution in contributions {
+            let id = contribution["extension"].as_str().unwrap_or_default();
+            let name = scalar(&contribution["extensionName"]);
+            let Some(section) = self.sections.get(id) else { continue };
+            if let Some(error) = &section.error {
+                cards.push(card(name, text(error.clone(), type_::SM, look.danger).boxed()));
+                continue;
+            }
+            let Some(view) = &section.view else { continue };
+            let draw = Draw { extension: id, section, busy, look: *look };
+            let top: Vec<&Value> = nodes(view).iter().filter(|n| n["parent"].is_null()).collect();
+
+            // Each top-level section gets a card of its own; other nodes next to each other share
+            // one.
+            let mut run = Vec::new();
+            for node in top {
+                if node["component"]["__typename"] == "ViewSection" {
+                    if !run.is_empty() {
+                        cards.push(card(name.clone(), draw.parts(view, std::mem::take(&mut run))));
+                    }
+                    let c = &node["component"];
+                    let title = c["title"].as_str().map_or_else(|| name.clone(), str::to_owned);
+                    let mut body = Column::new().spacing(12);
+                    if let Some(description) = c["description"].as_str() {
+                        body = body.push(text(description.to_owned(), type_::SM, look.ink_3).boxed());
+                    }
+                    body = body.push(draw.parts(view, children(view, node)));
+                    cards.push(card(title, body.boxed()));
+                } else {
+                    run.push(node);
+                }
+            }
+            if !run.is_empty() {
+                cards.push(card(name.clone(), draw.parts(view, run)));
+            }
+        }
+        cards
+    }
+}
+
+/// The nodes `node` holds, in order.
+fn children<'a>(view: &'a Value, node: &Value) -> Vec<&'a Value> {
+    nodes(view).iter().filter(|n| n["parent"] == node["id"]).collect()
+}
+
+struct Draw<'a> {
+    extension: &'a str,
+    section: &'a Section,
+    busy: bool,
+    look: Look,
+}
+
+impl<'a> Draw<'a> {
+    /// Nodes one under another, with buttons next to each other gathered in a row at the end.
+    fn parts(&self, view: &'a Value, nodes: Vec<&'a Value>) -> Element<'a, AppMessage> {
+        let mut out = Column::new().spacing(16);
+        let mut buttons: Vec<Element<'a, AppMessage>> = Vec::new();
+        for node in nodes {
+            if node["component"]["__typename"] == "ViewButton" {
+                buttons.push(self.node(view, node));
+                continue;
+            }
+            if !buttons.is_empty() {
+                out = out.push(self.buttons(std::mem::take(&mut buttons)));
+            }
+            out = out.push(self.node(view, node));
+        }
+        if !buttons.is_empty() {
+            out = out.push(self.buttons(buttons));
+        }
+        out.boxed()
+    }
+
+    fn buttons(&self, buttons: Vec<Element<'a, AppMessage>>) -> Element<'a, AppMessage> {
+        let mut line = Row::new().spacing(8).push(Space::new().width(Length::Fill).boxed());
+        for b in buttons {
+            line = line.push(b);
+        }
+        line.boxed()
+    }
+
+    fn node(&self, view: &'a Value, node: &'a Value) -> Element<'a, AppMessage> {
+        let look = &self.look;
+        let c = &node["component"];
+        match c["__typename"].as_str().unwrap_or_default() {
+            "ViewSection" => {
+                let mut body = Column::new().spacing(6);
+                if let Some(title) = c["title"].as_str() {
+                    body = body.push(text(title.to_owned(), type_::SM, look.ink).font(SEMIBOLD).boxed());
+                }
+                if let Some(description) = c["description"].as_str() {
+                    body = body.push(text(description.to_owned(), type_::SM, look.ink_3).boxed());
+                }
+                body.push(self.parts(view, children(view, node))).boxed()
+            },
+            "ViewList" => {
+                let mut list = Column::new().spacing(12);
+                for row in children(view, node) {
+                    list = list.push(self.node(view, row));
+                }
+                list.boxed()
+            },
+            "ViewRow" => {
+                let mut label = column![text(scalar(&c["label"]), type_::SM, look.ink)].spacing(2).width(Length::Fill);
+                if let Some(detail) = c["detail"].as_str() {
+                    label = label.push(text(detail.to_owned(), type_::XS, look.ink_3).boxed());
+                }
+                let mut line = row![label].spacing(8).align_y(Alignment::Center);
+                for held in children(view, node) {
+                    line = line.push(self.node(view, held));
+                }
+                line.boxed()
+            },
+            "ViewText" => text(scalar(&c["text"]), type_::SM, look.ink_2).boxed(),
+            "ViewNotice" => {
+                let (glyph, tone) = match c["level"].as_str() {
+                    Some("SUCCESS") => (Icon::CircleCheck, look.ok),
+                    Some("WARNING") => (Icon::TriangleAlert, look.warn),
+                    Some("ERROR") => (Icon::CircleAlert, look.danger),
+                    _ => (Icon::Info, look.info),
+                };
+                banner(glyph, tone, text(scalar(&c["text"]), type_::SM, look.ink), None, look)
+            },
+            "ViewButton" => {
+                let label = scalar(&c["label"]);
+                let mut b = button(label.clone(), look).small();
+                match c["style"].as_str() {
+                    Some("PRIMARY") => b = b.primary(),
+                    Some("DANGER") => b = b.danger(),
+                    _ => {},
+                }
+                let press = Message::Press {
+                    extension: self.extension.to_owned(),
+                    action: scalar(&c["action"]),
+                    label,
+                    danger: c["style"] == "DANGER",
+                };
+                b.on_press_maybe((!self.busy).then(|| AppMessage::Settings(SettingsMessage::Extension(press)))).boxed()
+            },
+            "ViewInput" => {
+                let name = scalar(&c["field"]["name"]);
+                let value = self.section.values.get(&name).unwrap_or(&Value::Null);
+                let target = Target::Section(self.extension.to_owned());
+                input(&c["field"], value, self.section.typed.get(&name), target, None, look)
+            },
+            _ => Space::new().boxed(),
+        }
+    }
+}
+
+fn send(message: Message) -> AppMessage {
+    AppMessage::Settings(SettingsMessage::Extension(message))
+}
+
+/// A form field an extension describes, with the control its kind needs. `secret` is whether a
+/// secret field is set, as the server says it.
+pub fn input<'a>(
+    field: &'a Value,
+    value: &'a Value,
+    typed: Option<&String>,
+    target: Target,
+    secret: Option<&str>,
+    look: &Look,
+) -> Element<'a, AppMessage> {
+    let name = scalar(&field["name"]);
+    let label = scalar(&field["label"]);
+    let help = field["help"].as_str();
+    let kind = field["kind"].as_str().unwrap_or_default();
+
+    if kind == "TOGGLE" {
+        let mut words = column![text(label, type_::SM, look.ink)].spacing(2).width(Length::Fill);
+        if let Some(help) = help {
+            words = words.push(text(help.to_owned(), type_::XS, look.ink_3).boxed());
+        }
+        let (t, n) = (target, name);
+        return row![
+            words,
+            toggle(
+                value.as_bool().unwrap_or(false),
+                move |on| send(Message::Set(t.clone(), n.clone(), json!(on))),
+                look
+            )
+        ]
+        .spacing(16)
+        .align_y(Alignment::Center)
+        .boxed();
+    }
+
+    let control: Element<'a, AppMessage> = if kind == "LIBRARY_MAP" {
+        library_map(field, value, target.clone(), &name, look)
+    } else {
+        let id = format!("ext:{}:{name}", target.id());
+        let placeholder = match kind {
+            "SECRET" => match secret {
+                Some("SET") => "Set; type to replace it".to_owned(),
+                Some("NEEDS_ENTERING") => "Needs entering again".to_owned(),
+                _ => "Not set".to_owned(),
+            },
+            "URL" if field["default"].is_null() => "https://".to_owned(),
+            _ => scalar(&field["default"]),
+        };
+        control(kind, &field["choices"], value, typed, id, placeholder, target.clone(), name.clone(), look)
+    };
+
+    let mut line = column![text(label, type_::SM, look.ink), control].spacing(6);
+    if let Some(help) = help {
+        line = line.push(text(help.to_owned(), type_::XS, look.ink_3).boxed());
+    }
+    line.boxed()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn control<'a>(
+    kind: &str,
+    choices: &'a Value,
+    value: &'a Value,
+    typed: Option<&String>,
+    id: String,
+    placeholder: String,
+    target: Target,
+    name: String,
+    look: &Look,
+) -> Element<'a, AppMessage> {
+    match kind {
+        "TOGGLE" => toggle(
+            value.as_bool().unwrap_or(false),
+            move |on| send(Message::Set(target.clone(), name.clone(), json!(on))),
+            look,
+        ),
+        "SELECT" => {
+            let options = choices.as_array().map(Vec::as_slice).unwrap_or_default();
+            let chosen = options.iter().find(|c| c["value"] == *value).cloned();
+            crate::ui::select::select(
+                chosen,
+                options,
+                |c| scalar(&c["label"]),
+                move |c| send(Message::Set(target.clone(), name.clone(), c["value"].clone())),
+                look,
+            )
+        },
+        "NUMBER" => {
+            let shown = typed.cloned().unwrap_or_else(|| scalar(value));
+            owned_input(id, shown, move |s| send(Message::Number(target.clone(), name.clone(), s)), look)
+                .placeholder(placeholder)
+                .boxed()
+        },
+        _ => {
+            let entered = owned_input(
+                id,
+                scalar(value),
+                move |s| send(Message::Set(target.clone(), name.clone(), json!(s))),
+                look,
+            )
+            .placeholder(placeholder);
+            if kind == "SECRET" { entered.secure().boxed() } else { entered.boxed() }
+        },
+    }
+}
+
+/// A row per library, each with the control a library's value needs.
+fn library_map<'a>(
+    field: &'a Value,
+    value: &'a Value,
+    target: Target,
+    name: &str,
+    look: &Look,
+) -> Element<'a, AppMessage> {
+    let libraries = field["libraries"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if libraries.is_empty() {
+        return text("No libraries yet.", type_::SM, look.ink_3).boxed();
+    }
+    let each = &field["each"];
+    let mut rows = Column::new().spacing(8);
+    for library in libraries {
+        let library = scalar(library);
+        let current = value.get(&library).unwrap_or(&Value::Null);
+        // Each library's value is set into the map as a whole.
+        let kind = each["kind"].as_str().unwrap_or_default();
+        let id = format!("ext:{}:{name}:{library}", target.id());
+        let inner = Target::Section(String::new());
+        let control = control(kind, &each["choices"], current, None, id, String::new(), inner, String::new(), look);
+        let (map, t, n, l) = (value.clone(), target.clone(), name.to_owned(), library.clone());
+        let control = control.map(move |message| match message {
+            AppMessage::Settings(SettingsMessage::Extension(Message::Set(_, _, v))) => {
+                send(Message::Set(t.clone(), n.clone(), with_library(&map, &l, v)))
+            },
+            AppMessage::Settings(SettingsMessage::Extension(Message::Number(_, _, s))) => {
+                send(Message::Set(t.clone(), n.clone(), with_library(&map, &l, typed_number(&s))))
+            },
+            other => other,
+        });
+        rows = rows.push(
+            row![
+                text(library, type_::SM, look.ink_2).width(Length::Fill),
+                container(control).width(Length::FillPortion(1))
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .boxed(),
+        );
+    }
+    rows.boxed()
+}
+
+/// `map` with `library`'s value set to `value`, or left out when it's empty.
+fn with_library(map: &Value, library: &str, value: Value) -> Value {
+    let mut map = map.as_object().cloned().unwrap_or_default();
+    if value.is_null() || value == "" {
+        map.remove(library);
+    } else {
+        map.insert(library.to_owned(), value);
+    }
+    if map.is_empty() { Value::Null } else { Value::Object(map) }
+}

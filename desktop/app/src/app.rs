@@ -372,12 +372,29 @@ impl App {
                     );
                     return;
                 }
-                if matches!(&message, crate::settings::Message::Done(_, Ok(_))) {
+                // What extensions answer only changes their own views.
+                if matches!(&message, crate::settings::Message::Done(_, Ok(v)) if !crate::settings::extensions::theirs(v))
+                {
                     self.browsing.invalidate(|_| true);
                     self.session.refresh(effects);
                 }
                 if let Some(api) = self.session.api.clone() {
                     self.settings.update(message, &api, effects);
+                }
+                if let Some(message) = self.settings.extensions.toast.take() {
+                    self.toast(message, None, crate::ui::overlay::Tone::Quiet, effects);
+                }
+                if let Some(to) = self.settings.extensions.navigate.take() {
+                    if let Some(route) = Route::parse(&to) {
+                        self.navigate(route, effects);
+                    } else if url::Url::parse(&to).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                        use crate::platform::Desktop as _;
+                        effects.push(Effect::Listen(Box::new(move |_| {
+                            tokio::spawn(async move {
+                                let _ = crate::platform::Current::open_url(to).await;
+                            });
+                        })));
+                    }
                 }
             },
             Message::Browsing(generation, message) => {
