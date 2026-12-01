@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! An extension for the server's tests. Its settings name a command to run when it starts, and
-//! timers named after commands run them when they fire. It writes what happened to its log.
+//! timers named after commands run them when they fire. It writes what happened to its log, and
+//! plugs into every registry: the settings `events` and `notify` make those fail (`fail`,
+//! `fail-once`, `trap`), and `view` set to `broken` makes its view one tinystream refuses.
 //!
 //! The tests run `../probe.wasm`. After changing this, rebuild it in `extensions/` with
 //! `cargo build --release --target wasm32-wasip2 -p probe` and copy
@@ -16,17 +18,33 @@ wit_bindgen::generate!({
             include tinystream:ext/extension@0.1.0;
             export tinystream:ext/timer-handler@0.1.0;
             export tinystream:ext/websocket-handler@0.1.0;
+            export tinystream:ext/settings@0.1.0;
+            export tinystream:ext/event-hook@0.1.0;
+            export tinystream:ext/notifier@0.1.0;
+            export tinystream:ext/user-settings@0.1.0;
         }
     ",
     world: "test:probe/probe",
     generate_all,
 });
 
-use exports::tinystream::ext::{lifecycle, timer_handler, websocket_handler};
+use std::cell::RefCell;
+
+use exports::tinystream::ext::{
+    event_hook, lifecycle, notifier, settings as settings_page, timer_handler, user_settings, websocket_handler,
+};
 use tinystream::ext::types::Error;
-use tinystream::ext::{accounts, http, log, store, timers, websocket};
+use tinystream::ext::{accounts, forms, http, log, store, timers, ui, websocket};
 
 struct Probe;
+
+thread_local! {
+    static SETTINGS: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn setting(name: &str) -> Option<String> {
+    SETTINGS.with(|s| field(&s.borrow(), name).map(String::from))
+}
 
 fn say(message: impl Into<String>) {
     log::write(log::Level::Info, &message.into());
@@ -115,9 +133,127 @@ async fn run(command: &str, settings: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Fails as the setting `name` says.
+async fn fail(name: &str) -> Result<(), String> {
+    match setting(name).as_deref() {
+        Some("fail") => Err("asked to".into()),
+        Some("fail-once") => {
+            let key = format!("failed/{name}");
+            if store::get(key.clone()).await.map_err(shown)?.is_none() {
+                store::set(key, vec![1]).await.map_err(shown)?;
+                return Err("asked to, once".into());
+            }
+            Ok(())
+        },
+        Some("trap") => panic!("asked to"),
+        _ => Ok(()),
+    }
+}
+
 impl lifecycle::Guest for Probe {
     async fn start(settings: String) -> Result<(), String> {
+        SETTINGS.with(|s| *s.borrow_mut() = settings.clone());
         run(field(&settings, "run").unwrap_or("nothing"), &settings).await
+    }
+}
+
+fn input(name: &str, kind: forms::FieldKind) -> forms::Field {
+    forms::Field { name: name.into(), label: name.into(), help: None, kind, default: None, required: false }
+}
+
+impl settings_page::Guest for Probe {
+    async fn schema() -> Vec<forms::Field> {
+        let choices = ["a", "b"].map(|c| forms::Choice { value: c.into(), label: c.to_uppercase() }).to_vec();
+        let count = forms::NumberRange { min: Some(0.0), max: None, integer: true };
+        let mut fields = vec![
+            input("run", forms::FieldKind::Text),
+            input("url", forms::FieldKind::Url),
+            input("token", forms::FieldKind::Secret),
+            forms::Field { default: Some("1".into()), ..input("count", forms::FieldKind::Number(count)) },
+            input("mode", forms::FieldKind::Select(choices)),
+            input("per-library", forms::FieldKind::LibraryMap(forms::LibraryValue::Toggle)),
+        ];
+        // Only a running instance knows its settings.
+        if setting("run").is_some() {
+            fields.push(input("started", forms::FieldKind::Toggle));
+        }
+        fields
+    }
+}
+
+fn described(event: &event_hook::Event) -> String {
+    use event_hook::Event::*;
+
+    match event {
+        Imported(i) => {
+            let episodes: Vec<String> = i.episodes.iter().map(|e| format!("{}x{}", e.season, e.number)).collect();
+            format!("imported {} {}", i.show, episodes.join(","))
+        },
+        ScanStarted(s) => format!("scan-started {}", s.library),
+        ScanFinished(s) => format!("scan-finished {} {}", s.library, s.titles),
+        RequestCreated(r) => format!("request-created {} by {}", r.name, r.user),
+        RequestApproved(r) => format!("request-approved {}", r.name),
+        RequestDeclined(r) => format!("request-declined {}", r.name),
+    }
+}
+
+impl event_hook::Guest for Probe {
+    async fn handle(events: Vec<event_hook::Event>) -> Result<(), String> {
+        fail("events").await?;
+        let described: Vec<String> = events.iter().map(described).collect();
+        say(format!("handled {}: {}", events.len(), described.join("; ")));
+        Ok(())
+    }
+}
+
+impl notifier::Guest for Probe {
+    async fn recipient() -> Vec<forms::Field> {
+        vec![forms::Field { required: true, ..input("topic", forms::FieldKind::Text) }]
+    }
+
+    async fn send(user: i64, recipient: String, n: notifier::Notification) -> Result<(), String> {
+        fail("notify").await?;
+        let topic = field(&recipient, "topic").unwrap_or_default();
+        say(format!("sent {:?} to {topic} for {user}: {} {}", n.kind, n.title, n.link.unwrap_or_default()));
+        Ok(())
+    }
+}
+
+fn view(user: i64) -> ui::View {
+    let node = |parent: Option<u32>, component| ui::Node { parent, component };
+    let button = |label: &str, action: &str| {
+        ui::Component::Button(ui::Button { label: label.into(), action: action.into(), style: ui::ButtonStyle::Normal })
+    };
+
+    vec![
+        node(None, ui::Component::Section(ui::Section { title: Some("Probe".into()), description: None })),
+        node(Some(0), ui::Component::Row(ui::Row { label: "user".into(), detail: Some(user.to_string()) })),
+        node(Some(0), button("Refresh", "refresh")),
+        node(Some(0), button("Toast", "toast")),
+        node(
+            Some(0),
+            ui::Component::Input(ui::Input { field: input("loud", forms::FieldKind::Toggle), value: Some("true".into()) }),
+        ),
+    ]
+}
+
+impl user_settings::Guest for Probe {
+    async fn get_view(user: i64) -> Result<ui::View, String> {
+        let mut view = view(user);
+        if setting("view").as_deref() == Some("broken") {
+            view[1].parent = Some(4);
+        }
+        Ok(view)
+    }
+
+    async fn act(user: i64, action: String, values: String) -> Result<ui::Reply, String> {
+        say(format!("pressed {action} with {values}"));
+        match action.as_str() {
+            "refresh" => Ok(ui::Reply::Refresh),
+            "toast" => Ok(ui::Reply::Toast(format!("hi {user}"))),
+            "replace" => Ok(ui::Reply::Replace(view(user + 1))),
+            other => Err(format!("no action called {other}")),
+        }
     }
 }
 
