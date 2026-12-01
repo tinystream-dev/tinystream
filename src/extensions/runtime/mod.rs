@@ -5,6 +5,7 @@
 
 pub(super) mod bindings;
 mod host;
+mod net;
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -528,13 +529,17 @@ impl Actor {
     }
 
     async fn instance(&self, settings: Map<String, Value>, calls: &mut mpsc::UnboundedReceiver<Call>) -> Outcome {
-        let host = Arc::new(Context::new(
+        let host = match Context::new(
             &self.id,
             self.approved.clone(),
+            &settings,
             self.env.clone(),
             self.logs.clone(),
             self.calls.clone(),
-        ));
+        ) {
+            Ok(host) => Arc::new(host),
+            Err(e) => return Outcome::Failed(format!("{e:#}")),
+        };
 
         let mut store = Store::new(&self.engine, State::new(host.clone(), self.limits.memory));
         store.limiter(|state| &mut state.limits);

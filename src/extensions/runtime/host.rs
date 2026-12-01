@@ -8,19 +8,21 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
+use serde_json::{Map, Value};
 use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
+use url::Url;
 use wasmtime::component::{Accessor, HasData, ResourceTable};
 use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::{log, server, store, timers, types};
-use super::{Call, Env};
+use super::bindings::tinystream::ext::{http, log, server, store, timers, types};
+use super::{Call, Env, net};
 use crate::extensions::logs::{Level, Logs};
-use crate::extensions::manifest::Capabilities;
+use crate::extensions::manifest::{Capabilities, host_matches};
 use crate::extensions::store as kv;
 
 const MOST_TIMERS: usize = 256;
@@ -45,17 +47,24 @@ pub struct Context {
     pub env: Arc<Env>,
     pub logs: Logs,
     pub calls: mpsc::UnboundedSender<Call>,
+    pub http: reqwest::Client,
+    /// The approved hosts, with `setting:` ones replaced by what's in those settings.
+    pub http_hosts: Arc<Vec<String>>,
 }
 
 impl Context {
     pub fn new(
         id: &str,
         approved: Capabilities,
+        settings: &Map<String, Value>,
         env: Arc<Env>,
         logs: Logs,
         calls: mpsc::UnboundedSender<Call>,
-    ) -> Self {
-        Self { id: id.to_string(), approved, env, logs, calls }
+    ) -> anyhow::Result<Self> {
+        let http_hosts = Arc::new(resolve(&approved.http, settings));
+        let http = net::client(http_hosts.clone())?;
+
+        Ok(Self { id: id.to_string(), approved, env, logs, calls, http, http_hosts })
     }
 
     pub fn log(&self, level: Level, message: impl Into<String>) {
@@ -69,6 +78,28 @@ impl Context {
             Err(Error::Denied(format!("this extension wasn't allowed `{capability}`")))
         }
     }
+}
+
+/// `setting:<name>` becomes the host in that setting, which is either a URL or a bare host.
+fn resolve(patterns: &[String], settings: &Map<String, Value>) -> Vec<String> {
+    patterns
+        .iter()
+        .filter_map(|p| match p.strip_prefix("setting:") {
+            Some(name) => {
+                let value = settings.get(name)?.as_str()?.trim();
+                let host = match Url::parse(value) {
+                    Ok(url) => url.host_str()?.to_string(),
+                    Err(_) => value.split(['/', ':']).next()?.to_string(),
+                };
+                (!host.is_empty()).then_some(host)
+            },
+            None => Some(p.clone()),
+        })
+        .collect()
+}
+
+pub fn allowed(hosts: &[String], url: &Url) -> bool {
+    url.host_str().is_some_and(|host| hosts.iter().any(|p| host_matches(p, host.trim_matches(['[', ']']))))
 }
 
 /// The store's data: WASI's sandbox, the limits, and the host context.
@@ -251,6 +282,16 @@ impl timers::Host for State {
 impl timers::HostWithStore<State> for Ext {
     async fn sleep(_: &Accessor<State, Self>, ms: u64) {
         tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+}
+
+impl http::Host for State {}
+
+impl http::HostWithStore<State> for Ext {
+    async fn send(accessor: &Accessor<State, Self>, request: http::Request) -> Result<http::Response, Error> {
+        let host = context(accessor);
+        host.allow("http")?;
+        net::send(&host, request).await
     }
 }
 
