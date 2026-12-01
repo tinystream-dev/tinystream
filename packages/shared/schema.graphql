@@ -526,6 +526,28 @@ type ContrastWarning {
 	minimum: Float!
 }
 
+"""
+A page or section an extension adds to tinystream.
+"""
+type Contribution {
+	extension: String!
+	extensionName: String!
+}
+
+"""
+What extensions add to tinystream for you.
+"""
+type Contributions {
+	"""
+	Extensions' settings pages, for admins.
+	"""
+	settingsPages: [Contribution!]!
+	"""
+	Sections in your settings, from extensions that are running.
+	"""
+	userSections: [Contribution!]!
+}
+
 type CreatedInvite {
 	invite: Invite!
 	link: String!
@@ -701,7 +723,7 @@ type EpisodesImported {
 	episodes: [EpisodeNumber!]!
 }
 
-union Event = ConfigChanged | ScanStarted | ScanFinished | LibraryChanged | MetadataChanged | ListChanged | SeriesChanged | EpisodesImported | NotificationReceived | ClipChanged | QueueChanged | PlaybackChanged
+union Event = ConfigChanged | ScanStarted | ScanFinished | LibraryChanged | MetadataChanged | ListChanged | SeriesChanged | EpisodesImported | NotificationReceived | ClipChanged | QueueChanged | PlaybackChanged | ExtensionViewChanged
 
 enum Expose {
 	"""
@@ -716,6 +738,89 @@ enum Expose {
 	Serve and Funnel put it on the internet too.
 	"""
 	PUBLIC
+}
+
+"""
+What happens after a button was pressed.
+"""
+type ExtensionReply {
+	kind: ExtensionReplyKind!
+	view: ExtensionView
+	to: String
+	message: String
+}
+
+enum ExtensionReplyKind {
+	"""
+	Ask for the view again.
+	"""
+	REFRESH
+	"""
+	Show `view` instead.
+	"""
+	REPLACE
+	"""
+	Open `to`: a tinystream path like `/requests`, or an absolute URL.
+	"""
+	NAVIGATE
+	"""
+	Show `message` for a moment.
+	"""
+	TOAST
+}
+
+"""
+An extension's settings page.
+"""
+type ExtensionSettings {
+	extension: String!
+	extensionName: String!
+	fields: [FormField!]!
+	"""
+	What's saved, as a JSON object with a key per field. Secrets are never in it.
+	"""
+	values: JSON!
+	"""
+	Whether each secret field is set.
+	"""
+	secrets: [SecretSetting!]!
+}
+
+"""
+What an extension shows, drawn in order.
+"""
+type ExtensionView {
+	extension: String!
+	extensionName: String!
+	nodes: [ViewNode!]!
+}
+
+"""
+An extension's view changed; ask for it again.
+"""
+type ExtensionViewChanged {
+	extension: String!
+}
+
+type FieldChoice {
+	value: String!
+	label: String!
+}
+
+enum FieldKind {
+	TEXT
+	NUMBER
+	TOGGLE
+	URL
+	SELECT
+	"""
+	Written but never shown again.
+	"""
+	SECRET
+	"""
+	A value per library, drawn as a row per library.
+	"""
+	LIBRARY_MAP
 }
 
 type FileOperation {
@@ -750,6 +855,45 @@ type ForYouShelf {
 	key: String!
 	name: String!
 	results: [DiscoverResult!]!
+}
+
+"""
+A field of a form an extension describes. Values are JSON: a string for text, URLs, selects
+and secrets, a number, a boolean for toggles, and an object from library names to values for
+library maps.
+"""
+type FormField {
+	"""
+	The field's key in the values.
+	"""
+	name: String!
+	label: String!
+	"""
+	Shown under the field.
+	"""
+	help: String
+	kind: FieldKind!
+	"""
+	For numbers.
+	"""
+	range: NumberRange
+	"""
+	For selects.
+	"""
+	choices: [FieldChoice!]!
+	"""
+	For library maps.
+	"""
+	each: LibraryValue
+	"""
+	The libraries a library map has a row for: the ones you can see.
+	"""
+	libraries: [String!]!
+	"""
+	The value used while nothing is saved.
+	"""
+	default: JSON
+	required: Boolean!
 }
 
 type Gains {
@@ -875,6 +1019,22 @@ enum LibraryKind {
 	VIDEO
 	MUSIC
 	BOOKS
+}
+
+"""
+What each library's value in a library map is.
+"""
+type LibraryValue {
+	kind: LibraryValueKind!
+	range: NumberRange
+	choices: [FieldChoice!]!
+}
+
+enum LibraryValueKind {
+	TEXT
+	NUMBER
+	TOGGLE
+	SELECT
 }
 
 type LinkedAccount {
@@ -1048,6 +1208,22 @@ type Mutation {
 	Links the account in the code to yours, replacing what either was linked to before.
 	"""
 	confirmAccountLink(code: String!): LinkedAccount!
+	"""
+	Saves the settings in `values`, a JSON object with a key per field, and starts the
+	extension again with them. Settings left out stay as they are, and `null` removes one.
+	"""
+	saveExtensionSettings(extension: String!, values: JSON!): ExtensionSettings!
+	"""
+	Presses a button with `action` in an extension's section in your settings. `values` holds
+	the view's inputs, as a JSON object with a key per input.
+	"""
+	extensionAction(extension: String!, action: String!, values: JSON!): ExtensionReply!
+	"""
+	Turns an extension on as a channel for your notifications of `kinds`, every kind when
+	none, or changes what it gets. `recipient` is its form filled in, as a JSON object.
+	"""
+	saveNotificationChannel(extension: String!, recipient: JSON!, kinds: [NotificationKind!]): NotificationChannel!
+	removeNotificationChannel(extension: String!): Boolean!
 	unlinkAccount(extension: String!): Boolean!
 	createUser(input: NewUser!): User!
 	updateUser(id: Int!, input: UserPatch!): User!
@@ -1307,6 +1483,28 @@ type Notification {
 	readAt: Int
 }
 
+"""
+An extension that delivers notifications somewhere else, like ntfy, and whether you turned
+it on.
+"""
+type NotificationChannel {
+	extension: String!
+	extensionName: String!
+	"""
+	What you fill in to get notifications this way.
+	"""
+	form: [FormField!]!
+	on: Boolean!
+	"""
+	What you filled in, as a JSON object with a key per field.
+	"""
+	recipient: JSON!
+	"""
+	The kinds it gets; every kind when none.
+	"""
+	kinds: [NotificationKind!]
+}
+
 enum NotificationKind {
 	AIRED
 	READY
@@ -1321,6 +1519,15 @@ enum NotificationKind {
 
 type NotificationReceived {
 	notification: Notification!
+}
+
+type NumberRange {
+	min: Float
+	max: Float
+	"""
+	Only whole numbers.
+	"""
+	integer: Boolean!
 }
 
 enum Numbering {
@@ -1554,6 +1761,19 @@ type Query {
 	"""
 	passwordReset(token: String!): String
 	accountLink(code: String!): AccountLink
+	extensionContributions: Contributions!
+	"""
+	An extension's settings page, for admins.
+	"""
+	extensionSettings(extension: String!): ExtensionSettings!
+	"""
+	Your view of an extension's section in your settings.
+	"""
+	extensionView(extension: String!): ExtensionView!
+	"""
+	The extensions you can get notifications through, besides tinystream's own inbox.
+	"""
+	notificationChannels: [NotificationChannel!]!
 	"""
 	The accounts elsewhere that extensions linked to yours.
 	"""
@@ -1887,6 +2107,20 @@ type Season {
 	overview: String
 	poster: String
 	episodes: [Video!]!
+}
+
+type SecretSetting {
+	name: String!
+	state: SecretState!
+}
+
+enum SecretState {
+	SET
+	NOT_SET
+	"""
+	It was sealed with a key the server doesn't have any more.
+	"""
+	NEEDS_ENTERING
 }
 
 enum SeedAction {
@@ -2459,6 +2693,94 @@ type VideoTrack {
 	fps: Float!
 	bitDepth: Int!
 	hdr: Boolean!
+}
+
+type ViewButton {
+	label: String!
+	"""
+	Sent back with `extensionAction` when it's pressed.
+	"""
+	action: String!
+	style: ViewButtonStyle!
+}
+
+enum ViewButtonStyle {
+	NORMAL
+	PRIMARY
+	"""
+	For things that can't be undone, like unlinking an account.
+	"""
+	DANGER
+}
+
+"""
+tinystream's components extensions build their views from.
+"""
+union ViewComponent = ViewSection | ViewList | ViewRow | ViewText | ViewNotice | ViewButton | ViewInput
+
+"""
+A form field. Every input's value goes back with the action of the button pressed.
+"""
+type ViewInput {
+	field: FormField!
+	"""
+	The value it shows.
+	"""
+	value: JSON
+}
+
+"""
+The rows in it are drawn as one list.
+"""
+type ViewList {
+	"""
+	How many nodes it holds.
+	"""
+	rows: Int!
+}
+
+"""
+One node of a view, which is a flat list: GraphQL can't ask for a tree as deep as it goes.
+"""
+type ViewNode {
+	id: Int!
+	"""
+	The node it sits in, which comes before it; none puts it at the top.
+	"""
+	parent: Int
+	component: ViewComponent!
+}
+
+type ViewNotice {
+	level: ViewNoticeLevel!
+	text: String!
+}
+
+enum ViewNoticeLevel {
+	INFO
+	SUCCESS
+	WARNING
+	ERROR
+}
+
+"""
+A row of a list. Nodes in it, like a button, sit at its end.
+"""
+type ViewRow {
+	label: String!
+	detail: String
+}
+
+"""
+Holds the nodes after it whose parent it is.
+"""
+type ViewSection {
+	title: String
+	description: String
+}
+
+type ViewText {
+	text: String!
 }
 
 type WantedEpisode {

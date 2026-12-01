@@ -1543,6 +1543,7 @@ export type EventsSubscription = { events:
     | { __typename: 'ClipChanged', clipId: number, state: ClipState | null, progress: number | null }
     | { __typename: 'ConfigChanged', error: string | null }
     | { __typename: 'EpisodesImported', library: string }
+    | { __typename: 'ExtensionViewChanged' }
     | { __typename: 'LibraryChanged', library: string }
     | { __typename: 'ListChanged', list: ChangedList }
     | { __typename: 'MetadataChanged', titleId: number, status: MetadataStatus }

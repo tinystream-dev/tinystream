@@ -471,6 +471,20 @@ export type ContrastWarning = {
   ratio: Scalars['Float']['output'];
 };
 
+/** A page or section an extension adds to tinystream. */
+export type Contribution = {
+  extension: Scalars['String']['output'];
+  extensionName: Scalars['String']['output'];
+};
+
+/** What extensions add to tinystream for you. */
+export type Contributions = {
+  /** Extensions' settings pages, for admins. */
+  settingsPages: Array<Contribution>;
+  /** Sections in your settings, from extensions that are running. */
+  userSections: Array<Contribution>;
+};
+
 export type CreatedInvite = {
   invite: Invite;
   link: Scalars['String']['output'];
@@ -642,7 +656,7 @@ export type EpisodesImported = {
   titleId?: Maybe<Scalars['Int']['output']>;
 };
 
-export type Event = ClipChanged | ConfigChanged | EpisodesImported | LibraryChanged | ListChanged | MetadataChanged | NotificationReceived | PlaybackChanged | QueueChanged | ScanFinished | ScanStarted | SeriesChanged;
+export type Event = ClipChanged | ConfigChanged | EpisodesImported | ExtensionViewChanged | LibraryChanged | ListChanged | MetadataChanged | NotificationReceived | PlaybackChanged | QueueChanged | ScanFinished | ScanStarted | SeriesChanged;
 
 export type Expose =
   /** Tailscale Serve is left as it is. */
@@ -651,6 +665,63 @@ export type Expose =
   | 'PUBLIC'
   /** Serve puts tinystream behind HTTPS on the tailnet. */
   | 'TAILNET';
+
+/** What happens after a button was pressed. */
+export type ExtensionReply = {
+  kind: ExtensionReplyKind;
+  message?: Maybe<Scalars['String']['output']>;
+  to?: Maybe<Scalars['String']['output']>;
+  view?: Maybe<ExtensionView>;
+};
+
+export type ExtensionReplyKind =
+  /** Open `to`: a tinystream path like `/requests`, or an absolute URL. */
+  | 'NAVIGATE'
+  /** Ask for the view again. */
+  | 'REFRESH'
+  /** Show `view` instead. */
+  | 'REPLACE'
+  /** Show `message` for a moment. */
+  | 'TOAST';
+
+/** An extension's settings page. */
+export type ExtensionSettings = {
+  extension: Scalars['String']['output'];
+  extensionName: Scalars['String']['output'];
+  fields: Array<FormField>;
+  /** Whether each secret field is set. */
+  secrets: Array<SecretSetting>;
+  /** What's saved, as a JSON object with a key per field. Secrets are never in it. */
+  values: Scalars['JSON']['output'];
+};
+
+/** What an extension shows, drawn in order. */
+export type ExtensionView = {
+  extension: Scalars['String']['output'];
+  extensionName: Scalars['String']['output'];
+  nodes: Array<ViewNode>;
+};
+
+/** An extension's view changed; ask for it again. */
+export type ExtensionViewChanged = {
+  extension: Scalars['String']['output'];
+};
+
+export type FieldChoice = {
+  label: Scalars['String']['output'];
+  value: Scalars['String']['output'];
+};
+
+export type FieldKind =
+  /** A value per library, drawn as a row per library. */
+  | 'LIBRARY_MAP'
+  | 'NUMBER'
+  /** Written but never shown again. */
+  | 'SECRET'
+  | 'SELECT'
+  | 'TEXT'
+  | 'TOGGLE'
+  | 'URL';
 
 export type FileOperation = {
   dst: Scalars['String']['output'];
@@ -684,6 +755,31 @@ export type ForYouShelf = {
   key: Scalars['String']['output'];
   name: Scalars['String']['output'];
   results: Array<DiscoverResult>;
+};
+
+/**
+ * A field of a form an extension describes. Values are JSON: a string for text, URLs, selects
+ * and secrets, a number, a boolean for toggles, and an object from library names to values for
+ * library maps.
+ */
+export type FormField = {
+  /** For selects. */
+  choices: Array<FieldChoice>;
+  /** The value used while nothing is saved. */
+  default?: Maybe<Scalars['JSON']['output']>;
+  /** For library maps. */
+  each?: Maybe<LibraryValue>;
+  /** Shown under the field. */
+  help?: Maybe<Scalars['String']['output']>;
+  kind: FieldKind;
+  label: Scalars['String']['output'];
+  /** The libraries a library map has a row for: the ones you can see. */
+  libraries: Array<Scalars['String']['output']>;
+  /** The field's key in the values. */
+  name: Scalars['String']['output'];
+  /** For numbers. */
+  range?: Maybe<NumberRange>;
+  required: Scalars['Boolean']['output'];
 };
 
 export type Gains = {
@@ -791,6 +887,19 @@ export type LibraryKind =
   | 'BOOKS'
   | 'MUSIC'
   | 'VIDEO';
+
+/** What each library's value in a library map is. */
+export type LibraryValue = {
+  choices: Array<FieldChoice>;
+  kind: LibraryValueKind;
+  range?: Maybe<NumberRange>;
+};
+
+export type LibraryValueKind =
+  | 'NUMBER'
+  | 'SELECT'
+  | 'TEXT'
+  | 'TOGGLE';
 
 export type LinkedAccount = {
   extension: Scalars['String']['output'];
@@ -956,6 +1065,11 @@ export type Mutation = {
   deleteUser: Scalars['Int']['output'];
   dismissRenames: Scalars['Boolean']['output'];
   dropClipRenders: Scalars['Int']['output'];
+  /**
+   * Presses a button with `action` in an extension's section in your settings. `values` holds
+   * the view's inputs, as a JSON object with a key per input.
+   */
+  extensionAction: ExtensionReply;
   finishPasskeyRegistration: Array<Passkey>;
   finishPasskeySignIn: SignedIn;
   /** An editable copy of any scheme you can see. */
@@ -994,6 +1108,7 @@ export type Mutation = {
   removeAvatar: User;
   removeDownloads: Array<Scalars['Int']['output']>;
   removeLibrary: Settings;
+  removeNotificationChannel: Scalars['Boolean']['output'];
   removeProfile: Settings;
   removeSeries: Scalars['Int']['output'];
   removeSource: Settings;
@@ -1008,6 +1123,16 @@ export type Mutation = {
   resetPassword: SignedIn;
   resumeDownloads: Array<Download>;
   revokeInvite: Scalars['Boolean']['output'];
+  /**
+   * Saves the settings in `values`, a JSON object with a key per field, and starts the
+   * extension again with them. Settings left out stay as they are, and `null` removes one.
+   */
+  saveExtensionSettings: ExtensionSettings;
+  /**
+   * Turns an extension on as a channel for your notifications of `kinds`, every kind when
+   * none, or changes what it gets. `recipient` is its form filled in, as a JSON object.
+   */
+  saveNotificationChannel: NotificationChannel;
   /** Saves the queue of tinystream's own player: the web's, or `client`, the app's. */
   savePlayQueue: PlayQueue;
   /**
@@ -1215,6 +1340,13 @@ export type MutationDismissRenamesArgs = {
 };
 
 
+export type MutationExtensionActionArgs = {
+  action: Scalars['String']['input'];
+  extension: Scalars['String']['input'];
+  values: Scalars['JSON']['input'];
+};
+
+
 export type MutationFinishPasskeyRegistrationArgs = {
   challenge: Scalars['String']['input'];
   credential: Scalars['JSON']['input'];
@@ -1352,6 +1484,11 @@ export type MutationRemoveLibraryArgs = {
 };
 
 
+export type MutationRemoveNotificationChannelArgs = {
+  extension: Scalars['String']['input'];
+};
+
+
 export type MutationRemoveProfileArgs = {
   name: Scalars['String']['input'];
 };
@@ -1395,6 +1532,19 @@ export type MutationResumeDownloadsArgs = {
 
 export type MutationRevokeInviteArgs = {
   id: Scalars['Int']['input'];
+};
+
+
+export type MutationSaveExtensionSettingsArgs = {
+  extension: Scalars['String']['input'];
+  values: Scalars['JSON']['input'];
+};
+
+
+export type MutationSaveNotificationChannelArgs = {
+  extension: Scalars['String']['input'];
+  kinds?: InputMaybe<Array<NotificationKind>>;
+  recipient: Scalars['JSON']['input'];
 };
 
 
@@ -1731,6 +1881,22 @@ export type Notification = {
   title: Scalars['String']['output'];
 };
 
+/**
+ * An extension that delivers notifications somewhere else, like ntfy, and whether you turned
+ * it on.
+ */
+export type NotificationChannel = {
+  extension: Scalars['String']['output'];
+  extensionName: Scalars['String']['output'];
+  /** What you fill in to get notifications this way. */
+  form: Array<FormField>;
+  /** The kinds it gets; every kind when none. */
+  kinds?: Maybe<Array<NotificationKind>>;
+  on: Scalars['Boolean']['output'];
+  /** What you filled in, as a JSON object with a key per field. */
+  recipient: Scalars['JSON']['output'];
+};
+
 export type NotificationKind =
   | 'AIRED'
   | 'CLIP'
@@ -1744,6 +1910,13 @@ export type NotificationKind =
 
 export type NotificationReceived = {
   notification: Notification;
+};
+
+export type NumberRange = {
+  /** Only whole numbers. */
+  integer: Scalars['Boolean']['output'];
+  max?: Maybe<Scalars['Float']['output']>;
+  min?: Maybe<Scalars['Float']['output']>;
 };
 
 export type Numbering =
@@ -1985,6 +2158,11 @@ export type Query = {
   download?: Maybe<Download>;
   downloadEngine: DownloadEngine;
   downloads: Array<Download>;
+  extensionContributions: Contributions;
+  /** An extension's settings page, for admins. */
+  extensionSettings: ExtensionSettings;
+  /** Your view of an extension's section in your settings. */
+  extensionView: ExtensionView;
   fileHistory: Array<HistoryBatch>;
   folders: FolderListing;
   forYou: ForYou;
@@ -2003,6 +2181,8 @@ export type Query = {
   musicSearch: MusicSearch;
   /** The books added last to each book library. */
   newBooks: Array<BookShelf>;
+  /** The extensions you can get notifications through, besides tinystream's own inbox. */
+  notificationChannels: Array<NotificationChannel>;
   notifications: Inbox;
   /** Whose password a reset link is for, while it still works. */
   passwordReset?: Maybe<Scalars['String']['output']>;
@@ -2127,6 +2307,16 @@ export type QueryDiscoverArgs = {
 
 export type QueryDownloadArgs = {
   id: Scalars['Int']['input'];
+};
+
+
+export type QueryExtensionSettingsArgs = {
+  extension: Scalars['String']['input'];
+};
+
+
+export type QueryExtensionViewArgs = {
+  extension: Scalars['String']['input'];
 };
 
 
@@ -2475,6 +2665,17 @@ export type Season = {
   poster?: Maybe<Scalars['String']['output']>;
   title?: Maybe<Scalars['String']['output']>;
 };
+
+export type SecretSetting = {
+  name: Scalars['String']['output'];
+  state: SecretState;
+};
+
+export type SecretState =
+  /** It was sealed with a key the server doesn't have any more. */
+  | 'NEEDS_ENTERING'
+  | 'NOT_SET'
+  | 'SET';
 
 export type SeedAction =
   | 'PAUSE'
@@ -3013,6 +3214,70 @@ export type VideoTrack = {
   height: Scalars['Int']['output'];
   index: Scalars['Int']['output'];
   width: Scalars['Int']['output'];
+};
+
+export type ViewButton = {
+  /** Sent back with `extensionAction` when it's pressed. */
+  action: Scalars['String']['output'];
+  label: Scalars['String']['output'];
+  style: ViewButtonStyle;
+};
+
+export type ViewButtonStyle =
+  /** For things that can't be undone, like unlinking an account. */
+  | 'DANGER'
+  | 'NORMAL'
+  | 'PRIMARY';
+
+/** tinystream's components extensions build their views from. */
+export type ViewComponent = ViewButton | ViewInput | ViewList | ViewNotice | ViewRow | ViewSection | ViewText;
+
+/** A form field. Every input's value goes back with the action of the button pressed. */
+export type ViewInput = {
+  field: FormField;
+  /** The value it shows. */
+  value?: Maybe<Scalars['JSON']['output']>;
+};
+
+/** The rows in it are drawn as one list. */
+export type ViewList = {
+  /** How many nodes it holds. */
+  rows: Scalars['Int']['output'];
+};
+
+/** One node of a view, which is a flat list: GraphQL can't ask for a tree as deep as it goes. */
+export type ViewNode = {
+  component: ViewComponent;
+  id: Scalars['Int']['output'];
+  /** The node it sits in, which comes before it; none puts it at the top. */
+  parent?: Maybe<Scalars['Int']['output']>;
+};
+
+export type ViewNotice = {
+  level: ViewNoticeLevel;
+  text: Scalars['String']['output'];
+};
+
+export type ViewNoticeLevel =
+  | 'ERROR'
+  | 'INFO'
+  | 'SUCCESS'
+  | 'WARNING';
+
+/** A row of a list. Nodes in it, like a button, sit at its end. */
+export type ViewRow = {
+  detail?: Maybe<Scalars['String']['output']>;
+  label: Scalars['String']['output'];
+};
+
+/** Holds the nodes after it whose parent it is. */
+export type ViewSection = {
+  description?: Maybe<Scalars['String']['output']>;
+  title?: Maybe<Scalars['String']['output']>;
+};
+
+export type ViewText = {
+  text: Scalars['String']['output'];
 };
 
 export type WantedEpisode = {
