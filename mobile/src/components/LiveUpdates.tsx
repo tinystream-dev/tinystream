@@ -46,6 +46,7 @@ const EventsSubscription = graphql(`
       }
       ... on QueueChanged { by }
       ... on PlaybackChanged { client trackId position paused }
+      ... on ExtensionViewChanged { extension }
       ... on ClipChanged {
         clipId
       }
@@ -114,6 +115,9 @@ export function LiveUpdates() {
                 invalidate(['appearance'], ['schemes'], ['appearance-settings'], ['server-appearance'])
                 break
             }
+            break
+          case 'ExtensionViewChanged':
+            invalidate(['extension-view', e.extension])
             break
           case 'SeriesChanged':
             invalidate(['series'], ['wanted'], ['calendar'])
