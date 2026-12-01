@@ -38,6 +38,7 @@ mod metadata;
 mod music;
 mod notifications;
 mod paths;
+mod secrets;
 mod state;
 mod tailscale;
 mod tint;
@@ -102,6 +103,7 @@ fn print_paths(paths: &Paths) {
     println!("data      {}  ({})", paths.data_dir.display(), paths.data_source);
     println!("database  {}", paths.database().display());
     println!("logs      {}, {}", paths.current_log().display(), paths.previous_log().display());
+    println!("key       {}", paths.secret_key.display());
 
     match std::env::var("HOME") {
         Ok(h) if !h.is_empty() => println!("$HOME     {h}"),
@@ -195,6 +197,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
     let config = ConfigStore::load(&paths.config_file, events.clone())?;
     config.watch().context("can't watch config.toml for changes")?;
     let db = db::open(&paths.database()).await.context("can't open the database")?;
+    let secrets = Arc::new(secrets::Secrets::open(&paths.secret_key, &db).await?);
 
     let http = reqwest::Client::builder()
         .user_agent(concat!("tinystream/", env!("CARGO_PKG_VERSION")))
@@ -222,6 +225,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         passkeys: Default::default(),
         throttle: Default::default(),
         http,
+        secrets,
         together: Default::default(),
         clips: Default::default(),
         music: Default::default(),

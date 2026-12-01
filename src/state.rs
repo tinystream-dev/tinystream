@@ -28,6 +28,8 @@ pub struct AppState {
     pub passkeys: Challenges,
     pub throttle: crate::auth::throttle::Throttle,
     pub http: reqwest::Client,
+    #[cfg_attr(not(feature = "extensions"), allow(dead_code))]
+    pub secrets: Arc<crate::secrets::Secrets>,
     pub together: Arc<Together>,
     pub clips: Arc<crate::clips::Clips>,
     pub music: crate::music::Music,
