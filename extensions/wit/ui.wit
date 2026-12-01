@@ -52,3 +52,85 @@ interface forms {
         required: bool,
     }
 }
+
+/// Views: what an extension shows in tinystream's clients, built only from tinystream's own
+/// components.
+interface ui {
+    use forms.{field};
+
+    enum button-style {
+        normal,
+        primary,
+        /// For things that can't be undone, like unlinking an account.
+        danger,
+    }
+
+    enum notice-level {
+        info,
+        success,
+        warning,
+        error,
+    }
+
+    record section {
+        title: option<string>,
+        description: option<string>,
+    }
+
+    record row {
+        label: string,
+        detail: option<string>,
+    }
+
+    record button {
+        label: string,
+        /// Handed back to the extension when it's pressed.
+        action: string,
+        style: button-style,
+    }
+
+    record notice {
+        level: notice-level,
+        text: string,
+    }
+
+    /// A form field. Its value goes back to the extension with the action of the button pressed.
+    record input {
+        field: field,
+        /// The value it shows, as JSON.
+        value: option<string>,
+    }
+
+    variant component {
+        section(section),
+        /// Rows inside it are drawn as one list.
+        %list,
+        row(row),
+        text(string),
+        notice(notice),
+        button(button),
+        input(input),
+    }
+
+    record node {
+        /// The node this one sits in, as an index into the view, which comes before this node.
+        /// Only sections, lists and rows hold other nodes. None puts it at the top.
+        parent: option<u32>,
+        component: component,
+    }
+
+    /// A view, as a flat list: WIT types can't hold themselves.
+    type view = list<node>;
+
+    /// What happens after a button was pressed.
+    variant reply {
+        /// The view is asked for again.
+        refresh,
+        /// This view is shown instead.
+        replace(view),
+        /// Opens a tinystream path like `/requests`, or an absolute URL.
+        navigate(string),
+        /// A short message that goes away by itself.
+        toast(string),
+    }
+}

@@ -124,6 +124,19 @@ interface notifier {
     send: async func(user: user-id, recipient: string, notification: notification) -> result<_, string>;
 }
 
+/// A section in each person's settings.
+interface user-settings {
+    use types.{user-id};
+    use ui.{view, reply};
+
+    /// The section as `user` sees it.
+    get-view: async func(user: user-id) -> result<view, string>;
+
+    /// `user` pressed a button with `action` in the section. `values` holds its inputs' values, as
+    /// a JSON object.
+    act: async func(user: user-id, action: string, values: string) -> result<reply, string>;
+}
+
 /// Delivers the timers set with `timers.set`.
 interface timer-handler {
     fired: async func(name: string) -> result<_, string>;
