@@ -357,6 +357,21 @@ impl Runtime {
         Ok(removed.rows_affected() > 0)
     }
 
+    /// Turns `id` on or off. Returns whether it's installed.
+    pub async fn set_enabled(&self, id: &str, enabled: bool) -> sqlx::Result<bool> {
+        let done = sqlx::query("UPDATE extensions SET enabled = ? WHERE id = ?")
+            .bind(enabled)
+            .bind(id)
+            .execute(&self.env.db)
+            .await?;
+
+        if done.rows_affected() == 0 {
+            return Ok(false);
+        }
+        self.start(id).await;
+        Ok(true)
+    }
+
     /// Starts `id` again from its file, or stops it if it's gone or disabled.
     pub async fn start(&self, id: &str) {
         let mut running = self.running.lock().await;
