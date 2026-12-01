@@ -19,7 +19,7 @@ use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
 use super::*;
-use crate::extensions::{links, logs, queue, settings};
+use crate::extensions::{data, links, logs, queue, settings, store};
 
 const PROBE: &[u8] = include_bytes!("../../../extensions/fixtures/probe.wasm");
 
@@ -858,4 +858,51 @@ async fn updates_ask_only_for_whats_new() {
 
     t.runtime.install(update, &caps(&wider), false).await.unwrap();
     t.running("test.probe").await;
+}
+
+#[tokio::test]
+async fn uninstalling_keeps_data_until_its_removed() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"greeting": "hi"})).await;
+    t.running("test.probe").await;
+    store::set(&t.db, "test.probe", "count", b"3").await.unwrap();
+    let bob = user(&t.db, "bob").await;
+    let identity = links::Identity { id: "1".into(), name: "bob#1".into() };
+    let code = links::code(&t.db, "test.probe", &identity).await.unwrap();
+    links::confirm(&t.db, &code, bob).await.unwrap();
+
+    assert!(t.runtime.uninstall("test.probe").await.unwrap());
+    assert!(t.runtime.status("test.probe").await.is_none());
+    assert!(!t.runtime.env.dir.join("test.probe.wasm").exists());
+    assert_eq!(data::kept(&t.db).await.unwrap(), ["test.probe"]);
+    assert!(!t.runtime.uninstall("test.probe").await.unwrap());
+
+    t.probe("test.probe", json!({})).await;
+    t.running("test.probe").await;
+    assert!(data::kept(&t.db).await.unwrap().is_empty());
+    assert!(!data::remove(&t.db, "test.probe").await.unwrap(), "it's installed");
+    let shown = settings::shown(&t.db, &t.secrets, "test.probe").await.unwrap();
+    assert_eq!(shown.values["greeting"], "hi");
+    assert_eq!(store::get(&t.db, "test.probe", "count").await.unwrap().as_deref(), Some(&b"3"[..]));
+    assert_eq!(links::identity_of(&t.db, "test.probe", bob).await.unwrap().unwrap().name, "bob#1");
+
+    t.runtime.uninstall("test.probe").await.unwrap();
+    assert!(data::remove(&t.db, "test.probe").await.unwrap());
+    assert!(data::kept(&t.db).await.unwrap().is_empty());
+    assert!(settings::shown(&t.db, &t.secrets, "test.probe").await.unwrap().values.is_empty());
+    assert!(store::get(&t.db, "test.probe", "count").await.unwrap().is_none());
+    assert!(links::identity_of(&t.db, "test.probe", bob).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn turns_extensions_off_and_on() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({})).await;
+    t.running("test.probe").await;
+
+    assert!(t.runtime.set_enabled("test.probe", false).await.unwrap());
+    assert_eq!(t.status("test.probe").await, Status::Disabled);
+    assert!(t.runtime.set_enabled("test.probe", true).await.unwrap());
+    t.running("test.probe").await;
+    assert!(!t.runtime.set_enabled("test.nothing", true).await.unwrap());
 }
