@@ -38,6 +38,7 @@ use super::manifest::{self, Capabilities, Manifest};
 use super::queue::{self, Retry};
 use super::settings::{self, Secret};
 use super::ui::{self, Node, Reply};
+use super::{Registry, SaveError};
 use crate::db::now;
 use crate::events::Event;
 use crate::secrets::Secrets;
@@ -135,36 +136,11 @@ pub enum Call {
     Stop,
 }
 
-/// What an extension can plug into, besides what every extension does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Registry {
-    EventHook,
-    Notifier,
-    Settings,
-    UserSettings,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Settings,
     /// A notifier's, which each person fills in.
     Recipient,
-}
-
-/// Why settings weren't saved.
-#[derive(Debug, thiserror::Error)]
-pub enum SaveError {
-    /// Meant for whoever filled the form in.
-    #[error("{0}")]
-    Refused(String),
-    #[error(transparent)]
-    Failed(#[from] anyhow::Error),
-}
-
-impl From<sqlx::Error> for SaveError {
-    fn from(e: sqlx::Error) -> Self {
-        Self::Failed(e.into())
-    }
 }
 
 /// Where the answer to a call from the queue goes. The instance holds on to it too, to answer when

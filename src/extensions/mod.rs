@@ -24,6 +24,31 @@ use std::sync::Arc;
 
 use crate::state::AppState;
 
+/// What an extension can plug into, besides what every extension does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Registry {
+    EventHook,
+    Notifier,
+    Settings,
+    UserSettings,
+}
+
+/// Why settings weren't saved.
+#[derive(Debug, thiserror::Error)]
+pub enum SaveError {
+    /// Meant for whoever filled the form in.
+    #[error("{0}")]
+    Refused(String),
+    #[error(transparent)]
+    Failed(#[from] anyhow::Error),
+}
+
+impl From<sqlx::Error> for SaveError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Failed(e.into())
+    }
+}
+
 /// The extension runtime, once the server has started it.
 #[derive(Default)]
 pub struct Extensions {
