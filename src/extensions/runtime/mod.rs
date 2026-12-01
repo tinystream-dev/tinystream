@@ -25,7 +25,7 @@ use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
 use self::bindings::exports::tinystream::ext::{
-    event_hook, lifecycle, notifier, settings as settings_page, timer_handler, websocket_handler,
+    event_hook, lifecycle, notifier, settings as settings_page, timer_handler, user_settings, websocket_handler,
 };
 use self::bindings::tinystream::ext::websocket::Message;
 pub use self::host::Backend;
@@ -37,6 +37,7 @@ use super::logs::{Level, Logs};
 use super::manifest::{self, Capabilities, Manifest};
 use super::queue::{self, Retry};
 use super::settings::{self, Secret};
+use super::ui::{self, Node, Reply};
 use crate::db::now;
 use crate::events::Event;
 use crate::secrets::Secrets;
@@ -111,6 +112,18 @@ pub enum Call {
     Form {
         form: Form,
         done: oneshot::Sender<Result<Vec<Field>, String>>,
+    },
+    /// Asks for `user`'s view of its section in their settings.
+    View {
+        user: i64,
+        done: oneshot::Sender<Result<Vec<Node>, String>>,
+    },
+    /// `user` pressed a button in its section, with `values` in its inputs, as JSON.
+    Act {
+        user: i64,
+        action: String,
+        values: String,
+        done: oneshot::Sender<Result<Reply, String>>,
     },
     /// A call from the queue. The answer says whether it's done.
     Deliver {
@@ -387,13 +400,31 @@ impl Runtime {
         self.form(id, Form::Settings).await
     }
 
-    /// Asks `id` for a form. Errors are meant for whoever wanted to fill it in.
     async fn form(&self, id: &str, form: Form) -> Result<Vec<Field>, String> {
+        self.ask(id, |done| Call::Form { form, done }).await
+    }
+
+    /// `user`'s view of `id`'s section in their settings.
+    #[cfg_attr(not(test), expect(dead_code, reason = "views come with #162"))]
+    pub async fn user_view(&self, id: &str, user: i64) -> Result<Vec<Node>, String> {
+        self.ask(id, |done| Call::View { user, done }).await
+    }
+
+    /// Hands `id` the action of a button `user` pressed in its section, with the values in its
+    /// inputs, and returns what happens next.
+    #[cfg_attr(not(test), expect(dead_code, reason = "views come with #162"))]
+    pub async fn act(&self, id: &str, user: i64, action: &str, values: &Map<String, Value>) -> Result<Reply, String> {
+        let (action, values) = (action.to_string(), Value::Object(values.clone()).to_string());
+        self.ask(id, |done| Call::Act { user, action, values, done }).await
+    }
+
+    /// Makes a call to `id` that wants an answer. Errors are meant for whoever made it.
+    async fn ask<T>(&self, id: &str, call: impl FnOnce(oneshot::Sender<Result<T, String>>) -> Call) -> Result<T, String> {
         let (done, answer) = oneshot::channel();
         let sent = {
             let running = self.running.lock().await;
             let Some(r) = running.get(id) else { return Err("it isn't installed".into()) };
-            match r.calls.send(Call::Form { form, done }) {
+            match r.calls.send(call(done)) {
                 Ok(()) => Ok(()),
                 Err(_) => Err(r.status.borrow().clone()),
             }
@@ -408,7 +439,7 @@ impl Runtime {
 
         match tokio::time::timeout(self.limits.call * 2, answer).await {
             Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err("it stopped before it answered".into()),
+            Ok(Err(_)) => Err("it isn't running".into()),
             Err(_) => Err("it didn't answer in time".into()),
         }
     }
@@ -523,6 +554,7 @@ impl Runtime {
             events: event_hook::GuestIndices::new(&pre).ok(),
             notifier: notifier::GuestIndices::new(&pre).ok(),
             settings: settings_page::GuestIndices::new(&pre).ok(),
+            user_settings: user_settings::GuestIndices::new(&pre).ok(),
         };
 
         let (calls, _) = mpsc::unbounded_channel();
@@ -695,6 +727,7 @@ struct Exports {
     events: Option<event_hook::GuestIndices>,
     notifier: Option<notifier::GuestIndices>,
     settings: Option<settings_page::GuestIndices>,
+    user_settings: Option<user_settings::GuestIndices>,
 }
 
 struct Guest {
@@ -704,6 +737,7 @@ struct Guest {
     events: Option<event_hook::Guest>,
     notifier: Option<notifier::Guest>,
     settings: Option<settings_page::Guest>,
+    user_settings: Option<user_settings::Guest>,
 }
 
 enum Outcome {
@@ -915,6 +949,7 @@ impl Actor {
             events: self.exports.events.as_ref().map(|e| e.load(&mut *store, &instance)).transpose()?,
             notifier: self.exports.notifier.as_ref().map(|n| n.load(&mut *store, &instance)).transpose()?,
             settings: self.exports.settings.as_ref().map(|s| s.load(&mut *store, &instance)).transpose()?,
+            user_settings: self.exports.user_settings.as_ref().map(|u| u.load(&mut *store, &instance)).transpose()?,
         })
     }
 
@@ -950,6 +985,30 @@ impl Actor {
                 self.handled(what, result);
             },
             Call::Form { form, done } => return answer(done, self.form(accessor, guest, form).await),
+            Call::View { user, done } => {
+                let Some(section) = &guest.user_settings else {
+                    let _ = done.send(Err("it has no section in people's settings".into()));
+                    return Ok(());
+                };
+                let result = timed(limit, "its view", section.call_get_view(accessor, user)).await;
+                return answer(done, result.map(|view| view.and_then(|v| self.view(convert::view(v)?))));
+            },
+            Call::Act { user, action, values, done } => {
+                let Some(section) = &guest.user_settings else {
+                    let _ = done.send(Err("it has no section in people's settings".into()));
+                    return Ok(());
+                };
+                let result = timed(limit, "pressing a button", section.call_act(accessor, user, action, values)).await;
+                return answer(
+                    done,
+                    result.map(|reply| {
+                        reply.and_then(|r| match Reply::try_from(r)? {
+                            Reply::Replace(view) => Ok(Reply::Replace(self.view(view)?)),
+                            other => Ok(other),
+                        })
+                    }),
+                );
+            },
             Call::Deliver { delivery, done } => {
                 let result = match delivery {
                     Delivery::Events(events) => match &guest.events {
@@ -1006,6 +1065,13 @@ impl Actor {
                 },
                 _ => Ok(fields),
             }))
+    }
+
+    /// Checks a view the guest made.
+    fn view(&self, view: Vec<Node>) -> Result<Vec<Node>, String> {
+        let libraries: Vec<String> = self.env.backend.libraries().into_iter().map(|l| l.name).collect();
+        ui::check(&view, &libraries)?;
+        Ok(view)
     }
 
     fn handled(&self, what: &str, result: Result<(), String>) {

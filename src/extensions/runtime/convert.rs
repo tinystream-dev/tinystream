@@ -4,8 +4,10 @@
 
 use super::bindings::exports::tinystream::ext::{event_hook, notifier};
 use super::bindings::tinystream::ext::forms as wit;
+use super::bindings::tinystream::ext::ui;
 use crate::extensions::channels::Queued;
 use crate::extensions::forms::{Choice, Field, Kind, PerLibrary, Range};
+use crate::extensions::ui::{ButtonStyle, Component, Node, NoticeLevel, Reply};
 use crate::extensions::hooks::{self, Hooked};
 
 impl From<hooks::Request> for event_hook::Request {
@@ -110,5 +112,64 @@ impl TryFrom<wit::Field> for Field {
         };
 
         Ok(Self { name: f.name, label: f.label, help: f.help, kind: f.kind.into(), default, required: f.required })
+    }
+}
+
+impl TryFrom<ui::Component> for Component {
+    type Error = String;
+
+    fn try_from(c: ui::Component) -> Result<Self, String> {
+        Ok(match c {
+            ui::Component::Section(s) => Component::Section { title: s.title, description: s.description },
+            ui::Component::List => Component::List,
+            ui::Component::Row(r) => Component::Row { label: r.label, detail: r.detail },
+            ui::Component::Text(text) => Component::Text(text),
+            ui::Component::Notice(n) => Component::Notice {
+                level: match n.level {
+                    ui::NoticeLevel::Info => NoticeLevel::Info,
+                    ui::NoticeLevel::Success => NoticeLevel::Success,
+                    ui::NoticeLevel::Warning => NoticeLevel::Warning,
+                    ui::NoticeLevel::Error => NoticeLevel::Error,
+                },
+                text: n.text,
+            },
+            ui::Component::Button(b) => Component::Button {
+                label: b.label,
+                action: b.action,
+                style: match b.style {
+                    ui::ButtonStyle::Normal => ButtonStyle::Normal,
+                    ui::ButtonStyle::Primary => ButtonStyle::Primary,
+                    ui::ButtonStyle::Danger => ButtonStyle::Danger,
+                },
+            },
+            ui::Component::Input(input) => {
+                let field = Field::try_from(input.field)?;
+                let value = match input.value {
+                    Some(json) => Some(
+                        serde_json::from_str(&json)
+                            .map_err(|_| format!("its view's input {} has a value that isn't JSON", field.name))?,
+                    ),
+                    None => None,
+                };
+                Component::Input { field, value }
+            },
+        })
+    }
+}
+
+pub fn view(nodes: ui::View) -> Result<Vec<Node>, String> {
+    nodes.into_iter().map(|n| Ok(Node { parent: n.parent, component: n.component.try_into()? })).collect()
+}
+
+impl TryFrom<ui::Reply> for Reply {
+    type Error = String;
+
+    fn try_from(reply: ui::Reply) -> Result<Self, String> {
+        Ok(match reply {
+            ui::Reply::Refresh => Reply::Refresh,
+            ui::Reply::Replace(nodes) => Reply::Replace(view(nodes)?),
+            ui::Reply::Navigate(to) => Reply::Navigate(to),
+            ui::Reply::Toast(text) => Reply::Toast(text),
+        })
     }
 }
