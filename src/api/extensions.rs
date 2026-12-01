@@ -43,7 +43,7 @@ pub struct Contribution {
 /// What extensions add to tinystream for you.
 #[derive(SimpleObject)]
 pub struct Contributions {
-    /// Extensions' settings pages, for admins.
+    /// Extensions' settings pages, for people who manage extensions.
     settings_pages: Vec<Contribution>,
     /// Sections in your settings, from extensions that are running.
     user_sections: Vec<Contribution>,
@@ -148,7 +148,11 @@ impl ExtensionQuery {
         let state = ctx.state();
         let me = ctx.user()?;
 
-        let pages = if me.is_admin { state.extensions.registered(Registry::Settings).await } else { Vec::new() };
+        let pages = if me.permissions.manage_extensions {
+            state.extensions.registered(Registry::Settings).await
+        } else {
+            Vec::new()
+        };
         let mut sections = Vec::new();
         for id in state.extensions.registered(Registry::UserSettings).await {
             if state.extensions.running(&id).await {
@@ -162,9 +166,9 @@ impl ExtensionQuery {
         })
     }
 
-    /// An extension's settings page, for admins.
+    /// An extension's settings page, for people who manage extensions.
     async fn extension_settings(&self, ctx: &Context<'_>, extension: String) -> ApiResult<ExtensionSettings> {
-        let me = ctx.admin()?;
+        let me = ctx.allowed(|p| p.manage_extensions)?;
         settings_page(ctx, me, extension).await
     }
 
@@ -244,7 +248,7 @@ impl ExtensionMutation {
         extension: String,
         values: Json<Map<String, Value>>,
     ) -> ApiResult<ExtensionSettings> {
-        let me = ctx.admin()?;
+        let me = ctx.allowed(|p| p.manage_extensions)?;
         let state = ctx.state();
 
         match state.extensions.save_settings(&extension, &values).await {
@@ -317,7 +321,7 @@ mod tests {
     use crate::auth::permissions::Permissions;
 
     #[tokio::test]
-    async fn only_admins_see_settings_pages() {
+    async fn only_people_who_manage_extensions_see_settings_pages() {
         let schema = Schema::build(Query::default(), Mutation::default(), Subscription::default()).finish();
         let bob = User {
             id: 2,
@@ -325,7 +329,7 @@ mod tests {
             username: "bob".into(),
             is_admin: false,
             avatar: None,
-            permissions: Permissions::everything(),
+            permissions: Permissions { manage_extensions: false, ..Permissions::everything() },
         };
 
         for query in [
