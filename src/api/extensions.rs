@@ -69,6 +69,23 @@ impl ExtensionQuery {
             expires_at: pending.expires_at,
         }))
     }
+
+    /// The accounts elsewhere that extensions linked to yours.
+    async fn linked_accounts(&self, ctx: &Context<'_>) -> ApiResult<Vec<LinkedAccount>> {
+        let db = &ctx.state().db;
+        let mut out = Vec::new();
+
+        for linked in links::linked(db, ctx.user()?.id).await? {
+            out.push(LinkedAccount {
+                extension_name: name(db, &linked.extension).await?,
+                extension: linked.extension,
+                identity: linked.identity.name,
+                linked_at: linked.linked_at,
+            });
+        }
+
+        Ok(out)
+    }
 }
 
 #[derive(Default)]
@@ -88,5 +105,9 @@ impl ExtensionMutation {
         let linked_at = crate::db::now();
 
         Ok(LinkedAccount { extension_name: name(db, &extension).await?, extension, identity: identity.name, linked_at })
+    }
+
+    async fn unlink_account(&self, ctx: &Context<'_>, extension: String) -> ApiResult<bool> {
+        Ok(links::unlink(&ctx.state().db, &extension, ctx.user()?.id).await?)
     }
 }
