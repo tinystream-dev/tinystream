@@ -105,9 +105,9 @@ pub async fn push(
     let item = item.to_string();
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
 
-    let open: Option<(i64, i64)> = match batch {
+    let mut open: Option<(i64, i64, i64)> = match batch {
         Some((key, _)) => {
-            sqlx::query_as("SELECT id, created_at FROM extension_queue WHERE extension_id = ? AND batch = ?")
+            sqlx::query_as("SELECT id, created_at, due_at FROM extension_queue WHERE extension_id = ? AND batch = ?")
                 .bind(extension)
                 .bind(key)
                 .fetch_optional(&mut *tx)
@@ -116,8 +116,17 @@ pub async fn push(
         None => None,
     };
 
+    // A batch whose window closed while the extension wasn't running takes nothing more, so it
+    // can't grow without end.
+    if let Some((id, _, due_at)) = open
+        && due_at <= now
+    {
+        sqlx::query("UPDATE extension_queue SET batch = NULL WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        open = None;
+    }
+
     match (open, batch) {
-        (Some((id, created_at)), Some((_, window))) => {
+        (Some((id, created_at, _)), Some((_, window))) => {
             let due = (created_at + ms(window.at_most)).min(now + ms(window.quiet));
             sqlx::query(
                 "UPDATE extension_queue SET items = json_insert(items, '$[#]', json(?)), due_at = ? WHERE id = ?",
@@ -342,6 +351,16 @@ mod tests {
 
         assert!(next(&db, "a", 1499).await.unwrap().is_none());
         assert_eq!(next(&db, "a", 1500).await.unwrap().unwrap().items.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn closed_batches_take_nothing_more() {
+        let (db, _) = setup().await;
+        event(&db, 1, Some("item:1"), 0).await;
+        // Nothing took it when its window closed, as when the extension isn't running.
+        event(&db, 2, Some("item:1"), 5000).await;
+
+        assert_eq!(next(&db, "a", 5000).await.unwrap().unwrap().items, [json!(1)]);
     }
 
     #[tokio::test]
