@@ -25,6 +25,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use self::forms::Field;
+use self::ui::{Node, Reply};
 use crate::state::AppState;
 
 #[cfg(not(feature = "extensions"))]
@@ -107,6 +108,25 @@ impl Extensions {
 
         #[cfg(not(feature = "extensions"))]
         return Err(SaveError::Refused(OFF.into()));
+    }
+
+    /// `user`'s view of `id`'s section in their settings.
+    pub async fn user_view(&self, id: &str, user: i64) -> Result<Vec<Node>, String> {
+        #[cfg(feature = "extensions")]
+        return self.runtime()?.user_view(id, user).await;
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(OFF.into());
+    }
+
+    /// Hands `id` the action of a button `user` pressed in its section, with the values in its
+    /// inputs, and returns what happens next.
+    pub async fn act(&self, id: &str, user: i64, action: &str, values: &Map<String, Value>) -> Result<Reply, String> {
+        #[cfg(feature = "extensions")]
+        return self.runtime()?.act(id, user, action, values).await;
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(OFF.into());
     }
 
     /// Starts the runtime and every enabled extension.

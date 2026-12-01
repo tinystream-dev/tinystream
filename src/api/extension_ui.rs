@@ -3,12 +3,13 @@
 //! What extensions show in tinystream's clients, as GraphQL types each client draws with its own
 //! components.
 
-use async_graphql::{Enum, Json, SimpleObject};
+use async_graphql::{Enum, Json, SimpleObject, Union};
 use serde_json::{Map, Value};
 
 use crate::error::ApiError;
 use crate::extensions::forms::{self, Kind, PerLibrary};
 use crate::extensions::settings::{Secret, Shown};
+use crate::extensions::ui::{ButtonStyle, Component, Node, NoticeLevel, Reply};
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
@@ -195,4 +196,180 @@ pub fn refused(name: &str, e: String) -> ApiError {
         e
     };
     ApiError::bad_request(said)
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewButtonStyle {
+    Normal,
+    Primary,
+    /// For things that can't be undone, like unlinking an account.
+    Danger,
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewNoticeLevel {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
+/// Holds the nodes after it whose parent it is.
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewSection {
+    title: Option<String>,
+    description: Option<String>,
+}
+
+/// The rows in it are drawn as one list.
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewList {
+    /// How many nodes it holds.
+    rows: i32,
+}
+
+/// A row of a list. Nodes in it, like a button, sit at its end.
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewRow {
+    label: String,
+    detail: Option<String>,
+}
+
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewText {
+    text: String,
+}
+
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewNotice {
+    level: ViewNoticeLevel,
+    text: String,
+}
+
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewButton {
+    label: String,
+    /// Sent back with `extensionAction` when it's pressed.
+    action: String,
+    style: ViewButtonStyle,
+}
+
+/// A form field. Every input's value goes back with the action of the button pressed.
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewInput {
+    field: FormField,
+    /// The value it shows.
+    value: Option<Json<Value>>,
+}
+
+/// tinystream's components extensions build their views from.
+#[derive(Union, Debug, Clone, PartialEq)]
+pub enum ViewComponent {
+    Section(ViewSection),
+    List(ViewList),
+    Row(ViewRow),
+    Text(ViewText),
+    Notice(ViewNotice),
+    Button(ViewButton),
+    Input(ViewInput),
+}
+
+/// One node of a view, which is a flat list: GraphQL can't ask for a tree as deep as it goes.
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ViewNode {
+    id: i32,
+    /// The node it sits in, which comes before it; none puts it at the top.
+    parent: Option<i32>,
+    component: ViewComponent,
+}
+
+/// What an extension shows, drawn in order.
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ExtensionView {
+    extension: String,
+    extension_name: String,
+    nodes: Vec<ViewNode>,
+}
+
+impl ExtensionView {
+    pub fn new(extension: String, extension_name: String, view: Vec<Node>, libraries: &[String]) -> Self {
+        let parents: Vec<Option<u32>> = view.iter().map(|n| n.parent).collect();
+        let held = |i: usize| parents.iter().filter(|p| **p == Some(i as u32)).count() as i32;
+
+        let nodes = view
+            .into_iter()
+            .enumerate()
+            .map(|(i, node)| ViewNode {
+                id: i as i32,
+                parent: node.parent.map(|p| p as i32),
+                component: match node.component {
+                    Component::Section { title, description } => {
+                        ViewComponent::Section(ViewSection { title, description })
+                    },
+                    Component::List => ViewComponent::List(ViewList { rows: held(i) }),
+                    Component::Row { label, detail } => ViewComponent::Row(ViewRow { label, detail }),
+                    Component::Text(text) => ViewComponent::Text(ViewText { text }),
+                    Component::Notice { level, text } => {
+                        let level = match level {
+                            NoticeLevel::Info => ViewNoticeLevel::Info,
+                            NoticeLevel::Success => ViewNoticeLevel::Success,
+                            NoticeLevel::Warning => ViewNoticeLevel::Warning,
+                            NoticeLevel::Error => ViewNoticeLevel::Error,
+                        };
+                        ViewComponent::Notice(ViewNotice { level, text })
+                    },
+                    Component::Button { label, action, style } => {
+                        let style = match style {
+                            ButtonStyle::Normal => ViewButtonStyle::Normal,
+                            ButtonStyle::Primary => ViewButtonStyle::Primary,
+                            ButtonStyle::Danger => ViewButtonStyle::Danger,
+                        };
+                        ViewComponent::Button(ViewButton { label, action, style })
+                    },
+                    Component::Input { field, value } => {
+                        ViewComponent::Input(ViewInput { field: FormField::new(field, libraries), value: value.map(Json) })
+                    },
+                },
+            })
+            .collect();
+
+        Self { extension, extension_name, nodes }
+    }
+}
+
+#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionReplyKind {
+    /// Ask for the view again.
+    Refresh,
+    /// Show `view` instead.
+    Replace,
+    /// Open `to`: a tinystream path like `/requests`, or an absolute URL.
+    Navigate,
+    /// Show `message` for a moment.
+    Toast,
+}
+
+/// What happens after a button was pressed.
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
+pub struct ExtensionReply {
+    kind: ExtensionReplyKind,
+    view: Option<ExtensionView>,
+    to: Option<String>,
+    message: Option<String>,
+}
+
+impl ExtensionReply {
+    pub fn new(extension: String, extension_name: String, reply: Reply, libraries: &[String]) -> Self {
+        let empty = |kind| Self { kind, view: None, to: None, message: None };
+
+        match reply {
+            Reply::Refresh => empty(ExtensionReplyKind::Refresh),
+            Reply::Replace(view) => Self {
+                view: Some(ExtensionView::new(extension, extension_name, view, libraries)),
+                ..empty(ExtensionReplyKind::Replace)
+            },
+            Reply::Navigate(to) => Self { to: Some(to), ..empty(ExtensionReplyKind::Navigate) },
+            Reply::Toast(message) => Self { message: Some(message), ..empty(ExtensionReplyKind::Toast) },
+        }
+    }
 }

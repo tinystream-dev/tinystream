@@ -4,7 +4,7 @@ use async_graphql::{Context, Json, Object, SimpleObject};
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 
-use super::extension_ui::{ExtensionSettings, refused};
+use super::extension_ui::{ExtensionReply, ExtensionSettings, ExtensionView, refused};
 use super::schema::Ctx;
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
@@ -131,6 +131,16 @@ impl ExtensionQuery {
         settings_page(ctx, me, extension).await
     }
 
+    /// Your view of an extension's section in your settings.
+    async fn extension_view(&self, ctx: &Context<'_>, extension: String) -> ApiResult<ExtensionView> {
+        let state = ctx.state();
+        let me = ctx.user()?;
+        let extension_name = name(&state.db, &extension).await?;
+
+        let view = state.extensions.user_view(&extension, me.id).await.map_err(|e| refused(&extension_name, e))?;
+        Ok(ExtensionView::new(extension, extension_name, view, &me.libraries(state).await?))
+    }
+
     /// The accounts elsewhere that extensions linked to yours.
     async fn linked_accounts(&self, ctx: &Context<'_>) -> ApiResult<Vec<LinkedAccount>> {
         let db = &ctx.state().db;
@@ -186,6 +196,24 @@ impl ExtensionMutation {
         }
 
         settings_page(ctx, me, extension).await
+    }
+
+    /// Presses a button with `action` in an extension's section in your settings. `values` holds
+    /// the view's inputs, as a JSON object with a key per input.
+    async fn extension_action(
+        &self,
+        ctx: &Context<'_>,
+        extension: String,
+        action: String,
+        values: Json<Map<String, Value>>,
+    ) -> ApiResult<ExtensionReply> {
+        let state = ctx.state();
+        let me = ctx.user()?;
+        let extension_name = name(&state.db, &extension).await?;
+
+        let reply =
+            state.extensions.act(&extension, me.id, &action, &values).await.map_err(|e| refused(&extension_name, e))?;
+        Ok(ExtensionReply::new(extension, extension_name, reply, &me.libraries(state).await?))
     }
 
     async fn unlink_account(&self, ctx: &Context<'_>, extension: String) -> ApiResult<bool> {

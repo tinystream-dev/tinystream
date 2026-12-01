@@ -431,14 +431,12 @@ impl Runtime {
     }
 
     /// `user`'s view of `id`'s section in their settings.
-    #[cfg_attr(not(test), expect(dead_code, reason = "views come with #162"))]
     pub async fn user_view(&self, id: &str, user: i64) -> Result<Vec<Node>, String> {
         self.ask(id, |done| Call::View { user, done }).await
     }
 
     /// Hands `id` the action of a button `user` pressed in its section, with the values in its
     /// inputs, and returns what happens next.
-    #[cfg_attr(not(test), expect(dead_code, reason = "views come with #162"))]
     pub async fn act(&self, id: &str, user: i64, action: &str, values: &Map<String, Value>) -> Result<Reply, String> {
         let (action, values) = (action.to_string(), Value::Object(values.clone()).to_string());
         self.ask(id, |done| Call::Act { user, action, values, done }).await
