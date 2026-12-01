@@ -171,6 +171,10 @@ type Documents = {
     "\n  mutation UpdateLibrary($name: String!, $input: LibraryInput!) {\n    updateLibrary(name: $name, input: $input) {\n      raw\n    }\n  }\n": typeof types.UpdateLibraryDocument,
     "\n  mutation RemoveLibrary($name: String!) {\n    removeLibrary(name: $name) {\n      raw\n    }\n  }\n": typeof types.RemoveLibraryDocument,
     "\n  query Folders($path: String) {\n    folders(path: $path) {\n      path\n      parent\n      home\n      folders {\n        name\n        path\n      }\n    }\n  }\n": typeof types.FoldersDocument,
+    "\n  query InstalledExtensions {\n    installedExtensions {\n      ...InstalledExtensionFields\n    }\n    keptExtensionData\n  }\n": typeof types.InstalledExtensionsDocument,
+    "\n  mutation InspectExtension($url: String) {\n    inspectExtension(url: $url) {\n      ...ExtensionPackageFields\n    }\n  }\n": typeof types.InspectExtensionDocument,
+    "\n  mutation InstallExtension($token: String!, $trustNewKey: Boolean!) {\n    installExtension(token: $token, trustNewKey: $trustNewKey) {\n      ...InstalledExtensionFields\n    }\n  }\n": typeof types.InstallExtensionDocument,
+    "\n  mutation RemoveExtensionData($extension: String!) {\n    removeExtensionData(extension: $extension)\n  }\n": typeof types.RemoveExtensionDataDocument,
     "\n  mutation ReplaceConfig($text: String!) {\n    replaceConfig(text: $text) {\n      raw\n    }\n  }\n": typeof types.ReplaceConfigDocument,
     "\n  query SkippedFiles {\n    skippedFiles {\n      library\n      path\n      reason\n    }\n  }\n": typeof types.SkippedFilesDocument,
     "\n  query Users {\n    users {\n      ...Viewer\n      createdAt\n      lastSeen\n      overrides {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n        invite\n        inviteLimit\n        manageExtensions\n      }\n    }\n  }\n": typeof types.UsersDocument,
@@ -339,6 +343,10 @@ const documents: Documents = {
     "\n  mutation UpdateLibrary($name: String!, $input: LibraryInput!) {\n    updateLibrary(name: $name, input: $input) {\n      raw\n    }\n  }\n": types.UpdateLibraryDocument,
     "\n  mutation RemoveLibrary($name: String!) {\n    removeLibrary(name: $name) {\n      raw\n    }\n  }\n": types.RemoveLibraryDocument,
     "\n  query Folders($path: String) {\n    folders(path: $path) {\n      path\n      parent\n      home\n      folders {\n        name\n        path\n      }\n    }\n  }\n": types.FoldersDocument,
+    "\n  query InstalledExtensions {\n    installedExtensions {\n      ...InstalledExtensionFields\n    }\n    keptExtensionData\n  }\n": types.InstalledExtensionsDocument,
+    "\n  mutation InspectExtension($url: String) {\n    inspectExtension(url: $url) {\n      ...ExtensionPackageFields\n    }\n  }\n": types.InspectExtensionDocument,
+    "\n  mutation InstallExtension($token: String!, $trustNewKey: Boolean!) {\n    installExtension(token: $token, trustNewKey: $trustNewKey) {\n      ...InstalledExtensionFields\n    }\n  }\n": types.InstallExtensionDocument,
+    "\n  mutation RemoveExtensionData($extension: String!) {\n    removeExtensionData(extension: $extension)\n  }\n": types.RemoveExtensionDataDocument,
     "\n  mutation ReplaceConfig($text: String!) {\n    replaceConfig(text: $text) {\n      raw\n    }\n  }\n": types.ReplaceConfigDocument,
     "\n  query SkippedFiles {\n    skippedFiles {\n      library\n      path\n      reason\n    }\n  }\n": types.SkippedFilesDocument,
     "\n  query Users {\n    users {\n      ...Viewer\n      createdAt\n      lastSeen\n      overrides {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n        invite\n        inviteLimit\n        manageExtensions\n      }\n    }\n  }\n": types.UsersDocument,
@@ -975,6 +983,22 @@ export function graphql(source: "\n  mutation RemoveLibrary($name: String!) {\n 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query Folders($path: String) {\n    folders(path: $path) {\n      path\n      parent\n      home\n      folders {\n        name\n        path\n      }\n    }\n  }\n"): typeof import('./graphql').FoldersDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query InstalledExtensions {\n    installedExtensions {\n      ...InstalledExtensionFields\n    }\n    keptExtensionData\n  }\n"): typeof import('./graphql').InstalledExtensionsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation InspectExtension($url: String) {\n    inspectExtension(url: $url) {\n      ...ExtensionPackageFields\n    }\n  }\n"): typeof import('./graphql').InspectExtensionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation InstallExtension($token: String!, $trustNewKey: Boolean!) {\n    installExtension(token: $token, trustNewKey: $trustNewKey) {\n      ...InstalledExtensionFields\n    }\n  }\n"): typeof import('./graphql').InstallExtensionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RemoveExtensionData($extension: String!) {\n    removeExtensionData(extension: $extension)\n  }\n"): typeof import('./graphql').RemoveExtensionDataDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

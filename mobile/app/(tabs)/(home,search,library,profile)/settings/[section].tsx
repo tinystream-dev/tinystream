@@ -14,6 +14,7 @@ import { Credits } from '../../../../src/settings/Credits'
 import { Device } from '../../../../src/settings/Device'
 import { Automation, Profiles, Renames, Sources, Torrents } from '../../../../src/settings/Downloads'
 import { Libraries } from '../../../../src/settings/Libraries'
+import { InstalledExtensions } from '../../../../src/settings/ManageExtensions'
 import { ConfigFile, General, Skipped } from '../../../../src/settings/Server'
 import { Users } from '../../../../src/settings/Users'
 import { ConfigError } from '../../../../src/settings/kit'
@@ -35,6 +36,7 @@ const SCREENS: Record<SectionId, () => { body: ReactNode; footer?: ReactNode }> 
   server: General,
   users: () => ({ body: <Users /> }),
   file: ConfigFile,
+  extensions: () => ({ body: <InstalledExtensions /> }),
   device: () => ({ body: <Device /> }),
   credits: () => ({ body: <Credits /> }),
 }
