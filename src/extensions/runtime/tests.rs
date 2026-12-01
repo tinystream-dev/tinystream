@@ -704,3 +704,30 @@ async fn settings_follow_the_form() {
     assert_eq!(t.status("test.probe").await, Status::Disabled);
     assert_eq!(t.runtime.settings_form("test.probe").await.unwrap().len(), 6);
 }
+
+#[tokio::test]
+async fn shows_sections_in_peoples_settings() {
+    let t = Test::new().await;
+    t.probe("test.one", json!({})).await;
+    t.probe("test.two", json!({"view": "broken"})).await;
+
+    assert_eq!(t.runtime.registered(Registry::UserSettings).await, ["test.one", "test.two"]);
+    assert_eq!(t.runtime.registered(Registry::Notifier).await, ["test.one", "test.two"]);
+
+    let view = t.runtime.user_view("test.one", 7).await.unwrap();
+    assert!(matches!(&view[1].component, ui::Component::Row { detail: Some(d), .. } if d == "7"), "{view:?}");
+    let e = t.runtime.user_view("test.two", 7).await.unwrap_err();
+    assert!(e.contains("doesn't come before it"), "{e}");
+
+    let reply = t.runtime.act("test.one", 7, "toast", &object(json!({"loud": false}))).await.unwrap();
+    assert_eq!(reply, Reply::Toast("hi 7".into()));
+    t.logged("test.one", r#"pressed toast with {"loud":false}"#).await;
+
+    let Reply::Replace(view) = t.runtime.act("test.one", 7, "replace", &Map::new()).await.unwrap() else { panic!() };
+    assert!(matches!(&view[1].component, ui::Component::Row { detail: Some(d), .. } if d == "8"));
+    let e = t.runtime.act("test.one", 7, "explode", &Map::new()).await.unwrap_err();
+    assert!(e.contains("no action called explode"), "{e}");
+
+    t.runtime.stop("test.one").await;
+    assert!(t.runtime.user_view("test.one", 7).await.unwrap_err().contains("isn't installed"));
+}
