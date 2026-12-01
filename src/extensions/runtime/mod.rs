@@ -135,6 +135,15 @@ pub enum Call {
     Stop,
 }
 
+/// What an extension can plug into, besides what every extension does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Registry {
+    EventHook,
+    Notifier,
+    Settings,
+    UserSettings,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Settings,
@@ -175,6 +184,7 @@ struct Running {
     /// Hands it what waits in its queue.
     worker: Option<tokio::task::JoinHandle<()>>,
     wake: Arc<Notify>,
+    registries: Vec<Registry>,
 }
 
 pub struct Runtime {
@@ -272,9 +282,11 @@ impl Runtime {
         let status = watch::Sender::new(Status::Starting);
         let wake = Arc::new(Notify::new());
         let mut worker = None;
+        let mut registries = Vec::new();
 
         let task = match self.load(id).await {
             Ok(Loaded::Ready(actor)) => {
+                registries = actor.exports.registries();
                 let actor = Actor { calls: tx.clone(), status: status.clone(), ..*actor };
                 let queue = Worker {
                     id: id.to_string(),
@@ -291,6 +303,7 @@ impl Runtime {
             Ok(Loaded::Disabled(actor)) => {
                 status.send_replace(Status::Disabled);
                 actor.map(|actor| {
+                    registries = actor.exports.registries();
                     let actor = Actor { calls: tx.clone(), status: status.clone(), ..*actor };
                     tokio::spawn(actor.park(rx))
                 })
@@ -309,7 +322,17 @@ impl Runtime {
             },
         };
 
-        running.insert(id.to_string(), Running { calls: tx, status, task, worker, wake });
+        running.insert(id.to_string(), Running { calls: tx, status, task, worker, wake, registries });
+    }
+
+    /// The extensions that plug into `registry`, running or not, by ID.
+    #[cfg_attr(not(test), expect(dead_code, reason = "contributions come with #162"))]
+    pub async fn registered(&self, registry: Registry) -> Vec<String> {
+        let running = self.running.lock().await;
+        let mut ids: Vec<String> =
+            running.iter().filter(|(_, r)| r.registries.contains(&registry)).map(|(id, _)| id.clone()).collect();
+        ids.sort();
+        ids
     }
 
     /// Queues the server's events for the extensions that hook into them, in order.
@@ -728,6 +751,20 @@ struct Exports {
     notifier: Option<notifier::GuestIndices>,
     settings: Option<settings_page::GuestIndices>,
     user_settings: Option<user_settings::GuestIndices>,
+}
+
+impl Exports {
+    fn registries(&self) -> Vec<Registry> {
+        [
+            (self.events.is_some(), Registry::EventHook),
+            (self.notifier.is_some(), Registry::Notifier),
+            (self.settings.is_some(), Registry::Settings),
+            (self.user_settings.is_some(), Registry::UserSettings),
+        ]
+        .into_iter()
+        .filter_map(|(exported, registry)| exported.then_some(registry))
+        .collect()
+    }
 }
 
 struct Guest {
