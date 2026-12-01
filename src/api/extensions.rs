@@ -4,10 +4,12 @@ use async_graphql::{Context, Json, Object, SimpleObject};
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 
-use super::extension_ui::{ExtensionReply, ExtensionSettings, ExtensionView, refused};
+use super::extension_ui::{self, ExtensionReply, ExtensionSettings, ExtensionView, FormField, refused};
+use super::notifications::NotificationKind;
 use super::schema::Ctx;
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
+use crate::extensions::channels::{self, Channel};
 use crate::extensions::{Registry, SaveError, links, settings};
 
 /// What an extension's link would connect to your account.
@@ -45,6 +47,43 @@ pub struct Contributions {
     settings_pages: Vec<Contribution>,
     /// Sections in your settings, from extensions that are running.
     user_sections: Vec<Contribution>,
+}
+
+/// An extension that delivers notifications somewhere else, like ntfy, and whether you turned
+/// it on.
+#[derive(SimpleObject)]
+pub struct NotificationChannel {
+    extension: String,
+    extension_name: String,
+    /// What you fill in to get notifications this way.
+    form: Vec<FormField>,
+    on: bool,
+    /// What you filled in, as a JSON object with a key per field.
+    recipient: Json<Map<String, Value>>,
+    /// The kinds it gets; every kind when none.
+    kinds: Option<Vec<NotificationKind>>,
+}
+
+async fn channel(
+    ctx: &Context<'_>,
+    me: &User,
+    extension: String,
+    saved: Option<Channel>,
+) -> ApiResult<NotificationChannel> {
+    let state = ctx.state();
+    let extension_name = name(&state.db, &extension).await?;
+
+    let form = state.extensions.recipient_form(&extension).await.map_err(|e| refused(&extension_name, e))?;
+    Ok(NotificationChannel {
+        form: extension_ui::form(form, &me.libraries(state).await?),
+        on: saved.is_some(),
+        recipient: Json(saved.as_ref().map(|c| c.recipient.clone()).unwrap_or_default()),
+        kinds: saved
+            .and_then(|c| c.kinds)
+            .map(|kinds| kinds.iter().map(|k| NotificationKind::parse(k)).collect()),
+        extension,
+        extension_name,
+    })
 }
 
 async fn contributions(db: &SqlitePool, ids: Vec<String>) -> ApiResult<Vec<Contribution>> {
@@ -141,6 +180,27 @@ impl ExtensionQuery {
         Ok(ExtensionView::new(extension, extension_name, view, &me.libraries(state).await?))
     }
 
+    /// The extensions you can get notifications through, besides tinystream's own inbox.
+    async fn notification_channels(&self, ctx: &Context<'_>) -> ApiResult<Vec<NotificationChannel>> {
+        let state = ctx.state();
+        let me = ctx.user()?;
+        let mut mine = channels::of(&state.db, me.id).await?;
+        let mut out = Vec::new();
+
+        for id in state.extensions.registered(Registry::Notifier).await {
+            if !state.extensions.running(&id).await {
+                continue;
+            }
+            let saved = mine.iter().position(|c| c.extension == id).map(|i| mine.swap_remove(i));
+            match channel(ctx, me, id.clone(), saved).await {
+                Ok(channel) => out.push(channel),
+                Err(e) => tracing::warn!("can't show {id} as a notification channel: {}", e.message),
+            }
+        }
+
+        Ok(out)
+    }
+
     /// The accounts elsewhere that extensions linked to yours.
     async fn linked_accounts(&self, ctx: &Context<'_>) -> ApiResult<Vec<LinkedAccount>> {
         let db = &ctx.state().db;
@@ -214,6 +274,34 @@ impl ExtensionMutation {
         let reply =
             state.extensions.act(&extension, me.id, &action, &values).await.map_err(|e| refused(&extension_name, e))?;
         Ok(ExtensionReply::new(extension, extension_name, reply, &me.libraries(state).await?))
+    }
+
+    /// Turns an extension on as a channel for your notifications of `kinds`, every kind when
+    /// none, or changes what it gets. `recipient` is its form filled in, as a JSON object.
+    async fn save_notification_channel(
+        &self,
+        ctx: &Context<'_>,
+        extension: String,
+        recipient: Json<Map<String, Value>>,
+        kinds: Option<Vec<NotificationKind>>,
+    ) -> ApiResult<NotificationChannel> {
+        let state = ctx.state();
+        let me = ctx.user()?;
+        let kinds: Option<Vec<String>> = kinds.map(|k| k.into_iter().map(|k| k.as_str().to_string()).collect());
+
+        match state.extensions.save_channel(&extension, me.id, &recipient, kinds.as_deref()).await {
+            Ok(()) => {},
+            Err(SaveError::Refused(e)) => return Err(refused(&name(&state.db, &extension).await?, e)),
+            Err(SaveError::Failed(e)) => return Err(e.into()),
+        }
+
+        let saved = channels::get(&state.db, &extension, me.id).await?;
+        channel(ctx, me, extension, saved).await
+    }
+
+    async fn remove_notification_channel(&self, ctx: &Context<'_>, extension: String) -> ApiResult<bool> {
+        channels::remove(&ctx.state().db, &extension, ctx.user()?.id).await?;
+        Ok(true)
     }
 
     async fn unlink_account(&self, ctx: &Context<'_>, extension: String) -> ApiResult<bool> {

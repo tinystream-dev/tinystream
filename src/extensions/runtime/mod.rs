@@ -487,14 +487,12 @@ impl Runtime {
     }
 
     /// What people fill in to get notifications through `id`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "notification settings come with #162"))]
     pub async fn recipient_form(&self, id: &str) -> Result<Vec<Field>, String> {
         self.form(id, Form::Recipient).await
     }
 
     /// Turns `id` on as a channel for `user`'s notifications of `kinds`, every kind when None,
     /// after checking `recipient` against its recipient form.
-    #[cfg_attr(not(test), expect(dead_code, reason = "notification settings come with #162"))]
     pub async fn save_channel(
         &self,
         id: &str,

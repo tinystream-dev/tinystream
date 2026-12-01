@@ -129,6 +129,31 @@ impl Extensions {
         return Err(OFF.into());
     }
 
+    /// What people fill in to get notifications through `id`.
+    pub async fn recipient_form(&self, id: &str) -> Result<Vec<Field>, String> {
+        #[cfg(feature = "extensions")]
+        return self.runtime()?.recipient_form(id).await;
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(OFF.into());
+    }
+
+    /// Turns `id` on as a channel for `user`'s notifications of `kinds`, every kind when None,
+    /// after checking `recipient` against its recipient form.
+    pub async fn save_channel(
+        &self,
+        id: &str,
+        user: i64,
+        recipient: &Map<String, Value>,
+        kinds: Option<&[String]>,
+    ) -> Result<(), SaveError> {
+        #[cfg(feature = "extensions")]
+        return self.runtime().map_err(SaveError::Refused)?.save_channel(id, user, recipient, kinds).await;
+
+        #[cfg(not(feature = "extensions"))]
+        return Err(SaveError::Refused(OFF.into()));
+    }
+
     /// Starts the runtime and every enabled extension.
     pub fn spawn(state: &Arc<AppState>) {
         #[cfg(feature = "extensions")]

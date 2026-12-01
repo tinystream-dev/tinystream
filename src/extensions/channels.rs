@@ -80,7 +80,6 @@ pub async fn save(
     Ok(())
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "notification settings come with #162"))]
 pub async fn remove(db: &SqlitePool, extension: &str, user: i64) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM extension_channels WHERE extension_id = ? AND user_id = ?")
         .bind(extension)
@@ -102,7 +101,6 @@ pub async fn get(db: &SqlitePool, extension: &str, user: i64) -> sqlx::Result<Op
 }
 
 /// `user`'s channels, whether or not their extensions are installed.
-#[cfg_attr(not(test), expect(dead_code, reason = "notification settings come with #162"))]
 pub async fn of(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<Channel>> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT extension_id, recipient, kinds FROM extension_channels WHERE user_id = ? ORDER BY extension_id",
