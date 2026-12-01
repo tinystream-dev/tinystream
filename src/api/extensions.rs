@@ -244,8 +244,8 @@ impl ExtensionMutation {
         extension: String,
         values: Json<Map<String, Value>>,
     ) -> ApiResult<ExtensionSettings> {
-        let state = ctx.state();
         let me = ctx.admin()?;
+        let state = ctx.state();
 
         match state.extensions.save_settings(&extension, &values).await {
             Ok(()) => {},
@@ -304,5 +304,38 @@ impl ExtensionMutation {
 
     async fn unlink_account(&self, ctx: &Context<'_>, extension: String) -> ApiResult<bool> {
         Ok(links::unlink(&ctx.state().db, &extension, ctx.user()?.id).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use async_graphql::{Request, Schema};
+    use axum::http::HeaderMap;
+
+    use super::super::schema::{Mutation, Query, Session, Subscription};
+    use super::*;
+    use crate::auth::permissions::Permissions;
+
+    #[tokio::test]
+    async fn only_admins_see_settings_pages() {
+        let schema = Schema::build(Query::default(), Mutation::default(), Subscription::default()).finish();
+        let bob = User {
+            id: 2,
+            handle: "bob".into(),
+            username: "bob".into(),
+            is_admin: false,
+            avatar: None,
+            permissions: Permissions::everything(),
+        };
+
+        for query in [
+            r#"{ extensionSettings(extension: "dev.example.bot") { extension } }"#,
+            r#"mutation { saveExtensionSettings(extension: "dev.example.bot", values: {token: "x"}) { extension } }"#,
+        ] {
+            let session = Session { user: Some(bob.clone()), token: None, headers: HeaderMap::new(), ip: None };
+            let response = schema.execute(Request::new(query).data(session)).await;
+            assert_eq!(response.errors.len(), 1, "{query}");
+            assert_eq!(response.errors[0].message, ApiError::forbidden().message, "{query}");
+        }
     }
 }
