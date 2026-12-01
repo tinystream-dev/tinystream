@@ -51,6 +51,7 @@ smtp = ["dep:lettre"]
 anyhow = "1"
 argon2 = "0.5"
 async-stream = "0.3"
+chacha20poly1305 = "0.10"
 axum = { version = "0.8", features = ["macros", "ws"] }
 axum-frontend = { version = "0.1", optional = true }
 base64 = "0.22"
