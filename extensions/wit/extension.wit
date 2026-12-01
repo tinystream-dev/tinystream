@@ -9,6 +9,15 @@ interface lifecycle {
     start: async func(settings: string) -> result<_, string>;
 }
 
+/// The extension's settings page, for admins.
+interface settings {
+    use forms.{field};
+
+    /// The settings form. It's asked of the running instance, or of one that hasn't started when
+    /// the extension isn't running, so the settings can be fixed.
+    schema: async func() -> list<field>;
+}
+
 /// Delivers the timers set with `timers.set`.
 interface timer-handler {
     fired: async func(name: string) -> result<_, string>;
