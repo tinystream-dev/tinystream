@@ -450,6 +450,38 @@ mod tests {
     }
 
     #[test]
+    fn approves_events_with_capabilities() {
+        let m = Manifest::parse(
+            br#"{"id": "dev.example.bot", "name": "Bot", "version": "1", "capabilities": {"store": true},
+                "events": [{"type": "imported"}, {"type": "request-created"}]}"#,
+        )
+        .unwrap();
+        let approval = m.approval();
+        assert_eq!(
+            approval.describe(),
+            [
+                "keep data of its own on this server",
+                "hear when something is added to a library",
+                "hear about people's requests, and who made them",
+            ]
+        );
+
+        let before = Approval { capabilities: m.capabilities.clone(), events: vec!["imported".into()] };
+        assert_eq!(approval.beyond(&before).describe(), ["hear about people's requests, and who made them"]);
+        assert!(
+            approval.beyond(&approval).is_empty() && approval.hears("imported") && !before.hears("request-created")
+        );
+
+        // Approvals from before events were approved read as none.
+        let old: Approval = serde_json::from_str(r#"{"store": true}"#).unwrap();
+        assert!(old.capabilities.store && old.events.is_empty());
+        assert_eq!(
+            serde_json::to_value(&approval).unwrap()["events"],
+            serde_json::json!(["imported", "request-created"])
+        );
+    }
+
+    #[test]
     fn reads_subscriptions() {
         let m = Manifest::parse(
             br#"{"id": "dev.example.bot", "name": "Bot", "version": "1", "events": [
