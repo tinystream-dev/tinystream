@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use async_graphql::{Context, Object, SimpleObject};
+use sqlx::SqlitePool;
+
+use super::schema::Ctx;
+use crate::error::{ApiError, ApiResult};
+use crate::extensions::links;
+
+/// What an extension's link would connect to your account.
+#[derive(SimpleObject)]
+pub struct AccountLink {
+    extension: String,
+    /// The extension's name, or its ID if it isn't installed any more.
+    extension_name: String,
+    /// The account somewhere else, like a Discord username.
+    identity: String,
+    /// What the extension may do as whoever links: `request`, `invite`.
+    can: Vec<String>,
+    expires_at: i64,
+}
+
+#[derive(SimpleObject)]
+pub struct LinkedAccount {
+    extension: String,
+    extension_name: String,
+    identity: String,
+    linked_at: i64,
+}
+
+async fn approved(db: &SqlitePool, extension: &str) -> ApiResult<Vec<String>> {
+    let approved: Option<String> =
+        sqlx::query_scalar("SELECT approved FROM extensions WHERE id = ?").bind(extension).fetch_optional(db).await?;
+
+    Ok(approved
+        .and_then(|a| serde_json::from_str::<crate::extensions::manifest::Capabilities>(&a).ok())
+        .map(|a| a.users)
+        .unwrap_or_default())
+}
+
+async fn name(db: &SqlitePool, extension: &str) -> ApiResult<String> {
+    let manifest: Option<String> =
+        sqlx::query_scalar("SELECT manifest FROM extensions WHERE id = ?").bind(extension).fetch_optional(db).await?;
+
+    Ok(manifest
+        .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+        .and_then(|m| m.get("name")?.as_str().map(str::to_string))
+        .unwrap_or_else(|| extension.to_string()))
+}
+
+#[derive(Default)]
+pub struct ExtensionQuery;
+
+#[Object]
+impl ExtensionQuery {
+    async fn account_link(&self, ctx: &Context<'_>, code: String) -> ApiResult<Option<AccountLink>> {
+        let db = &ctx.state().db;
+        ctx.user()?;
+
+        let Some(pending) = links::pending(db, &code).await? else {
+            return Ok(None);
+        };
+
+        Ok(Some(AccountLink {
+            extension_name: name(db, &pending.extension).await?,
+            can: approved(db, &pending.extension).await?,
+            extension: pending.extension,
+            identity: pending.identity.name,
+            expires_at: pending.expires_at,
+        }))
+    }
+}
+
+#[derive(Default)]
+pub struct ExtensionMutation;
+
+#[Object]
+impl ExtensionMutation {
+    /// Links the account in the code to yours, replacing what either was linked to before.
+    async fn confirm_account_link(&self, ctx: &Context<'_>, code: String) -> ApiResult<LinkedAccount> {
+        let db = &ctx.state().db;
+        let me = ctx.user()?;
+
+        let extension = links::confirm(db, &code, me.id)
+            .await?
+            .ok_or_else(|| ApiError::bad_request("that link doesn't work any more; ask for a new one"))?;
+        let identity = links::identity_of(db, &extension, me.id).await?.ok_or_else(|| ApiError::not_found("link"))?;
+        let linked_at = crate::db::now();
+
+        Ok(LinkedAccount { extension_name: name(db, &extension).await?, extension, identity: identity.name, linked_at })
+    }
+}
