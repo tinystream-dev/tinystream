@@ -7,6 +7,7 @@
 
 #[cfg(feature = "extensions")]
 mod backend;
+pub mod forms;
 pub mod hooks;
 pub mod links;
 pub mod logs;
