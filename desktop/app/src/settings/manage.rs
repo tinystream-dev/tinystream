@@ -881,3 +881,100 @@ impl Manage {
         }
     }
 }
+
+#[cfg(test)]
+mod render_tests {
+    use iced_core::Size;
+
+    use super::*;
+    use crate::settings::{Entry, Tab};
+
+    fn installed(id: &str, name: &str, status: &str, signing: Value) -> Value {
+        json!({"id": id, "name": name, "version": "1.2.0", "description": "Pokes at everything the host offers.",
+            "authors": ["Example"], "license": "MPL-2.0", "status": status, "problem": null, "enabled": true,
+            "signing": signing, "capabilities": ["connect to discord.com", "connect to the host you enter in Server",
+            "keep data of its own on this server"], "hasSettings": false, "installedAt": 1764633600, "updatedAt": 1764633600})
+    }
+
+    #[test]
+    #[ignore = "requires Vulkan; renders the installed extensions, the install flow and an extension's page"]
+    fn managing_extensions_renders() {
+        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("tinystream-settings-qa"));
+        std::fs::create_dir_all(&output).unwrap();
+        let mut app = crate::app::App::new(crate::route::Route::Settings, crate::window_state::WindowState::default());
+        crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));
+        app.history = crate::route::History::new(crate::route::Route::Settings);
+        app.session.online = true;
+
+        let author = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=";
+        let list = json!({
+            "installedExtensions": [
+                installed("dev.tinystream.discord", "Discord", "RUNNING",
+                    json!({"author": author, "maintainers": ["Phrolova"], "pinned": author, "pinnedAt": 1})),
+                installed("dev.example.probe", "Probe", "CRASHED", json!({"author": null, "maintainers": [], "pinned": null})),
+            ],
+            "keptExtensionData": ["dev.example.ntfy"],
+        });
+        let s = &mut app.settings;
+        s.cache.insert("InstalledExtensions", Entry { value: Some(Arc::new(list)), ..Entry::default() });
+        s.tab = Tab::Extensions;
+        crate::snapshot::snapshot(
+            &mut app,
+            Size::new(1360, 900),
+            1.0,
+            None,
+            &output.join("extensions-installed.png"),
+            &[],
+        )
+        .unwrap();
+
+        let s = &mut app.settings;
+        s.manage.update(Message::StartInstall(None));
+        s.manage.done(&json!({"inspectExtension": {"token": "t", "id": "dev.example.probe", "name": "Probe",
+            "version": "1.3.0", "description": "Pokes at everything the host offers.", "authors": ["Example"],
+            "license": "MPL-2.0", "signing": {"author": "gTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5Q=", "maintainers": [],
+            "pinned": author, "pinnedAt": 1}, "installedVersion": "1.2.0",
+            "asks": ["look through your libraries", "request titles as the people who link their accounts"],
+            "keyChanged": true}}));
+        crate::snapshot::snapshot(
+            &mut app,
+            Size::new(1360, 1000),
+            1.0,
+            None,
+            &output.join("extensions-install.png"),
+            &[],
+        )
+        .unwrap();
+
+        let s = &mut app.settings;
+        s.manage.update(Message::CancelInstall);
+        s.tab = Tab::Extension;
+        let mut page = installed(
+            "dev.example.probe",
+            "Probe",
+            "CRASHED",
+            json!({"author": author, "maintainers": [],
+            "pinned": "gTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5Q=", "pinnedAt": 1}),
+        );
+        page["problem"] = json!("it ran out of memory");
+        page["logs"] = json!([
+            {"id": 2, "at": 1764633700, "level": "ERROR", "message": "crashed: it ran out of memory"},
+            {"id": 1, "at": 1764633600, "level": "INFO", "message": "started"},
+        ]);
+        page["failedCalls"] = json!([{"id": 7, "kind": "EVENT", "summary": "Frieren imported, and 2 more", "attempts": 41,
+            "error": "the bot isn't in that server", "failedAt": 1764633600}]);
+        s.manage.show(page);
+        s.extensions.open("dev.example.probe".into());
+        crate::snapshot::snapshot(
+            &mut app,
+            Size::new(1360, 1100),
+            1.0,
+            None,
+            &output.join("extensions-manage-page.png"),
+            &[],
+        )
+        .unwrap();
+    }
+}
