@@ -879,7 +879,7 @@ fn library_map<'a>(
         rows = rows.push(
             row![
                 text(library, type_::SM, look.ink_2).width(Length::Fill),
-                container(control).width(Length::FillPortion(1))
+                container(control).width(if kind == "TOGGLE" { Length::Shrink } else { Length::Fixed(280.0) })
             ]
             .spacing(12)
             .align_y(Alignment::Center)
