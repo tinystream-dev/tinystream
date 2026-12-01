@@ -28,6 +28,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use self::forms::Field;
+use self::manifest::{Capabilities, Manifest};
+use self::signing::Signers;
 use self::ui::{Node, Reply};
 use crate::state::AppState;
 
@@ -41,6 +43,48 @@ pub enum Registry {
     Notifier,
     Settings,
     UserSettings,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Status {
+    Starting,
+    Running,
+    /// `start` returned an error; it stays stopped until its settings change.
+    Failed(String),
+    /// It crashed, and starts again shortly.
+    Crashed(String),
+    /// Its manifest asks for more than the admin approved.
+    NeedsApproval(Vec<String>),
+    /// It can't be loaded.
+    Broken(String),
+    Disabled,
+}
+
+/// What installing a `.wasm` would do, for the admin to approve.
+#[derive(Debug, Clone)]
+pub struct Inspection {
+    pub manifest: Manifest,
+    /// The keys of its signatures.
+    pub keys: Vec<String>,
+    pub signers: Signers,
+    /// The author key its updates have to be signed with, from an earlier install.
+    pub pinned: Option<String>,
+    /// The version installed now, when it's an update.
+    pub installed: Option<String>,
+    /// What installing it approves: everything it asks for, or for an update, only what's new.
+    pub asks: Capabilities,
+}
+
+impl Inspection {
+    /// Whether it isn't signed by the key it's pinned to, so installing it trusts another.
+    pub fn key_changed(&self) -> bool {
+        self.pinned.as_ref().is_some_and(|pinned| !self.signers.authors.contains(pinned))
+    }
+
+    /// The author key installing it pins.
+    pub fn author(&self) -> Option<&str> {
+        self.signers.author(self.pinned.as_deref())
+    }
 }
 
 /// Why settings weren't saved.
@@ -86,7 +130,7 @@ impl Extensions {
     pub async fn running(&self, id: &str) -> bool {
         #[cfg(feature = "extensions")]
         if let Ok(runtime) = self.runtime() {
-            return runtime.status(id).await == Some(runtime::Status::Running);
+            return runtime.status(id).await == Some(Status::Running);
         }
 
         let _ = id;
