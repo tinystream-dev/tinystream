@@ -165,6 +165,7 @@ impl Extensions {
                 secrets: state.secrets.clone(),
                 backend: Arc::new(backend::Server(Arc::downgrade(state))),
                 dir: state.paths.extensions_dir(),
+                maintainers: signing::maintainers(),
             };
 
             let events = state.events.forward();

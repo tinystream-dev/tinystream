@@ -37,8 +37,9 @@ use super::logs::{Level, Logs};
 use super::manifest::{self, Capabilities, Manifest};
 use super::queue::{self, Retry};
 use super::settings::{self, Secret};
+use super::signing::{self, Maintainer, Signers};
 use super::ui::{self, Node, Reply};
-use super::{Registry, SaveError};
+use super::{Registry, SaveError, keys};
 use crate::db::now;
 use crate::events::Event;
 use crate::secrets::Secrets;
@@ -51,6 +52,8 @@ pub struct Env {
     pub backend: Arc<dyn Backend>,
     /// Where installed `.wasm` files and their compiled code are kept.
     pub dir: PathBuf,
+    /// The maintainers whose signatures say they reviewed an extension.
+    pub maintainers: Vec<Maintainer>,
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +97,33 @@ pub enum Status {
     /// It can't be loaded.
     Broken(String),
     Disabled,
+}
+
+/// What installing a `.wasm` would do, for the admin to approve.
+#[derive(Debug, Clone)]
+pub struct Inspection {
+    pub manifest: Manifest,
+    /// The keys of its signatures.
+    pub keys: Vec<String>,
+    pub signers: Signers,
+    /// The author key its updates have to be signed with, from an earlier install.
+    pub pinned: Option<String>,
+    /// The version installed now, when it's an update.
+    pub installed: Option<String>,
+    /// What installing it approves: everything it asks for, or for an update, only what's new.
+    pub asks: Capabilities,
+}
+
+impl Inspection {
+    /// Whether it isn't signed by the key it's pinned to, so installing it trusts another.
+    pub fn key_changed(&self) -> bool {
+        self.pinned.as_ref().is_some_and(|pinned| !self.signers.authors.contains(pinned))
+    }
+
+    /// The author key installing it pins.
+    pub fn author(&self) -> Option<&str> {
+        self.signers.author(self.pinned.as_deref())
+    }
 }
 
 pub enum Call {
@@ -222,13 +252,13 @@ impl Runtime {
 
     /// Starts every enabled extension.
     pub async fn start_all(&self) {
-        let ids: Vec<String> =
-            match sqlx::query_scalar("SELECT id FROM extensions ORDER BY id").fetch_all(&self.env.db).await {
-                Ok(ids) => ids,
+        let installed: Vec<(String, String)> =
+            match sqlx::query_as("SELECT id, hash FROM extensions ORDER BY id").fetch_all(&self.env.db).await {
+                Ok(installed) => installed,
                 Err(e) => return tracing::error!("can't list extensions: {e}"),
             };
 
-        for id in ids {
+        for (id, _) in installed {
             self.start(&id).await;
         }
     }
@@ -238,35 +268,72 @@ impl Runtime {
         running.get(id).map(|r| r.status.borrow().clone())
     }
 
-    /// Checks `wasm`, keeps it, and starts it with what `approved` allows. Replaces an installed
-    /// extension with the same ID. Errors are meant for the admin.
-    #[cfg_attr(not(test), expect(dead_code, reason = "installing comes with #163"))]
-    pub async fn install(&self, wasm: Vec<u8>, approved: &Capabilities) -> anyhow::Result<Manifest> {
-        let manifest = read_manifest(&wasm).map_err(anyhow::Error::msg)?;
-        let component = self.compile(&manifest.id, &wasm).await?;
+    /// Checks `wasm` and says what installing it would do. Errors are meant for the admin.
+    pub async fn inspect(&self, wasm: &[u8]) -> anyhow::Result<Inspection> {
+        let manifest = read_manifest(wasm).map_err(anyhow::Error::msg)?;
+        let keys = signing::verify(wasm).map_err(anyhow::Error::msg)?;
+        let component = self.compile(&manifest.id, wasm).await?;
         check(&self.engine, &component, &manifest).map_err(anyhow::Error::msg)?;
 
+        let pinned = keys::pinned(&self.env.db, &manifest.id).await?.map(|p| p.key);
+        let installed: Option<(String, String)> =
+            sqlx::query_as("SELECT manifest, approved FROM extensions WHERE id = ?")
+                .bind(&manifest.id)
+                .fetch_optional(&self.env.db)
+                .await?;
+
+        let (installed, asks) = match installed {
+            Some((old, approved)) => {
+                let old: Manifest = serde_json::from_str(&old)?;
+                let approved: Capabilities = serde_json::from_str(&approved)?;
+                (Some(old.version), manifest.capabilities.beyond(&approved))
+            },
+            None => (None, manifest.capabilities.clone()),
+        };
+
+        Ok(Inspection { signers: Signers::of(&keys, &self.env.maintainers), keys, manifest, pinned, installed, asks })
+    }
+
+    /// Checks `wasm`, keeps it, and starts it with what `approved` allows. Replaces an installed
+    /// extension with the same ID. When it isn't signed by the author key it's pinned to, it's only
+    /// installed if `trust`, which pins its new key. Errors are meant for the admin.
+    pub async fn install(&self, wasm: Vec<u8>, approved: &Capabilities, trust: bool) -> anyhow::Result<Manifest> {
+        let inspection = self.inspect(&wasm).await?;
+        anyhow::ensure!(
+            trust || !inspection.key_changed(),
+            "it isn't signed by the author key it's pinned to, so its new key has to be trusted"
+        );
+
+        let id = &inspection.manifest.id;
         std::fs::create_dir_all(&self.env.dir)?;
-        let file = self.env.dir.join(format!("{}.wasm", manifest.id));
+        let file = self.env.dir.join(format!("{id}.wasm"));
         write_atomically(&file, &wasm)?;
 
         let t = now();
+        let hash = hex::encode(Sha256::digest(&wasm));
         sqlx::query(
-            "INSERT INTO extensions (id, manifest, approved, hash, installed_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+            "INSERT INTO extensions (id, manifest, approved, hash, signers, installed_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET manifest = excluded.manifest, approved = excluded.approved,
-             hash = excluded.hash, updated_at = excluded.updated_at",
+             hash = excluded.hash, signers = excluded.signers, updated_at = excluded.updated_at",
         )
-        .bind(&manifest.id)
-        .bind(serde_json::to_string(&manifest)?)
+        .bind(id)
+        .bind(serde_json::to_string(&inspection.manifest)?)
         .bind(serde_json::to_string(approved)?)
-        .bind(hex::encode(Sha256::digest(&wasm)))
+        .bind(&hash)
+        .bind(serde_json::to_string(&inspection.keys)?)
         .bind(t)
         .bind(t)
         .execute(&self.env.db)
         .await?;
 
-        self.start(&manifest.id).await;
-        Ok(manifest)
+        if let Some(author) = inspection.author() {
+            keys::pin(&self.env.db, id, author).await?;
+        }
+
+        forget_compiled(&self.env.dir, id, Some(&hash));
+        self.start(id).await;
+        Ok(inspection.manifest)
     }
 
     /// Starts `id` again from its file, or stops it if it's gone or disabled.
@@ -620,7 +687,6 @@ impl Runtime {
             .map_err(|e| anyhow::anyhow!("it isn't a WebAssembly component tinystream can run: {e:#}"))?;
 
         std::fs::create_dir_all(&self.env.dir)?;
-        forget_compiled(&self.env.dir, id);
         if let Err(e) =
             component.serialize().map_err(anyhow::Error::from).and_then(|code| write_atomically(&cached, &code))
         {
@@ -644,10 +710,13 @@ async fn stop(running: Running) {
     }
 }
 
-fn forget_compiled(dir: &Path, id: &str) {
+/// Removes the code compiled for `id`, except for the `.wasm` with the hash `keep`.
+fn forget_compiled(dir: &Path, id: &str, keep: Option<&str>) {
     let prefix = format!("{id}@");
+    let kept = keep.map(|hash| format!("{id}@{}@", &hash[..16]));
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(&prefix) && kept.as_ref().is_none_or(|kept| !name.starts_with(kept)) {
             let _ = std::fs::remove_file(entry.path());
         }
     }

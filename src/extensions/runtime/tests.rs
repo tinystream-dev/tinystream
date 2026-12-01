@@ -124,7 +124,8 @@ impl Test {
         let secrets = Arc::new(Secrets::open(&key, &db).await.unwrap());
         let dir = key.parent().unwrap().join("extensions");
         let backend = Arc::new(Fake::default());
-        let env = Env { db: db.clone(), secrets: secrets.clone(), backend: backend.clone(), dir };
+        let env =
+            Env { db: db.clone(), secrets: secrets.clone(), backend: backend.clone(), dir, maintainers: Vec::new() };
         let runtime = Runtime::new(env, limits).unwrap();
         Self { runtime, backend, db, secrets, port: serve().await.port() }
     }
@@ -142,7 +143,7 @@ impl Test {
         self.settings(id, values, &[]).await;
         let capabilities = everything();
         self.runtime
-            .install(with_manifest(PROBE, &manifest(id, capabilities.clone())), &caps(&capabilities))
+            .install(with_manifest(PROBE, &manifest(id, capabilities.clone())), &caps(&capabilities), false)
             .await
             .unwrap();
     }
@@ -152,7 +153,7 @@ impl Test {
         self.settings(id, values, &[]).await;
         let mut manifest = manifest(id, everything());
         manifest["events"] = events;
-        self.runtime.install(with_manifest(PROBE, &manifest), &caps(&everything())).await.unwrap();
+        self.runtime.install(with_manifest(PROBE, &manifest), &caps(&everything()), false).await.unwrap();
     }
 
     /// A runtime like a restarted server's, on the same database and files.
@@ -162,6 +163,7 @@ impl Test {
             secrets: self.secrets.clone(),
             backend: Arc::new(Fake::default()),
             dir: self.runtime.env.dir.clone(),
+            maintainers: self.runtime.env.maintainers.clone(),
         };
         Runtime::new(env, self.runtime.limits.clone()).unwrap()
     }
@@ -250,20 +252,23 @@ async fn refuses_what_it_cant_run() {
     let t = Test::new().await;
     let approve = caps(&everything());
 
-    let e = t.runtime.install(PROBE.to_vec(), &approve).await.unwrap_err();
+    let e = t.runtime.install(PROBE.to_vec(), &approve, false).await.unwrap_err();
     assert!(e.to_string().contains("no manifest"), "{e}");
 
     let module = b"\0asm\x01\0\0\0".to_vec();
-    let e = t.runtime.install(module, &approve).await.unwrap_err();
+    let e = t.runtime.install(module, &approve, false).await.unwrap_err();
     assert!(e.to_string().contains("not a component"), "{e}");
 
-    let e =
-        t.runtime.install(with_manifest(PROBE, &manifest("test.probe", json!({"telepathy": true}))), &approve).await;
+    let e = t
+        .runtime
+        .install(with_manifest(PROBE, &manifest("test.probe", json!({"telepathy": true}))), &approve, false)
+        .await;
     assert!(e.unwrap_err().to_string().contains("telepathy"));
 
     // The probe uses the store and account linking, so its manifest has to ask for them.
     let wanting = json!({"http": ["127.0.0.1"], "websocket": ["127.0.0.1"]});
-    let e = t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanting)), &approve).await.unwrap_err();
+    let e =
+        t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanting)), &approve, false).await.unwrap_err();
     assert!(e.to_string().contains("doesn't ask for: accounts, store"), "{e}");
 }
 
@@ -272,7 +277,7 @@ async fn waits_for_approval() {
     let t = Test::new().await;
     let wanted = everything();
     let approved = Capabilities { store: true, accounts: true, ..Default::default() };
-    t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanted)), &approved).await.unwrap();
+    t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanted)), &approved, false).await.unwrap();
 
     let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
     assert_eq!(missing, ["connect to 127.0.0.1", "keep connections open to 127.0.0.1"]);
@@ -305,7 +310,7 @@ async fn setting_hosts_follow_the_setting() {
     )
     .await;
     t.runtime
-        .install(with_manifest(PROBE, &manifest("test.probe", capabilities.clone())), &caps(&capabilities))
+        .install(with_manifest(PROBE, &manifest("test.probe", capabilities.clone())), &caps(&capabilities), false)
         .await
         .unwrap();
     t.logged("test.probe", "status 200 hi").await;
@@ -499,10 +504,10 @@ async fn refuses_events_it_cant_handle() {
     let t = Test::new().await;
     let mut wanting = manifest("test.probe", everything());
     wanting["events"] = json!([{"type": "imported", "batch": {"by": "item", "quiet": "1m", "at_most": "1m"}}]);
-    t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything())).await.unwrap();
+    t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything()), false).await.unwrap();
 
     wanting["events"] = json!([{"type": "imported", "batch": {"by": "episodes", "quiet": "1m", "at_most": "1m"}}]);
-    let e = t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything())).await.unwrap_err();
+    let e = t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything()), false).await.unwrap_err();
     assert!(e.to_string().contains("can only be batched by"), "{e}");
 }
 
