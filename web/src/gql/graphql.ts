@@ -150,6 +150,17 @@ export type Expose =
   /** Serve puts tinystream behind HTTPS on the tailnet. */
   | 'TAILNET';
 
+export type FieldKind =
+  /** A value per library, drawn as a row per library. */
+  | 'LIBRARY_MAP'
+  | 'NUMBER'
+  /** Written but never shown again. */
+  | 'SECRET'
+  | 'SELECT'
+  | 'TEXT'
+  | 'TOGGLE'
+  | 'URL';
+
 export type Hardware =
   | 'AUTO'
   | 'NVENC'
@@ -183,6 +194,12 @@ export type LibraryKind =
   | 'BOOKS'
   | 'MUSIC'
   | 'VIDEO';
+
+export type LibraryValueKind =
+  | 'NUMBER'
+  | 'SELECT'
+  | 'TEXT'
+  | 'TOGGLE';
 
 export type LogConfigInput = {
   level: string;
@@ -604,6 +621,18 @@ export type UserPatch = {
   username?: string | null | undefined;
 };
 
+export type ViewButtonStyle =
+  /** For things that can't be undone, like unlinking an account. */
+  | 'DANGER'
+  | 'NORMAL'
+  | 'PRIMARY';
+
+export type ViewNoticeLevel =
+  | 'ERROR'
+  | 'INFO'
+  | 'SUCCESS'
+  | 'WARNING';
+
 export type PersonFragment = { id: number, username: string, avatar: string | null };
 
 export type PermissionsFieldsFragment = { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number };
@@ -657,6 +686,18 @@ export type BookCardFragment = { id: number, library: string, title: string, aut
 export type BookDetailFragment = { description: string | null, publisher: string | null, published: string | null, language: string | null, isbn: string | null, genres: Array<string>, format: BookFormat, chapterCount: number, pages: number | null, rating: number | null, size: number, provider: string | null, providerUrl: string | null, fetched: boolean, coverTint: string | null, content: string, files: string, file: string, id: number, library: string, title: string, authors: Array<string>, series: string | null, seriesIndex: number | null, year: number | null, cover: string | null, length: number, addedAt: number, reading: { position: number, progress: number, finished: boolean, updatedAt: number } | null };
 
 export type QuoteMarkFragment = { id: number, name: string, mine: boolean, canManage: boolean, public: boolean, link: string | null, linkLive: boolean, createdAt: number, sharedAt: number | null, owner: { id: number, username: string, avatar: string | null }, source: { label: string | null }, quote: { text: string, range: { start: number, end: number } | null } | null, recipients: Array<{ user: { id: number, username: string, avatar: string | null } }> };
+
+export type ExtensionFieldFragment = { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null };
+
+export type ExtensionViewFieldsFragment = { extension: string, extensionName: string, nodes: Array<{ id: number, parent: number | null, component:
+      | { __typename: 'ViewButton', label: string, action: string, style: ViewButtonStyle }
+      | { __typename: 'ViewInput', value: unknown, field: { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null } }
+      | { __typename: 'ViewList', rows: number }
+      | { __typename: 'ViewNotice', level: ViewNoticeLevel, text: string }
+      | { __typename: 'ViewRow', label: string, detail: string | null }
+      | { __typename: 'ViewSection', title: string | null, description: string | null }
+      | { __typename: 'ViewText', text: string }
+     }> };
 
 export type BooksQueryVariables = Exact<{
   library: string;
@@ -2942,6 +2983,109 @@ export const QuoteMarkFragmentDoc = new TypedDocumentString(`
   username
   avatar
 }`, {"fragmentName":"QuoteMark"}) as unknown as TypedDocumentString<QuoteMarkFragment, unknown>;
+export const ExtensionFieldFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+    `, {"fragmentName":"ExtensionField"}) as unknown as TypedDocumentString<ExtensionFieldFragment, unknown>;
+export const ExtensionViewFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`, {"fragmentName":"ExtensionViewFields"}) as unknown as TypedDocumentString<ExtensionViewFieldsFragment, unknown>;
 export const SchemeFieldsFragmentDoc = new TypedDocumentString(`
     fragment SchemeFields on ColorScheme {
   id

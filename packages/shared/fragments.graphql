@@ -786,3 +786,75 @@ fragment QuoteMark on Clip {
     }
   }
 }
+
+fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+
+fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}
