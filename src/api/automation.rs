@@ -994,6 +994,8 @@ pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: Ne
     .fetch_one(&state.db)
     .await?;
 
+    state.events.send(Event::Requested { request_id: id });
+
     if perms.auto_approve {
         approve(state, id, None, None).await?;
     } else {
@@ -1020,7 +1022,6 @@ pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: Ne
         .await;
     }
 
-    state.events.send(Event::RequestsChanged);
     Ok(id)
 }
 
@@ -1079,7 +1080,7 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
         .execute(&state.db)
         .await?;
 
-    state.events.send(Event::RequestsChanged);
+    state.events.send(Event::RequestDecided { request_id: id, approved: true });
     Ok(series_id)
 }
 
@@ -1875,7 +1876,7 @@ impl AutomationMutation {
             .await?;
 
         tell_requester(state, id, admin, Err(note)).await;
-        state.events.send(Event::RequestsChanged);
+        state.events.send(Event::RequestDecided { request_id: id, approved: false });
         request(ctx, id).await
     }
 

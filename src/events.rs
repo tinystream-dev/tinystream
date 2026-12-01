@@ -45,6 +45,13 @@ pub enum Event {
     },
     RenamesChanged,
     RequestsChanged,
+    Requested {
+        request_id: i64,
+    },
+    RequestDecided {
+        request_id: i64,
+        approved: bool,
+    },
     UsersChanged,
     Notified {
         user_id: i64,

@@ -166,7 +166,9 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
         Event::MetadataFailed { item_id } => metadata(item_id, MetadataStatus::Failed),
         Event::DownloadsChanged => list(ChangedList::Downloads),
         Event::RenamesChanged => list(ChangedList::RenameSuggestions),
-        Event::RequestsChanged => list(ChangedList::Requests),
+        Event::RequestsChanged | Event::Requested { .. } | Event::RequestDecided { .. } => {
+            list(ChangedList::Requests)
+        },
         Event::UsersChanged => list(ChangedList::Users),
         Event::SeriesChanged { series_id } => Some(ServerEvent::SeriesChanged(SeriesChanged { series_id })),
         Event::Imported { library, show, item_id, episodes } => viewer.sees(&library).then(|| {
