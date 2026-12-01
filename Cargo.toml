@@ -41,11 +41,16 @@ authors = ["Phrolova <me@phrolova.moe>"]
 repository = "https://github.com/phrolova/tinystream"
 
 [features]
-default = ["web-ui", "metadata", "torrent"]
+default = ["web-ui", "metadata", "torrent", "extensions"]
 web-ui = ["dep:axum-frontend", "dep:rust-embed"]
 metadata = []
 torrent = ["metadata", "dep:libtorrent-sys"]
 smtp = ["dep:lettre"]
+extensions = [
+    "dep:wasmtime",
+    "dep:wasmtime-wasi",
+    "dep:wasmparser",
+]
 
 [dependencies]
 anyhow = "1"
@@ -128,6 +133,19 @@ tracing-subscriber = { version = "0.3", features = [
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+wasmtime = { version = "51", optional = true, default-features = false, features = [
+    "std",
+    "runtime",
+    "cranelift",
+    "parallel-compilation",
+    "async",
+    "anyhow",
+    "backtrace",
+    "component-model",
+    "component-model-async",
+] }
+wasmtime-wasi = { version = "51", optional = true, default-features = false, features = ["p2", "p3"] }
+wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model"] }
 webauthn-rs = { version = "0.5", features = [
     "danger-user-presence-only-security-keys",
 ] }
