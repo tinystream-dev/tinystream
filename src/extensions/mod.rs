@@ -6,6 +6,7 @@
 #![cfg_attr(not(feature = "extensions"), allow(dead_code))]
 
 pub mod links;
+pub mod logs;
 pub mod manifest;
 pub mod settings;
 pub mod store;
