@@ -252,10 +252,12 @@ pub async fn failed(db: &SqlitePool, id: i64, error: &str, retry: &Retry, now: i
     Ok(gave_up)
 }
 
+type FailedRow = (i64, String, String, i64, Option<String>, i64, i64);
+
 /// The failed list, newest first.
 #[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
 pub async fn failures(db: &SqlitePool, extension: &str) -> sqlx::Result<Vec<Failed>> {
-    let rows: Vec<(i64, String, String, i64, Option<String>, i64, i64)> = sqlx::query_as(
+    let rows: Vec<FailedRow> = sqlx::query_as(
         "SELECT id, kind, items, attempts, error, created_at, failed_at FROM extension_queue
          WHERE extension_id = ? AND failed_at IS NOT NULL ORDER BY failed_at DESC, id DESC",
     )

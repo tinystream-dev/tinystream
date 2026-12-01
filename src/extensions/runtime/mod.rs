@@ -170,7 +170,9 @@ impl From<sqlx::Error> for SaveError {
 /// Where the answer to a call from the queue goes. The instance holds on to it too, to answer when
 /// it crashes: a trap ends every call in flight without an answer.
 #[derive(Clone)]
-pub struct Receipt(Arc<Mutex<Option<oneshot::Sender<Result<(), String>>>>>);
+pub struct Receipt(Arc<Mutex<Option<Answer>>>);
+
+type Answer = oneshot::Sender<Result<(), String>>;
 
 impl Receipt {
     fn new() -> (Self, oneshot::Receiver<Result<(), String>>) {
