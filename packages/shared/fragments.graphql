@@ -27,6 +27,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
 
 fragment Viewer on User {
@@ -857,4 +858,46 @@ fragment ExtensionViewFields on ExtensionView {
       }
     }
   }
+}
+
+fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}
+
+fragment ExtensionPackageFields on ExtensionPackage {
+  token
+  id
+  name
+  version
+  description
+  authors
+  license
+  signing {
+    ...ExtensionSigningFields
+  }
+  installedVersion
+  asks
+  keyChanged
 }

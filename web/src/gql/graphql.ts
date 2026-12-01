@@ -160,6 +160,21 @@ export type ExtensionReplyKind =
   /** Show `message` for a moment. */
   | 'TOAST';
 
+export type ExtensionStatus =
+  /** It can't be loaded. */
+  | 'BROKEN'
+  /** It crashed, and starts again shortly. */
+  | 'CRASHED'
+  | 'DISABLED'
+  /** It said it couldn't start; it waits for its settings to change. */
+  | 'FAILED'
+  /** It asks for more than was approved. */
+  | 'NEEDS_APPROVAL'
+  | 'RUNNING'
+  | 'STARTING'
+  /** Extensions don't run on this server. */
+  | 'STOPPED';
+
 export type FieldKind =
   /** A value per library, drawn as a row per library. */
   | 'LIBRARY_MAP'
@@ -653,9 +668,9 @@ export type ViewNoticeLevel =
 
 export type PersonFragment = { id: number, username: string, avatar: string | null };
 
-export type PermissionsFieldsFragment = { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number };
+export type PermissionsFieldsFragment = { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean };
 
-export type ViewerFragment = { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } };
+export type ViewerFragment = { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } };
 
 export type CardFragment = { id: number, kind: TitleKind, library: string, name: string, year: number | null, poster: string | null, backdrop: string | null, watchedCount: number, videoCount: number, progress: number | null, freshCount: number };
 
@@ -716,6 +731,12 @@ export type ExtensionViewFieldsFragment = { extension: string, extensionName: st
       | { __typename: 'ViewSection', title: string | null, description: string | null }
       | { __typename: 'ViewText', text: string }
      }> };
+
+export type ExtensionSigningFieldsFragment = { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null };
+
+export type InstalledExtensionFieldsFragment = { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } };
+
+export type ExtensionPackageFieldsFragment = { token: string, id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, installedVersion: string | null, asks: Array<string>, keyChanged: boolean, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } };
 
 export type BooksQueryVariables = Exact<{
   library: string;
@@ -1229,14 +1250,14 @@ export type DeleteAppPasswordMutation = { deleteAppPassword: boolean };
 export type UsersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type UsersQuery = { users: Array<{ createdAt: number, lastSeen: number | null, isAdmin: boolean, id: number, username: string, avatar: string | null, overrides: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null }, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } }> };
+export type UsersQuery = { users: Array<{ createdAt: number, lastSeen: number | null, isAdmin: boolean, id: number, username: string, avatar: string | null, overrides: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null }, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } }> };
 
 export type SetPermissionDefaultsMutationVariables = Exact<{
   permissions: PermissionsInput;
 }>;
 
 
-export type SetPermissionDefaultsMutation = { setPermissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } };
+export type SetPermissionDefaultsMutation = { setPermissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } };
 
 export type UpdateUserMutationVariables = Exact<{
   id: number;
@@ -1263,7 +1284,7 @@ export type CreateUserMutation = { createUser: { id: number } };
 export type PermissionDefaultsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type PermissionDefaultsQuery = { permissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } };
+export type PermissionDefaultsQuery = { permissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } };
 
 export type TitleSeriesQueryVariables = Exact<{
   id: number;
@@ -1427,7 +1448,7 @@ export type RenderingClipsQuery = { clips: Array<{ id: number, kind: ClipKind, s
 export type StatusQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type StatusQuery = { server: { setupRequired: boolean, clips: boolean, downloads: boolean, sources: number, smtp: boolean, email: boolean, publicUrl: string | null }, viewer: { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } } | null };
+export type StatusQuery = { server: { setupRequired: boolean, clips: boolean, downloads: boolean, sources: number, smtp: boolean, email: boolean, publicUrl: string | null }, viewer: { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } } | null };
 
 export type PeopleQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -2207,6 +2228,7 @@ export const PermissionsFieldsFragmentDoc = new TypedDocumentString(`
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
     `, {"fragmentName":"PermissionsFields"}) as unknown as TypedDocumentString<PermissionsFieldsFragment, unknown>;
 export const ViewerFragmentDoc = new TypedDocumentString(`
@@ -2242,6 +2264,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }`, {"fragmentName":"Viewer"}) as unknown as TypedDocumentString<ViewerFragment, unknown>;
 export const CardFragmentDoc = new TypedDocumentString(`
     fragment Card on Title {
@@ -3181,6 +3204,61 @@ export const ExtensionViewFieldsFragmentDoc = new TypedDocumentString(`
   default
   required
 }`, {"fragmentName":"ExtensionViewFields"}) as unknown as TypedDocumentString<ExtensionViewFieldsFragment, unknown>;
+export const ExtensionSigningFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+    `, {"fragmentName":"ExtensionSigningFields"}) as unknown as TypedDocumentString<ExtensionSigningFieldsFragment, unknown>;
+export const InstalledExtensionFieldsFragmentDoc = new TypedDocumentString(`
+    fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}`, {"fragmentName":"InstalledExtensionFields"}) as unknown as TypedDocumentString<InstalledExtensionFieldsFragment, unknown>;
+export const ExtensionPackageFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionPackageFields on ExtensionPackage {
+  token
+  id
+  name
+  version
+  description
+  authors
+  license
+  signing {
+    ...ExtensionSigningFields
+  }
+  installedVersion
+  asks
+  keyChanged
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}`, {"fragmentName":"ExtensionPackageFields"}) as unknown as TypedDocumentString<ExtensionPackageFieldsFragment, unknown>;
 export const ExtensionSettingsPageFragmentDoc = new TypedDocumentString(`
     fragment ExtensionSettingsPage on ExtensionSettings {
   extension
@@ -4665,6 +4743,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
 fragment Viewer on User {
   ...Person
@@ -4699,6 +4778,7 @@ export const SetPermissionDefaultsDocument = new TypedDocumentString(`
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }`) as unknown as TypedDocumentString<SetPermissionDefaultsMutation, SetPermissionDefaultsMutationVariables>;
 export const UpdateUserDocument = new TypedDocumentString(`
     mutation UpdateUser($id: Int!, $input: UserPatch!) {
@@ -4745,6 +4825,7 @@ export const PermissionDefaultsDocument = new TypedDocumentString(`
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }`) as unknown as TypedDocumentString<PermissionDefaultsQuery, PermissionDefaultsQueryVariables>;
 export const TitleSeriesDocument = new TypedDocumentString(`
     query TitleSeries($id: Int!) {
@@ -5615,6 +5696,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
 fragment Viewer on User {
   ...Person
