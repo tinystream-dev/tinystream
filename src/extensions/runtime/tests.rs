@@ -514,3 +514,85 @@ async fn events_wait_while_it_doesnt_run() {
     assert_eq!(handled.len(), 3);
     assert!(handled[0].ends_with("1x1") && handled[1].ends_with("1x2"), "{handled:?}");
 }
+
+#[tokio::test]
+async fn failed_events_come_again() {
+    let t = Test::new().await;
+    t.hooked("test.probe", json!({"events": "fail-once"}), json!([{"type": "imported"}])).await;
+    t.hear(imported(1, 1)).await;
+
+    t.logged("test.probe", "an event failed, and will be tried again: asked to, once").await;
+    t.logged("test.probe", "handled 1: imported Frieren 1x1").await;
+    assert!(queue::failures(&t.db, "test.probe").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn events_that_keep_failing_wait_on_the_failed_list() {
+    let t = Test::new().await;
+    t.hooked("test.probe", json!({"events": "fail"}), json!([{"type": "imported"}])).await;
+    t.hear(imported(1, 1)).await;
+
+    t.logged("test.probe", "kept failing, so it's on the failed list: asked to").await;
+    let failed = queue::failures(&t.db, "test.probe").await.unwrap();
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].attempts > 2, "{failed:?}");
+    assert!(failed[0].kind == queue::Kind::Event && failed[0].failed_at > failed[0].created_at);
+    assert_eq!(failed[0].items[0]["show"], "Frieren");
+
+    t.rerun("test.probe", json!({"events": null})).await;
+    assert!(t.runtime.retry("test.probe", failed[0].id).await.unwrap());
+    t.logged("test.probe", "handled 1: imported Frieren 1x1").await;
+    assert!(!t.runtime.retry("test.probe", failed[0].id).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_crash_while_handling_is_a_failure() {
+    let t = Test::new().await;
+    t.hooked("test.probe", json!({"events": "trap"}), json!([{"type": "imported"}])).await;
+    t.hear(imported(1, 1)).await;
+
+    t.logged("test.probe", "crashed: it panicked").await;
+    t.logged("test.probe", "an event failed, and will be tried again: it crashed").await;
+}
+
+#[tokio::test]
+async fn batches_a_season_into_one_call() {
+    let t = Test::new().await;
+    let batch = json!({"by": "item", "quiet": "300ms", "at_most": "10s"});
+    t.hooked("test.probe", json!({}), json!([{"type": "imported", "batch": batch}])).await;
+    t.running("test.probe").await;
+
+    for episode in 1..=12 {
+        t.hear(imported(1, episode)).await;
+    }
+    t.hear(imported(2, 1)).await;
+
+    let line = t.logged("test.probe", "handled 12").await;
+    assert!(line.ends_with("1x11, 1x12".replace(", ", "; imported Frieren ").as_str()), "{line}");
+    t.logged("test.probe", "handled 1").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(t.count("test.probe", "handled").await, 2);
+}
+
+#[tokio::test]
+async fn batches_wait_at_most_so_long() {
+    let t = Test::new().await;
+    let batch = json!({"by": "show", "quiet": "300ms", "at_most": "500ms"});
+    t.hooked("test.probe", json!({}), json!([{"type": "imported", "batch": batch}])).await;
+    t.running("test.probe").await;
+
+    for episode in 1..=15 {
+        t.hear(imported(1, episode)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    t.logged("test.probe", "1x15").await;
+    let sizes: Vec<usize> = t
+        .lines("test.probe", "handled")
+        .await
+        .iter()
+        .map(|l| l["handled ".len()..l.find(':').unwrap()].parse().unwrap())
+        .collect();
+    assert!(sizes.len() >= 2 && sizes.iter().all(|&n| n < 15), "{sizes:?}");
+    assert_eq!(sizes.iter().sum::<usize>(), 15);
+}
