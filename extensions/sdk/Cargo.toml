@@ -15,6 +15,7 @@ id = "dev.tinystream.sdk"
 http = ["setting:server", "example.com"]
 store = true
 websocket = ["*.example"]
+library = true
 
 [dependencies]
 anyhow = "1"
