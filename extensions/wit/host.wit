@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/// Lines for the extension's log, shown on its admin page.
+interface log {
+    enum level {
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    write: func(level: level, message: string);
+}
+
+/// Facts about the tinystream server the extension runs in.
+interface server {
+    /// Where people open tinystream, like `https://media.example.com`, when it's known.
+    public-url: func() -> option<string>;
+
+    /// tinystream's version, like `0.41.0`.
+    version: func() -> string;
+}
+
+/// Timers. tinystream owns them, so they keep going between calls.
+interface timers {
+    /// Calls `timer-handler.fired` with `name` after `delay-ms`, then every `every-ms` when given.
+    ///
+    /// Setting a timer that's already set replaces it. Timers stop when the extension stops.
+    set: func(name: string, delay-ms: u64, every-ms: option<u64>);
+
+    /// Stops the timer called `name`, if there is one.
+    cancel: func(name: string);
+
+    /// Waits `ms` milliseconds without holding up other calls into the extension.
+    sleep: async func(ms: u64);
+}
+
+/// Outgoing HTTP, to the hosts the extension asked for.
+interface http {
+    use types.{error, headers};
+
+    record request {
+        method: string,
+        url: string,
+        headers: headers,
+        body: list<u8>,
+    }
+
+    record response {
+        status: u16,
+        headers: headers,
+        body: list<u8>,
+    }
+
+    /// Sends `request` and waits for the whole response.
+    ///
+    /// Redirects are only followed to hosts the extension may reach; others come back as they are.
+    send: async func(request: request) -> result<response, error>;
+}
+
+/// Outgoing WebSocket connections, to the hosts the extension asked for.
+///
+/// tinystream owns the connection: messages arrive through `websocket-handler.received`, one at a
+/// time and in order, and `websocket-handler.closed` comes once at the end.
+interface websocket {
+    use types.{error, headers};
+
+    /// An open connection, until `websocket-handler.closed` arrives for it.
+    type socket = u64;
+
+    variant message {
+        text(string),
+        binary(list<u8>),
+    }
+
+    connect: async func(url: string, headers: headers) -> result<socket, error>;
+
+    send: async func(socket: socket, message: message) -> result<_, error>;
+
+    /// Starts closing the connection. `websocket-handler.closed` still arrives once it's closed.
+    close: async func(socket: socket, code: u16, reason: string) -> result<_, error>;
+}
+
+/// A key-value store of the extension's own. Other extensions can't see it.
+interface store {
+    use types.{error};
+
+    get: async func(key: string) -> result<option<list<u8>>, error>;
+
+    set: async func(key: string, value: list<u8>) -> result<_, error>;
+
+    delete: async func(key: string) -> result<_, error>;
+
+    /// Every key that starts with `prefix`, sorted.
+    keys: async func(prefix: string) -> result<list<string>, error>;
+}
+
+/// What's in the libraries.
+interface library {
+    use types.{error};
+
+    enum library-kind {
+        video,
+        music,
+        books,
+    }
+
+    /// Where a library's shows and movies get their metadata.
+    enum provider {
+        anilist,
+        tmdb,
+    }
+
+    record library-info {
+        name: string,
+        kind: library-kind,
+        provider: option<provider>,
+    }
+
+    enum item-kind {
+        show,
+        movie,
+    }
+
+    /// A show or movie in a library.
+    record item {
+        id: s64,
+        library: string,
+        kind: item-kind,
+        title: string,
+        year: option<s32>,
+        overview: option<string>,
+        /// A picture's URL.
+        poster: option<string>,
+        provider: option<provider>,
+        provider-id: option<string>,
+    }
+
+    /// A show or movie a metadata provider knows, whether a library has it or not.
+    record title {
+        provider: provider,
+        id: string,
+        name: string,
+        year: option<s32>,
+        overview: option<string>,
+        poster: option<string>,
+    }
+
+    libraries: async func() -> result<list<library-info>, error>;
+
+    get-item: async func(id: s64) -> result<option<item>, error>;
+
+    /// Shows and movies whose title matches `query`, best first, from one library or all of them.
+    search: async func(query: string, library: option<string>) -> result<list<item>, error>;
+
+    /// Titles that `library`'s provider knows and that match `query`, best first.
+    find-titles: async func(library: string, query: string) -> result<list<title>, error>;
+}
+
+/// Things done as a tinystream user, with that user's permissions and limits.
+interface users {
+    use types.{error, user-id};
+
+    record user {
+        id: user-id,
+        username: string,
+        admin: bool,
+    }
+
+    record new-request {
+        library: string,
+        /// The title's ID at the library's provider, from `library.find-titles`.
+        title-id: string,
+        name: string,
+        year: option<s32>,
+        poster: option<string>,
+        overview: option<string>,
+        note: option<string>,
+    }
+
+    enum request-state {
+        pending,
+        approved,
+        declined,
+    }
+
+    record request {
+        id: s64,
+        state: request-state,
+    }
+
+    record new-invite {
+        label: string,
+        /// How many accounts can be made with it, 1 to 1000.
+        max-uses: u32,
+        /// How long it works, 1 to 8760 hours.
+        hours: u32,
+        /// The permissions the new account starts with, as JSON in the shape of the API's
+        /// `PermissionOverridesInput`, like `{"libraries": ["Anime"]}`. None follows the defaults.
+        scope: option<string>,
+    }
+
+    record invite {
+        id: s64,
+        url: string,
+        /// Unix seconds.
+        expires-at: s64,
+    }
+
+    get: async func(user: user-id) -> result<option<user>, error>;
+
+    /// Asks for a show or movie on `user`'s behalf.
+    request-title: async func(user: user-id, request: new-request) -> result<request, error>;
+
+    /// Makes an invite on `user`'s behalf. It can't give more than `user` has.
+    create-invite: async func(user: user-id, invite: new-invite) -> result<invite, error>;
+}
+
+/// Linking tinystream accounts to accounts somewhere else, like Discord.
+///
+/// Each tinystream account links to at most one identity per extension, and each identity to one
+/// tinystream account. Linking again replaces the old link.
+interface accounts {
+    use types.{error, user-id};
+
+    /// An account somewhere else.
+    record identity {
+        id: string,
+        /// What to call it on the confirm page, like a Discord username.
+        name: string,
+    }
+
+    /// A link that works once, for 10 minutes. Whoever opens it while signed in to tinystream can
+    /// link `identity` to their account.
+    link-url: async func(identity: identity) -> result<string, error>;
+
+    /// The tinystream account linked to the identity with this ID.
+    user-of: async func(identity: string) -> result<option<user-id>, error>;
+
+    /// The identity linked to `user`.
+    identity-of: async func(user: user-id) -> result<option<identity>, error>;
+
+    unlink: async func(user: user-id) -> result<_, error>;
+}
