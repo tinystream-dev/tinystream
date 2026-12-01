@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use super::capabilities;
 use crate::HostError;
+use crate::accounts::Identity;
 use crate::http::{Request, Response};
 use crate::library::{Item, LibraryInfo};
 use crate::log::Level;
@@ -54,6 +55,9 @@ pub(crate) struct State {
     /// What the extension asked for on people's behalf.
     pub title_requests: Vec<(User, NewRequest)>,
     pub invites: Vec<(User, NewInvite)>,
+    /// Link URLs handed out and not yet opened, with what they link.
+    pub link_urls: Vec<(String, Identity)>,
+    pub links: Vec<(Identity, User)>,
 }
 
 /// A WebSocket connection the extension opened.
@@ -114,6 +118,8 @@ impl State {
             accounts: Vec::new(),
             title_requests: Vec::new(),
             invites: Vec::new(),
+            link_urls: Vec::new(),
+            links: Vec::new(),
         }
     }
 
@@ -383,4 +389,42 @@ pub async fn create_invite(user: i64, invite: NewInvite) -> Result<Invite, HostE
         let id = s.invites.len() as i64;
         Ok(Invite { id, url: format!("https://tinystream.test/invite#test-{id}"), expires_at })
     })
+}
+
+pub async fn link_url(identity: Identity) -> Result<String, HostError> {
+    with(|s| {
+        capabilities::require(&s.manifest, "accounts")?;
+        if identity.id.is_empty()
+            || identity.id.len() > 256
+            || identity.name.trim().is_empty()
+            || identity.name.len() > 256
+        {
+            return Err(HostError::Refused("identities need an ID and a name, each up to 256 bytes".into()));
+        }
+        let Some(base) = &s.public_url else {
+            return Err(HostError::Refused("tinystream doesn't know the address people open it at".into()));
+        };
+        let url = format!("{}/link#test-{}", base.trim_end_matches('/'), s.link_urls.len() + 1);
+        s.link_urls.push((url.clone(), identity));
+        Ok(url)
+    })
+}
+
+impl State {
+    pub fn link(&mut self, identity: Identity, user: User) {
+        self.links.retain(|(i, u)| i.id != identity.id && *u != user);
+        self.links.push((identity, user));
+    }
+}
+
+pub async fn user_of(identity: &str) -> Result<Option<User>, HostError> {
+    allowed("accounts", |s| s.links.iter().find(|(i, _)| i.id == identity).map(|(_, u)| *u))
+}
+
+pub async fn identity_of(user: User) -> Result<Option<Identity>, HostError> {
+    allowed("accounts", |s| s.links.iter().find(|(_, u)| *u == user).map(|(i, _)| i.clone()))
+}
+
+pub async fn unlink(user: User) -> Result<(), HostError> {
+    allowed("accounts", |s| s.links.retain(|(_, u)| *u != user))
 }

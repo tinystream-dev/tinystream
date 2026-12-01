@@ -28,6 +28,7 @@ use serde_json::Value;
 pub use self::executor::run;
 pub use self::host::Connection;
 use self::host::State;
+use crate::accounts::Identity;
 use crate::form::Field;
 use crate::http::{self, Body, Response};
 use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
@@ -209,6 +210,30 @@ impl<T: Extension> TestHost<T> {
             s.accounts.push(Account { user, username: username.into(), admin });
             user
         })
+    }
+
+    /// Opens a link from [`accounts::link_url`](crate::accounts::link_url) as `user`, which links
+    /// its identity to them.
+    ///
+    /// # Panics
+    ///
+    /// When the extension didn't hand out `url`, or it was opened already.
+    pub fn open_link(&self, url: &str, user: User) {
+        self.with(|s| {
+            let at = s.link_urls.iter().position(|(u, _)| u == url).expect("the extension handed out this link");
+            let (_, identity) = s.link_urls.remove(at);
+            s.link(identity, user);
+        });
+    }
+
+    /// Links `identity` to `user`, as if they'd opened a link for it.
+    pub fn link(&self, identity: Identity, user: User) {
+        self.with(|s| s.link(identity, user));
+    }
+
+    /// The linked identities, and who they're linked to.
+    pub fn links(&self) -> Vec<(Identity, User)> {
+        self.with(|s| s.links.clone())
     }
 
     /// The shows and movies the extension asked for on people's behalf, oldest first.

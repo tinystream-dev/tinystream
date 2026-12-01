@@ -5,6 +5,7 @@ extern crate self as tinystream;
 #[doc(hidden)]
 #[path = "private.rs"]
 pub mod __private;
+pub mod accounts;
 mod error;
 mod extension;
 pub mod form;

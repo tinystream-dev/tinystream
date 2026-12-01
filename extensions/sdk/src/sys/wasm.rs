@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::bindings::tinystream::ext as wit;
+use crate::accounts::Identity;
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::http::{Request, Response};
 use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
@@ -205,6 +206,23 @@ pub async fn create_invite(user: i64, i: NewInvite) -> Result<Invite, HostError>
     };
     let made = wit::users::create_invite(user, invite).await.map_err(error)?;
     Ok(Invite { id: made.id, url: made.url, expires_at: made.expires_at })
+}
+
+pub async fn link_url(identity: Identity) -> Result<String, HostError> {
+    wit::accounts::link_url(wit::accounts::Identity { id: identity.id, name: identity.name }).await.map_err(error)
+}
+
+pub async fn user_of(identity: &str) -> Result<Option<User>, HostError> {
+    Ok(wit::accounts::user_of(identity.into()).await.map_err(error)?.map(User::from_id))
+}
+
+pub async fn identity_of(user: User) -> Result<Option<Identity>, HostError> {
+    let identity = wit::accounts::identity_of(user.id()).await.map_err(error)?;
+    Ok(identity.map(|i| Identity { id: i.id, name: i.name }))
+}
+
+pub async fn unlink(user: User) -> Result<(), HostError> {
+    wit::accounts::unlink(user.id()).await.map_err(error)
 }
 
 fn range(range: Range) -> wit::forms::NumberRange {
