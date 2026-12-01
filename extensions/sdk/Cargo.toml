@@ -9,6 +9,10 @@ keywords = ["tinystream", "extension", "wasm"]
 categories = ["wasm", "api-bindings"]
 include = ["src", "wit/*.wit", "README.md"]
 
+# For the SDK's own tests.
+[package.metadata.tinystream]
+id = "dev.tinystream.sdk"
+
 [dependencies]
 anyhow = "1"
 serde_json = "1"
