@@ -2,8 +2,11 @@
 
 //! The extension notifiers people turned on as channels for their notifications.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::SqlitePool;
+
+use crate::notifications::Notification;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Channel {
@@ -12,6 +15,34 @@ pub struct Channel {
     pub recipient: Map<String, Value>,
     /// The kinds of notifications it gets, like `aired`; every kind when None.
     pub kinds: Option<Vec<String>>,
+}
+
+/// A notification as it waits in a notifier's queue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Queued {
+    pub user: i64,
+    pub kind: String,
+    pub title: String,
+    pub body: Option<String>,
+    pub image: Option<String>,
+    pub link: Option<String>,
+    pub priority: bool,
+    pub created_at: i64,
+}
+
+impl Queued {
+    pub fn new(user: i64, n: &Notification) -> Self {
+        Self {
+            user,
+            kind: n.kind.clone(),
+            title: n.title.clone(),
+            body: n.body.clone(),
+            image: n.image.clone(),
+            link: n.link.clone(),
+            priority: n.priority,
+            created_at: n.created_at,
+        }
+    }
 }
 
 type Row = (String, String, Option<String>);

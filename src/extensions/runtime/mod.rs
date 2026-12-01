@@ -24,10 +24,11 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
-use self::bindings::exports::tinystream::ext::{event_hook, lifecycle, timer_handler, websocket_handler};
+use self::bindings::exports::tinystream::ext::{event_hook, lifecycle, notifier, timer_handler, websocket_handler};
 use self::bindings::tinystream::ext::websocket::Message;
 pub use self::host::Backend;
 use self::host::{Context, Ext, State};
+use super::channels::{self, Queued};
 use super::hooks::Hooked;
 use super::logs::{Level, Logs};
 use super::manifest::{self, Capabilities, Manifest};
@@ -114,6 +115,12 @@ pub enum Call {
 
 pub enum Delivery {
     Events(Vec<Hooked>),
+    Notification {
+        user: i64,
+        /// What they filled in the recipient form, as JSON.
+        recipient: String,
+        notification: Queued,
+    },
 }
 
 struct Running {
@@ -267,6 +274,14 @@ impl Runtime {
     }
 
     async fn hear(&self, event: &Event) -> sqlx::Result<()> {
+        if let Event::Notified { user_id, notification } = event {
+            let item = serde_json::to_value(Queued::new(*user_id, notification)).unwrap_or_default();
+            for id in channels::taking(&self.env.db, *user_id, &notification.kind).await? {
+                self.queue(&id, queue::Kind::Notification, &item, None, queue::millis()).await?;
+            }
+            return Ok(());
+        }
+
         let Some(hooked) = Hooked::of(&self.env.db, event).await? else { return Ok(()) };
         let item = serde_json::to_value(&hooked).unwrap_or_default();
         let now = queue::millis();
@@ -378,6 +393,7 @@ impl Runtime {
             timers: timer_handler::GuestIndices::new(&pre).ok(),
             websockets: websocket_handler::GuestIndices::new(&pre).ok(),
             events: event_hook::GuestIndices::new(&pre).ok(),
+            notifier: notifier::GuestIndices::new(&pre).ok(),
         };
 
         let (calls, _) = mpsc::unbounded_channel();
@@ -547,6 +563,7 @@ struct Exports {
     timers: Option<timer_handler::GuestIndices>,
     websockets: Option<websocket_handler::GuestIndices>,
     events: Option<event_hook::GuestIndices>,
+    notifier: Option<notifier::GuestIndices>,
 }
 
 struct Guest {
@@ -554,6 +571,7 @@ struct Guest {
     timers: Option<timer_handler::Guest>,
     websockets: Option<websocket_handler::Guest>,
     events: Option<event_hook::Guest>,
+    notifier: Option<notifier::Guest>,
 }
 
 enum Outcome {
@@ -714,6 +732,7 @@ impl Actor {
             timers: self.exports.timers.as_ref().map(|t| t.load(&mut *store, &instance)).transpose()?,
             websockets: self.exports.websockets.as_ref().map(|w| w.load(&mut *store, &instance)).transpose()?,
             events: self.exports.events.as_ref().map(|e| e.load(&mut *store, &instance)).transpose()?,
+            notifier: self.exports.notifier.as_ref().map(|n| n.load(&mut *store, &instance)).transpose()?,
         })
     }
 
@@ -756,6 +775,13 @@ impl Actor {
                             timed(limit, "handling events", hook.call_handle(accessor, events)).await
                         },
                         None => Ok(Err("it doesn't export tinystream:ext/event-hook".into())),
+                    },
+                    Delivery::Notification { user, recipient, notification } => match &guest.notifier {
+                        Some(notifier) => {
+                            let call = notifier.call_send(accessor, user, recipient, notification.into());
+                            timed(limit, "sending a notification", call).await
+                        },
+                        None => Ok(Err("it doesn't export tinystream:ext/notifier".into())),
                     },
                 };
                 return answer(done, result);
@@ -879,7 +905,27 @@ impl Worker {
                 let what = if events.len() == 1 { "an event" } else { "a batch of events" };
                 (!events.is_empty()).then_some((what, Delivery::Events(events)))
             },
-            queue::Kind::Notification => None,
+            queue::Kind::Notification => {
+                let mut notification: Queued = serde_json::from_value(due.items.first()?.clone()).ok()?;
+                let channel = match channels::get(&self.env.db, &self.id, notification.user).await {
+                    Ok(channel) => channel?,
+                    Err(e) => {
+                        tracing::warn!("can't read a notification channel: {e}");
+                        return None;
+                    },
+                };
+
+                if let Some(link) = notification.link.take() {
+                    notification.link = Some(match self.env.backend.public_url() {
+                        Some(base) if link.starts_with('/') => format!("{}{link}", base.trim_end_matches('/')),
+                        _ => link,
+                    });
+                }
+
+                let recipient = Value::Object(channel.recipient).to_string();
+                let delivery = Delivery::Notification { user: notification.user, recipient, notification };
+                Some(("a notification", delivery))
+            },
         }
     }
 

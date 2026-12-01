@@ -23,7 +23,9 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
-use super::bindings::tinystream::ext::{accounts, http, library, log, server, store, timers, types, users, websocket};
+use super::bindings::tinystream::ext::{
+    accounts, forms, http, library, log, server, store, timers, types, users, websocket,
+};
 use super::{Call, Env, net};
 use crate::extensions::links::{self, Identity};
 use crate::extensions::logs::{Level, Logs};
@@ -278,6 +280,8 @@ fn context(accessor: &Accessor<State, Ext>) -> Arc<Context> {
 }
 
 impl types::Host for State {}
+
+impl forms::Host for State {}
 
 impl log::Host for State {
     fn write(&mut self, level: log::Level, message: String) {
