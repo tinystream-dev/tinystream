@@ -85,6 +85,12 @@ pub enum Event {
     AppearanceChanged {
         user_id: Option<i64>,
     },
+    /// An extension's section in someone's settings, or in everyone's when there's no `user_id`.
+    #[cfg_attr(not(feature = "extensions"), allow(dead_code))]
+    ExtensionViewChanged {
+        extension: String,
+        user_id: Option<i64>,
+    },
 }
 
 #[derive(Clone)]
