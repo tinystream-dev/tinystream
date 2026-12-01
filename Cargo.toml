@@ -50,6 +50,9 @@ extensions = [
     "dep:wasmtime",
     "dep:wasmtime-wasi",
     "dep:wasmparser",
+    "dep:tokio-tungstenite",
+    "dep:rustls",
+    "dep:webpki-roots",
 ]
 
 [dependencies]
@@ -146,6 +149,12 @@ wasmtime = { version = "51", optional = true, default-features = false, features
 ] }
 wasmtime-wasi = { version = "51", optional = true, default-features = false, features = ["p2", "p3"] }
 wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model"] }
+tokio-tungstenite = { version = "0.29", optional = true, default-features = false, features = [
+    "connect",
+    "rustls-tls-webpki-roots",
+] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = { version = "1", optional = true }
 webauthn-rs = { version = "0.5", features = [
     "danger-user-presence-only-security-keys",
 ] }
