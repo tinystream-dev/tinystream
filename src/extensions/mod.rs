@@ -11,6 +11,7 @@ pub mod hooks;
 pub mod links;
 pub mod logs;
 pub mod manifest;
+pub mod queue;
 #[cfg(feature = "extensions")]
 mod runtime;
 pub mod settings;
