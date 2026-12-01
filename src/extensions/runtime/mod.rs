@@ -34,6 +34,7 @@ use super::manifest::{self, Capabilities, Manifest};
 use super::queue::{self, Retry};
 use super::settings;
 use crate::db::now;
+use crate::events::Event;
 use crate::secrets::Secrets;
 
 const TICK: Duration = Duration::from_millis(10);
@@ -254,6 +255,55 @@ impl Runtime {
         };
 
         running.insert(id.to_string(), Running { calls: tx, status, task, worker, wake });
+    }
+
+    /// Queues the server's events for the extensions that hook into them, in order.
+    pub async fn listen(&self, mut events: mpsc::UnboundedReceiver<Event>) {
+        while let Some(event) = events.recv().await {
+            if let Err(e) = self.hear(&event).await {
+                tracing::warn!("can't queue an event for extensions: {e}");
+            }
+        }
+    }
+
+    async fn hear(&self, event: &Event) -> sqlx::Result<()> {
+        let Some(hooked) = Hooked::of(&self.env.db, event).await? else { return Ok(()) };
+        let item = serde_json::to_value(&hooked).unwrap_or_default();
+        let now = queue::millis();
+
+        let installed: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, manifest FROM extensions WHERE enabled ORDER BY id").fetch_all(&self.env.db).await?;
+
+        for (id, manifest) in installed {
+            let Some(sub) = serde_json::from_str::<Manifest>(&manifest)
+                .ok()
+                .and_then(|m| m.subscription(hooked.kind()).cloned())
+            else {
+                continue;
+            };
+
+            let batch = sub.batch.map(|b| (hooked.batch(&b.by), queue::Window { quiet: b.quiet(), at_most: b.at_most() }));
+            let batch = batch.as_ref().map(|(key, window)| (key.as_str(), *window));
+            self.queue(&id, queue::Kind::Event, &item, batch, now).await?;
+        }
+
+        Ok(())
+    }
+
+    async fn queue(
+        &self,
+        id: &str,
+        kind: queue::Kind,
+        item: &Value,
+        batch: Option<(&str, queue::Window)>,
+        now: i64,
+    ) -> sqlx::Result<()> {
+        let dropped = queue::push(&self.env.db, id, kind, item, batch, now).await?;
+        if dropped > 0 {
+            self.logs.write(id, Level::Warn, format!("its queue was full, so the {dropped} oldest calls in it were dropped"));
+        }
+        self.wake(id).await;
+        Ok(())
     }
 
     /// Tells `id` something new is in its queue.

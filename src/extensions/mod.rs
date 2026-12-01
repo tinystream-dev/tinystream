@@ -41,10 +41,16 @@ impl Extensions {
                 dir: state.paths.extensions_dir(),
             };
 
+            let events = state.events.forward();
+
             match runtime::Runtime::new(env, Default::default()) {
                 Ok(runtime) => {
                     let runtime = Arc::new(runtime);
                     let _ = state.extensions.runtime.set(runtime.clone());
+                    if let Some(events) = events {
+                        let runtime = runtime.clone();
+                        tokio::spawn(async move { runtime.listen(events).await });
+                    }
                     tokio::spawn(async move { runtime.start_all().await });
                 },
                 Err(e) => tracing::error!("can't start the extension runtime: {e:#}"),
