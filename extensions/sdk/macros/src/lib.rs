@@ -3,9 +3,11 @@
 //! The macros of the tinystream SDK. Use them through the `tinystream` crate.
 
 use proc_macro::TokenStream;
-use syn::{DeriveInput, parse_macro_input};
+use syn::{DeriveInput, ItemImpl, parse_macro_input};
 
 mod choices;
+mod export;
+mod manifest;
 mod settings;
 mod words;
 
@@ -38,4 +40,14 @@ pub fn derive_settings(input: TokenStream) -> TokenStream {
 pub fn derive_choices(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     choices::derive(input).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+#[proc_macro_attribute]
+pub fn export(args: TokenStream, input: TokenStream) -> TokenStream {
+    if !args.is_empty() {
+        let args = proc_macro2::TokenStream::from(args);
+        return syn::Error::new_spanned(args, "#[export] takes nothing").into_compile_error().into();
+    }
+    let item = parse_macro_input!(input as ItemImpl);
+    export::export(item).unwrap_or_else(syn::Error::into_compile_error).into()
 }

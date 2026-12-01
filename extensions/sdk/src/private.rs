@@ -7,6 +7,17 @@ pub use serde_json::{Map as Object, Value};
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::settings::{Choices, Setting};
 
+/// What `#[export]` on `impl Extension` gives a type.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` isn't exported",
+    label = "add `#[export]` to its `impl Extension`",
+    note = "`#[export]` embeds the manifest from `Cargo.toml` and plugs the extension into tinystream"
+)]
+pub trait Exported {
+    /// The manifest, as JSON.
+    const MANIFEST: &'static str;
+}
+
 /// Reads a field of a settings struct from its form's values.
 pub fn field<T: Setting>(
     values: &Object<String, Value>,

@@ -6,6 +6,7 @@ extern crate self as tinystream;
 #[path = "private.rs"]
 pub mod __private;
 mod error;
+mod extension;
 pub mod form;
 pub mod log;
 pub mod server;
@@ -16,8 +17,9 @@ pub mod sys;
 pub mod testing;
 
 pub use anyhow::{Context, Error, Result, anyhow, bail, ensure};
-pub use tinystream_macros::{Choices, Settings};
+pub use tinystream_macros::{Choices, Settings, export};
 pub use url::Url;
 
 pub use crate::error::HostError;
+pub use crate::extension::Extension;
 pub use crate::settings::{Choices, Library, Map, PerLibrary, Secret, Setting, Settings};
