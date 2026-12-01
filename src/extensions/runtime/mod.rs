@@ -125,6 +125,8 @@ pub enum Call {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Settings,
+    /// A notifier's, which each person fills in.
+    Recipient,
 }
 
 /// Why settings weren't saved.
@@ -423,6 +425,33 @@ impl Runtime {
         forms::check(&form, values, &saved, &self.libraries()).map_err(SaveError::Refused)?;
         settings::save(&self.env.db, &self.env.secrets, id, values, &forms::secrets(&form)).await?;
         self.restart(id).await;
+        Ok(())
+    }
+
+    /// What people fill in to get notifications through `id`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "notification settings come with #162"))]
+    pub async fn recipient_form(&self, id: &str) -> Result<Vec<Field>, String> {
+        self.form(id, Form::Recipient).await
+    }
+
+    /// Turns `id` on as a channel for `user`'s notifications of `kinds`, every kind when None,
+    /// after checking `recipient` against its recipient form.
+    #[cfg_attr(not(test), expect(dead_code, reason = "notification settings come with #162"))]
+    pub async fn save_channel(
+        &self,
+        id: &str,
+        user: i64,
+        recipient: &Map<String, Value>,
+        kinds: Option<&[String]>,
+    ) -> Result<(), SaveError> {
+        if let Some(kind) = kinds.into_iter().flatten().find(|k| !channels::KINDS.contains(&k.as_str())) {
+            return Err(SaveError::Refused(format!("tinystream has no notifications of the kind {kind:?}")));
+        }
+
+        let form = self.form(id, Form::Recipient).await.map_err(SaveError::Refused)?;
+        let recipient: Map<String, Value> = recipient.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+        forms::check(&form, &recipient, &[], &self.libraries()).map_err(SaveError::Refused)?;
+        channels::save(&self.env.db, id, user, &recipient, kinds).await?;
         Ok(())
     }
 
@@ -959,6 +988,10 @@ impl Actor {
                 Some(page) => timed(limit, "its settings form", page.call_schema(accessor)).await?,
                 None => return Ok(Ok(Vec::new())),
             },
+            Form::Recipient => match &guest.notifier {
+                Some(notifier) => timed(limit, "its recipient form", notifier.call_recipient(accessor)).await?,
+                None => return Ok(Err("it doesn't send notifications".into())),
+            },
         };
 
         let libraries: Vec<String> = self.env.backend.libraries().into_iter().map(|l| l.name).collect();
@@ -966,7 +999,13 @@ impl Actor {
             .into_iter()
             .map(Field::try_from)
             .collect::<Result<Vec<_>, String>>()
-            .and_then(|fields| forms::check_form(&fields, &libraries).map(|()| fields)))
+            .and_then(|fields| forms::check_form(&fields, &libraries).map(|()| fields))
+            .and_then(|fields| match form {
+                Form::Recipient if !forms::secrets(&fields).is_empty() => {
+                    Err("its recipient form has secret fields, which recipient forms can't have".into())
+                },
+                _ => Ok(fields),
+            }))
     }
 
     fn handled(&self, what: &str, result: Result<(), String>) {

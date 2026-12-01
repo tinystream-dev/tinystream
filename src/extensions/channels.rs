@@ -17,6 +17,10 @@ pub struct Channel {
     pub kinds: Option<Vec<String>>,
 }
 
+/// The kinds of notifications tinystream sends.
+pub const KINDS: [&str; 8] =
+    ["aired", "ready", "invite", "request", "requestApproved", "requestDeclined", "clip", "clipReady"];
+
 /// A notification as it waits in a notifier's queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Queued {
