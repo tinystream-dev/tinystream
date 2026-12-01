@@ -62,6 +62,17 @@ pub async fn image() -> Result<Option<PathBuf>, String> {
     pick().await.map_err(|e| format!("Couldn't choose artwork: {e}"))
 }
 
+pub async fn extension() -> Result<Option<PathBuf>, String> {
+    async fn pick() -> anyhow::Result<Option<PathBuf>> {
+        let mut options: HashMap<&str, OwnedValue> = HashMap::new();
+        options.insert("multiple", OwnedValue::from(false));
+        let filters = vec![("Extensions", vec![(0u32, "*.wasm"), (1, "application/wasm")])];
+        options.insert("filters", Value::from(filters).try_to_owned()?);
+        choose("OpenFile", "Choose an extension", options).await
+    }
+    pick().await.map_err(|e| format!("Couldn't choose an extension: {e}"))
+}
+
 pub async fn save(name: String, title: String) -> Result<Option<PathBuf>, String> {
     async fn pick(name: &str, title: &str) -> anyhow::Result<Option<PathBuf>> {
         let mut options: HashMap<&str, OwnedValue> = HashMap::new();
