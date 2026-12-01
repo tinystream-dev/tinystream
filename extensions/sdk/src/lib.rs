@@ -31,6 +31,7 @@ pub mod view;
 pub mod websocket;
 
 pub use anyhow::{Context, Error, Result, anyhow, bail, ensure};
+pub use serde_json::{Value, json};
 pub use tinystream_macros::{Action, Choices, Settings, export, test};
 pub use url::Url;
 
@@ -52,6 +53,6 @@ pub mod prelude {
     pub use crate::{
         Action, Choices, Context, Events, Extension, Library, Map, Notification, NotificationKind, Notifier, Result,
         Secret, Settings, Sockets, Timers, Url, User, UserSettings, Values, accounts, bail, debug, ensure, error,
-        export, http, info, library, metadata, store, timers, warn, websocket,
+        export, http, info, json, library, metadata, store, timers, warn, websocket,
     };
 }
