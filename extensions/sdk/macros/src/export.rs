@@ -7,7 +7,7 @@ use syn::{Error, ImplItem, ItemImpl, Result, Type};
 
 use crate::manifest;
 
-const TRAITS: &str = "Extension";
+const TRAITS: &str = "Extension or Timers";
 
 pub fn export(item: ItemImpl) -> Result<TokenStream> {
     let Some((path, _)) = &item.trait_ else {
@@ -20,6 +20,7 @@ pub fn export(item: ItemImpl) -> Result<TokenStream> {
 
     match name.as_str() {
         "Extension" => extension(item),
+        "Timers" => registry(item, "ExportedTimers", "timer_handler", "TimerHandler"),
         _ => Err(Error::new(path.span(), format!("#[export] goes on an impl of {TRAITS}"))),
     }
 }
@@ -60,11 +61,32 @@ fn extension(item: ItemImpl) -> Result<TokenStream> {
 
         impl ::tinystream::__private::Exported for #ty {
             const MANIFEST: &'static str = #json;
+
+            fn handlers() -> ::tinystream::__private::Handlers<Self> {
+                #[allow(unused_imports)]
+                use ::tinystream::__private::probe::*;
+                let probe = ::tinystream::__private::Probe::<Self>::new();
+                ::tinystream::__private::Handlers { fired: (&&probe).fired() }
+            }
         }
 
         const _: &[u8] = ::std::include_bytes!(#cargo);
         #section
         #lifecycle
         #settings
+    })
+}
+
+/// Exports a registry the extension plugs into by implementing its trait.
+fn registry(item: ItemImpl, marker: &str, module: &str, adapter: &str) -> Result<TokenStream> {
+    let ty = &item.self_ty;
+    let marker = format_ident!("{marker}");
+    let world = world(ty, module, adapter);
+
+    Ok(quote! {
+        #item
+
+        impl ::tinystream::__private::#marker for #ty {}
+        #world
     })
 }

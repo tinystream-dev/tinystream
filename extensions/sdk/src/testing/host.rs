@@ -5,8 +5,9 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::pin::Pin;
 use std::rc::Rc;
-use std::task::Waker;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
@@ -36,6 +37,13 @@ pub(crate) struct State {
     pub mocks: Vec<Mock>,
     pub requests: Vec<Request>,
     pub store: BTreeMap<String, Vec<u8>>,
+    /// The timers set, by name.
+    pub timers: BTreeMap<String, Timer>,
+}
+
+pub(crate) struct Timer {
+    pub due: Duration,
+    pub every: Option<Duration>,
 }
 
 /// What requests with a method and URL get.
@@ -71,6 +79,7 @@ impl State {
             mocks: Vec::new(),
             requests: Vec::new(),
             store: BTreeMap::new(),
+            timers: BTreeMap::new(),
         }
     }
 
@@ -85,6 +94,25 @@ impl State {
 
     pub fn next_sleeper(&self) -> Option<Duration> {
         self.sleepers.iter().map(|(until, _)| *until).min()
+    }
+
+    /// The timers due by now, which go off, in the order they're due. Those that repeat are set
+    /// again; others are gone.
+    pub fn due_timers(&mut self) -> Vec<String> {
+        let now = self.now;
+        let mut due: Vec<(Duration, String)> =
+            self.timers.iter().filter(|(_, t)| t.due <= now).map(|(name, t)| (t.due, name.clone())).collect();
+        due.sort();
+        for (_, name) in &due {
+            let timer = self.timers.get_mut(name).expect("due timers are set");
+            match timer.every {
+                Some(every) => timer.due = (timer.due + every).max(now + Duration::from_millis(1)),
+                None => {
+                    self.timers.remove(name);
+                },
+            }
+        }
+        due.into_iter().map(|(_, name)| name).collect()
     }
 }
 
@@ -127,6 +155,39 @@ pub(crate) fn wake_next_sleeper() -> bool {
         },
         None => false,
     }
+}
+
+/// Waits until the virtual clock reaches `until`.
+struct Sleep {
+    until: Duration,
+}
+
+impl Future for Sleep {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        with(|s| {
+            if s.now >= self.until {
+                Poll::Ready(())
+            } else {
+                s.sleepers.push((self.until, cx.waker().clone()));
+                Poll::Pending
+            }
+        })
+    }
+}
+
+pub async fn sleep(duration: Duration) {
+    let until = with(|s| s.now + duration);
+    Sleep { until }.await
+}
+
+pub fn timer_set(name: &str, delay: Duration, every: Option<Duration>) {
+    with(|s| s.timers.insert(name.into(), Timer { due: s.now + delay, every: every.filter(|e| !e.is_zero()) }));
+}
+
+pub fn timer_cancel(name: &str) {
+    with(|s| s.timers.remove(name));
 }
 
 pub fn now() -> SystemTime {

@@ -39,6 +39,22 @@ pub fn version() -> String {
     wit::server::version()
 }
 
+pub async fn sleep(duration: std::time::Duration) {
+    wit::timers::sleep(millis(duration)).await
+}
+
+fn millis(duration: std::time::Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+pub fn timer_set(name: &str, delay: std::time::Duration, every: Option<std::time::Duration>) {
+    wit::timers::set(name, millis(delay), every.map(millis));
+}
+
+pub fn timer_cancel(name: &str) {
+    wit::timers::cancel(name);
+}
+
 pub async fn http_send(request: Request) -> Result<Response, HostError> {
     let request =
         wit::http::Request { method: request.method, url: request.url, headers: request.headers, body: request.body };

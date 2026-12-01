@@ -66,7 +66,10 @@ impl<T: Extension> TestHost<T> {
     /// Starts the extension with `settings`, as tinystream does when it's installed and whenever
     /// its settings change. What it set up when it last started, like its timers, goes away.
     pub async fn start(&self, settings: T::Settings) -> Result<()> {
-        self.with(|s| s.settings = settings.to_values());
+        self.with(|s| {
+            s.settings = settings.to_values();
+            s.timers.clear();
+        });
         self.extension.replace(None);
         let extension = T::start(settings).await?;
         self.extension.replace(Some(Rc::new(extension)));
@@ -110,10 +113,39 @@ impl<T: Extension> TestHost<T> {
         SystemTime::UNIX_EPOCH + self.with(|s| s.now)
     }
 
-    /// Moves the virtual clock on by `by`.
+    /// Moves the virtual clock on by `by`, firing the timers due on the way, in order.
     pub async fn advance(&self, by: Duration) {
         let target = self.with(|s| s.now + by);
+
+        loop {
+            let next = self.with(|s| {
+                let timers = s.timers.values().map(|t| t.due);
+                timers.chain(s.next_sleeper()).min().filter(|next| *next <= target)
+            });
+            let Some(next) = next else { break };
+
+            let due = self.with(|s| {
+                s.set_now(next);
+                s.due_timers()
+            });
+            for name in due {
+                self.fire(&name).await;
+            }
+        }
+
         self.with(|s| s.set_now(target));
+    }
+
+    async fn fire(&self, name: &str) {
+        let (Some(fired), Some(extension)) = (T::handlers().fired, self.extension.borrow().clone()) else { return };
+        if let Err(e) = fired(&extension, name).await {
+            self.with(|s| s.logs.push((Level::Warn, format!("a timer failed: {e:#}"))));
+        }
+    }
+
+    /// The timers set now, by name, with how long until each goes off.
+    pub fn timers(&self) -> Vec<(String, Duration)> {
+        self.with(|s| s.timers.iter().map(|(name, t)| (name.clone(), t.due.saturating_sub(s.now))).collect())
     }
 
     /// Answers the extension's requests to `url` with `method`, or any method for `"*"`, from now

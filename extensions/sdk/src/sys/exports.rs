@@ -10,13 +10,20 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::bindings::{lifecycle, settings};
+use super::bindings::{lifecycle, settings, timer_handler};
 use super::wasm::field;
+use crate::timers::Timers;
 use crate::{Extension, Settings};
 
 thread_local! {
     /// The running extension, once `start` gave it.
     static RUNNING: RefCell<Option<Rc<dyn Any>>> = const { RefCell::new(None) };
+}
+
+/// The running extension.
+fn running<T: 'static>() -> Result<Rc<T>, String> {
+    let running = RUNNING.with(|r| r.borrow().clone()).ok_or("the extension hasn't started")?;
+    running.downcast().map_err(|_| "the extension isn't the one that started".into())
 }
 
 /// Reads a form's values, sent as a JSON object.
@@ -42,5 +49,13 @@ pub struct SettingsPage<T>(PhantomData<T>);
 impl<T: Extension> settings::exports::tinystream::ext::settings::Guest for SettingsPage<T> {
     async fn schema() -> Vec<settings::exports::tinystream::ext::settings::Field> {
         T::Settings::fields().await.into_iter().map(field).collect()
+    }
+}
+
+pub struct TimerHandler<T>(PhantomData<T>);
+
+impl<T: Timers> timer_handler::exports::tinystream::ext::timer_handler::Guest for TimerHandler<T> {
+    async fn fired(name: String) -> Result<(), String> {
+        running::<T>()?.fired(&name).await.map_err(|e| crate::error::shown(&e))
     }
 }

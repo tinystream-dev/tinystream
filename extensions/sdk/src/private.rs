@@ -2,10 +2,15 @@
 
 //! What the macros expand to. Not part of the SDK's API.
 
+use std::marker::PhantomData;
+use std::pin::Pin;
+
 pub use serde_json::{Map as Object, Value};
 
+use crate::Result;
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::settings::{Choices, Setting};
+use crate::timers::Timers;
 
 /// What `#[export]` on `impl Extension` gives a type.
 #[diagnostic::on_unimplemented(
@@ -16,6 +21,65 @@ use crate::settings::{Choices, Setting};
 pub trait Exported {
     /// The manifest, as JSON.
     const MANIFEST: &'static str;
+
+    /// How a [`TestHost`](crate::testing::TestHost) calls the registries it plugs into.
+    fn handlers() -> Handlers<Self>
+    where
+        Self: Sized;
+}
+
+#[diagnostic::on_unimplemented(
+    message = "`{Self}`'s timers aren't exported",
+    label = "add `#[export]` to its `impl Timers`"
+)]
+pub trait ExportedTimers {}
+
+pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+
+/// The registries an extension plugs into, for calls a [`TestHost`](crate::testing::TestHost)
+/// makes by itself, as time passes.
+pub struct Handlers<T> {
+    pub fired: Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>>,
+}
+
+/// Finds which registries a type plugs into, for [`Handlers`]: `(&&Probe::<T>::new()).fired()`
+/// picks the impl for `&Probe<T>` when `T` implements the registry's trait, and the one for
+/// `Probe<T>` when it doesn't.
+pub struct Probe<T>(PhantomData<T>);
+
+impl<T> Probe<T> {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(PhantomData)
+    }
+}
+
+pub mod probe {
+    use super::*;
+
+    fn fired<'a, T: Timers>(extension: &'a T, name: &'a str) -> Boxed<'a, Result<()>> {
+        Box::pin(extension.fired(name))
+    }
+
+    pub trait ViaTimers<T> {
+        fn fired(&self) -> Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>>;
+    }
+
+    impl<T: Timers> ViaTimers<T> for &Probe<T> {
+        fn fired(&self) -> Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>> {
+            Some(fired::<T>)
+        }
+    }
+
+    pub trait NoTimers<T> {
+        fn fired(&self) -> Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>>;
+    }
+
+    impl<T> NoTimers<T> for Probe<T> {
+        fn fired(&self) -> Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>> {
+            None
+        }
+    }
 }
 
 /// Reads a field of a settings struct from its form's values.
