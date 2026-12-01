@@ -4,7 +4,9 @@
 
 mod build;
 mod new;
+mod sign;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 const HELP: &str = "\
@@ -18,6 +20,10 @@ Commands:
         section (in people's settings) or timers. --sdk uses the SDK at a path.
   build [--debug]
         Builds the extension in this directory into one .wasm, with its manifest.
+  key [--force]
+        Makes the key `sign` signs with, and shows its public half.
+  sign [<file.wasm>] [--key <file>]
+        Adds a signature to a .wasm, the one `build` made by default.
 ";
 
 fn main() -> ExitCode {
@@ -30,6 +36,8 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("new") => new::run(&args[1..]),
         Some("build") => build::run(&args[1..]),
+        Some("key") => sign::key(&args[1..]),
+        Some("sign") => sign::run(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             print!("{HELP}");
             Ok(())
@@ -73,4 +81,28 @@ pub(crate) fn parse(args: &[String], options: &[&str], switches: &[&str]) -> Res
 
 pub(crate) fn option<'a>(given: &'a [(String, String)], name: &str) -> Option<&'a str> {
     given.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+}
+
+/// Where `cargo tinystream` keeps its key and sign-ins.
+pub(crate) fn config_dir() -> Result<PathBuf, String> {
+    let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME isn't set")?).join(".config"),
+    };
+    Ok(base.join("tinystream"))
+}
+
+/// Writes a file only its owner can read.
+pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path).map_err(|e| format!("can't write {}: {e}", path.display()))?;
+    file.write_all(bytes).map_err(|e| format!("can't write {}: {e}", path.display()))
 }

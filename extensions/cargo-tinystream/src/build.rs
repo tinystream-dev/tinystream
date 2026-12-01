@@ -177,3 +177,16 @@ pub fn describe(manifest: &Value) -> Vec<String> {
     }
     out
 }
+
+/// The newest `.wasm` `build` made for the extension in this directory.
+pub fn last_built() -> Result<PathBuf, String> {
+    let (_, _, target) = package()?;
+    let dir = target.join("tinystream");
+    let newest = std::fs::read_dir(&dir)
+        .map_err(|_| "nothing was built yet; run `cargo tinystream build` first".to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "wasm"))
+        .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
+    newest.ok_or_else(|| format!("there's no .wasm in {}; run `cargo tinystream build` first", dir.display()))
+}
