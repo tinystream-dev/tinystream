@@ -785,8 +785,8 @@ type ExtensionPackage {
 	"""
 	installedVersion: String
 	"""
-	What installing it approves, in plain words: everything it asks for, or for an update,
-	only what's new.
+	What installing it approves, in plain words: everything it asks for and the events it
+	hears about, or for an update, only what's new.
 	"""
 	asks: [String!]!
 	"""
@@ -1093,7 +1093,7 @@ type InstalledExtension {
 	enabled: Boolean!
 	signing: ExtensionSigning!
 	"""
-	What it's allowed, in plain words.
+	What it's allowed, in plain words: its capabilities and the events it hears about.
 	"""
 	capabilities: [String!]!
 	hasSettings: Boolean!

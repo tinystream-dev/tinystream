@@ -688,8 +688,8 @@ export type ExtensionLogLine = {
 /** A `.wasm` that was looked at before installing it. */
 export type ExtensionPackage = {
   /**
-   * What installing it approves, in plain words: everything it asks for, or for an update,
-   * only what's new.
+   * What installing it approves, in plain words: everything it asks for and the events it
+   * hears about, or for an update, only what's new.
    */
   asks: Array<Scalars['String']['output']>;
   authors: Array<Scalars['String']['output']>;
@@ -920,7 +920,7 @@ export type Inbox = {
 
 export type InstalledExtension = {
   authors: Array<Scalars['String']['output']>;
-  /** What it's allowed, in plain words. */
+  /** What it's allowed, in plain words: its capabilities and the events it hears about. */
   capabilities: Array<Scalars['String']['output']>;
   description?: Maybe<Scalars['String']['output']>;
   enabled: Scalars['Boolean']['output'];
