@@ -476,3 +476,59 @@ impl ExtensionAdminMutation {
         get(state, &installed.id).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use async_graphql::{Request, Schema};
+    use axum::http::HeaderMap;
+    use serde_json::json;
+
+    use super::super::schema::{Mutation, Query, Session, Subscription};
+    use super::*;
+    use crate::auth::User;
+    use crate::auth::permissions::Permissions;
+
+    #[tokio::test]
+    async fn only_people_who_manage_extensions_reach_them() {
+        let schema = Schema::build(Query::default(), Mutation::default(), Subscription::default()).finish();
+        let bob = User {
+            id: 2,
+            handle: "bob".into(),
+            username: "bob".into(),
+            is_admin: false,
+            avatar: None,
+            permissions: Permissions { manage_extensions: false, ..Permissions::everything() },
+        };
+
+        for query in [
+            "{ installedExtensions { id } }",
+            r#"{ installedExtension(extension: "dev.example.bot") { id } }"#,
+            "{ keptExtensionData }",
+            r#"mutation { inspectExtension(url: "https://example.com/bot.wasm") { token } }"#,
+            r#"mutation { installExtension(token: "x") { id } }"#,
+            r#"mutation { uninstallExtension(extension: "dev.example.bot") }"#,
+            r#"mutation { removeExtensionData(extension: "dev.example.bot") }"#,
+            r#"mutation { setExtensionEnabled(extension: "dev.example.bot", enabled: false) { id } }"#,
+            r#"mutation { retryExtensionCall(extension: "dev.example.bot", call: 1) }"#,
+            r#"mutation { pinExtensionKey(extension: "dev.example.bot", key: "x") { id } }"#,
+            r#"mutation { unpinExtensionKey(extension: "dev.example.bot") { id } }"#,
+        ] {
+            let session = Session { user: Some(bob.clone()), token: None, headers: HeaderMap::new(), ip: None };
+            let response = schema.execute(Request::new(query).data(session)).await;
+            assert_eq!(response.errors.len(), 1, "{query}");
+            assert_eq!(response.errors[0].message, ApiError::forbidden().message, "{query}");
+        }
+    }
+
+    #[test]
+    fn sums_up_failed_calls() {
+        let imported = json!({"type": "imported", "library": "Anime", "show": "Frieren", "item": 1, "episodes": []});
+        let request = json!({"type": "request-declined", "name": "Dune", "id": 1, "user": 2, "title-id": "x"});
+        assert_eq!(summary(Kind::Event, &[imported.clone()]), "Frieren imported");
+        assert_eq!(
+            summary(Kind::Event, &[request, imported.clone(), imported]),
+            "the request for Dune declined, and 2 more"
+        );
+        assert_eq!(summary(Kind::Notification, &[json!({"title": "Frieren is ready"})]), "Frieren is ready");
+    }
+}
