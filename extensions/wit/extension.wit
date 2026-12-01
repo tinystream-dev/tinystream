@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/// What every extension exports.
+interface lifecycle {
+    /// Called with the extension's settings, as a JSON object, when it starts.
+    ///
+    /// tinystream starts the extension again, with a fresh instance, when its settings change and
+    /// after it crashes. An error stops it until its settings change.
+    start: async func(settings: string) -> result<_, string>;
+}
+
+/// Delivers the timers set with `timers.set`.
+interface timer-handler {
+    fired: async func(name: string) -> result<_, string>;
+}
+
+/// Delivers what happens on connections opened with `websocket.connect`.
+interface websocket-handler {
+    use websocket.{socket, message};
+
+    received: async func(socket: socket, message: message) -> result<_, string>;
+
+    closed: async func(socket: socket, code: u16, reason: string) -> result<_, string>;
+}
+
+/// Everything tinystream offers. A component only imports what it uses, and only what its
+/// manifest asks for.
+world host {
+    import log;
+    import server;
+    import timers;
+    import http;
+    import websocket;
+    import store;
+    import library;
+    import users;
+    import accounts;
+}
+
+/// The smallest extension. Extensions export the handlers and registries they use on top.
+world extension {
+    include host;
+
+    export lifecycle;
+}
