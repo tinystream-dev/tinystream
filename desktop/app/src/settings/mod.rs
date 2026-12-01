@@ -306,8 +306,16 @@ impl Settings {
         }
         if !admin {
             self.cache.retain(|key, _| {
-                ["Passkeys", "MyEmail", "AppPasswords", "ColorSchemes", "AppearanceSettings", "ExtensionContributions"]
-                    .contains(key)
+                [
+                    "Passkeys",
+                    "MyEmail",
+                    "AppPasswords",
+                    "ColorSchemes",
+                    "AppearanceSettings",
+                    "ExtensionContributions",
+                    "NotificationChannels",
+                ]
+                .contains(key)
                     || (invite && *key == "Invites")
             });
         }
@@ -326,6 +334,9 @@ impl Settings {
         // Not one of the tab's own: views need the server, so they're left out offline without
         // saying so.
         queries.push("ExtensionContributions");
+        if self.tab == Tab::Account {
+            queries.push("NotificationChannels");
+        }
         for query in queries {
             let entry = self.cache.entry(query).or_default();
             if entry.pending || (!entry.dirty && (entry.value.is_some() || entry.error.is_some())) {
@@ -390,6 +401,9 @@ impl Settings {
                 entry.pending = false;
                 match result {
                     Ok(value) => {
+                        if key == "NotificationChannels" {
+                            self.extensions.channels_loaded(&value);
+                        }
                         entry.value = Some(value);
                         entry.error = None;
                     },
@@ -402,7 +416,12 @@ impl Settings {
                 }
                 self.busy = false;
                 match result {
-                    Ok(value) if self.extensions.done(&value) => self.error = None,
+                    Ok(value) if self.extensions.done(&value) => {
+                        self.error = None;
+                        if extensions::channels_changed(&value) {
+                            self.invalidate();
+                        }
+                    },
                     Ok(value) => {
                         if let Some(detected) = value.get("detectSource") {
                             let mut input = fields::default_value("SourceInput");

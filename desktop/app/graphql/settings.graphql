@@ -683,3 +683,27 @@ mutation SettingsSaveExtensionSettings($extension: String!, $values: JSON!) {
     }
   }
 }
+
+query SettingsNotificationChannels {
+  notificationChannels {
+    extension
+    extensionName
+    on
+    recipient
+    kinds
+    form {
+      ...ExtensionField
+    }
+  }
+}
+
+mutation SettingsSaveNotificationChannel($extension: String!, $recipient: JSON!, $kinds: [NotificationKind!]) {
+  saveNotificationChannel(extension: $extension, recipient: $recipient, kinds: $kinds) {
+    extension
+    on
+  }
+}
+
+mutation SettingsRemoveNotificationChannel($extension: String!) {
+  removeNotificationChannel(extension: $extension)
+}

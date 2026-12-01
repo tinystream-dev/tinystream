@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What extensions add to settings, drawn with the app's own controls from the views and forms
-//! the server sends: sections in people's account, and settings pages for admins.
+//! the server sends: sections in people's account, settings pages for admins, and channels for
+//! people's notifications.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,6 +28,8 @@ pub enum Target {
     Page,
     /// The secrets typed on the settings page; `null` clears one.
     Secrets,
+    /// A notification channel's recipient form.
+    Channel(String),
 }
 
 impl Target {
@@ -34,6 +37,7 @@ impl Target {
         match self {
             Self::Section(extension) => format!("section:{extension}"),
             Self::Page | Self::Secrets => "page".into(),
+            Self::Channel(extension) => format!("channel:{extension}"),
         }
     }
 }
@@ -53,6 +57,39 @@ pub enum Message {
     PageLoaded(u64, String, u64, Result<Arc<Value>, api::Error>),
     Discard,
     Save,
+    /// Turns a notification channel on or off.
+    Channel(String, bool),
+    /// Picks or leaves out a kind of notification for a channel.
+    Kind(String, &'static str),
+    SaveChannel(String),
+}
+
+/// The kinds of notifications a channel can get, and what to call them.
+const KINDS: [(&str, &str); 8] = [
+    ("AIRED", "New episodes"),
+    ("READY", "Ready to watch"),
+    ("REQUEST", "Requests"),
+    ("REQUEST_APPROVED", "Approved requests"),
+    ("REQUEST_DECLINED", "Declined requests"),
+    ("INVITE", "Invites"),
+    ("CLIP", "Shared clips"),
+    ("CLIP_READY", "Finished clips"),
+];
+
+/// A notification channel as it's being changed.
+#[derive(Default)]
+struct Channel {
+    open: bool,
+    recipient: Map<String, Value>,
+    /// Every kind when None.
+    kinds: Option<Vec<String>>,
+    typed: BTreeMap<String, String>,
+}
+
+impl Channel {
+    fn picked(&self, kind: &str) -> bool {
+        self.kinds.as_ref().is_none_or(|k| k.iter().any(|x| x == kind))
+    }
 }
 
 #[derive(Default)]
@@ -110,6 +147,9 @@ impl Page {
 pub struct Extensions {
     sections: BTreeMap<String, Section>,
     page: Option<Page>,
+    channels: BTreeMap<String, Channel>,
+    /// The channels the server has on.
+    saved_on: Vec<String>,
     /// The extension whose button was pressed last.
     acting: Option<String>,
     serial: u64,
@@ -155,7 +195,14 @@ fn typed_number(s: &str) -> Value {
 
 /// Whether the answer to something sent to the server came from an extension.
 pub fn theirs(value: &Value) -> bool {
-    value.get("extensionAction").is_some() || value.get("saveExtensionSettings").is_some()
+    ["extensionAction", "saveExtensionSettings", "saveNotificationChannel", "removeNotificationChannel"]
+        .iter()
+        .any(|key| value.get(key).is_some())
+}
+
+/// Whether the answer changed people's notification channels, which are asked for again.
+pub fn channels_changed(value: &Value) -> bool {
+    value.get("saveNotificationChannel").is_some() || value.get("removeNotificationChannel").is_some()
 }
 
 impl Extensions {
@@ -280,6 +327,42 @@ impl Extensions {
                     Action::new("SaveExtensionSettings", json!({"extension": page.extension, "values": patch}))
                 })
             },
+            Message::Channel(id, on) => {
+                let channel = self.channels.get_mut(&id)?;
+                if !on && channel.open && self.saved_on.contains(&id) {
+                    return Some(
+                        Action::new("RemoveNotificationChannel", json!({"extension": id}))
+                            .confirm("Stop getting notifications this way?"),
+                    );
+                }
+                channel.open = on;
+                None
+            },
+            Message::Kind(id, kind) => {
+                let channel = self.channels.get_mut(&id)?;
+                let mut picked: Vec<String> = KINDS
+                    .iter()
+                    .map(|(k, _)| *k)
+                    .filter(|k| (*k == kind) != channel.picked(k))
+                    .map(str::to_owned)
+                    .collect();
+                picked.sort_by_key(|k| KINDS.iter().position(|(x, _)| x == k));
+                channel.kinds = (picked.len() != KINDS.len()).then_some(picked);
+                None
+            },
+            Message::SaveChannel(id) => {
+                let channel = self.channels.get(&id)?;
+                let recipient: Map<String, Value> = channel
+                    .recipient
+                    .iter()
+                    .filter(|(_, v)| !v.is_null() && **v != "")
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                Some(Action::new(
+                    "SaveNotificationChannel",
+                    json!({"extension": id, "recipient": recipient, "kinds": channel.kinds}),
+                ))
+            },
             Message::Press { extension, action, label, danger } => {
                 let values = Value::Object(self.sections.get(&extension)?.values.clone());
                 self.acting = Some(extension.clone());
@@ -295,13 +378,41 @@ impl Extensions {
             Target::Section(id) => self.sections.get_mut(id).map(|s| (&mut s.values, &mut s.typed)),
             Target::Page => self.page.as_mut().map(|p| (&mut p.draft, &mut p.typed)),
             Target::Secrets => self.page.as_mut().map(|p| (&mut p.secrets, &mut p.typed)),
+            Target::Channel(id) => self.channels.get_mut(id).map(|c| (&mut c.recipient, &mut c.typed)),
         }
+    }
+
+    /// Starts each channel's drafts over from what the server says.
+    pub fn channels_loaded(&mut self, data: &Value) {
+        let list = data["notificationChannels"].as_array().map(Vec::as_slice).unwrap_or_default();
+        self.saved_on = list.iter().filter(|c| c["on"] == true).map(|c| scalar(&c["extension"])).collect();
+        self.channels = list
+            .iter()
+            .map(|c| {
+                let channel = Channel {
+                    open: c["on"] == true,
+                    recipient: c["recipient"].as_object().cloned().unwrap_or_default(),
+                    kinds: c["kinds"]
+                        .as_array()
+                        .map(|k| k.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
+                    typed: BTreeMap::new(),
+                };
+                (scalar(&c["extension"]), channel)
+            })
+            .collect();
     }
 
     /// Takes the answer to something extensions sent, and says whether it was theirs.
     pub fn done(&mut self, value: &Value) -> bool {
         if !theirs(value) {
             return false;
+        }
+        if value.get("saveNotificationChannel").is_some() {
+            self.toast = Some("Saved".into());
+            return true;
+        }
+        if value.get("removeNotificationChannel").is_some() {
+            return true;
         }
         if let Some(saved) = value.get("saveExtensionSettings") {
             if let Some(page) = self.page.as_mut().filter(|p| saved["extension"] == p.extension.as_str()) {
@@ -448,6 +559,69 @@ impl Extensions {
             .boxed(),
         );
         card(scalar(&data["extensionName"]), body.boxed())
+    }
+}
+
+impl Extensions {
+    /// The extensions that can deliver your notifications too, each turned on or off.
+    pub fn channels<'a>(
+        &'a self,
+        data: &'a Value,
+        busy: bool,
+        card: impl Fn(String, Element<'a, AppMessage>) -> Element<'a, AppMessage>,
+        look: &Look,
+    ) -> Option<Element<'a, AppMessage>> {
+        let list = data["notificationChannels"].as_array().filter(|l| !l.is_empty())?;
+        let mut body = Column::new().spacing(16).push(
+            text("Get your notifications somewhere else too, besides tinystream.", type_::SM, look.ink_3).boxed(),
+        );
+        for c in list {
+            let id = scalar(&c["extension"]);
+            let Some(channel) = self.channels.get(&id) else { continue };
+            let name = scalar(&c["extensionName"]);
+            let on = c["on"] == true;
+            let mut words = column![text(name, type_::SM, look.ink).boxed()].spacing(2).width(Length::Fill);
+            if on {
+                words = words.push(text("On", type_::XS, look.ink_3).boxed());
+            }
+            let toggled = id.clone();
+            body = body.push(
+                row![words.boxed(), toggle(channel.open, move |v| send(Message::Channel(toggled.clone(), v)), look)]
+                    .spacing(16)
+                    .align_y(Alignment::Center)
+                    .boxed(),
+            );
+            if !channel.open {
+                continue;
+            }
+            let mut form = Column::new().spacing(16);
+            for field in c["form"].as_array().into_iter().flatten() {
+                let name = scalar(&field["name"]);
+                let value = channel.recipient.get(&name).unwrap_or(&Value::Null);
+                form =
+                    form.push(input(field, value, channel.typed.get(&name), Target::Channel(id.clone()), None, look));
+            }
+            let mut kinds = Row::new().spacing(4);
+            for (kind, label) in KINDS {
+                kinds = kinds.push(crate::ui::controls::chip(
+                    label,
+                    channel.picked(kind),
+                    send(Message::Kind(id.clone(), kind)),
+                    look,
+                ));
+            }
+            let ready = !busy && channel.kinds.as_ref().is_none_or(|k| !k.is_empty());
+            let save = button(if on { "Save" } else { "Turn on" }, look)
+                .primary()
+                .on_press_maybe(ready.then(|| send(Message::SaveChannel(id.clone()))));
+            form = form
+                .push(
+                    column![text("What it gets", type_::SM, look.ink).boxed(), kinds.wrap().boxed()].spacing(6).boxed(),
+                )
+                .push(row![Space::new().width(Length::Fill).boxed(), save.boxed()].boxed());
+            body = body.push(container(form).padding(iced_core::Padding { left: 16.0, ..Default::default() }).boxed());
+        }
+        Some(card("Notification channels".into(), body.boxed()))
     }
 }
 
