@@ -9,6 +9,24 @@ use crate::HostError;
 
 const WHERE: &str = "[package.metadata.tinystream] in Cargo.toml";
 
+/// Whether the manifest asks for `capability`.
+pub fn has(manifest: &Value, capability: &str) -> bool {
+    match manifest["capabilities"].get(capability) {
+        Some(Value::Bool(on)) => *on,
+        Some(Value::Array(list)) => !list.is_empty(),
+        _ => false,
+    }
+}
+
+/// Errors unless the manifest asks for `capability`.
+pub fn require(manifest: &Value, capability: &str) -> Result<(), HostError> {
+    if has(manifest, capability) {
+        Ok(())
+    } else {
+        Err(HostError::Denied(format!("this extension wasn't allowed `{capability}`: add it to {WHERE}")))
+    }
+}
+
 /// The hosts listed under `capability`, with `setting:<name>` read from `settings`.
 fn hosts(manifest: &Value, capability: &str, settings: &Map<String, Value>) -> Vec<String> {
     let patterns = manifest["capabilities"][capability].as_array().cloned().unwrap_or_default();

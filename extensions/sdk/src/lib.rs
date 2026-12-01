@@ -12,6 +12,7 @@ pub mod http;
 pub mod log;
 pub mod server;
 mod settings;
+pub mod store;
 #[doc(hidden)]
 pub mod sys;
 #[cfg(not(target_arch = "wasm32"))]

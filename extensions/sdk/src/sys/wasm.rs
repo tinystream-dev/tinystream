@@ -46,6 +46,22 @@ pub async fn http_send(request: Request) -> Result<Response, HostError> {
     Ok(Response { status: response.status, headers: response.headers, body: response.body })
 }
 
+pub async fn store_get(key: &str) -> Result<Option<Vec<u8>>, HostError> {
+    wit::store::get(key.into()).await.map_err(error)
+}
+
+pub async fn store_set(key: &str, value: Vec<u8>) -> Result<(), HostError> {
+    wit::store::set(key.into(), value).await.map_err(error)
+}
+
+pub async fn store_delete(key: &str) -> Result<(), HostError> {
+    wit::store::delete(key.into()).await.map_err(error)
+}
+
+pub async fn store_keys(prefix: &str) -> Result<Vec<String>, HostError> {
+    wit::store::keys(prefix.into()).await.map_err(error)
+}
+
 fn range(range: Range) -> wit::forms::NumberRange {
     wit::forms::NumberRange { min: range.min, max: range.max, integer: range.integer }
 }

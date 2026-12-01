@@ -137,6 +137,18 @@ impl<T: Extension> TestHost<T> {
         self.with(|s| s.requests.clone())
     }
 
+    /// The value at `key` in the extension's store, read as JSON.
+    pub fn stored<V: serde::de::DeserializeOwned>(&self, key: &str) -> Option<V> {
+        let bytes = self.with(|s| s.store.get(key).cloned())?;
+        Some(serde_json::from_slice(&bytes).expect("the stored value reads as JSON"))
+    }
+
+    /// Puts `value` at `key` in the extension's store, as JSON, as if the extension had.
+    pub fn store<V: Serialize + ?Sized>(&self, key: &str, value: &V) {
+        let bytes = serde_json::to_vec(value).expect("stored values are JSON");
+        self.with(|s| s.store.insert(key.into(), bytes));
+    }
+
     /// Sets the address people open tinystream at, which is `https://tinystream.test` until then.
     pub fn set_public_url(&self, url: Option<&str>) {
         self.with(|s| s.public_url = url.map(String::from));

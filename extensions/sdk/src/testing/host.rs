@@ -4,6 +4,7 @@
 //! into it as it calls into tinystream in a component.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::task::Waker;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -34,6 +35,7 @@ pub(crate) struct State {
     /// What HTTP requests get, newest first.
     pub mocks: Vec<Mock>,
     pub requests: Vec<Request>,
+    pub store: BTreeMap<String, Vec<u8>>,
 }
 
 /// What requests with a method and URL get.
@@ -68,6 +70,7 @@ impl State {
             logs: Vec::new(),
             mocks: Vec::new(),
             requests: Vec::new(),
+            store: BTreeMap::new(),
         }
     }
 
@@ -154,4 +157,32 @@ pub async fn http_send(request: Request) -> Result<Response, HostError> {
             ))),
         }
     })
+}
+
+/// Runs `f` on the store, if the extension asked for it.
+fn store<R>(f: impl FnOnce(&mut BTreeMap<String, Vec<u8>>) -> R) -> Result<R, HostError> {
+    with(|s| {
+        capabilities::require(&s.manifest, "store")?;
+        Ok(f(&mut s.store))
+    })
+}
+
+pub async fn store_get(key: &str) -> Result<Option<Vec<u8>>, HostError> {
+    store(|store| store.get(key).cloned())
+}
+
+pub async fn store_set(key: &str, value: Vec<u8>) -> Result<(), HostError> {
+    store(|store| {
+        store.insert(key.into(), value);
+    })
+}
+
+pub async fn store_delete(key: &str) -> Result<(), HostError> {
+    store(|store| {
+        store.remove(key);
+    })
+}
+
+pub async fn store_keys(prefix: &str) -> Result<Vec<String>, HostError> {
+    store(|store| store.keys().filter(|k| k.starts_with(prefix)).cloned().collect())
 }
