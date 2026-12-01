@@ -775,7 +775,9 @@ mod tests {
         let mut effects = vec![];
         state.follow(0, 0, false, false, false, &api(), &mut effects);
         assert_eq!(state.tab, Tab::Account);
-        assert!(state.cache.keys().all(|key| ["Passkeys", "MyEmail", "AppPasswords"].contains(key)));
+        assert!(state.cache.keys().all(|key| {
+            ["Passkeys", "MyEmail", "AppPasswords", "ExtensionContributions", "NotificationChannels"].contains(key)
+        }));
         state.tab = Tab::Sources;
         state.follow(0, 0, true, false, false, &api(), &mut effects);
         assert_eq!(state.tab, Tab::Account);
