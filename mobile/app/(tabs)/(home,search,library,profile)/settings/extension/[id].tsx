@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// An extension's settings page, for admins.
+// An installed extension, for people who manage extensions.
 
 import { useLocalSearchParams } from 'expo-router'
 import { Page } from '../../../../../src/components/Page'
-import { useExtensionSettings } from '../../../../../src/settings/Extensions'
+import { useExtensionPage } from '../../../../../src/settings/ManageExtensions'
 
-export default function ExtensionSettings() {
+export default function Extension() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { title, body, footer } = useExtensionSettings(id)
+  const { title, body, footer } = useExtensionPage(id)
   return (
     <Page title={title} footer={footer}>
       {body}

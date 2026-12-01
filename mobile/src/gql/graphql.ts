@@ -144,6 +144,18 @@ export type Expose =
   /** Serve puts tinystream behind HTTPS on the tailnet. */
   | 'TAILNET';
 
+export type ExtensionCallKind =
+  /** Server events it hooks into. */
+  | 'EVENT'
+  /** A notification for someone's channel. */
+  | 'NOTIFICATION';
+
+export type ExtensionLogLevel =
+  | 'DEBUG'
+  | 'ERROR'
+  | 'INFO'
+  | 'WARN';
+
 export type ExtensionReplyKind =
   /** Open `to`: a tinystream path like `/requests`, or an absolute URL. */
   | 'NAVIGATE'
@@ -1701,6 +1713,13 @@ export type InstalledExtensionsQueryVariables = Exact<{ [key: string]: never; }>
 
 export type InstalledExtensionsQuery = { keptExtensionData: Array<string>, installedExtensions: Array<{ id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } }> };
 
+export type InstalledExtensionQueryVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type InstalledExtensionQuery = { installedExtension: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, logs: Array<{ id: number, at: number, level: ExtensionLogLevel, message: string }>, failedCalls: Array<{ id: number, kind: ExtensionCallKind, summary: string, attempts: number, error: string | null, failedAt: number }>, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
 export type InspectExtensionMutationVariables = Exact<{
   url?: string | null | undefined;
 }>;
@@ -1716,12 +1735,43 @@ export type InstallExtensionMutationVariables = Exact<{
 
 export type InstallExtensionMutation = { installExtension: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
 
+export type UninstallExtensionMutationVariables = Exact<{
+  extension: string;
+  removeData: boolean;
+}>;
+
+
+export type UninstallExtensionMutation = { uninstallExtension: boolean };
+
 export type RemoveExtensionDataMutationVariables = Exact<{
   extension: string;
 }>;
 
 
 export type RemoveExtensionDataMutation = { removeExtensionData: boolean };
+
+export type SetExtensionEnabledMutationVariables = Exact<{
+  extension: string;
+  enabled: boolean;
+}>;
+
+
+export type SetExtensionEnabledMutation = { setExtensionEnabled: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type RetryExtensionCallMutationVariables = Exact<{
+  extension: string;
+  call: number;
+}>;
+
+
+export type RetryExtensionCallMutation = { retryExtensionCall: boolean };
+
+export type UnpinExtensionKeyMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type UnpinExtensionKeyMutation = { unpinExtensionKey: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
 
 export type ReplaceConfigMutationVariables = Exact<{
   text: string;
@@ -6494,6 +6544,50 @@ fragment InstalledExtensionFields on InstalledExtension {
   installedAt
   updatedAt
 }`) as unknown as TypedDocumentString<InstalledExtensionsQuery, InstalledExtensionsQueryVariables>;
+export const InstalledExtensionDocument = new TypedDocumentString(`
+    query InstalledExtension($extension: String!) {
+  installedExtension(extension: $extension) {
+    ...InstalledExtensionFields
+    logs(limit: 100) {
+      id
+      at
+      level
+      message
+    }
+    failedCalls {
+      id
+      kind
+      summary
+      attempts
+      error
+      failedAt
+    }
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<InstalledExtensionQuery, InstalledExtensionQueryVariables>;
 export const InspectExtensionDocument = new TypedDocumentString(`
     mutation InspectExtension($url: String) {
   inspectExtension(url: $url) {
@@ -6551,11 +6645,81 @@ fragment InstalledExtensionFields on InstalledExtension {
   installedAt
   updatedAt
 }`) as unknown as TypedDocumentString<InstallExtensionMutation, InstallExtensionMutationVariables>;
+export const UninstallExtensionDocument = new TypedDocumentString(`
+    mutation UninstallExtension($extension: String!, $removeData: Boolean!) {
+  uninstallExtension(extension: $extension, removeData: $removeData)
+}
+    `) as unknown as TypedDocumentString<UninstallExtensionMutation, UninstallExtensionMutationVariables>;
 export const RemoveExtensionDataDocument = new TypedDocumentString(`
     mutation RemoveExtensionData($extension: String!) {
   removeExtensionData(extension: $extension)
 }
     `) as unknown as TypedDocumentString<RemoveExtensionDataMutation, RemoveExtensionDataMutationVariables>;
+export const SetExtensionEnabledDocument = new TypedDocumentString(`
+    mutation SetExtensionEnabled($extension: String!, $enabled: Boolean!) {
+  setExtensionEnabled(extension: $extension, enabled: $enabled) {
+    ...InstalledExtensionFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<SetExtensionEnabledMutation, SetExtensionEnabledMutationVariables>;
+export const RetryExtensionCallDocument = new TypedDocumentString(`
+    mutation RetryExtensionCall($extension: String!, $call: Int!) {
+  retryExtensionCall(extension: $extension, call: $call)
+}
+    `) as unknown as TypedDocumentString<RetryExtensionCallMutation, RetryExtensionCallMutationVariables>;
+export const UnpinExtensionKeyDocument = new TypedDocumentString(`
+    mutation UnpinExtensionKey($extension: String!) {
+  unpinExtensionKey(extension: $extension) {
+    ...InstalledExtensionFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<UnpinExtensionKeyMutation, UnpinExtensionKeyMutationVariables>;
 export const ReplaceConfigDocument = new TypedDocumentString(`
     mutation ReplaceConfig($text: String!) {
   replaceConfig(text: $text) {

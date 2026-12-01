@@ -348,12 +348,12 @@ graphql(`
   }
 `)
 
-/** An extension's settings page, for admins, with Save floating above the tab bar. Saving starts it again with them. */
-export function useExtensionSettings(extension: string) {
+/** An extension's settings, for people who manage extensions, with Save floating above the tab bar. Saving starts it again with them. */
+export function useExtensionSettings(extension: string, enabled = true) {
   const api = useApi()
   const qc = useQueryClient()
   const key = ['extension-settings', extension]
-  const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await api.request(SettingsQuery, { extension })).extensionSettings })
+  const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await api.request(SettingsQuery, { extension })).extensionSettings, enabled })
   const [draft, setDraft] = useState<Values | null>(null)
   const [secrets, setSecrets] = useState<Record<string, string | null>>({})
   const [error, setError] = useState<string | null>(null)
@@ -395,7 +395,7 @@ export function useExtensionSettings(extension: string) {
     title: data.extensionName,
     footer,
     body: (
-      <Group description="Saving starts it again with these settings.">
+      <Group title="Settings" description="Saving starts it again with these settings.">
         {data.fields.length === 0 && <Text className="font-sans p-4 text-sm text-ink-3">It has no settings.</Text>}
         {data.fields.map((f) => {
           if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />

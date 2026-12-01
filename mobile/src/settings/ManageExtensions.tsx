@@ -5,18 +5,19 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@tinystream/shared/extensions'
-import { KeyRound, Plus, ShieldAlert, ShieldCheck, TriangleAlert } from 'lucide-react-native'
+import { KeyRound, Plus, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
-import { Badge, Button, Checkbox, Divider, ErrorText, Field, Group, Input, ListRow } from '../components/ui'
+import { Badge, Button, Checkbox, Divider, ErrorText, Field, Group, Input, ListRow, Toggle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { ExtensionPackageFieldsFragment, ExtensionSigningFieldsFragment, InstalledExtensionFieldsFragment } from '../gql/graphql'
 import { useGo } from '../nav'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { useExtensionSettings } from './Extensions'
 
 const InstalledQuery = graphql(`
   query InstalledExtensions {
@@ -24,6 +25,28 @@ const InstalledQuery = graphql(`
       ...InstalledExtensionFields
     }
     keptExtensionData
+  }
+`)
+
+const ExtensionQuery = graphql(`
+  query InstalledExtension($extension: String!) {
+    installedExtension(extension: $extension) {
+      ...InstalledExtensionFields
+      logs(limit: 100) {
+        id
+        at
+        level
+        message
+      }
+      failedCalls {
+        id
+        kind
+        summary
+        attempts
+        error
+        failedAt
+      }
+    }
   }
 `)
 
@@ -43,9 +66,37 @@ const Install = graphql(`
   }
 `)
 
+const Uninstall = graphql(`
+  mutation UninstallExtension($extension: String!, $removeData: Boolean!) {
+    uninstallExtension(extension: $extension, removeData: $removeData)
+  }
+`)
+
 const RemoveData = graphql(`
   mutation RemoveExtensionData($extension: String!) {
     removeExtensionData(extension: $extension)
+  }
+`)
+
+const SetEnabled = graphql(`
+  mutation SetExtensionEnabled($extension: String!, $enabled: Boolean!) {
+    setExtensionEnabled(extension: $extension, enabled: $enabled) {
+      ...InstalledExtensionFields
+    }
+  }
+`)
+
+const Retry = graphql(`
+  mutation RetryExtensionCall($extension: String!, $call: Int!) {
+    retryExtensionCall(extension: $extension, call: $call)
+  }
+`)
+
+const UnpinKey = graphql(`
+  mutation UnpinExtensionKey($extension: String!) {
+    unpinExtensionKey(extension: $extension) {
+      ...InstalledExtensionFields
+    }
   }
 `)
 
@@ -277,4 +328,159 @@ function Allowed({ title, items, none }: { title: string; items: readonly string
       )}
     </View>
   )
+}
+
+/** An installed extension's screen: who signed it, what it may do, its settings, failed calls and log. */
+export function useExtensionPage(extension: string) {
+  const api = useApi()
+  const go = useGo()
+  const refresh = useRefresh()
+  const { tokens } = useTheme()
+  const { data, error } = useQuery({ queryKey: ['installed-extension', extension], queryFn: async () => (await api.request(ExtensionQuery, { extension })).installedExtension })
+  const settings = useExtensionSettings(extension, !!data?.hasSettings)
+  const [sheet, setSheet] = useState<'update' | 'uninstall' | null>(null)
+  const [removeData, setRemoveData] = useState(false)
+  const enable = useMutation({ mutationFn: (enabled: boolean) => api.request(SetEnabled, { extension, enabled }), onSuccess: refresh, onError: toastError })
+  const unpin = useMutation({ mutationFn: () => api.request(UnpinKey, { extension }), onSuccess: refresh, onError: toastError })
+  const retry = useMutation({
+    mutationFn: (call: number) => api.request(Retry, { extension, call }),
+    onSuccess: () => {
+      refresh()
+      toast({ title: 'Trying it again', tone: 'ok' })
+    },
+    onError: toastError,
+  })
+  const uninstall = useMutation({
+    mutationFn: () => api.request(Uninstall, { extension, removeData }),
+    onSuccess: () => {
+      toast({ title: `${data?.name ?? extension} is uninstalled`, tone: 'ok' })
+      setSheet(null)
+      refresh()
+      go('settings/extensions')
+    },
+    onError: toastError,
+  })
+
+  if (error)
+    return {
+      title: 'Extension',
+      body: (
+        <View className="p-1">
+          <ErrorText>{(error as Error).message}</ErrorText>
+        </View>
+      ),
+    }
+  if (!data) return { title: 'Extension', body: null }
+
+  const signer = signedBy(data.signing)
+  const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
+  const time = (s: number) => new Date(s * 1000).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' })
+  const levels = { DEBUG: 'text-ink-3', INFO: 'text-ink-2', WARN: 'text-warn', ERROR: 'text-danger' }
+  const keyNote = data.signing.pinned
+    ? `Updates have to be signed with ${shortKey(data.signing.pinned)}${data.signing.author && data.signing.author !== data.signing.pinned ? `, though this version is signed with ${shortKey(data.signing.author)}` : ''}.`
+    : data.signing.author
+      ? `Signed with ${shortKey(data.signing.author)}, which isn’t pinned, so the next update pins its own key.`
+      : 'No key is pinned, so the next signed update pins its key.'
+
+  return {
+    title: data.name,
+    footer: data.hasSettings ? settings.footer : undefined,
+    body: (
+      <View className="gap-6">
+        <Group description={data.description ?? undefined}>
+          <ListRow label="On" hint={data.problem ?? undefined} right={<Toggle label="On" value={data.enabled} onChange={(v) => enable.mutate(v)} />} />
+          <Divider />
+          <ListRow label="Status" right={<StatusBadge value={data.status} />} />
+          <Divider />
+          <ListRow label="Version" value={data.version} />
+          {data.authors.length > 0 && (
+            <>
+              <Divider />
+              <ListRow label="By" value={data.authors.join(', ')} />
+            </>
+          )}
+          <Divider />
+          <ListRow label="Updated" value={date(data.updatedAt)} />
+        </Group>
+        <Signer signing={data.signing} trust={signer.trust} label={signer.label}>
+          <Text className="font-sans mt-1 text-sm leading-5 text-ink-3">{keyNote}</Text>
+          {data.signing.pinned && (
+            <View className="mt-2 flex-row">
+              <Button
+                size="sm"
+                variant="plain"
+                onPress={async () =>
+                  (await ask({ title: 'Unpin its key?', body: 'The next update is installed whoever signed it, and pins its own key.', confirm: 'Unpin' })) && unpin.mutate()
+                }
+              >
+                Unpin its key
+              </Button>
+            </View>
+          )}
+        </Signer>
+        <Allowed title="It’s allowed to" items={data.capabilities} none="Do nothing beyond keeping a log and timers." />
+        <View className="flex-row gap-2">
+          <Button className="flex-1" onPress={() => setSheet('update')}>
+            Update
+          </Button>
+          <Button className="flex-1" variant="danger" icon={<Trash2 size={15} color={tokens.danger} />} onPress={() => setSheet('uninstall')}>
+            Uninstall
+          </Button>
+        </View>
+        {data.hasSettings && <View>{settings.body}</View>}
+        {data.failedCalls.length > 0 && (
+          <Group title="Failed calls" description="These kept failing for a day, so they wait here until you try them again.">
+            {data.failedCalls.map((c, i) => (
+              <View key={c.id}>
+                {i > 0 && <Divider />}
+                <ListRow
+                  label={c.summary}
+                  hint={`${c.kind === 'EVENT' ? 'Event' : 'Notification'} · failed ${c.attempts} times, last on ${date(c.failedAt)}${c.error ? ` · ${c.error}` : ''}`}
+                  right={
+                    <Button size="sm" icon={<RotateCcw size={14} color={tokens.ink} />} disabled={retry.isPending} onPress={() => retry.mutate(c.id)}>
+                      Retry
+                    </Button>
+                  }
+                />
+              </View>
+            ))}
+          </Group>
+        )}
+        <Group title="Log">
+          {data.logs.length === 0 ? (
+            <Text className="font-sans p-4 text-sm text-ink-3">Nothing logged yet.</Text>
+          ) : (
+            <View className="gap-1 p-4">
+              {data.logs.map((l) => (
+                <Text key={l.id} className="text-xs leading-4" style={{ fontFamily: 'monospace' }}>
+                  <Text className="text-ink-3">{time(l.at)} </Text>
+                  <Text className={levels[l.level]}>{l.message}</Text>
+                </Text>
+              ))}
+            </View>
+          )}
+        </Group>
+        <Sheet open={sheet === 'update'} onClose={() => setSheet(null)}>
+          {sheet === 'update' && <InstallForm updating={data} onDone={() => setSheet(null)} />}
+        </Sheet>
+        <Sheet open={sheet === 'uninstall'} onClose={() => setSheet(null)}>
+          <View className="gap-4 pb-2">
+            <Text className="font-sans text-lg font-semibold text-ink">{`Uninstall ${data.name}?`}</Text>
+            <Text className="font-sans text-sm leading-5 text-ink-2">
+              {removeData
+                ? 'Its settings, secrets, store, linked accounts and people’s notification channels are deleted too. This can’t be undone.'
+                : 'Its settings, store and linked accounts stay, so installing it again brings them back.'}
+            </Text>
+            <Pressable onPress={() => setRemoveData(!removeData)} className="flex-row items-center gap-3">
+              <Checkbox checked={removeData} />
+              <Text className="font-sans text-[15px] text-ink">Remove its data too</Text>
+            </Pressable>
+            <Button variant="danger-solid" size="lg" disabled={uninstall.isPending} onPress={() => uninstall.mutate()}>
+              {removeData ? 'Uninstall and remove data' : 'Uninstall'}
+            </Button>
+          </View>
+        </Sheet>
+      </View>
+    ),
+  }
 }
