@@ -13,6 +13,7 @@ include = ["src", "wit/*.wit", "README.md"]
 [package.metadata.tinystream]
 id = "dev.tinystream.sdk"
 http = ["setting:server", "example.com"]
+store = true
 
 [dependencies]
 anyhow = "1"
@@ -23,3 +24,6 @@ url = { version = "2", features = ["serde"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wit-bindgen = "0.63"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
