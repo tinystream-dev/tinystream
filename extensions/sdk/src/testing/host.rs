@@ -10,6 +10,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
+use super::capabilities;
+use crate::HostError;
+use crate::http::{Request, Response};
 use crate::log::Level;
 
 /// When a test's clock starts: 2026-01-01, midnight UTC.
@@ -21,22 +24,50 @@ pub(crate) struct State {
     pub now: Duration,
     /// Futures waiting for the clock, and when they're done.
     pub sleepers: Vec<(Duration, Waker)>,
+    /// The manifest of the extension under test.
+    pub manifest: Value,
     /// The extension's settings, which `setting:` hosts are read from.
     pub settings: Map<String, Value>,
     pub public_url: Option<String>,
     pub version: String,
     pub logs: Vec<(Level, String)>,
+    /// What HTTP requests get, newest first.
+    pub mocks: Vec<Mock>,
+    pub requests: Vec<Request>,
+}
+
+/// What requests with a method and URL get.
+pub(crate) struct Mock {
+    pub id: usize,
+    pub method: String,
+    /// A URL, or the start of one followed by `*`.
+    pub url: String,
+    pub reply: Result<Response, String>,
+}
+
+impl Mock {
+    fn matches(&self, request: &Request) -> bool {
+        let method = self.method == "*" || self.method.eq_ignore_ascii_case(&request.method);
+        let url = match self.url.strip_suffix('*') {
+            Some(start) => request.url.starts_with(start),
+            None => self.url == request.url,
+        };
+        method && url
+    }
 }
 
 impl State {
-    pub fn new() -> Self {
+    pub fn new(manifest: &str) -> Self {
         Self {
             now: START,
+            manifest: serde_json::from_str(manifest).unwrap_or_default(),
             sleepers: Vec::new(),
             settings: Map::new(),
             public_url: Some("https://tinystream.test".into()),
             version: "0.0.0".into(),
             logs: Vec::new(),
+            mocks: Vec::new(),
+            requests: Vec::new(),
         }
     }
 
@@ -109,4 +140,18 @@ pub fn public_url() -> Option<String> {
 
 pub fn version() -> String {
     with(|s| s.version.clone())
+}
+
+pub async fn http_send(request: Request) -> Result<Response, HostError> {
+    with(|s| {
+        capabilities::reach(&s.manifest, &s.settings, "http", ["https", "http"], &request.url)?;
+        s.requests.push(request.clone());
+        match s.mocks.iter().find(|m| m.matches(&request)) {
+            Some(mock) => mock.reply.clone().map_err(HostError::Failed),
+            None => Err(HostError::Failed(format!(
+                "the TestHost has no response for {} {}: give it one with TestHost::on",
+                request.method, request.url
+            ))),
+        }
+    })
 }

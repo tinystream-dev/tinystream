@@ -380,6 +380,7 @@ name = "tinystream"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "serde",
  "serde_json",
  "tinystream-macros",
  "url",

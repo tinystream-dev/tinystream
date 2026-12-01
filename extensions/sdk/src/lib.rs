@@ -8,6 +8,7 @@ pub mod __private;
 mod error;
 mod extension;
 pub mod form;
+pub mod http;
 pub mod log;
 pub mod server;
 mod settings;

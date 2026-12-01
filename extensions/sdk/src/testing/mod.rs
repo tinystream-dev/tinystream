@@ -14,6 +14,7 @@
 //! }
 //! ```
 
+mod capabilities;
 mod executor;
 pub(crate) mod host;
 
@@ -21,11 +22,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+use serde::Serialize;
 use serde_json::Value;
 
 pub use self::executor::run;
 use self::host::State;
 use crate::form::Field;
+use crate::http::{self, Body, Response};
 use crate::log::Level;
 use crate::{Extension, Result, Settings};
 
@@ -51,7 +54,7 @@ impl<T: Extension> TestHost<T> {
     /// A tinystream for the test running on this thread. Tests make one before anything calls into
     /// tinystream.
     pub fn new() -> Self {
-        let state = Rc::new(RefCell::new(State::new()));
+        let state = Rc::new(RefCell::new(State::new(T::MANIFEST)));
         host::install(state.clone());
         Self { state, extension: RefCell::new(None) }
     }
@@ -113,6 +116,27 @@ impl<T: Extension> TestHost<T> {
         self.with(|s| s.set_now(target));
     }
 
+    /// Answers the extension's requests to `url` with `method`, or any method for `"*"`, from now
+    /// on. A `url` ending in `*` covers every URL that starts with it, and later answers win over
+    /// earlier ones. The answer is a `200` with an empty body until the [`Mock`] says otherwise.
+    ///
+    /// Requests nothing answers fail, as do requests to hosts the extension's `Cargo.toml`
+    /// doesn't list.
+    pub fn on(&self, method: &str, url: &str) -> Mock {
+        let reply = Ok(Response { status: 200, headers: Vec::new(), body: Vec::new() });
+        let id = self.with(|s| {
+            let id = s.mocks.len();
+            s.mocks.insert(0, host::Mock { id, method: method.into(), url: url.into(), reply });
+            id
+        });
+        Mock { state: self.state.clone(), id }
+    }
+
+    /// The HTTP requests the extension sent, oldest first.
+    pub fn requests(&self) -> Vec<http::Request> {
+        self.with(|s| s.requests.clone())
+    }
+
     /// Sets the address people open tinystream at, which is `https://tinystream.test` until then.
     pub fn set_public_url(&self, url: Option<&str>) {
         self.with(|s| s.public_url = url.map(String::from));
@@ -127,5 +151,58 @@ impl<T: Extension> TestHost<T> {
 impl<T: Extension> Drop for TestHost<T> {
     fn drop(&mut self) {
         host::uninstall(&self.state);
+    }
+}
+
+/// The answer to some HTTP requests, from [`TestHost::on`].
+pub struct Mock {
+    state: Rc<RefCell<State>>,
+    id: usize,
+}
+
+impl Mock {
+    fn reply<R>(&self, f: impl FnOnce(&mut Result<Response, String>) -> R) -> R {
+        let mut state = self.state.borrow_mut();
+        let mock = state.mocks.iter_mut().find(|m| m.id == self.id).expect("mocks stay");
+        f(&mut mock.reply)
+    }
+
+    fn response(&self, f: impl FnOnce(&mut Response)) {
+        self.reply(|reply| {
+            if reply.is_err() {
+                *reply = Ok(Response { status: 200, headers: Vec::new(), body: Vec::new() });
+            }
+            if let Ok(response) = reply {
+                f(response);
+            }
+        });
+    }
+
+    pub fn status(self, status: u16) -> Self {
+        self.response(|r| r.status = status);
+        self
+    }
+
+    pub fn header(self, name: &str, value: &str) -> Self {
+        self.response(|r| r.headers.push((name.into(), value.into())));
+        self
+    }
+
+    pub fn body(self, body: impl Into<Body>) -> Self {
+        self.response(|r| r.body = body.into().into_bytes());
+        self
+    }
+
+    /// Answers with `value` as JSON.
+    pub fn json<V: Serialize + ?Sized>(self, value: &V) -> Self {
+        let body = serde_json::to_vec(value).expect("mocked responses are JSON");
+        self.response(|r| r.body = body);
+        self.header("Content-Type", "application/json")
+    }
+
+    /// Fails the requests instead, as when the network is down.
+    pub fn fail(self, message: &str) -> Self {
+        self.reply(|reply| *reply = Err(message.into()));
+        self
     }
 }

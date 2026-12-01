@@ -1,8 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::bindings::tinystream::ext as wit;
+use crate::HostError;
 use crate::form::{Choice, Each, Field, Kind, Range};
+use crate::http::{Request, Response};
 use crate::log::Level;
+
+fn error(e: wit::types::Error) -> HostError {
+    use wit::types::Error;
+
+    match e {
+        Error::Denied(m) => HostError::Denied(m),
+        Error::NotFound(m) => HostError::NotFound(m),
+        Error::Refused(m) => HostError::Refused(m),
+        Error::Failed(m) => HostError::Failed(m),
+    }
+}
 
 pub fn log(level: Level, message: &str) {
     let level = match level {
@@ -24,6 +37,13 @@ pub fn public_url() -> Option<String> {
 
 pub fn version() -> String {
     wit::server::version()
+}
+
+pub async fn http_send(request: Request) -> Result<Response, HostError> {
+    let request =
+        wit::http::Request { method: request.method, url: request.url, headers: request.headers, body: request.body };
+    let response = wit::http::send(request).await.map_err(error)?;
+    Ok(Response { status: response.status, headers: response.headers, body: response.body })
 }
 
 fn range(range: Range) -> wit::forms::NumberRange {
