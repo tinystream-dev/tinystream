@@ -31,4 +31,6 @@ pub enum Command {
         #[arg(long)]
         password: Option<String>,
     },
+    /// Seal every secret setting again with a new key encryption key.
+    RotateSecretKey,
 }

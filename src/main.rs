@@ -81,6 +81,7 @@ fn main() -> std::process::ExitCode {
         },
         Command::Check => check(&paths),
         Command::ResetPassword { username, password } => run_async(reset_password(paths, username, password)),
+        Command::RotateSecretKey => run_async(rotate_secret_key(paths)),
         Command::Serve => run_async(serve(paths)),
     }
 }
@@ -178,6 +179,19 @@ async fn reset_password(paths: Paths, username: String, password: Option<String>
         .await?;
 
     println!("Password for {username} changed; they've been signed out everywhere.");
+    Ok(())
+}
+
+async fn rotate_secret_key(paths: Paths) -> anyhow::Result<()> {
+    let db = db::open(&paths.database()).await?;
+    let secrets = secrets::Secrets::open(&paths.secret_key, &db).await?;
+    let count = secrets.rotate(&db).await?;
+
+    println!(
+        "{} has a new key; {count} secret {} sealed with it.",
+        paths.secret_key.display(),
+        if count == 1 { "setting is" } else { "settings are" }
+    );
     Ok(())
 }
 

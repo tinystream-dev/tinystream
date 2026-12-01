@@ -7,7 +7,8 @@
 //! (for Docker secrets). Losing it only loses the secrets: they show as needing to be entered
 //! again, and nothing else is affected.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 use anyhow::Context;
 use base64::Engine;
@@ -103,12 +104,24 @@ pub struct Sealed {
 }
 
 pub struct Secrets {
-    key: Key,
+    path: PathBuf,
+    key: RwLock<Key>,
 }
 
 impl Secrets {
     /// Reads the key at `path`, or makes one there if there's none.
     pub async fn open(path: &Path, db: &SqlitePool) -> anyhow::Result<Self> {
+        let pending = pending(path);
+
+        if let Some(new) = Key::read(&pending)? {
+            // A rotation stopped after sealing everything again but before replacing the key.
+            if sealed_with(db, &new.id).await? > 0 {
+                std::fs::rename(&pending, path)?;
+            } else {
+                std::fs::remove_file(&pending)?;
+            }
+        }
+
         let key = match Key::read(path)? {
             Some(key) => key,
             None => {
@@ -129,21 +142,76 @@ impl Secrets {
             },
         };
 
-        Ok(Self { key })
+        Ok(Self { path: path.to_path_buf(), key: RwLock::new(key) })
+    }
+
+    fn current(&self) -> Key {
+        self.key.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn seal_setting(&self, extension: &str, name: &str, plain: &[u8]) -> Sealed {
-        Sealed { bytes: self.key.seal(&aad(extension, name), plain), key_id: self.key.id.clone() }
+        let key = self.current();
+        Sealed { bytes: key.seal(&aad(extension, name), plain), key_id: key.id }
     }
 
     /// `None` when another key sealed it, so it needs entering again.
     pub fn open_setting(&self, extension: &str, name: &str, key_id: &str, sealed: &[u8]) -> Option<Vec<u8>> {
-        if self.key.id != key_id {
-            return None;
+        let mut key = self.current();
+
+        if key.id != key_id {
+            // `rotate-secret-key` may have replaced the file while the server was running.
+            key = Key::read(&self.path).ok().flatten().filter(|k| k.id == key_id)?;
+            *self.key.write().unwrap_or_else(|e| e.into_inner()) = key.clone();
         }
 
-        self.key.open(&aad(extension, name), sealed)
+        key.open(&aad(extension, name), sealed)
     }
+
+    /// Seals every secret again with a new key, in one transaction, then replaces the key file.
+    /// Returns how many secrets there were.
+    pub async fn rotate(&self, db: &SqlitePool) -> anyhow::Result<usize> {
+        let (old, new) = (self.current(), Key::generate());
+        let pending = pending(&self.path);
+        new.write(&pending)?;
+
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        let rows: Vec<(String, String, Vec<u8>)> =
+            sqlx::query_as("SELECT extension_id, name, secret FROM extension_settings WHERE key_id = ?")
+                .bind(&old.id)
+                .fetch_all(&mut *tx)
+                .await?;
+
+        for (extension, name, sealed) in &rows {
+            let aad = aad(extension, name);
+            let plain = old
+                .open(&aad, sealed)
+                .with_context(|| format!("{extension}'s secret setting {name} doesn't open with the current key"))?;
+
+            sqlx::query("UPDATE extension_settings SET secret = ?, key_id = ? WHERE extension_id = ? AND name = ?")
+                .bind(new.seal(&aad, &plain))
+                .bind(&new.id)
+                .bind(extension)
+                .bind(name)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        tx.commit().await?;
+        std::fs::rename(&pending, &self.path)
+            .with_context(|| format!("can't move {} to {}", pending.display(), self.path.display()))?;
+        *self.key.write().unwrap_or_else(|e| e.into_inner()) = new;
+        Ok(rows.len())
+    }
+}
+
+fn pending(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".new");
+    path.with_file_name(name)
+}
+
+async fn sealed_with(db: &SqlitePool, key_id: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM extension_settings WHERE key_id = ?").bind(key_id).fetch_one(db).await
 }
 
 async fn sealed_with_another(db: &SqlitePool, key_id: &str) -> sqlx::Result<i64> {
@@ -155,8 +223,6 @@ async fn sealed_with_another(db: &SqlitePool, key_id: &str) -> sqlx::Result<i64>
 
 #[cfg(test)]
 pub mod tests {
-    use std::path::PathBuf;
-
     use super::*;
 
     pub async fn setup() -> (SqlitePool, PathBuf) {
@@ -222,5 +288,50 @@ pub mod tests {
 
         store(&db, &fresh, "bot", "other", "new").await;
         assert_eq!(stored(&db, &fresh, "bot", "other").await.as_deref(), Some("new"));
+    }
+
+    #[tokio::test]
+    async fn rotating_seals_everything_again() {
+        let (db, path) = setup().await;
+        let secrets = Secrets::open(&path, &db).await.unwrap();
+        store(&db, &secrets, "bot", "token", "hunter2").await;
+        store(&db, &secrets, "ntfy", "token", "abc").await;
+        let before = std::fs::read_to_string(&path).unwrap();
+
+        assert_eq!(secrets.rotate(&db).await.unwrap(), 2);
+        assert_ne!(std::fs::read_to_string(&path).unwrap(), before);
+        assert!(!pending(&path).exists());
+        assert_eq!(stored(&db, &secrets, "bot", "token").await.as_deref(), Some("hunter2"));
+
+        // A running server notices the new key the first time it needs it.
+        let running = Secrets { path: path.clone(), key: RwLock::new(Key::new([0; 32])) };
+        assert_eq!(stored(&db, &running, "ntfy", "token").await.as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn a_rotation_that_stopped_halfway_is_finished_on_start() {
+        let (db, path) = setup().await;
+        let secrets = Secrets::open(&path, &db).await.unwrap();
+        store(&db, &secrets, "bot", "token", "hunter2").await;
+
+        // The new key was written but nothing was sealed with it yet.
+        Key::generate().write(&pending(&path)).unwrap();
+        let again = Secrets::open(&path, &db).await.unwrap();
+        assert!(!pending(&path).exists());
+        assert_eq!(stored(&db, &again, "bot", "token").await.as_deref(), Some("hunter2"));
+
+        // Everything was sealed with the new key, but the file wasn't replaced yet.
+        let new = Key::generate();
+        new.write(&pending(&path)).unwrap();
+        let aad = aad("bot", "token");
+        sqlx::query("UPDATE extension_settings SET secret = ?, key_id = ?")
+            .bind(new.seal(&aad, b"hunter2"))
+            .bind(&new.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let again = Secrets::open(&path, &db).await.unwrap();
+        assert!(!pending(&path).exists());
+        assert_eq!(stored(&db, &again, "bot", "token").await.as_deref(), Some("hunter2"));
     }
 }
