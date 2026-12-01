@@ -11,7 +11,7 @@ mod net;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -128,7 +128,7 @@ pub enum Call {
     /// A call from the queue. The answer says whether it's done.
     Deliver {
         delivery: Delivery,
-        done: oneshot::Sender<Result<(), String>>,
+        done: Receipt,
     },
     /// Start again with a fresh instance, after the settings changed.
     Restart,
@@ -164,6 +164,28 @@ pub enum SaveError {
 impl From<sqlx::Error> for SaveError {
     fn from(e: sqlx::Error) -> Self {
         Self::Failed(e.into())
+    }
+}
+
+/// Where the answer to a call from the queue goes. The instance holds on to it too, to answer when
+/// it crashes: a trap ends every call in flight without an answer.
+#[derive(Clone)]
+pub struct Receipt(Arc<Mutex<Option<oneshot::Sender<Result<(), String>>>>>);
+
+impl Receipt {
+    fn new() -> (Self, oneshot::Receiver<Result<(), String>>) {
+        let (tx, rx) = oneshot::channel();
+        (Self(Arc::new(Mutex::new(Some(tx)))), rx)
+    }
+
+    fn send(&self, answer: Result<(), String>) {
+        if let Some(tx) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = tx.send(answer);
+        }
+    }
+
+    fn answered(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_none()
     }
 }
 
@@ -958,6 +980,7 @@ impl Actor {
 
         let settings = Value::Object(settings).to_string();
         let limit = self.limits.call;
+        let mut receipts: Vec<Receipt> = Vec::new();
 
         let outcome = store
             .run_concurrent(async |accessor| {
@@ -977,7 +1000,13 @@ impl Actor {
                         call = calls.recv() => match call {
                             None | Some(Call::Stop) => return Outcome::Stop,
                             Some(Call::Restart) => return Outcome::Restart,
-                            Some(call) => running.push(self.deliver(accessor, &guest, &host, call)),
+                            Some(call) => {
+                                if let Call::Deliver { done, .. } = &call {
+                                    receipts.retain(|r| !r.answered());
+                                    receipts.push(done.clone());
+                                }
+                                running.push(self.deliver(accessor, &guest, &host, call));
+                            },
                         },
                         Some(Err(crash)) = running.next(), if !running.is_empty() => return Outcome::Crashed(crash),
                     }
@@ -985,7 +1014,13 @@ impl Actor {
             })
             .await;
 
-        outcome.unwrap_or_else(|e| Outcome::Crashed(trap(&e)))
+        let outcome = outcome.unwrap_or_else(|e| Outcome::Crashed(trap(&e)));
+        if let Outcome::Crashed(crash) = &outcome {
+            for receipt in receipts {
+                receipt.send(Err(format!("it crashed: {crash}")));
+            }
+        }
+        outcome
     }
 
     async fn instantiate(&self, store: &mut Store<State>) -> wasmtime::Result<Guest> {
@@ -1074,7 +1109,13 @@ impl Actor {
                         None => Ok(Err("it doesn't export tinystream:ext/notifier".into())),
                     },
                 };
-                return answer(done, result);
+                match result {
+                    Ok(answer) => done.send(answer),
+                    Err(crash) => {
+                        done.send(Err(format!("it crashed: {crash}")));
+                        return Err(crash);
+                    },
+                }
             },
             Call::Restart | Call::Stop => {},
         }
@@ -1203,7 +1244,7 @@ impl Worker {
                 },
             };
 
-            let (done, answer) = oneshot::channel();
+            let (done, answer) = Receipt::new();
             if self.calls.send(Call::Deliver { delivery, done }).is_err() {
                 return;
             }
