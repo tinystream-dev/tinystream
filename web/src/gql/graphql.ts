@@ -497,6 +497,12 @@ export type SchemeMode =
   /** One scheme for the system's light mode, one for its dark mode. */
   | 'SYSTEM';
 
+export type SecretState =
+  /** It was sealed with a key the server doesn't have any more. */
+  | 'NEEDS_ENTERING'
+  | 'NOT_SET'
+  | 'SET';
+
 export type SeedAction =
   | 'PAUSE'
   | 'REMOVE';
@@ -1090,6 +1096,23 @@ export type ExtensionActionMutation = { extensionAction: { kind: ExtensionReplyK
           | { __typename: 'ViewSection', title: string | null, description: string | null }
           | { __typename: 'ViewText', text: string }
          }> } | null } };
+
+export type ExtensionSettingsQueryVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type ExtensionSettingsQuery = { extensionSettings: { extension: string, extensionName: string, values: unknown, fields: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }>, secrets: Array<{ name: string, state: SecretState }> } };
+
+export type SaveExtensionSettingsMutationVariables = Exact<{
+  extension: string;
+  values: unknown;
+}>;
+
+
+export type SaveExtensionSettingsMutation = { saveExtensionSettings: { extension: string, extensionName: string, values: unknown, fields: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }>, secrets: Array<{ name: string, state: SecretState }> } };
+
+export type ExtensionSettingsPageFragment = { extension: string, extensionName: string, values: unknown, fields: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }>, secrets: Array<{ name: string, state: SecretState }> };
 
 export type InvitesQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -3133,6 +3156,49 @@ export const ExtensionViewFieldsFragmentDoc = new TypedDocumentString(`
   default
   required
 }`, {"fragmentName":"ExtensionViewFields"}) as unknown as TypedDocumentString<ExtensionViewFieldsFragment, unknown>;
+export const ExtensionSettingsPageFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionSettingsPage on ExtensionSettings {
+  extension
+  extensionName
+  fields {
+    ...ExtensionField
+  }
+  values
+  secrets {
+    name
+    state
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`, {"fragmentName":"ExtensionSettingsPage"}) as unknown as TypedDocumentString<ExtensionSettingsPageFragment, unknown>;
 export const SchemeFieldsFragmentDoc = new TypedDocumentString(`
     fragment SchemeFields on ColorScheme {
   id
@@ -4150,6 +4216,102 @@ fragment ExtensionViewFields on ExtensionView {
     }
   }
 }`) as unknown as TypedDocumentString<ExtensionActionMutation, ExtensionActionMutationVariables>;
+export const ExtensionSettingsDocument = new TypedDocumentString(`
+    query ExtensionSettings($extension: String!) {
+  extensionSettings(extension: $extension) {
+    ...ExtensionSettingsPage
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionSettingsPage on ExtensionSettings {
+  extension
+  extensionName
+  fields {
+    ...ExtensionField
+  }
+  values
+  secrets {
+    name
+    state
+  }
+}`) as unknown as TypedDocumentString<ExtensionSettingsQuery, ExtensionSettingsQueryVariables>;
+export const SaveExtensionSettingsDocument = new TypedDocumentString(`
+    mutation SaveExtensionSettings($extension: String!, $values: JSON!) {
+  saveExtensionSettings(extension: $extension, values: $values) {
+    ...ExtensionSettingsPage
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionSettingsPage on ExtensionSettings {
+  extension
+  extensionName
+  fields {
+    ...ExtensionField
+  }
+  values
+  secrets {
+    name
+    state
+  }
+}`) as unknown as TypedDocumentString<SaveExtensionSettingsMutation, SaveExtensionSettingsMutationVariables>;
 export const InvitesDocument = new TypedDocumentString(`
     query Invites {
   invites {

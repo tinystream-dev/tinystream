@@ -69,6 +69,9 @@ type Documents = {
     "\n  query ExtensionContributions {\n    extensionContributions {\n      settingsPages {\n        extension\n        extensionName\n      }\n      userSections {\n        extension\n        extensionName\n      }\n    }\n  }\n": typeof types.ExtensionContributionsDocument,
     "\n  query ExtensionView($extension: String!) {\n    extensionView(extension: $extension) {\n      ...ExtensionViewFields\n    }\n  }\n": typeof types.ExtensionViewDocument,
     "\n  mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {\n    extensionAction(extension: $extension, action: $action, values: $values) {\n      kind\n      to\n      message\n      view {\n        ...ExtensionViewFields\n      }\n    }\n  }\n": typeof types.ExtensionActionDocument,
+    "\n  query ExtensionSettings($extension: String!) {\n    extensionSettings(extension: $extension) {\n      ...ExtensionSettingsPage\n    }\n  }\n": typeof types.ExtensionSettingsDocument,
+    "\n  mutation SaveExtensionSettings($extension: String!, $values: JSON!) {\n    saveExtensionSettings(extension: $extension, values: $values) {\n      ...ExtensionSettingsPage\n    }\n  }\n": typeof types.SaveExtensionSettingsDocument,
+    "\n  fragment ExtensionSettingsPage on ExtensionSettings {\n    extension\n    extensionName\n    fields {\n      ...ExtensionField\n    }\n    values\n    secrets {\n      name\n      state\n    }\n  }\n": typeof types.ExtensionSettingsPageFragmentDoc,
     "\n  query Invites {\n    invites {\n      id\n      label\n      createdBy\n      expiresAt\n      maxUses\n      uses\n      revoked\n      scope {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n        invite\n        inviteLimit\n      }\n    }\n  }\n": typeof types.InvitesDocument,
     "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {\n      link\n    }\n  }\n": typeof types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: Int!) {\n    revokeInvite(id: $id)\n  }\n": typeof types.RevokeInviteDocument,
@@ -271,6 +274,9 @@ const documents: Documents = {
     "\n  query ExtensionContributions {\n    extensionContributions {\n      settingsPages {\n        extension\n        extensionName\n      }\n      userSections {\n        extension\n        extensionName\n      }\n    }\n  }\n": types.ExtensionContributionsDocument,
     "\n  query ExtensionView($extension: String!) {\n    extensionView(extension: $extension) {\n      ...ExtensionViewFields\n    }\n  }\n": types.ExtensionViewDocument,
     "\n  mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {\n    extensionAction(extension: $extension, action: $action, values: $values) {\n      kind\n      to\n      message\n      view {\n        ...ExtensionViewFields\n      }\n    }\n  }\n": types.ExtensionActionDocument,
+    "\n  query ExtensionSettings($extension: String!) {\n    extensionSettings(extension: $extension) {\n      ...ExtensionSettingsPage\n    }\n  }\n": types.ExtensionSettingsDocument,
+    "\n  mutation SaveExtensionSettings($extension: String!, $values: JSON!) {\n    saveExtensionSettings(extension: $extension, values: $values) {\n      ...ExtensionSettingsPage\n    }\n  }\n": types.SaveExtensionSettingsDocument,
+    "\n  fragment ExtensionSettingsPage on ExtensionSettings {\n    extension\n    extensionName\n    fields {\n      ...ExtensionField\n    }\n    values\n    secrets {\n      name\n      state\n    }\n  }\n": types.ExtensionSettingsPageFragmentDoc,
     "\n  query Invites {\n    invites {\n      id\n      label\n      createdBy\n      expiresAt\n      maxUses\n      uses\n      revoked\n      scope {\n        allLibraries\n        libraries\n        request\n        autoApprove\n        requestLimit\n        manageRequests\n        manageShows\n        downloads\n        editMetadata\n        watchTogether\n        shareLinks\n        clip\n        clipMaxLength\n        clipLimit\n        clipStorage\n        clipLinks\n        offlineDownloads\n        invite\n        inviteLimit\n      }\n    }\n  }\n": types.InvitesDocument,
     "\n  mutation CreateInvite($label: String!, $maxUses: Int!, $expiresInHours: Int!, $email: String, $scope: PermissionOverridesInput) {\n    createInvite(label: $label, maxUses: $maxUses, expiresInHours: $expiresInHours, email: $email, scope: $scope) {\n      link\n    }\n  }\n": types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: Int!) {\n    revokeInvite(id: $id)\n  }\n": types.RevokeInviteDocument,
@@ -635,6 +641,18 @@ export function graphql(source: "\n  query ExtensionView($extension: String!) {\
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {\n    extensionAction(extension: $extension, action: $action, values: $values) {\n      kind\n      to\n      message\n      view {\n        ...ExtensionViewFields\n      }\n    }\n  }\n"): typeof import('./graphql').ExtensionActionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ExtensionSettings($extension: String!) {\n    extensionSettings(extension: $extension) {\n      ...ExtensionSettingsPage\n    }\n  }\n"): typeof import('./graphql').ExtensionSettingsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SaveExtensionSettings($extension: String!, $values: JSON!) {\n    saveExtensionSettings(extension: $extension, values: $values) {\n      ...ExtensionSettingsPage\n    }\n  }\n"): typeof import('./graphql').SaveExtensionSettingsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  fragment ExtensionSettingsPage on ExtensionSettings {\n    extension\n    extensionName\n    fields {\n      ...ExtensionField\n    }\n    values\n    secrets {\n      name\n      state\n    }\n  }\n"): typeof import('./graphql').ExtensionSettingsPageFragmentDoc;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

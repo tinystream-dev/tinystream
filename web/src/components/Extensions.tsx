@@ -3,9 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { SecretState } from '@tinystream/shared/schema'
-import { type Branch, cards, inputValues, tree, typedNumber } from '@tinystream/shared/views'
+import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@tinystream/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { graphql } from '../gql'
 import type { ExtensionFieldFragment, ExtensionViewFieldsFragment } from '../gql/graphql'
 import { request } from '../lib/api'
@@ -46,6 +46,37 @@ const Act = graphql(`
       view {
         ...ExtensionViewFields
       }
+    }
+  }
+`)
+
+const SettingsQuery = graphql(`
+  query ExtensionSettings($extension: String!) {
+    extensionSettings(extension: $extension) {
+      ...ExtensionSettingsPage
+    }
+  }
+`)
+
+const SaveSettings = graphql(`
+  mutation SaveExtensionSettings($extension: String!, $values: JSON!) {
+    saveExtensionSettings(extension: $extension, values: $values) {
+      ...ExtensionSettingsPage
+    }
+  }
+`)
+
+graphql(`
+  fragment ExtensionSettingsPage on ExtensionSettings {
+    extension
+    extensionName
+    fields {
+      ...ExtensionField
+    }
+    values
+    secrets {
+      name
+      state
     }
   }
 `)
@@ -308,3 +339,85 @@ export function ExtensionSections() {
   const { data } = useContributions()
   return data?.userSections.map((s) => <ExtensionSection key={s.extension} extension={s.extension} name={s.extensionName} />)
 }
+
+/** An extension's settings page, for admins. Saving starts it again with them. */
+export function ExtensionSettings({ extension }: { extension: string }) {
+  const qc = useQueryClient()
+  const key = ['extension-settings', extension]
+  const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await request(SettingsQuery, { extension })).extensionSettings })
+  const [draft, setDraft] = useState<Values | null>(null)
+  const [secrets, setSecrets] = useState<Record<string, string | null>>({})
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    setDraft(null)
+    setSecrets({})
+    setError(null)
+  }, [extension])
+
+  const saved = (data?.values ?? {}) as Values
+  const values = draft ?? saved
+  const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
+  const patch = { ...changes(saved, values), ...typed }
+  const save = useMutation({
+    mutationFn: () => request(SaveSettings, { extension, values: patch }),
+    onSuccess: ({ saveExtensionSettings: page }) => {
+      qc.setQueryData(key, page)
+      setDraft(null)
+      setSecrets({})
+      setError(null)
+      toast({ title: 'Saved', body: `${page.extensionName} starts again with these settings.`, tone: 'ok' })
+    },
+    onError: (e) => setError((e as Error).message),
+  })
+
+  if (failed)
+    return (
+      <Card title="Settings">
+        <p className="text-sm text-danger">{(failed as Error).message}</p>
+      </Card>
+    )
+  if (!data) return null
+
+  return (
+    <Card title={data.extensionName} description="Saving starts it again with these settings.">
+      <div className="space-y-4">
+        {data.fields.length === 0 && <p className="text-sm text-ink-3">It has no settings.</p>}
+        {data.fields.map((f) => {
+          if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />
+          const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
+          const cleared = secrets[f.name] === null
+          return (
+            <Fragment key={f.name}>
+              <FormInput field={f} value={secrets[f.name] ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => setSecrets({ ...secrets, [f.name]: v as string })} />
+              {state !== 'NOT_SET' && !cleared && (
+                <div className="-mt-2 flex justify-end">
+                  <Button variant="plain" size="sm" onClick={() => setSecrets({ ...secrets, [f.name]: null })}>
+                    Clear {f.label}
+                  </Button>
+                </div>
+              )}
+            </Fragment>
+          )
+        })}
+      </div>
+      <div className="mt-5 flex items-center justify-end gap-3">
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <Button
+          variant="plain"
+          disabled={!Object.keys(patch).length}
+          onClick={() => {
+            setDraft(null)
+            setSecrets({})
+            setError(null)
+          }}
+        >
+          Discard
+        </Button>
+        <Button variant="primary" disabled={!Object.keys(patch).length || save.isPending} onClick={() => save.mutate()}>
+          Save
+        </Button>
+      </div>
+    </Card>
+  )
+}
+

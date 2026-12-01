@@ -19,6 +19,7 @@ import {
   type LucideIcon,
   Palette,
   Plus,
+  Puzzle,
   RefreshCw,
   Rss,
   Music,
@@ -38,7 +39,7 @@ import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSetting
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { ClipSettings } from '../components/ClipSettings'
 import { Credits } from '../components/Credits'
-import { ExtensionSections } from '../components/Extensions'
+import { ExtensionSections, ExtensionSettings, useContributions } from '../components/Extensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Squircle } from '../components/Squircle'
@@ -206,23 +207,30 @@ import { notifyEnabled, setNotify } from '../lib/notify'
 import { useTitle } from '../lib/title'
 import { createCredential } from '../lib/webauthn'
 
-type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'credits'
+type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'extension' | 'credits'
+
+type TabLink = { id: Tab; label: string; icon: LucideIcon; extension?: string }
 
 export const Route = createFileRoute('/settings')({
-  validateSearch: (s: Record<string, unknown>): { tab?: Tab } => ({ tab: s.tab as Tab | undefined }),
+  validateSearch: (s: Record<string, unknown>): { tab?: Tab; extension?: string } => ({
+    tab: s.tab as Tab | undefined,
+    extension: typeof s.extension === 'string' ? s.extension : undefined,
+  }),
   component: SettingsPage,
 })
 
 function SettingsPage() {
   useTitle('Settings')
   const me = useMe()
-  const { tab } = Route.useSearch()
+  const { tab, extension } = Route.useSearch()
   const navigate = useNavigate()
   const admin = !!me?.isAdmin
   const current: Tab = tab ?? 'account'
   const { data: settings } = useSettings()
+  const { data: contributions } = useContributions()
   const downloads = admin && !!settings?.downloads
-  const sections: { title: string; tabs: { id: Tab; label: string; icon: LucideIcon }[] }[] = [
+  const pages = contributions?.settingsPages ?? []
+  const sections: { title: string; tabs: TabLink[] }[] = [
     {
       title: 'You',
       tabs: [
@@ -263,13 +271,16 @@ function SettingsPage() {
               { id: 'file', label: 'Config file', icon: FileCode },
             ],
           },
+          ...(pages.length
+            ? [{ title: 'Extensions', tabs: pages.map((p) => ({ id: 'extension', label: p.extensionName, icon: Puzzle, extension: p.extension })) }]
+            : []),
         ]
       : []),
     {
       title: 'About',
       tabs: [{ id: 'credits', label: 'Credits', icon: Heart }],
     },
-  ] as { title: string; tabs: { id: Tab; label: string; icon: LucideIcon }[] }[]
+  ] as { title: string; tabs: TabLink[] }[]
 
   return (
     <Page>
@@ -279,18 +290,21 @@ function SettingsPage() {
           {sections.map((section) => (
             <div key={section.title} className="contents md:flex md:flex-col md:gap-0.5">
               <p className="mb-1 hidden px-2.5 text-2xs font-medium tracking-wide text-ink-3 uppercase md:block">{section.title}</p>
-              {section.tabs.map((t) => (
-                <Squircle
-                  key={t.id}
-                  as="button"
-                  radius={8}
-                  onClick={() => navigate({ to: '/settings', search: { tab: t.id }, replace: true })}
-                  className={`flex h-8 shrink-0 items-center gap-2.5 px-2.5 text-left text-sm transition-colors ${current === t.id ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
-                >
-                  <t.icon className={`size-4 shrink-0 ${current === t.id ? 'text-ink' : 'text-ink-3'}`} />
-                  {t.label}
-                </Squircle>
-              ))}
+              {section.tabs.map((t) => {
+                const on = current === t.id && t.extension === (t.id === 'extension' ? extension : undefined)
+                return (
+                  <Squircle
+                    key={t.extension ?? t.id}
+                    as="button"
+                    radius={8}
+                    onClick={() => navigate({ to: '/settings', search: { tab: t.id, extension: t.extension }, replace: true })}
+                    className={`flex h-8 shrink-0 items-center gap-2.5 px-2.5 text-left text-sm transition-colors ${on ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
+                  >
+                    <t.icon className={`size-4 shrink-0 ${on ? 'text-ink' : 'text-ink-3'}`} />
+                    {t.label}
+                  </Squircle>
+                )
+              })}
             </div>
           ))}
         </nav>
@@ -310,6 +324,7 @@ function SettingsPage() {
           {current === 'appearance' && <AppearanceSettings />}
           {current === 'file' && admin && <RawConfig />}
           {current === 'skipped' && admin && <Skipped />}
+          {current === 'extension' && admin && extension && <ExtensionSettings extension={extension} />}
           {current === 'credits' && <Credits />}
         </div>
       </div>
