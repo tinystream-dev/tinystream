@@ -104,7 +104,12 @@ struct Test {
 
 impl Test {
     async fn new() -> Self {
-        Self::with(Limits {
+        Self::reviewed_by(Vec::new()).await
+    }
+
+    /// A test whose server trusts `maintainers`' signatures.
+    async fn reviewed_by(maintainers: Vec<Maintainer>) -> Self {
+        let limits = Limits {
             memory: 32 << 20,
             call: Duration::from_secs(2),
             busy: Duration::from_millis(500),
@@ -115,17 +120,16 @@ impl Test {
                 longest: Duration::from_millis(50),
                 until: Duration::from_millis(300),
             },
-        })
-        .await
+        };
+        Self::with(limits, maintainers).await
     }
 
-    async fn with(limits: Limits) -> Self {
+    async fn with(limits: Limits, maintainers: Vec<Maintainer>) -> Self {
         let (db, key) = crate::secrets::tests::setup().await;
         let secrets = Arc::new(Secrets::open(&key, &db).await.unwrap());
         let dir = key.parent().unwrap().join("extensions");
         let backend = Arc::new(Fake::default());
-        let env =
-            Env { db: db.clone(), secrets: secrets.clone(), backend: backend.clone(), dir, maintainers: Vec::new() };
+        let env = Env { db: db.clone(), secrets: secrets.clone(), backend: backend.clone(), dir, maintainers };
         let runtime = Runtime::new(env, limits).unwrap();
         Self { runtime, backend, db, secrets, port: serve().await.port() }
     }
@@ -757,4 +761,81 @@ async fn extensions_mark_their_views_stale() {
     assert_eq!(t.runtime.act("test.one", 7, "stale", &Map::new()).await.unwrap(), Reply::Refresh);
     let changed = t.backend.changed.lock().unwrap().clone();
     assert_eq!(changed, [("test.one".to_string(), Some(7)), ("test.one".to_string(), None)]);
+}
+
+/// The probe with `manifest`, signed with the keys made from `seeds`.
+fn signed(manifest: &Value, seeds: &[u8]) -> Vec<u8> {
+    let mut wasm = with_manifest(PROBE, manifest);
+    for seed in seeds {
+        wasm = signing::sign(&wasm, &signing::key(*seed).0);
+    }
+    wasm
+}
+
+async fn installed_version(db: &SqlitePool, id: &str) -> String {
+    let manifest: String =
+        sqlx::query_scalar("SELECT manifest FROM extensions WHERE id = ?").bind(id).fetch_one(db).await.unwrap();
+    serde_json::from_str::<Manifest>(&manifest).unwrap().version
+}
+
+#[tokio::test]
+async fn pins_the_author_key_and_asks_before_trusting_another() {
+    let t = Test::new().await;
+    let approve = caps(&everything());
+    let first = manifest("test.probe", everything());
+    let (_, author) = signing::key(1);
+
+    let inspection = t.runtime.inspect(&signed(&first, &[1])).await.unwrap();
+    assert_eq!(inspection.author(), Some(author.as_str()));
+    assert!(inspection.pinned.is_none() && inspection.installed.is_none() && !inspection.key_changed());
+    t.runtime.install(signed(&first, &[1]), &approve, false).await.unwrap();
+    assert_eq!(keys::pinned(&t.db, "test.probe").await.unwrap().unwrap().key, author);
+
+    let mut update = first.clone();
+    update["version"] = json!("1.1.0");
+    let same = t.runtime.inspect(&signed(&update, &[1])).await.unwrap();
+    assert_eq!(same.installed.as_deref(), Some("1.0.0"));
+    assert!(!same.key_changed());
+
+    // Another key, or none, needs the admin to trust it.
+    for other in [signed(&update, &[2]), signed(&update, &[])] {
+        assert!(t.runtime.inspect(&other).await.unwrap().key_changed());
+        let e = t.runtime.install(other, &approve, false).await.unwrap_err();
+        assert!(e.to_string().contains("pinned"), "{e}");
+    }
+    assert_eq!(installed_version(&t.db, "test.probe").await, "1.0.0");
+
+    t.runtime.install(signed(&update, &[2]), &approve, true).await.unwrap();
+    assert_eq!(installed_version(&t.db, "test.probe").await, "1.1.0");
+    assert_eq!(keys::pinned(&t.db, "test.probe").await.unwrap().unwrap().key, signing::key(2).1);
+    t.running("test.probe").await;
+}
+
+#[tokio::test]
+async fn pins_authors_not_maintainers() {
+    let t = Test::reviewed_by(vec![Maintainer { name: "Reviewer".into(), key: signing::key(9).1 }]).await;
+    let approve = caps(&everything());
+    let m = manifest("test.probe", everything());
+
+    let reviewed = t.runtime.inspect(&signed(&m, &[9])).await.unwrap();
+    assert_eq!(reviewed.signers.maintainers, ["Reviewer"]);
+    assert!(reviewed.author().is_none());
+    t.runtime.install(signed(&m, &[9]), &approve, false).await.unwrap();
+    assert!(keys::pinned(&t.db, "test.probe").await.unwrap().is_none());
+
+    t.runtime.install(signed(&m, &[1, 9]), &approve, false).await.unwrap();
+    assert_eq!(keys::pinned(&t.db, "test.probe").await.unwrap().unwrap().key, signing::key(1).1);
+    let signers: String =
+        sqlx::query_scalar("SELECT signers FROM extensions WHERE id = 'test.probe'").fetch_one(&t.db).await.unwrap();
+    assert_eq!(serde_json::from_str::<Vec<String>>(&signers).unwrap(), [signing::key(1).1, signing::key(9).1]);
+}
+
+#[tokio::test]
+async fn refuses_extensions_changed_after_signing() {
+    let t = Test::new().await;
+    let tampered = signing::custom_section(&signed(&manifest("test.probe", everything()), &[1]), "extra", b"!");
+
+    let e = t.runtime.inspect(&tampered).await.unwrap_err();
+    assert!(e.to_string().contains("changed after it was signed"), "{e}");
+    assert!(t.runtime.install(tampered, &caps(&everything()), true).await.is_err());
 }
