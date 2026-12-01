@@ -336,6 +336,27 @@ impl Runtime {
         Ok(inspection.manifest)
     }
 
+    /// Stops `id` and forgets its file and queue, but keeps its data, so installing it again
+    /// brings that back. Returns whether it was installed.
+    pub async fn uninstall(&self, id: &str) -> anyhow::Result<bool> {
+        self.stop(id).await;
+
+        let mut tx = self.env.db.begin().await?;
+        let removed = sqlx::query("DELETE FROM extensions WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM extension_queue WHERE extension_id = ?").bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
+
+        let file = self.env.dir.join(format!("{id}.wasm"));
+        if let Err(e) = std::fs::remove_file(&file)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("can't remove {}: {e}", file.display());
+        }
+        forget_compiled(&self.env.dir, id, None);
+
+        Ok(removed.rows_affected() > 0)
+    }
+
     /// Starts `id` again from its file, or stops it if it's gone or disabled.
     pub async fn start(&self, id: &str) {
         let mut running = self.running.lock().await;
@@ -583,7 +604,6 @@ impl Runtime {
         self.env.backend.libraries().into_iter().map(|l| l.name).collect()
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "removing comes with #163"))]
     pub async fn stop(&self, id: &str) {
         if let Some(old) = self.running.lock().await.remove(id) {
             stop(old).await;
