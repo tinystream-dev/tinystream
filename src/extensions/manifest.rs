@@ -167,8 +167,20 @@ const KNOWN: [&str; 6] = ["http", "websocket", "store", "library", "users", "acc
 const OPERATIONS: [&str; 2] = ["request", "invite"];
 
 impl Manifest {
+    /// Reads a manifest written as one JSON object, or as several one after another, each giving
+    /// different keys: the linker joins the parts the SDK's macros write into one section.
     pub fn parse(json: &[u8]) -> Result<Self, String> {
-        let value: Value = serde_json::from_slice(json).map_err(|e| format!("its manifest isn't valid JSON: {e}"))?;
+        let mut value = Map::new();
+        for part in serde_json::Deserializer::from_slice(json).into_iter::<Value>() {
+            let part = part.map_err(|e| format!("its manifest isn't valid JSON: {e}"))?;
+            let Value::Object(part) = part else { return Err("its manifest should be a JSON object".into()) };
+            for (key, v) in part {
+                if value.insert(key.clone(), v).is_some() {
+                    return Err(format!("its manifest gives {key} twice"));
+                }
+            }
+        }
+        let value = Value::Object(value);
 
         if let Some(capabilities) = value.get("capabilities").and_then(Value::as_object) {
             Capabilities::check_names(capabilities)?;
@@ -396,6 +408,21 @@ mod tests {
         let m = manifest(r#"{"http": ["discord.com", "setting:server"], "users": ["invite"], "store": true}"#).unwrap();
         assert_eq!(m.capabilities.http, ["discord.com", "setting:server"]);
         assert!(m.capabilities.store && !m.capabilities.accounts);
+    }
+
+    #[test]
+    fn joins_a_manifest_written_in_parts() {
+        let m = Manifest::parse(
+            br#"{"events": [{"type": "imported"}]}{"id": "dev.example.bot", "name": "Bot", "version": "1"}"#,
+        )
+        .unwrap();
+        assert_eq!((m.id.as_str(), m.events[0].kind.as_str()), ("dev.example.bot", "imported"));
+
+        let e = Manifest::parse(br#"{"id": "dev.example.bot", "name": "Bot", "version": "1"}{"name": "Other"}"#)
+            .unwrap_err();
+        assert!(e.contains("name twice"), "{e}");
+        assert!(Manifest::parse(br#"{"id": "dev.example.bot"}[]"#).unwrap_err().contains("JSON object"));
+        assert!(Manifest::parse(b"").is_err());
     }
 
     #[test]
