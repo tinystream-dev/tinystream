@@ -258,8 +258,21 @@ impl Runtime {
                 Err(e) => return tracing::error!("can't list extensions: {e}"),
             };
 
+        self.tidy(&installed);
         for (id, _) in installed {
             self.start(&id).await;
+        }
+    }
+
+    /// Removes compiled code no installed `.wasm` needs, like what was compiled to inspect one that
+    /// wasn't installed in the end.
+    fn tidy(&self, installed: &[(String, String)]) {
+        for entry in std::fs::read_dir(&self.env.dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(stem) = name.strip_suffix(".cwasm") else { continue };
+            if !installed.iter().any(|(id, hash)| stem.starts_with(&format!("{id}@{}@", &hash[..16]))) {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
     }
 
