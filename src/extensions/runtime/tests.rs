@@ -596,3 +596,73 @@ async fn batches_wait_at_most_so_long() {
     assert!(sizes.len() >= 2 && sizes.iter().all(|&n| n < 15), "{sizes:?}");
     assert_eq!(sizes.iter().sum::<usize>(), 15);
 }
+
+async fn user(db: &SqlitePool, name: &str) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO users (handle, username, password_hash, created_at) VALUES (?, ?, '', 0) RETURNING id",
+    )
+    .bind(name)
+    .bind(name)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+fn notified(user_id: i64, kind: &str) -> Event {
+    let notification = crate::notifications::Notification {
+        id: 1,
+        kind: kind.into(),
+        priority: false,
+        title: "Frieren aired".into(),
+        body: None,
+        image: None,
+        link: Some("/watch/1".into()),
+        actor: None,
+        created_at: 0,
+        expires_at: None,
+        read_at: None,
+    };
+    Event::Notified { user_id, notification }
+}
+
+fn object(value: Value) -> Map<String, Value> {
+    value.as_object().unwrap().clone()
+}
+
+#[tokio::test]
+async fn sends_notifications_through_the_channels_people_turned_on() {
+    let t = Test::new().await;
+    t.probe("test.ntfy", json!({"notify": "fail-once"})).await;
+    t.probe("test.other", json!({})).await;
+    let (alice, bob) = (user(&t.db, "alice").await, user(&t.db, "bob").await);
+
+    let form = t.runtime.recipient_form("test.ntfy").await.unwrap();
+    assert!(form.len() == 1 && form[0].name == "topic" && form[0].required);
+
+    let refused = |r: Result<(), SaveError>| match r {
+        Err(SaveError::Refused(message)) => message,
+        other => panic!("{other:?}"),
+    };
+    let e = refused(t.runtime.save_channel("test.ntfy", alice, &Map::new(), None).await);
+    assert!(e.contains("topic is needed"), "{e}");
+    let e = refused(t.runtime.save_channel("test.ntfy", alice, &object(json!({"topic": 7})), None).await);
+    assert!(e.contains("topic should be text"), "{e}");
+    let wrong = ["sometimes".to_string()];
+    let e = refused(t.runtime.save_channel("test.ntfy", alice, &object(json!({"topic": "a"})), Some(&wrong)).await);
+    assert!(e.contains("sometimes"), "{e}");
+
+    t.runtime.save_channel("test.ntfy", alice, &object(json!({"topic": "alice"})), None).await.unwrap();
+    t.runtime.save_channel("test.other", alice, &object(json!({"topic": "elsewhere"})), None).await.unwrap();
+    let requests = ["request".to_string()];
+    t.runtime.save_channel("test.ntfy", bob, &object(json!({"topic": "bob"})), Some(&requests)).await.unwrap();
+
+    t.hear(notified(alice, "aired")).await;
+    t.hear(notified(bob, "aired")).await;
+
+    t.logged("test.ntfy", "a notification failed, and will be tried again: asked to, once").await;
+    let line = t.logged("test.ntfy", "sent NotificationKind::Aired to alice").await;
+    assert!(line.ends_with(&format!("for {alice}: Frieren aired https://tiny.example/watch/1")), "{line}");
+    t.logged("test.other", "to elsewhere").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(t.count("test.ntfy", "to bob").await, 0);
+}
