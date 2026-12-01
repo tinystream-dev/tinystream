@@ -326,9 +326,10 @@ impl ExtensionView {
                         };
                         ViewComponent::Button(ViewButton { label, action, style })
                     },
-                    Component::Input { field, value } => {
-                        ViewComponent::Input(ViewInput { field: FormField::new(field, libraries), value: value.map(Json) })
-                    },
+                    Component::Input { field, value } => ViewComponent::Input(ViewInput {
+                        field: FormField::new(field, libraries),
+                        value: value.map(Json),
+                    }),
                 },
             })
             .collect();

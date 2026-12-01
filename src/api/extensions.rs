@@ -78,9 +78,7 @@ async fn channel(
         form: extension_ui::form(form, &me.libraries(state).await?),
         on: saved.is_some(),
         recipient: Json(saved.as_ref().map(|c| c.recipient.clone()).unwrap_or_default()),
-        kinds: saved
-            .and_then(|c| c.kinds)
-            .map(|kinds| kinds.iter().map(|k| NotificationKind::parse(k)).collect()),
+        kinds: saved.and_then(|c| c.kinds).map(|kinds| kinds.iter().map(|k| NotificationKind::parse(k)).collect()),
         extension,
         extension_name,
     })
