@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use super::capabilities;
 use crate::HostError;
 use crate::accounts::Identity;
+use crate::events::Event;
 use crate::http::{Request, Response};
 use crate::library::{Item, LibraryInfo};
 use crate::log::Level;
@@ -58,6 +59,26 @@ pub(crate) struct State {
     /// Link URLs handed out and not yet opened, with what they link.
     pub link_urls: Vec<(String, Identity)>,
     pub links: Vec<(Identity, User)>,
+    /// Batches of events waiting for their window to close.
+    pub batches: Vec<Batch>,
+    /// Events waiting to be handed over, again after failing.
+    pub queue: Vec<Queued>,
+    /// Events that kept failing for a day, with the last error.
+    pub failed: Vec<(Vec<Event>, String)>,
+}
+
+pub(crate) struct Batch {
+    pub key: String,
+    pub created: Duration,
+    pub events: Vec<Event>,
+    pub due: Duration,
+}
+
+pub(crate) struct Queued {
+    pub events: Vec<Event>,
+    pub due: Duration,
+    pub attempts: u32,
+    pub failing_since: Duration,
 }
 
 /// A WebSocket connection the extension opened.
@@ -120,6 +141,9 @@ impl State {
             invites: Vec::new(),
             link_urls: Vec::new(),
             links: Vec::new(),
+            batches: Vec::new(),
+            queue: Vec::new(),
+            failed: Vec::new(),
         }
     }
 

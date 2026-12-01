@@ -4,10 +4,12 @@
 
 use std::marker::PhantomData;
 use std::pin::Pin;
+use std::time::Duration;
 
 pub use serde_json::{Map as Object, Value};
 
 use crate::Result;
+use crate::events::{Event, Events};
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::settings::{Choices, Setting};
 use crate::timers::Timers;
@@ -36,6 +38,34 @@ pub trait Exported {
 pub trait ExportedTimers {}
 
 #[diagnostic::on_unimplemented(
+    message = "`{Self}`'s events aren't exported",
+    label = "add `#[export]` to its `impl Events`"
+)]
+pub trait ExportedEvents {
+    /// The kinds of events it hears about: those it wrote a method for.
+    const EVENTS: &'static [Subscription];
+
+    /// Hands `events` to the methods for them, all at once to batched ones.
+    fn handle(&self, events: Vec<Event>) -> impl Future<Output = Result<()>>;
+}
+
+/// A kind of event an extension hears about, as in its manifest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Subscription {
+    pub kind: &'static str,
+    pub batch: Option<Window>,
+}
+
+/// How events of a kind wait to come together: those with the same value in the field `by`, until
+/// none came for `quiet`, or the first has waited `at_most`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub by: &'static str,
+    pub quiet: Duration,
+    pub at_most: Duration,
+}
+
+#[diagnostic::on_unimplemented(
     message = "`{Self}`'s notifier isn't exported",
     label = "add `#[export]` to its `impl Notifier`"
 )]
@@ -54,7 +84,11 @@ pub type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 pub struct Handlers<T> {
     pub fired: Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>>,
     pub closed: Option<Closed<T>>,
+    pub handle: Option<Handle<T>>,
+    pub events: &'static [Subscription],
 }
+
+pub type Handle<T> = for<'a> fn(&'a T, Vec<Event>) -> Boxed<'a, Result<()>>;
 
 pub type Closed<T> = for<'a> fn(&'a T, Socket, u16, &'a str) -> Boxed<'a, Result<()>>;
 
@@ -94,6 +128,40 @@ pub mod probe {
     impl<T> NoTimers<T> for Probe<T> {
         fn fired(&self) -> Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>> {
             None
+        }
+    }
+
+    fn handle<T: Events>(extension: &T, events: Vec<Event>) -> Boxed<'_, Result<()>> {
+        Box::pin(extension.handle(events))
+    }
+
+    pub trait ViaEvents<T> {
+        fn handle(&self) -> Option<Handle<T>>;
+        fn events(&self) -> &'static [Subscription];
+    }
+
+    impl<T: Events> ViaEvents<T> for &Probe<T> {
+        fn handle(&self) -> Option<Handle<T>> {
+            Some(handle::<T>)
+        }
+
+        fn events(&self) -> &'static [Subscription] {
+            T::EVENTS
+        }
+    }
+
+    pub trait NoEvents<T> {
+        fn handle(&self) -> Option<Handle<T>>;
+        fn events(&self) -> &'static [Subscription];
+    }
+
+    impl<T> NoEvents<T> for Probe<T> {
+        fn handle(&self) -> Option<Handle<T>> {
+            None
+        }
+
+        fn events(&self) -> &'static [Subscription] {
+            &[]
         }
     }
 

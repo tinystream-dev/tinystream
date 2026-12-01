@@ -10,12 +10,13 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::bindings::{lifecycle, notifier, settings, timer_handler, websocket_handler};
+use super::bindings::{event_hook, lifecycle, notifier, settings, timer_handler, websocket_handler};
 use super::wasm::field;
+use crate::events::{Episode, Event, Events, Imported, Request, ScanFinished, ScanStarted};
 use crate::notifier::{Notification, NotificationKind, Notifier};
 use crate::timers::Timers;
 use crate::websocket::{Socket, Sockets};
-use crate::{Extension, Settings, User};
+use crate::{Extension, Library, Settings, User};
 
 thread_local! {
     /// The running extension, once `start` gave it.
@@ -115,5 +116,46 @@ impl<T: Notifier> notifier::exports::tinystream::ext::notifier::Guest for Notifi
             created_at: n.created_at,
         };
         running::<T>()?.send(to, notification).await.map_err(|e| crate::error::shown(&e))
+    }
+}
+
+pub struct EventHook<T>(PhantomData<T>);
+
+impl<T: Events> event_hook::exports::tinystream::ext::event_hook::Guest for EventHook<T> {
+    async fn handle(events: Vec<event_hook::exports::tinystream::ext::event_hook::Event>) -> Result<(), String> {
+        use event_hook::exports::tinystream::ext::event_hook as wit;
+
+        let request = |r: wit::Request| Request {
+            id: r.id,
+            user: User::from_id(r.user),
+            library: r.library.map(Library::new),
+            title_id: r.title_id,
+            name: r.name,
+            year: r.year,
+            poster: r.poster,
+            note: r.note,
+        };
+        let events = events
+            .into_iter()
+            .map(|event| match event {
+                wit::Event::Imported(i) => Event::Imported(Imported {
+                    library: Library::new(i.library),
+                    show: i.show,
+                    item: i.item,
+                    episodes: i.episodes.into_iter().map(|e| Episode { season: e.season, number: e.number }).collect(),
+                }),
+                wit::Event::ScanStarted(s) => Event::ScanStarted(ScanStarted { library: Library::new(s.library) }),
+                wit::Event::ScanFinished(s) => Event::ScanFinished(ScanFinished {
+                    library: Library::new(s.library),
+                    titles: s.titles,
+                    videos: s.videos,
+                    skipped: s.skipped,
+                }),
+                wit::Event::RequestCreated(r) => Event::RequestCreated(request(r)),
+                wit::Event::RequestApproved(r) => Event::RequestApproved(request(r)),
+                wit::Event::RequestDeclined(r) => Event::RequestDeclined(request(r)),
+            })
+            .collect();
+        running::<T>()?.handle(events).await.map_err(|e| crate::error::shown(&e))
     }
 }

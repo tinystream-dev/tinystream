@@ -7,6 +7,7 @@ extern crate self as tinystream;
 pub mod __private;
 pub mod accounts;
 mod error;
+pub mod events;
 mod extension;
 pub mod form;
 pub mod http;
@@ -30,6 +31,7 @@ pub use tinystream_macros::{Choices, Settings, export, test};
 pub use url::Url;
 
 pub use crate::error::HostError;
+pub use crate::events::Events;
 pub use crate::extension::Extension;
 pub use crate::notifier::{Notification, NotificationKind, Notifier};
 pub use crate::settings::{Choices, Library, Map, PerLibrary, Secret, Setting, Settings};

@@ -27,8 +27,9 @@ use serde_json::Value;
 
 pub use self::executor::run;
 pub use self::host::Connection;
-use self::host::State;
+use self::host::{Batch, Queued, State};
 use crate::accounts::Identity;
+use crate::events::{Event, Events};
 use crate::form::Field;
 use crate::http::{self, Body, Response};
 use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
@@ -109,6 +110,61 @@ impl<T: Extension> TestHost<T> {
         T::Settings::fields().await
     }
 
+    /// Tells the extension `event` happened, if it hears about its kind. It's handed over now and
+    /// its result given back, unless its kind is batched: then it waits for its batch, which
+    /// [`advance`](TestHost::advance) hands over once its window closes.
+    ///
+    /// Events that fail are handed over again as time passes, as tinystream does, waiting 10s
+    /// and then twice as long each time, up to an hour. Once they've failed for a day, they go on
+    /// the [failed list](TestHost::failed_events).
+    pub async fn emit(&self, event: Event) -> Result<()>
+    where
+        T: Events,
+    {
+        let Some(subscription) = T::EVENTS.iter().find(|s| s.kind == event.kind()) else { return Ok(()) };
+        let Some(window) = subscription.batch else { return self.hand_over(vec![event], 0, None).await };
+
+        self.with(|s| {
+            let key = format!("{}:{}", event.kind(), event.field(window.by));
+            let now = s.now;
+            match s.batches.iter_mut().find(|b| b.key == key) {
+                Some(batch) => {
+                    batch.events.push(event);
+                    batch.due = (now + window.quiet).min(batch.created + window.at_most);
+                },
+                None => s.batches.push(Batch { key, created: now, events: vec![event], due: now + window.quiet }),
+            }
+        });
+        Ok(())
+    }
+
+    /// Hands `events` to the extension, and queues them to be handed over again if that fails.
+    async fn hand_over(&self, events: Vec<Event>, attempts: u32, failing_since: Option<Duration>) -> Result<()> {
+        let (Some(handle), Some(extension)) = (T::handlers().handle, self.extension.borrow().clone()) else {
+            return Ok(());
+        };
+        let result = handle(&extension, events.clone()).await;
+
+        if let Err(e) = &result {
+            self.with(|s| {
+                let failing_since = failing_since.unwrap_or(s.now);
+                if s.now.saturating_sub(failing_since) >= Duration::from_secs(24 * 3600) {
+                    s.failed.push((events, format!("{e:#}")));
+                } else {
+                    let wait =
+                        Duration::from_secs(10).saturating_mul(1 << attempts.min(16)).min(Duration::from_secs(3600));
+                    s.queue.push(Queued { events, due: s.now + wait, attempts: attempts + 1, failing_since });
+                }
+            });
+        }
+        result
+    }
+
+    /// Events that kept failing for a day, with the last error, oldest first.
+    pub fn failed_events(&self) -> Vec<(Vec<Event>, String)> {
+        self.with(|s| s.failed.clone())
+    }
+
     /// The form each person fills in to get notifications from the extension.
     pub async fn recipient_form(&self) -> Vec<Field>
     where
@@ -141,8 +197,9 @@ impl<T: Extension> TestHost<T> {
         SystemTime::UNIX_EPOCH + self.with(|s| s.now)
     }
 
-    /// Moves the virtual clock on by `by`, firing the timers due on the way, in order. Connections
-    /// the extension closed are heard closing first.
+    /// Moves the virtual clock on by `by`, firing the timers due on the way, handing over batches
+    /// of events whose window closed, and events to try again, in order. Connections the
+    /// extension closed are heard closing first.
     pub async fn advance(&self, by: Duration) {
         let target = self.with(|s| s.now + by);
 
@@ -158,16 +215,27 @@ impl<T: Extension> TestHost<T> {
         loop {
             let next = self.with(|s| {
                 let timers = s.timers.values().map(|t| t.due);
-                timers.chain(s.next_sleeper()).min().filter(|next| *next <= target)
+                let batches = s.batches.iter().map(|b| b.due);
+                let queue = s.queue.iter().map(|q| q.due);
+                timers.chain(batches).chain(queue).chain(s.next_sleeper()).min().filter(|next| *next <= target)
             });
             let Some(next) = next else { break };
 
-            let due = self.with(|s| {
+            let (timers, batches, queued) = self.with(|s| {
                 s.set_now(next);
-                s.due_timers()
+                let now = s.now;
+                let batches: Vec<Batch> = s.batches.extract_if(.., |b| b.due <= now).collect();
+                let queued: Vec<Queued> = s.queue.extract_if(.., |q| q.due <= now).collect();
+                (s.due_timers(), batches, queued)
             });
-            for name in due {
+            for name in timers {
                 self.fire(&name).await;
+            }
+            for batch in batches {
+                let _ = self.hand_over(batch.events, 0, None).await;
+            }
+            for queued in queued {
+                let _ = self.hand_over(queued.events, queued.attempts, Some(queued.failing_since)).await;
             }
         }
 
