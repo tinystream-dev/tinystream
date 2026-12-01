@@ -1,0 +1,20 @@
+[package]
+name = "sdk-probe"
+description = "An extension built with the SDK, for the server's tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tinystream = { path = "../../sdk" }
+
+[package.metadata.tinystream]
+id = "test.sdk"
+name = "SDK probe"
+http = ["setting:server"]
+websocket = ["setting:server"]
+store = true
