@@ -12,6 +12,7 @@
 /mobile/node_modules
 /mobile/target
 /desktop/target
+/extensions/target
 /mobile/android
 /mobile/ios
 /mobile/.expo
