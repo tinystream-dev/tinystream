@@ -10,7 +10,7 @@ mod net;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -19,7 +19,7 @@ use futures::stream::FuturesUnordered;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
@@ -102,7 +102,7 @@ pub enum Call {
 
 struct Running {
     calls: mpsc::UnboundedSender<Call>,
-    status: Arc<Mutex<Status>>,
+    status: watch::Sender<Status>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -155,7 +155,7 @@ impl Runtime {
     #[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
     pub async fn status(&self, id: &str) -> Option<Status> {
         let running = self.running.lock().await;
-        running.get(id).map(|r| r.status.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        running.get(id).map(|r| r.status.borrow().clone())
     }
 
     /// Checks `wasm`, keeps it, and starts it with what `approved` allows. Replaces an installed
@@ -198,7 +198,7 @@ impl Runtime {
         }
 
         let (tx, rx) = mpsc::unbounded_channel();
-        let status = Arc::new(Mutex::new(Status::Starting));
+        let status = watch::Sender::new(Status::Starting);
 
         let task = match self.load(id).await {
             Ok(Loaded::Ready(actor)) => {
@@ -206,19 +206,19 @@ impl Runtime {
                 Some(tokio::spawn(actor.run(rx)))
             },
             Ok(Loaded::Disabled) => {
-                *status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Disabled;
+                status.send_replace(Status::Disabled);
                 None
             },
             Ok(Loaded::NeedsApproval(missing)) => {
                 self.logs.write(id, Level::Warn, format!("waiting for approval of: {}", missing.join(", ")));
-                *status.lock().unwrap_or_else(|e| e.into_inner()) = Status::NeedsApproval(missing);
+                status.send_replace(Status::NeedsApproval(missing));
                 None
             },
             Ok(Loaded::Gone) => return,
             Err(e) => {
                 let message = format!("{e:#}");
                 self.logs.write(id, Level::Error, format!("can't load: {message}"));
-                *status.lock().unwrap_or_else(|e| e.into_inner()) = Status::Broken(message);
+                status.send_replace(Status::Broken(message));
                 None
             },
         };
@@ -293,7 +293,7 @@ impl Runtime {
             logs: self.logs.clone(),
             approved,
             calls,
-            status: Arc::new(Mutex::new(Status::Starting)),
+            status: watch::Sender::new(Status::Starting),
         })))
     }
 
@@ -465,12 +465,12 @@ struct Actor {
     logs: Logs,
     approved: Capabilities,
     calls: mpsc::UnboundedSender<Call>,
-    status: Arc<Mutex<Status>>,
+    status: watch::Sender<Status>,
 }
 
 impl Actor {
     fn set_status(&self, status: Status) {
-        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = status;
+        self.status.send_replace(status);
     }
 
     fn log(&self, level: Level, message: impl Into<String>) {
