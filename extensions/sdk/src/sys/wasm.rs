@@ -14,6 +14,10 @@ pub fn log(level: Level, message: &str) {
     wit::log::write(level, message);
 }
 
+pub fn now() -> std::time::SystemTime {
+    std::time::SystemTime::now()
+}
+
 pub fn public_url() -> Option<String> {
     wit::server::public_url()
 }
