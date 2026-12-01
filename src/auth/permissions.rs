@@ -49,6 +49,8 @@ pub struct Permissions {
     pub invite: bool,
 
     pub invite_limit: u32,
+
+    pub manage_extensions: bool,
 }
 
 impl Default for Permissions {
@@ -73,6 +75,7 @@ impl Default for Permissions {
             offline_downloads: false,
             invite: false,
             invite_limit: 0,
+            manage_extensions: false,
         }
     }
 }
@@ -99,6 +102,7 @@ impl Permissions {
             offline_downloads: true,
             invite: true,
             invite_limit: 0,
+            manage_extensions: true,
         }
     }
 
@@ -162,6 +166,8 @@ pub struct Overrides {
     pub invite: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invite_limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manage_extensions: Option<bool>,
 }
 
 impl Overrides {
@@ -194,6 +200,7 @@ impl Overrides {
             offline_downloads: self.offline_downloads.unwrap_or(d.offline_downloads),
             invite: self.invite.unwrap_or(d.invite),
             invite_limit: self.invite_limit.unwrap_or(d.invite_limit),
+            manage_extensions: self.manage_extensions.unwrap_or(d.manage_extensions),
         }
     }
 
@@ -224,7 +231,8 @@ impl Overrides {
             && limit(self.clip_storage, own.clip_storage)
             && flag(self.clip_links, own.clip_links)
             && flag(self.offline_downloads, own.offline_downloads)
-            && limit(self.invite_limit, own.invite_limit);
+            && limit(self.invite_limit, own.invite_limit)
+            && flag(self.manage_extensions, own.manage_extensions);
         if fits { Ok(()) } else { Err("an invite can't give more than you have yourself") }
     }
 }
