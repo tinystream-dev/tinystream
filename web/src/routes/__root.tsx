@@ -107,6 +107,9 @@ const EventsSubscription = graphql(`
         position
         paused
       }
+      ... on ExtensionViewChanged {
+        extension
+      }
     }
   }
 `)
@@ -188,6 +191,9 @@ function useLiveUpdates(enabled: boolean) {
                 invalidate(['appearance'], ['schemes'], ['appearance-settings'], ['server-appearance'])
                 break
             }
+            break
+          case 'ExtensionViewChanged':
+            invalidate(['extension-view', e.extension])
             break
           case 'SeriesChanged':
             invalidate(['series'], ['wanted'], ['calendar'])
