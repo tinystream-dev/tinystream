@@ -30,9 +30,11 @@ pub use self::host::Connection;
 use self::host::State;
 use crate::form::Field;
 use crate::http::{self, Body, Response};
+use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
 use crate::log::Level;
+use crate::metadata::Title;
 use crate::websocket::{Message, Socket, Sockets};
-use crate::{Extension, Result, Settings};
+use crate::{Extension, Library, Result, Settings};
 
 /// A fake tinystream to run an extension against in tests: it holds the extension's settings,
 /// store and timers, answers its HTTP requests with the responses a test gives, and keeps what it
@@ -162,6 +164,41 @@ impl<T: Extension> TestHost<T> {
     /// The timers set now, by name, with how long until each goes off.
     pub fn timers(&self) -> Vec<(String, Duration)> {
         self.with(|s| s.timers.iter().map(|(name, t)| (name.clone(), t.due.saturating_sub(s.now))).collect())
+    }
+
+    /// Adds a library, whose shows and movies get their metadata from `provider`.
+    pub fn add_library(&self, name: &str, kind: LibraryKind, provider: Option<Provider>) {
+        self.with(|s| s.libraries.push(LibraryInfo { name: Library::new(name), kind, provider }));
+    }
+
+    /// Adds a show or movie to `library`, and gives its ID.
+    pub fn add_item(&self, library: &str, kind: ItemKind, title: &str) -> i64 {
+        self.add(Item {
+            id: 0,
+            library: Library::new(library),
+            kind,
+            title: title.into(),
+            year: None,
+            overview: None,
+            poster: None,
+            provider: None,
+            provider_id: None,
+        })
+    }
+
+    /// Adds a show or movie described in full, with a new ID, and gives the ID.
+    pub fn add(&self, item: Item) -> i64 {
+        self.with(|s| {
+            let id = s.items.len() as i64 + 1;
+            s.items.push(Item { id, ..item });
+            id
+        })
+    }
+
+    /// Makes `title` one that `library`'s provider knows, found with
+    /// [`metadata::find_titles`](crate::metadata::find_titles).
+    pub fn add_title(&self, library: &str, title: Title) {
+        self.with(|s| s.titles.push((library.into(), title)));
     }
 
     /// The WebSocket connections the extension opened, oldest first.

@@ -15,7 +15,9 @@ use serde_json::{Map, Value};
 use super::capabilities;
 use crate::HostError;
 use crate::http::{Request, Response};
+use crate::library::{Item, LibraryInfo};
 use crate::log::Level;
+use crate::metadata::Title;
 use crate::websocket::{Message, Socket};
 
 /// When a test's clock starts: 2026-01-01, midnight UTC.
@@ -43,6 +45,10 @@ pub(crate) struct State {
     pub connections: BTreeMap<u64, Connection>,
     /// Connections the extension closed, which it hears about as time passes.
     pub closing: Vec<(Socket, u16, String)>,
+    pub libraries: Vec<LibraryInfo>,
+    pub items: Vec<Item>,
+    /// What each library's provider knows, by library.
+    pub titles: Vec<(String, Title)>,
 }
 
 /// A WebSocket connection the extension opened.
@@ -97,6 +103,9 @@ impl State {
             timers: BTreeMap::new(),
             connections: BTreeMap::new(),
             closing: Vec::new(),
+            libraries: Vec::new(),
+            items: Vec::new(),
+            titles: Vec::new(),
         }
     }
 
@@ -239,10 +248,7 @@ pub async fn http_send(request: Request) -> Result<Response, HostError> {
 
 /// Runs `f` on the store, if the extension asked for it.
 fn store<R>(f: impl FnOnce(&mut BTreeMap<String, Vec<u8>>) -> R) -> Result<R, HostError> {
-    with(|s| {
-        capabilities::require(&s.manifest, "store")?;
-        Ok(f(&mut s.store))
-    })
+    allowed("store", |s| f(&mut s.store))
 }
 
 pub async fn store_get(key: &str) -> Result<Option<Vec<u8>>, HostError> {
@@ -294,5 +300,39 @@ pub async fn ws_close(socket: u64, code: u16, reason: &str) -> Result<(), HostEr
         open(s, socket)?.open = false;
         s.closing.push((Socket(socket), code, reason.into()));
         Ok(())
+    })
+}
+
+/// Runs `f` on the state, if the extension asked for `capability`.
+fn allowed<R>(capability: &str, f: impl FnOnce(&mut State) -> R) -> Result<R, HostError> {
+    with(|s| {
+        capabilities::require(&s.manifest, capability)?;
+        Ok(f(s))
+    })
+}
+
+fn matches(text: &str, query: &str) -> bool {
+    text.to_lowercase().contains(query.trim().to_lowercase().as_str())
+}
+
+pub async fn libraries() -> Result<Vec<LibraryInfo>, HostError> {
+    allowed("library", |s| s.libraries.clone())
+}
+
+pub async fn item(id: i64) -> Result<Option<Item>, HostError> {
+    allowed("library", |s| s.items.iter().find(|i| i.id == id).cloned())
+}
+
+pub async fn search(query: &str, library: Option<&str>) -> Result<Vec<Item>, HostError> {
+    allowed("library", |s| {
+        let found = s.items.iter().filter(|i| matches(&i.title, query) && library.is_none_or(|l| *i.library == *l));
+        found.cloned().collect()
+    })
+}
+
+pub async fn find_titles(library: &str, query: &str) -> Result<Vec<Title>, HostError> {
+    allowed("library", |s| {
+        let found = s.titles.iter().filter(|(l, t)| l == library && matches(&t.name, query));
+        found.map(|(_, t)| t.clone()).collect()
     })
 }

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::bindings::tinystream::ext as wit;
-use crate::HostError;
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::http::{Request, Response};
+use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
 use crate::log::Level;
+use crate::metadata::Title;
 use crate::websocket::Message;
+use crate::{HostError, Library};
 
 fn error(e: wit::types::Error) -> HostError {
     use wit::types::Error;
@@ -103,6 +105,70 @@ pub async fn ws_send(socket: u64, m: Message) -> Result<(), HostError> {
 
 pub async fn ws_close(socket: u64, code: u16, reason: &str) -> Result<(), HostError> {
     wit::websocket::close(socket, code, reason.into()).await.map_err(error)
+}
+
+fn provider(provider: wit::library::Provider) -> Provider {
+    match provider {
+        wit::library::Provider::Anilist => Provider::Anilist,
+        wit::library::Provider::Tmdb => Provider::Tmdb,
+    }
+}
+
+fn from_item(item: wit::library::Item) -> Item {
+    Item {
+        id: item.id,
+        library: Library::new(item.library),
+        kind: match item.kind {
+            wit::library::ItemKind::Show => ItemKind::Show,
+            wit::library::ItemKind::Movie => ItemKind::Movie,
+        },
+        title: item.title,
+        year: item.year,
+        overview: item.overview,
+        poster: item.poster,
+        provider: item.provider.map(provider),
+        provider_id: item.provider_id,
+    }
+}
+
+pub async fn libraries() -> Result<Vec<LibraryInfo>, HostError> {
+    let libraries = wit::library::libraries().await.map_err(error)?;
+    Ok(libraries
+        .into_iter()
+        .map(|l| LibraryInfo {
+            name: Library::new(l.name),
+            kind: match l.kind {
+                wit::library::LibraryKind::Video => LibraryKind::Video,
+                wit::library::LibraryKind::Music => LibraryKind::Music,
+                wit::library::LibraryKind::Books => LibraryKind::Books,
+            },
+            provider: l.provider.map(provider),
+        })
+        .collect())
+}
+
+pub async fn item(id: i64) -> Result<Option<Item>, HostError> {
+    Ok(wit::library::get_item(id).await.map_err(error)?.map(from_item))
+}
+
+pub async fn search(query: &str, library: Option<&str>) -> Result<Vec<Item>, HostError> {
+    let items = wit::library::search(query.into(), library.map(String::from)).await.map_err(error)?;
+    Ok(items.into_iter().map(from_item).collect())
+}
+
+pub async fn find_titles(library: &str, query: &str) -> Result<Vec<Title>, HostError> {
+    let titles = wit::library::find_titles(library.into(), query.into()).await.map_err(error)?;
+    Ok(titles
+        .into_iter()
+        .map(|t| Title {
+            provider: provider(t.provider),
+            id: t.id,
+            name: t.name,
+            year: t.year,
+            overview: t.overview,
+            poster: t.poster,
+        })
+        .collect())
 }
 
 fn range(range: Range) -> wit::forms::NumberRange {
