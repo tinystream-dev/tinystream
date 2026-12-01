@@ -85,9 +85,15 @@ type Documents = {
     "\n  mutation StartPasskeySignIn($username: String, $profile: String) {\n    startPasskeySignIn(username: $username, profile: $profile) {\n      challenge\n      options\n    }\n  }\n": typeof types.StartPasskeySignInDocument,
     "\n  mutation FinishPasskeySignIn($challenge: String!, $credential: JSON!) {\n    finishPasskeySignIn(challenge: $challenge, credential: $credential) {\n      user {\n        id\n      }\n    }\n  }\n": typeof types.FinishPasskeySignInDocument,
     "\n  query InstalledExtensions {\n    installedExtensions {\n      ...InstalledExtensionFields\n    }\n    keptExtensionData\n  }\n": typeof types.InstalledExtensionsDocument,
+    "\n  query InstalledExtension($extension: String!) {\n    installedExtension(extension: $extension) {\n      ...InstalledExtensionFields\n      logs(limit: 200) {\n        id\n        at\n        level\n        message\n      }\n      failedCalls {\n        id\n        kind\n        summary\n        attempts\n        error\n        failedAt\n      }\n    }\n  }\n": typeof types.InstalledExtensionDocument,
     "\n  mutation InspectExtension($file: Upload, $url: String) {\n    inspectExtension(file: $file, url: $url) {\n      ...ExtensionPackageFields\n    }\n  }\n": typeof types.InspectExtensionDocument,
     "\n  mutation InstallExtension($token: String!, $trustNewKey: Boolean!) {\n    installExtension(token: $token, trustNewKey: $trustNewKey) {\n      ...InstalledExtensionFields\n    }\n  }\n": typeof types.InstallExtensionDocument,
+    "\n  mutation UninstallExtension($extension: String!, $removeData: Boolean!) {\n    uninstallExtension(extension: $extension, removeData: $removeData)\n  }\n": typeof types.UninstallExtensionDocument,
     "\n  mutation RemoveExtensionData($extension: String!) {\n    removeExtensionData(extension: $extension)\n  }\n": typeof types.RemoveExtensionDataDocument,
+    "\n  mutation SetExtensionEnabled($extension: String!, $enabled: Boolean!) {\n    setExtensionEnabled(extension: $extension, enabled: $enabled) {\n      ...InstalledExtensionFields\n    }\n  }\n": typeof types.SetExtensionEnabledDocument,
+    "\n  mutation RetryExtensionCall($extension: String!, $call: Int!) {\n    retryExtensionCall(extension: $extension, call: $call)\n  }\n": typeof types.RetryExtensionCallDocument,
+    "\n  mutation PinExtensionKey($extension: String!, $key: String!) {\n    pinExtensionKey(extension: $extension, key: $key) {\n      ...InstalledExtensionFields\n    }\n  }\n": typeof types.PinExtensionKeyDocument,
+    "\n  mutation UnpinExtensionKey($extension: String!) {\n    unpinExtensionKey(extension: $extension) {\n      ...InstalledExtensionFields\n    }\n  }\n": typeof types.UnpinExtensionKeyDocument,
     "\n  mutation SaveMusicConfig($music: MusicConfigInput!) {\n    updateSettings(patch: { music: $music }) {\n      music {\n        onlineLyrics\n      }\n    }\n  }\n": typeof types.SaveMusicConfigDocument,
     "\n  query AppPasswords {\n    appPasswords {\n      id\n      name\n      createdAt\n      lastUsed\n      client\n    }\n  }\n": typeof types.AppPasswordsDocument,
     "\n  mutation CreateAppPassword($name: String!) {\n    createAppPassword(name: $name) {\n      secret\n      password {\n        id\n        name\n      }\n    }\n  }\n": typeof types.CreateAppPasswordDocument,
@@ -298,9 +304,15 @@ const documents: Documents = {
     "\n  mutation StartPasskeySignIn($username: String, $profile: String) {\n    startPasskeySignIn(username: $username, profile: $profile) {\n      challenge\n      options\n    }\n  }\n": types.StartPasskeySignInDocument,
     "\n  mutation FinishPasskeySignIn($challenge: String!, $credential: JSON!) {\n    finishPasskeySignIn(challenge: $challenge, credential: $credential) {\n      user {\n        id\n      }\n    }\n  }\n": types.FinishPasskeySignInDocument,
     "\n  query InstalledExtensions {\n    installedExtensions {\n      ...InstalledExtensionFields\n    }\n    keptExtensionData\n  }\n": types.InstalledExtensionsDocument,
+    "\n  query InstalledExtension($extension: String!) {\n    installedExtension(extension: $extension) {\n      ...InstalledExtensionFields\n      logs(limit: 200) {\n        id\n        at\n        level\n        message\n      }\n      failedCalls {\n        id\n        kind\n        summary\n        attempts\n        error\n        failedAt\n      }\n    }\n  }\n": types.InstalledExtensionDocument,
     "\n  mutation InspectExtension($file: Upload, $url: String) {\n    inspectExtension(file: $file, url: $url) {\n      ...ExtensionPackageFields\n    }\n  }\n": types.InspectExtensionDocument,
     "\n  mutation InstallExtension($token: String!, $trustNewKey: Boolean!) {\n    installExtension(token: $token, trustNewKey: $trustNewKey) {\n      ...InstalledExtensionFields\n    }\n  }\n": types.InstallExtensionDocument,
+    "\n  mutation UninstallExtension($extension: String!, $removeData: Boolean!) {\n    uninstallExtension(extension: $extension, removeData: $removeData)\n  }\n": types.UninstallExtensionDocument,
     "\n  mutation RemoveExtensionData($extension: String!) {\n    removeExtensionData(extension: $extension)\n  }\n": types.RemoveExtensionDataDocument,
+    "\n  mutation SetExtensionEnabled($extension: String!, $enabled: Boolean!) {\n    setExtensionEnabled(extension: $extension, enabled: $enabled) {\n      ...InstalledExtensionFields\n    }\n  }\n": types.SetExtensionEnabledDocument,
+    "\n  mutation RetryExtensionCall($extension: String!, $call: Int!) {\n    retryExtensionCall(extension: $extension, call: $call)\n  }\n": types.RetryExtensionCallDocument,
+    "\n  mutation PinExtensionKey($extension: String!, $key: String!) {\n    pinExtensionKey(extension: $extension, key: $key) {\n      ...InstalledExtensionFields\n    }\n  }\n": types.PinExtensionKeyDocument,
+    "\n  mutation UnpinExtensionKey($extension: String!) {\n    unpinExtensionKey(extension: $extension) {\n      ...InstalledExtensionFields\n    }\n  }\n": types.UnpinExtensionKeyDocument,
     "\n  mutation SaveMusicConfig($music: MusicConfigInput!) {\n    updateSettings(patch: { music: $music }) {\n      music {\n        onlineLyrics\n      }\n    }\n  }\n": types.SaveMusicConfigDocument,
     "\n  query AppPasswords {\n    appPasswords {\n      id\n      name\n      createdAt\n      lastUsed\n      client\n    }\n  }\n": types.AppPasswordsDocument,
     "\n  mutation CreateAppPassword($name: String!) {\n    createAppPassword(name: $name) {\n      secret\n      password {\n        id\n        name\n      }\n    }\n  }\n": types.CreateAppPasswordDocument,
@@ -724,6 +736,10 @@ export function graphql(source: "\n  query InstalledExtensions {\n    installedE
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  query InstalledExtension($extension: String!) {\n    installedExtension(extension: $extension) {\n      ...InstalledExtensionFields\n      logs(limit: 200) {\n        id\n        at\n        level\n        message\n      }\n      failedCalls {\n        id\n        kind\n        summary\n        attempts\n        error\n        failedAt\n      }\n    }\n  }\n"): typeof import('./graphql').InstalledExtensionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  mutation InspectExtension($file: Upload, $url: String) {\n    inspectExtension(file: $file, url: $url) {\n      ...ExtensionPackageFields\n    }\n  }\n"): typeof import('./graphql').InspectExtensionDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -732,7 +748,27 @@ export function graphql(source: "\n  mutation InstallExtension($token: String!, 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  mutation UninstallExtension($extension: String!, $removeData: Boolean!) {\n    uninstallExtension(extension: $extension, removeData: $removeData)\n  }\n"): typeof import('./graphql').UninstallExtensionDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  mutation RemoveExtensionData($extension: String!) {\n    removeExtensionData(extension: $extension)\n  }\n"): typeof import('./graphql').RemoveExtensionDataDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetExtensionEnabled($extension: String!, $enabled: Boolean!) {\n    setExtensionEnabled(extension: $extension, enabled: $enabled) {\n      ...InstalledExtensionFields\n    }\n  }\n"): typeof import('./graphql').SetExtensionEnabledDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RetryExtensionCall($extension: String!, $call: Int!) {\n    retryExtensionCall(extension: $extension, call: $call)\n  }\n"): typeof import('./graphql').RetryExtensionCallDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation PinExtensionKey($extension: String!, $key: String!) {\n    pinExtensionKey(extension: $extension, key: $key) {\n      ...InstalledExtensionFields\n    }\n  }\n"): typeof import('./graphql').PinExtensionKeyDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UnpinExtensionKey($extension: String!) {\n    unpinExtensionKey(extension: $extension) {\n      ...InstalledExtensionFields\n    }\n  }\n"): typeof import('./graphql').UnpinExtensionKeyDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

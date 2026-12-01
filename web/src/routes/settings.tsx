@@ -40,8 +40,8 @@ import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSetting
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { ClipSettings } from '../components/ClipSettings'
 import { Credits } from '../components/Credits'
-import { ExtensionSections, ExtensionSettings, NotificationChannels } from '../components/Extensions'
-import { InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
+import { ExtensionSections, NotificationChannels } from '../components/Extensions'
+import { ExtensionPage, InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Squircle } from '../components/Squircle'
@@ -335,7 +335,7 @@ function SettingsPage() {
           {current === 'file' && admin && <RawConfig />}
           {current === 'skipped' && admin && <Skipped />}
           {current === 'extensions' && manager && <InstalledExtensions />}
-          {current === 'extension' && admin && extension && <ExtensionSettings extension={extension} />}
+          {current === 'extension' && manager && extension && <ExtensionPage extension={extension} />}
           {current === 'credits' && <Credits />}
         </div>
       </div>

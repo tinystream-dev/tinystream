@@ -3,15 +3,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@tinystream/shared/extensions'
-import { ChevronRight, FileUp, KeyRound, Plus, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
+import { ChevronRight, FileUp, KeyRound, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { graphql } from '../gql'
 import type { ExtensionPackageFieldsFragment, ExtensionSigningFieldsFragment, InstalledExtensionFieldsFragment } from '../gql/graphql'
 import { request } from '../lib/api'
+import { ExtensionSettings } from './Extensions'
 import { ask, toast, toastError } from './feedback'
 import { Card } from './SettingsKit'
 import { Squircle } from './Squircle'
-import { Badge, Button, Checkbox, Dialog, Field, Input, Tip } from './ui'
+import { Badge, Button, Checkbox, Dialog, Field, Input, Tip, Toggle } from './ui'
 
 const InstalledQuery = graphql(`
   query InstalledExtensions {
@@ -19,6 +20,28 @@ const InstalledQuery = graphql(`
       ...InstalledExtensionFields
     }
     keptExtensionData
+  }
+`)
+
+const ExtensionQuery = graphql(`
+  query InstalledExtension($extension: String!) {
+    installedExtension(extension: $extension) {
+      ...InstalledExtensionFields
+      logs(limit: 200) {
+        id
+        at
+        level
+        message
+      }
+      failedCalls {
+        id
+        kind
+        summary
+        attempts
+        error
+        failedAt
+      }
+    }
   }
 `)
 
@@ -38,9 +61,45 @@ const Install = graphql(`
   }
 `)
 
+const Uninstall = graphql(`
+  mutation UninstallExtension($extension: String!, $removeData: Boolean!) {
+    uninstallExtension(extension: $extension, removeData: $removeData)
+  }
+`)
+
 const RemoveData = graphql(`
   mutation RemoveExtensionData($extension: String!) {
     removeExtensionData(extension: $extension)
+  }
+`)
+
+const SetEnabled = graphql(`
+  mutation SetExtensionEnabled($extension: String!, $enabled: Boolean!) {
+    setExtensionEnabled(extension: $extension, enabled: $enabled) {
+      ...InstalledExtensionFields
+    }
+  }
+`)
+
+const Retry = graphql(`
+  mutation RetryExtensionCall($extension: String!, $call: Int!) {
+    retryExtensionCall(extension: $extension, call: $call)
+  }
+`)
+
+const PinKey = graphql(`
+  mutation PinExtensionKey($extension: String!, $key: String!) {
+    pinExtensionKey(extension: $extension, key: $key) {
+      ...InstalledExtensionFields
+    }
+  }
+`)
+
+const UnpinKey = graphql(`
+  mutation UnpinExtensionKey($extension: String!) {
+    unpinExtensionKey(extension: $extension) {
+      ...InstalledExtensionFields
+    }
   }
 `)
 
@@ -335,5 +394,247 @@ function SignerDetail({ signing, trust }: { signing: Signing; trust: Trust }) {
         'Not signed by its author.'
       )}
     </p>
+  )
+}
+
+/** An installed extension: who signed it, what it may do, its settings, failed calls and log. */
+export function ExtensionPage({ extension }: { extension: string }) {
+  const navigate = useNavigate()
+  const refresh = useRefresh()
+  const { data, error } = useQuery({
+    queryKey: ['installed-extension', extension],
+    queryFn: async () => (await request(ExtensionQuery, { extension })).installedExtension,
+  })
+  const [dialog, setDialog] = useState<'update' | 'uninstall' | 'key' | null>(null)
+  const enable = useMutation({
+    mutationFn: (enabled: boolean) => request(SetEnabled, { extension, enabled }),
+    onSuccess: refresh,
+    onError: toastError,
+  })
+  const unpin = useMutation({ mutationFn: () => request(UnpinKey, { extension }), onSuccess: refresh, onError: toastError })
+  const retry = useMutation({
+    mutationFn: (call: number) => request(Retry, { extension, call }),
+    onSuccess: () => {
+      refresh()
+      toast({ title: 'Trying it again', tone: 'ok' })
+    },
+    onError: toastError,
+  })
+
+  if (error)
+    return (
+      <Card title="Extension">
+        <p className="text-sm text-danger">{(error as Error).message}</p>
+      </Card>
+    )
+  if (!data) return null
+
+  const signer = signedBy(data.signing)
+  const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
+  const time = (s: number) => new Date(s * 1000).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' })
+  const levels = { DEBUG: 'text-ink-3', INFO: 'text-ink-2', WARN: 'text-warn', ERROR: 'text-danger' }
+
+  return (
+    <>
+      <Card title={data.name} description={data.description} aside={<Toggle label="On" checked={data.enabled} onChange={(v) => enable.mutate(v)} />}>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
+            <StatusBadge value={data.status} />
+            <span>{data.version}</span>
+            {data.authors.length > 0 && <span>by {data.authors.join(', ')}</span>}
+            {data.license && <span>{data.license}</span>}
+            <span>updated {date(data.updatedAt)}</span>
+          </div>
+          {data.problem && <p className="text-sm text-danger">{data.problem}</p>}
+          <Squircle radius={12} edge className="flex gap-3 bg-panel p-3.5">
+            <TrustIcon trust={signer.trust} className="mt-0.5 size-4 shrink-0" />
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="font-medium">{signer.label}</p>
+              <p className="mt-0.5 text-ink-3">
+                {data.signing.pinned ? (
+                  <>
+                    Updates have to be signed with <Key value={data.signing.pinned} />
+                    {data.signing.author && data.signing.author !== data.signing.pinned && (
+                      <>
+                        , though this version is signed with <Key value={data.signing.author} />
+                      </>
+                    )}
+                    .
+                  </>
+                ) : data.signing.author ? (
+                  <>
+                    Signed with <Key value={data.signing.author} />, which isn’t pinned, so the next update pins its own key.
+                  </>
+                ) : (
+                  'No key is pinned, so the next signed update pins its key.'
+                )}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-start gap-1">
+              <Button size="sm" variant="plain" onClick={() => setDialog('key')}>
+                {data.signing.pinned ? 'Replace' : 'Pin a key'}
+              </Button>
+              {data.signing.pinned && (
+                <Button
+                  size="sm"
+                  variant="plain"
+                  onClick={async () =>
+                    (await ask({
+                      title: 'Unpin its key?',
+                      body: 'The next update is installed whoever signed it, and pins its own key.',
+                      confirm: 'Unpin',
+                    })) && unpin.mutate()
+                  }
+                >
+                  Unpin
+                </Button>
+              )}
+            </div>
+          </Squircle>
+          <div>
+            <p className="text-[13px] font-medium text-ink-2">It’s allowed to</p>
+            {data.capabilities.length ? (
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm">
+                {data.capabilities.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1.5 text-sm text-ink-3">Do nothing beyond keeping a log and timers.</p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="danger" onClick={() => setDialog('uninstall')}>
+              <Trash2 className="size-3.5" /> Uninstall
+            </Button>
+            <Button onClick={() => setDialog('update')}>Update</Button>
+          </div>
+        </div>
+      </Card>
+      {data.hasSettings && <ExtensionSettings extension={extension} />}
+      {data.failedCalls.length > 0 && (
+        <Card title="Failed calls" description="These kept failing for a day, so they wait here until you try them again.">
+          <div className="divide-y divide-line">
+            {data.failedCalls.map((c) => (
+              <div key={c.id} className="flex items-center gap-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm">{c.summary}</p>
+                  <p className="truncate text-xs text-ink-3">
+                    {c.kind === 'EVENT' ? 'Event' : 'Notification'} · failed {c.attempts} times, last on {date(c.failedAt)}
+                    {c.error && ` · ${c.error}`}
+                  </p>
+                </div>
+                <Button size="sm" disabled={retry.isPending} onClick={() => retry.mutate(c.id)}>
+                  <RotateCcw className="size-3.5" /> Retry
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+      <Card
+        title="Log"
+        aside={
+          <Button size="sm" variant="plain" onClick={refresh}>
+            <RefreshCw className="size-3.5" /> Refresh
+          </Button>
+        }
+      >
+        {data.logs.length === 0 ? (
+          <p className="text-sm text-ink-3">Nothing logged yet.</p>
+        ) : (
+          <div className="max-h-96 space-y-0.5 overflow-y-auto font-mono text-xs leading-relaxed">
+            {data.logs.map((l) => (
+              <p key={l.id} className="break-words">
+                <span className="text-ink-3">{time(l.at)}</span> <span className={levels[l.level]}>{l.message}</span>
+              </p>
+            ))}
+          </div>
+        )}
+      </Card>
+      {dialog === 'update' && <InstallDialog updating={data} onClose={() => setDialog(null)} />}
+      {dialog === 'key' && <KeyDialog extension={data} onClose={() => setDialog(null)} />}
+      {dialog === 'uninstall' && (
+        <UninstallDialog
+          extension={data}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            refresh()
+            navigate({ to: '/settings', search: { tab: 'extensions' }, replace: true })
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function KeyDialog({ extension, onClose }: { extension: Installed; onClose: () => void }) {
+  const refresh = useRefresh()
+  const [key, setKey] = useState('')
+  const pin = useMutation({
+    mutationFn: () => request(PinKey, { extension: extension.id, key: key.trim() }),
+    onSuccess: () => {
+      refresh()
+      onClose()
+    },
+  })
+  return (
+    <Dialog onClose={onClose}>
+      <p className="text-[15px] font-medium">Pin {extension.name} to a key</p>
+      <form
+        className="mt-5 space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (key.trim()) pin.mutate()
+        }}
+      >
+        <Field label="Author key" hint="Its public key, in base64. Updates signed with any other need your confirmation.">
+          <Input autoFocus className="font-mono" value={key} onChange={(e) => setKey(e.target.value)} />
+        </Field>
+        {pin.error && <p className="text-sm text-danger">{(pin.error as Error).message}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="plain" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={!key.trim() || pin.isPending}>
+            Pin
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+function UninstallDialog({ extension, onClose, onDone }: { extension: Installed; onClose: () => void; onDone: () => void }) {
+  const [removeData, setRemoveData] = useState(false)
+  const uninstall = useMutation({
+    mutationFn: () => request(Uninstall, { extension: extension.id, removeData }),
+    onSuccess: () => {
+      toast({ title: `${extension.name} is uninstalled`, tone: 'ok' })
+      onDone()
+    },
+  })
+  return (
+    <Dialog onClose={onClose}>
+      <p className="text-[15px] font-medium">Uninstall {extension.name}?</p>
+      <p className="mt-2 text-sm text-ink-2">
+        {removeData
+          ? 'Its settings, secrets, store, linked accounts and people’s notification channels are deleted too. This can’t be undone.'
+          : 'Its settings, store and linked accounts stay, so installing it again brings them back.'}
+      </p>
+      <label className="mt-4 flex items-center gap-2.5 text-sm">
+        <Checkbox checked={removeData} onChange={(e) => setRemoveData(e.target.checked)} />
+        Remove its data too
+      </label>
+      {uninstall.error && <p className="mt-4 text-sm text-danger">{(uninstall.error as Error).message}</p>}
+      <div className="flex justify-end gap-2 pt-6">
+        <Button variant="plain" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="danger" disabled={uninstall.isPending} onClick={() => uninstall.mutate()}>
+          {removeData ? 'Uninstall and remove data' : 'Uninstall'}
+        </Button>
+      </div>
+    </Dialog>
   )
 }
