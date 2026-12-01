@@ -946,3 +946,73 @@ async fn updates_ask_for_new_events() {
     let inspection = t.runtime.inspect(&with_manifest(PROBE, &update)).await.unwrap();
     assert_eq!(inspection.asks.describe(), ["hear about people's requests, and who made them"]);
 }
+
+/// Built with the SDK from `extensions/fixtures/sdk`.
+const SDK: &[u8] = include_bytes!("../../../extensions/fixtures/sdk.wasm");
+
+#[tokio::test]
+async fn runs_an_extension_built_with_the_sdk() {
+    use crate::extensions::forms::{Choice, Kind};
+    use crate::extensions::ui::Component;
+
+    let t = Test::new().await;
+    let manifest = read_manifest(SDK).unwrap();
+    assert_eq!((manifest.id.as_str(), manifest.name.as_str()), ("test.sdk", "SDK probe"));
+    assert_eq!(manifest.capabilities.http, ["setting:server"]);
+    let batch = manifest.subscription("imported").unwrap().batch.clone().unwrap();
+    assert_eq!((batch.by.as_str(), batch.quiet.as_str(), batch.at_most.as_str()), ("item", "200ms", "2s"));
+    assert!(manifest.subscription("request-created").unwrap().batch.is_none());
+
+    t.settings("test.sdk", json!({"server": t.url("/")}), &[]).await;
+    t.settings("test.sdk", json!({"token": "hunter2"}), &["token"]).await;
+    t.runtime.install(SDK.to_vec(), &manifest.approval(), false).await.unwrap();
+
+    t.logged("test.sdk", "started 1 with a token: true, mode None").await;
+    t.logged("test.sdk", "got hello").await;
+    t.logged("test.sdk", "closed 1000 bye").await;
+    t.logged("test.sdk", "fired tick").await;
+    for registry in [Registry::EventHook, Registry::Notifier, Registry::Settings, Registry::UserSettings] {
+        assert_eq!(t.runtime.registered(registry).await, ["test.sdk"], "{registry:?}");
+    }
+
+    let form = t.runtime.settings_form("test.sdk").await.unwrap();
+    assert_eq!((form[0].name.as_str(), form[0].kind.clone(), form[0].required), ("server", Kind::Url, true));
+    assert_eq!(form[0].help.as_deref(), Some("Where its HTTP requests and WebSocket connections go."));
+    assert_eq!(form[1].kind, Kind::Secret);
+    let modes = vec![
+        Choice { value: "quiet".into(), label: "Quiet".into() },
+        Choice { value: "loud".into(), label: "Loud".into() },
+    ];
+    assert_eq!((form[2].kind.clone(), form[2].required), (Kind::Select(modes), false));
+
+    for number in [1, 2] {
+        t.hear(Event::Imported {
+            library: "Anime".into(),
+            show: "Frieren".into(),
+            item_id: Some(1),
+            episodes: vec![(1, number)],
+        })
+        .await;
+    }
+    t.logged("test.sdk", "imported Frieren 1,2").await;
+
+    let alice = user(&t.db, "alice").await;
+    assert_eq!(t.runtime.recipient_form("test.sdk").await.unwrap()[0].name, "name");
+    t.runtime.save_channel("test.sdk", alice, &object(json!({"name": "hello"})), None).await.unwrap();
+    t.hear(notified(alice, "aired")).await;
+    t.logged("test.sdk", &format!("sent Aired Frieren aired to hello for {alice}: hi")).await;
+
+    let view = t.runtime.user_view("test.sdk", alice).await.unwrap();
+    let Component::Button { action, .. } = &view[2].component else { panic!("{view:?}") };
+    assert_eq!((view[2].parent, action.as_str()), (Some(1), "greet:[\"ada\"]"));
+    let reply = t.runtime.act("test.sdk", alice, action, &Map::new()).await.unwrap();
+    assert_eq!(reply, Reply::Toast(format!("hi ada from {alice}")));
+    let reply = t.runtime.act("test.sdk", alice, "count", &object(json!({"loud": true}))).await.unwrap();
+    assert_eq!(reply, Reply::Toast("loud: true".into()));
+    assert_eq!(*t.backend.changed.lock().unwrap(), [("test.sdk".to_string(), Some(alice))]);
+    let e = t.runtime.act("test.sdk", alice, "explode", &Map::new()).await.unwrap_err();
+    assert!(e.contains("no action called explode"), "{e}");
+
+    t.rerun("test.sdk", json!({"mode": "loud"})).await;
+    t.logged("test.sdk", "started 2 with a token: true, mode Some(\"loud\")").await;
+}
