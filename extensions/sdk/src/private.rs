@@ -36,6 +36,12 @@ pub trait Exported {
 pub trait ExportedTimers {}
 
 #[diagnostic::on_unimplemented(
+    message = "`{Self}`'s notifier isn't exported",
+    label = "add `#[export]` to its `impl Notifier`"
+)]
+pub trait ExportedNotifier {}
+
+#[diagnostic::on_unimplemented(
     message = "`{Self}`'s sockets aren't exported",
     label = "add `#[export]` to its `impl Sockets`"
 )]

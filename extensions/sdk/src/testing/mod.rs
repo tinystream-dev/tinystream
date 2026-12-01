@@ -34,6 +34,7 @@ use crate::http::{self, Body, Response};
 use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
 use crate::log::Level;
 use crate::metadata::Title;
+use crate::notifier::{Notification, Notifier};
 use crate::users::{Account, NewInvite, NewRequest, User};
 use crate::websocket::{Message, Socket, Sockets};
 use crate::{Extension, Library, Result, Settings};
@@ -106,6 +107,23 @@ impl<T: Extension> TestHost<T> {
     /// The settings form, as every client draws it.
     pub async fn settings_form(&self) -> Vec<Field> {
         T::Settings::fields().await
+    }
+
+    /// The form each person fills in to get notifications from the extension.
+    pub async fn recipient_form(&self) -> Vec<Field>
+    where
+        T: Notifier,
+    {
+        T::Recipient::fields().await
+    }
+
+    /// Hands the extension a notification to send `to` someone, as tinystream does for people who
+    /// turned it on. The notification says who it's for.
+    pub async fn notify(&self, to: T::Recipient, notification: Notification) -> Result<()>
+    where
+        T: Notifier,
+    {
+        self.extension().send(to, notification).await
     }
 
     /// What the extension wrote to its log, oldest first.

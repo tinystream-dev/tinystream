@@ -10,11 +10,12 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::bindings::{lifecycle, settings, timer_handler, websocket_handler};
+use super::bindings::{lifecycle, notifier, settings, timer_handler, websocket_handler};
 use super::wasm::field;
+use crate::notifier::{Notification, NotificationKind, Notifier};
 use crate::timers::Timers;
 use crate::websocket::{Socket, Sockets};
-use crate::{Extension, Settings};
+use crate::{Extension, Settings, User};
 
 thread_local! {
     /// The running extension, once `start` gave it.
@@ -74,5 +75,45 @@ impl<T: Sockets> websocket_handler::exports::tinystream::ext::websocket_handler:
 
     async fn closed(socket: u64, code: u16, reason: String) -> Result<(), String> {
         running::<T>()?.closed(Socket(socket), code, &reason).await.map_err(|e| crate::error::shown(&e))
+    }
+}
+
+pub struct NotifierExport<T>(PhantomData<T>);
+
+impl<T: Notifier> notifier::exports::tinystream::ext::notifier::Guest for NotifierExport<T> {
+    async fn recipient() -> Vec<notifier::exports::tinystream::ext::notifier::Field> {
+        T::Recipient::fields().await.into_iter().map(field).collect()
+    }
+
+    async fn send(
+        user: i64,
+        recipient: String,
+        n: notifier::exports::tinystream::ext::notifier::Notification,
+    ) -> Result<(), String> {
+        use notifier::exports::tinystream::ext::notifier::NotificationKind as Kind;
+
+        let to = values::<T::Recipient>(&recipient)?;
+        let kind = match n.kind {
+            Kind::Aired => NotificationKind::Aired,
+            Kind::Ready => NotificationKind::Ready,
+            Kind::Invite => NotificationKind::Invite,
+            Kind::Request => NotificationKind::Request,
+            Kind::RequestApproved => NotificationKind::RequestApproved,
+            Kind::RequestDeclined => NotificationKind::RequestDeclined,
+            Kind::Clip => NotificationKind::Clip,
+            Kind::ClipReady => NotificationKind::ClipReady,
+            Kind::Other => NotificationKind::Other,
+        };
+        let notification = Notification {
+            user: User::from_id(user),
+            kind,
+            title: n.title,
+            body: n.body,
+            image: n.image,
+            link: n.link,
+            priority: n.priority,
+            created_at: n.created_at,
+        };
+        running::<T>()?.send(to, notification).await.map_err(|e| crate::error::shown(&e))
     }
 }

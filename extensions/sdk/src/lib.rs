@@ -13,6 +13,7 @@ pub mod http;
 pub mod library;
 pub mod log;
 pub mod metadata;
+mod notifier;
 pub mod server;
 mod settings;
 pub mod store;
@@ -30,6 +31,7 @@ pub use url::Url;
 
 pub use crate::error::HostError;
 pub use crate::extension::Extension;
+pub use crate::notifier::{Notification, NotificationKind, Notifier};
 pub use crate::settings::{Choices, Library, Map, PerLibrary, Secret, Setting, Settings};
 pub use crate::timers::Timers;
 pub use crate::users::User;
