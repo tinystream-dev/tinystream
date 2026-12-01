@@ -13,14 +13,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use futures::StreamExt;
+use futures::stream::FuturesUnordered;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tokio::sync::mpsc;
-use wasmtime::component::{Component, InstancePre, Linker};
+use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
-use self::bindings::exports::tinystream::ext::lifecycle;
+use self::bindings::exports::tinystream::ext::{lifecycle, timer_handler};
 pub use self::host::Backend;
 use self::host::{Context, Ext, State};
 use super::logs::{Level, Logs};
@@ -80,6 +82,7 @@ pub enum Status {
 }
 
 pub enum Call {
+    Fired(String),
     /// Start again with a fresh instance, after the settings changed.
     Restart,
     Stop,
@@ -187,7 +190,7 @@ impl Runtime {
 
         let task = match self.load(id).await {
             Ok(Loaded::Ready(actor)) => {
-                let actor = Actor { status: status.clone(), ..*actor };
+                let actor = Actor { calls: tx.clone(), status: status.clone(), ..*actor };
                 Some(tokio::spawn(actor.run(rx)))
             },
             Ok(Loaded::Disabled) => {
@@ -261,8 +264,12 @@ impl Runtime {
         check(&self.engine, &component, &manifest).map_err(anyhow::Error::msg)?;
 
         let pre = self.linker.instantiate_pre(&component)?;
-        let exports = Exports { lifecycle: lifecycle::GuestIndices::new(&pre)? };
+        let exports = Exports {
+            lifecycle: lifecycle::GuestIndices::new(&pre)?,
+            timers: timer_handler::GuestIndices::new(&pre).ok(),
+        };
 
+        let (calls, _) = mpsc::unbounded_channel();
         Ok(Loaded::Ready(Box::new(Actor {
             id: id.to_string(),
             pre,
@@ -271,6 +278,7 @@ impl Runtime {
             env: self.env.clone(),
             limits: self.limits.clone(),
             logs: self.logs.clone(),
+            calls,
             status: Arc::new(Mutex::new(Status::Starting)),
         })))
     }
@@ -415,10 +423,12 @@ enum Loaded {
 
 struct Exports {
     lifecycle: lifecycle::GuestIndices,
+    timers: Option<timer_handler::GuestIndices>,
 }
 
 struct Guest {
     lifecycle: lifecycle::Guest,
+    timers: Option<timer_handler::Guest>,
 }
 
 enum Outcome {
@@ -437,6 +447,7 @@ struct Actor {
     env: Arc<Env>,
     limits: Limits,
     logs: Logs,
+    calls: mpsc::UnboundedSender<Call>,
     status: Arc<Mutex<Status>>,
 }
 
@@ -479,6 +490,7 @@ impl Actor {
                         match calls.recv().await {
                             None | Some(Call::Stop) => return,
                             Some(Call::Restart) => break,
+                            Some(_) => {},
                         }
                     }
                     crashes = 0;
@@ -504,6 +516,7 @@ impl Actor {
                             call = calls.recv() => match call {
                                 None | Some(Call::Stop) => return,
                                 Some(Call::Restart) => { crashes = 0; break },
+                                Some(_) => {},
                             },
                         }
                     }
@@ -513,7 +526,7 @@ impl Actor {
     }
 
     async fn instance(&self, settings: Map<String, Value>, calls: &mut mpsc::UnboundedReceiver<Call>) -> Outcome {
-        let host = Arc::new(Context::new(&self.id, self.env.clone(), self.logs.clone()));
+        let host = Arc::new(Context::new(&self.id, self.env.clone(), self.logs.clone(), self.calls.clone()));
 
         let mut store = Store::new(&self.engine, State::new(host.clone(), self.limits.memory));
         store.limiter(|state| &mut state.limits);
@@ -541,9 +554,16 @@ impl Actor {
                 self.set_status(Status::Running);
                 self.log(Level::Info, "started");
 
-                match calls.recv().await {
-                    None | Some(Call::Stop) => Outcome::Stop,
-                    Some(Call::Restart) => Outcome::Restart,
+                let mut running = FuturesUnordered::new();
+                loop {
+                    tokio::select! {
+                        call = calls.recv() => match call {
+                            None | Some(Call::Stop) => return Outcome::Stop,
+                            Some(Call::Restart) => return Outcome::Restart,
+                            Some(call) => running.push(self.deliver(accessor, &guest, call)),
+                        },
+                        Some(Err(crash)) = running.next(), if !running.is_empty() => return Outcome::Crashed(crash),
+                    }
                 }
             })
             .await;
@@ -553,7 +573,34 @@ impl Actor {
 
     async fn instantiate(&self, store: &mut Store<State>) -> wasmtime::Result<Guest> {
         let instance = self.pre.instantiate_async(&mut *store).await?;
-        Ok(Guest { lifecycle: self.exports.lifecycle.load(&mut *store, &instance)? })
+        Ok(Guest {
+            lifecycle: self.exports.lifecycle.load(&mut *store, &instance)?,
+            timers: self.exports.timers.as_ref().map(|t| t.load(&mut *store, &instance)).transpose()?,
+        })
+    }
+
+    /// Hands one call to the guest. An `Err` is a crash; the guest's own errors are only logged.
+    async fn deliver(&self, accessor: &Accessor<State>, guest: &Guest, call: Call) -> Result<(), String> {
+        let limit = self.limits.call;
+        let timed = |what: &'static str| move |_| format!("{what} took longer than {}s", limit.as_secs());
+
+        let (what, result) = match call {
+            Call::Fired(name) => {
+                let Some(timers) = &guest.timers else { return Ok(()) };
+                let what = "a timer";
+                (what, tokio::time::timeout(limit, timers.call_fired(accessor, name)).await.map_err(timed(what))?)
+            },
+            Call::Restart | Call::Stop => return Ok(()),
+        };
+
+        match result {
+            Err(e) => Err(trap(&e)),
+            Ok(Err(message)) => {
+                self.log(Level::Warn, format!("{what} failed: {message}"));
+                Ok(())
+            },
+            Ok(Ok(())) => Ok(()),
+        }
     }
 }
 

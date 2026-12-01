@@ -2,19 +2,26 @@
 
 //! What extensions can call. Every capability is checked against what the admin approved.
 
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
+use std::time::Duration;
 
 use tokio::io::AsyncWrite;
-use wasmtime::component::{HasData, ResourceTable};
+use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
+use wasmtime::component::{Accessor, HasData, ResourceTable};
 use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
-use super::Env;
-use super::bindings::tinystream::ext::{log, server};
+use super::bindings::tinystream::ext::{log, server, timers};
+use super::{Call, Env};
 use crate::extensions::logs::{Level, Logs};
+
+const MOST_TIMERS: usize = 256;
+const SHORTEST_TIMER: u64 = 10;
 
 /// What extensions reach in the rest of tinystream.
 pub trait Backend: Send + Sync + 'static {
@@ -26,11 +33,12 @@ pub struct Context {
     pub id: String,
     pub env: Arc<Env>,
     pub logs: Logs,
+    pub calls: mpsc::UnboundedSender<Call>,
 }
 
 impl Context {
-    pub fn new(id: &str, env: Arc<Env>, logs: Logs) -> Self {
-        Self { id: id.to_string(), env, logs }
+    pub fn new(id: &str, env: Arc<Env>, logs: Logs, calls: mpsc::UnboundedSender<Call>) -> Self {
+        Self { id: id.to_string(), env, logs, calls }
     }
 
     pub fn log(&self, level: Level, message: impl Into<String>) {
@@ -44,6 +52,7 @@ pub struct State {
     table: ResourceTable,
     pub limits: StoreLimits,
     pub host: Arc<Context>,
+    timers: HashMap<String, AbortHandle>,
 }
 
 impl State {
@@ -61,6 +70,15 @@ impl State {
             table: ResourceTable::new(),
             limits: StoreLimitsBuilder::new().memory_size(memory).trap_on_grow_failure(true).build(),
             host,
+            timers: HashMap::new(),
+        }
+    }
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        for (_, timer) in self.timers.drain() {
+            timer.abort();
         }
     }
 }
@@ -158,5 +176,49 @@ impl server::Host for State {
 
     fn version(&mut self) -> String {
         env!("CARGO_PKG_VERSION").into()
+    }
+}
+
+impl timers::Host for State {
+    fn set(&mut self, name: String, delay_ms: u64, every_ms: Option<u64>) {
+        if !self.timers.contains_key(&name) && self.timers.len() >= MOST_TIMERS {
+            self.host.log(Level::Warn, format!("can't set timer {name:?}: an extension has at most {MOST_TIMERS}"));
+            return;
+        }
+
+        let calls = self.host.calls.clone();
+        let fired = name.clone();
+        let delay = Duration::from_millis(delay_ms);
+        let every = every_ms.map(|ms| Duration::from_millis(ms.max(SHORTEST_TIMER)));
+
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+
+            loop {
+                if calls.send(Call::Fired(fired.clone())).is_err() {
+                    return;
+                }
+                match every {
+                    Some(every) => tokio::time::sleep(every).await,
+                    None => return,
+                }
+            }
+        });
+
+        if let Some(old) = self.timers.insert(name, task.abort_handle()) {
+            old.abort();
+        }
+    }
+
+    fn cancel(&mut self, name: String) {
+        if let Some(timer) = self.timers.remove(&name) {
+            timer.abort();
+        }
+    }
+}
+
+impl timers::HostWithStore<State> for Ext {
+    async fn sleep(_: &Accessor<State, Self>, ms: u64) {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
     }
 }
