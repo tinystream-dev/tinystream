@@ -16,9 +16,12 @@ use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
-use super::bindings::tinystream::ext::{log, server, timers};
+use super::bindings::tinystream::ext::types::Error;
+use super::bindings::tinystream::ext::{log, server, store, timers, types};
 use super::{Call, Env};
 use crate::extensions::logs::{Level, Logs};
+use crate::extensions::manifest::Capabilities;
+use crate::extensions::store as kv;
 
 const MOST_TIMERS: usize = 256;
 const SHORTEST_TIMER: u64 = 10;
@@ -28,21 +31,43 @@ pub trait Backend: Send + Sync + 'static {
     fn public_url(&self) -> Option<String>;
 }
 
+impl From<sqlx::Error> for Error {
+    fn from(e: sqlx::Error) -> Self {
+        tracing::error!("database error in an extension call: {e}");
+        Error::Failed("database error, see the server log".into())
+    }
+}
+
 /// One instance's view of the server, shared by its host calls.
 pub struct Context {
     pub id: String,
+    pub approved: Capabilities,
     pub env: Arc<Env>,
     pub logs: Logs,
     pub calls: mpsc::UnboundedSender<Call>,
 }
 
 impl Context {
-    pub fn new(id: &str, env: Arc<Env>, logs: Logs, calls: mpsc::UnboundedSender<Call>) -> Self {
-        Self { id: id.to_string(), env, logs, calls }
+    pub fn new(
+        id: &str,
+        approved: Capabilities,
+        env: Arc<Env>,
+        logs: Logs,
+        calls: mpsc::UnboundedSender<Call>,
+    ) -> Self {
+        Self { id: id.to_string(), approved, env, logs, calls }
     }
 
     pub fn log(&self, level: Level, message: impl Into<String>) {
         self.logs.write(&self.id, level, message);
+    }
+
+    fn allow(&self, capability: &str) -> Result<(), Error> {
+        if self.approved.has(capability) {
+            Ok(())
+        } else {
+            Err(Error::Denied(format!("this extension wasn't allowed `{capability}`")))
+        }
     }
 }
 
@@ -157,6 +182,12 @@ impl HasData for Ext {
     type Data<'a> = &'a mut State;
 }
 
+fn context(accessor: &Accessor<State, Ext>) -> Arc<Context> {
+    accessor.with(|mut access| access.get().host.clone())
+}
+
+impl types::Host for State {}
+
 impl log::Host for State {
     fn write(&mut self, level: log::Level, message: String) {
         let level = match level {
@@ -220,5 +251,36 @@ impl timers::Host for State {
 impl timers::HostWithStore<State> for Ext {
     async fn sleep(_: &Accessor<State, Self>, ms: u64) {
         tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+}
+
+impl store::Host for State {}
+
+impl store::HostWithStore<State> for Ext {
+    async fn get(accessor: &Accessor<State, Self>, key: String) -> Result<Option<Vec<u8>>, Error> {
+        let host = context(accessor);
+        host.allow("store")?;
+        Ok(kv::get(&host.env.db, &host.id, &key).await?)
+    }
+
+    async fn set(accessor: &Accessor<State, Self>, key: String, value: Vec<u8>) -> Result<(), Error> {
+        let host = context(accessor);
+        host.allow("store")?;
+        kv::set(&host.env.db, &host.id, &key, &value).await.map_err(|e| match e {
+            kv::Error::Refused(m) => Error::Refused(m),
+            kv::Error::Database(e) => e.into(),
+        })
+    }
+
+    async fn delete(accessor: &Accessor<State, Self>, key: String) -> Result<(), Error> {
+        let host = context(accessor);
+        host.allow("store")?;
+        Ok(kv::delete(&host.env.db, &host.id, &key).await?)
+    }
+
+    async fn keys(accessor: &Accessor<State, Self>, prefix: String) -> Result<Vec<String>, Error> {
+        let host = context(accessor);
+        host.allow("store")?;
+        Ok(kv::keys(&host.env.db, &host.id, &prefix).await?)
     }
 }

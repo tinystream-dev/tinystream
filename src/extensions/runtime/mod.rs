@@ -278,6 +278,7 @@ impl Runtime {
             env: self.env.clone(),
             limits: self.limits.clone(),
             logs: self.logs.clone(),
+            approved,
             calls,
             status: Arc::new(Mutex::new(Status::Starting)),
         })))
@@ -447,6 +448,7 @@ struct Actor {
     env: Arc<Env>,
     limits: Limits,
     logs: Logs,
+    approved: Capabilities,
     calls: mpsc::UnboundedSender<Call>,
     status: Arc<Mutex<Status>>,
 }
@@ -526,7 +528,13 @@ impl Actor {
     }
 
     async fn instance(&self, settings: Map<String, Value>, calls: &mut mpsc::UnboundedReceiver<Call>) -> Outcome {
-        let host = Arc::new(Context::new(&self.id, self.env.clone(), self.logs.clone(), self.calls.clone()));
+        let host = Arc::new(Context::new(
+            &self.id,
+            self.approved.clone(),
+            self.env.clone(),
+            self.logs.clone(),
+            self.calls.clone(),
+        ));
 
         let mut store = Store::new(&self.engine, State::new(host.clone(), self.limits.memory));
         store.limiter(|state| &mut state.limits);

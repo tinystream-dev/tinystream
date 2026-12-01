@@ -9,6 +9,7 @@ wasmtime::component::bindgen!({
             import tinystream:ext/log@0.1.0;
             import tinystream:ext/server@0.1.0;
             import tinystream:ext/timers@0.1.0;
+            import tinystream:ext/store@0.1.0;
             export tinystream:ext/lifecycle@0.1.0;
             export tinystream:ext/timer-handler@0.1.0;
         }
