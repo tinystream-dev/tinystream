@@ -23,8 +23,9 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
-use super::bindings::tinystream::ext::{http, library, log, server, store, timers, types, users, websocket};
+use super::bindings::tinystream::ext::{accounts, http, library, log, server, store, timers, types, users, websocket};
 use super::{Call, Env, net};
+use crate::extensions::links::{self, Identity};
 use crate::extensions::logs::{Level, Logs};
 use crate::extensions::manifest::{Capabilities, host_matches};
 use crate::extensions::store as kv;
@@ -519,5 +520,50 @@ impl users::HostWithStore<State> for Ext {
         let host = context(accessor);
         host.allow_user("invite")?;
         host.env.backend.invite(user, invite).await
+    }
+}
+
+impl accounts::Host for State {}
+
+impl accounts::HostWithStore<State> for Ext {
+    async fn link_url(accessor: &Accessor<State, Self>, identity: accounts::Identity) -> Result<String, Error> {
+        let host = context(accessor);
+        host.allow("accounts")?;
+
+        if identity.id.is_empty()
+            || identity.id.len() > 256
+            || identity.name.trim().is_empty()
+            || identity.name.len() > 256
+        {
+            return Err(Error::Refused("identities need an ID and a name, each up to 256 bytes".into()));
+        }
+
+        let base = host.env.backend.public_url().ok_or_else(|| {
+            Error::Refused("tinystream doesn't know the address people open it at; set it in Settings → Network".into())
+        })?;
+        let code =
+            links::code(&host.env.db, &host.id, &Identity { id: identity.id, name: identity.name.trim().into() })
+                .await?;
+        Ok(format!("{}/link#{code}", base.trim_end_matches('/')))
+    }
+
+    async fn user_of(accessor: &Accessor<State, Self>, identity: String) -> Result<Option<i64>, Error> {
+        let host = context(accessor);
+        host.allow("accounts")?;
+        Ok(links::user_of(&host.env.db, &host.id, &identity).await?)
+    }
+
+    async fn identity_of(accessor: &Accessor<State, Self>, user: i64) -> Result<Option<accounts::Identity>, Error> {
+        let host = context(accessor);
+        host.allow("accounts")?;
+        let identity = links::identity_of(&host.env.db, &host.id, user).await?;
+        Ok(identity.map(|i| accounts::Identity { id: i.id, name: i.name }))
+    }
+
+    async fn unlink(accessor: &Accessor<State, Self>, user: i64) -> Result<(), Error> {
+        let host = context(accessor);
+        host.allow("accounts")?;
+        links::unlink(&host.env.db, &host.id, user).await?;
+        Ok(())
     }
 }
