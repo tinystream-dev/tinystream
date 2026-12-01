@@ -17,7 +17,7 @@ pub mod sys;
 pub mod testing;
 
 pub use anyhow::{Context, Error, Result, anyhow, bail, ensure};
-pub use tinystream_macros::{Choices, Settings, export};
+pub use tinystream_macros::{Choices, Settings, export, test};
 pub use url::Url;
 
 pub use crate::error::HostError;

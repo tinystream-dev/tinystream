@@ -3,12 +3,13 @@
 //! The macros of the tinystream SDK. Use them through the `tinystream` crate.
 
 use proc_macro::TokenStream;
-use syn::{DeriveInput, ItemImpl, parse_macro_input};
+use syn::{DeriveInput, ItemFn, ItemImpl, parse_macro_input};
 
 mod choices;
 mod export;
 mod manifest;
 mod settings;
+mod test;
 mod words;
 
 /// Makes a struct a form: an extension's settings, or what each person fills in for a notifier.
@@ -50,4 +51,17 @@ pub fn export(args: TokenStream, input: TokenStream) -> TokenStream {
     }
     let item = parse_macro_input!(input as ItemImpl);
     export::export(item).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+/// Runs an `async fn` as a test, against the [`TestHost`] it makes, with virtual time.
+///
+/// [`TestHost`]: https://docs.rs/tinystream/latest/tinystream/testing/struct.TestHost.html
+#[proc_macro_attribute]
+pub fn test(args: TokenStream, input: TokenStream) -> TokenStream {
+    if !args.is_empty() {
+        let args = proc_macro2::TokenStream::from(args);
+        return syn::Error::new_spanned(args, "#[tinystream::test] takes nothing").into_compile_error().into();
+    }
+    let item = parse_macro_input!(input as ItemFn);
+    test::test(item).unwrap_or_else(syn::Error::into_compile_error).into()
 }
