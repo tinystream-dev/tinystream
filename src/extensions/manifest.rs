@@ -348,8 +348,7 @@ mod tests {
     fn refuses_odd_subscriptions() {
         let events = |events: &str| {
             Manifest::parse(
-                format!(r#"{{"id": "dev.example.bot", "name": "Bot", "version": "1", "events": {events}}}"#)
-                    .as_bytes(),
+                format!(r#"{{"id": "dev.example.bot", "name": "Bot", "version": "1", "events": {events}}}"#).as_bytes(),
             )
             .unwrap_err()
         };

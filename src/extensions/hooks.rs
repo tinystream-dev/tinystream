@@ -22,21 +22,9 @@ pub const KINDS: [(&str, &[&str]); 6] = [
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "kebab-case")]
 pub enum Hooked {
-    Imported {
-        library: String,
-        show: String,
-        item: Option<i64>,
-        episodes: Vec<(u32, u32)>,
-    },
-    ScanStarted {
-        library: String,
-    },
-    ScanFinished {
-        library: String,
-        titles: u64,
-        videos: u64,
-        skipped: u64,
-    },
+    Imported { library: String, show: String, item: Option<i64>, episodes: Vec<(u32, u32)> },
+    ScanStarted { library: String },
+    ScanFinished { library: String, titles: u64, videos: u64, skipped: u64 },
     RequestCreated(Request),
     RequestApproved(Request),
     RequestDeclined(Request),

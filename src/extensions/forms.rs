@@ -210,7 +210,8 @@ mod tests {
     }
 
     fn form() -> Vec<Field> {
-        let choices = vec![Choice { value: "a".into(), label: "A".into() }, Choice { value: "b".into(), label: "B".into() }];
+        let choices =
+            vec![Choice { value: "a".into(), label: "A".into() }, Choice { value: "b".into(), label: "B".into() }];
         vec![
             Field { required: true, ..field("server", Kind::Url) },
             field("token", Kind::Secret),
@@ -230,7 +231,8 @@ mod tests {
 
     #[test]
     fn takes_what_fits() {
-        let given = json!({"server": "https://ntfy.sh", "token": "x", "count": 3, "mode": "b", "notify": {"Anime": true}});
+        let given =
+            json!({"server": "https://ntfy.sh", "token": "x", "count": 3, "mode": "b", "notify": {"Anime": true}});
         checked(given, &[]).unwrap();
         checked(json!({"count": null}), &["server"]).unwrap();
         assert_eq!(secrets(&form()), ["token"]);

@@ -3,12 +3,11 @@
 //! Between the server's types and the ones in the WIT package.
 
 use super::bindings::exports::tinystream::ext::{event_hook, notifier};
-use super::bindings::tinystream::ext::forms as wit;
-use super::bindings::tinystream::ext::ui;
+use super::bindings::tinystream::ext::{forms as wit, ui};
 use crate::extensions::channels::Queued;
 use crate::extensions::forms::{Choice, Field, Kind, PerLibrary, Range};
-use crate::extensions::ui::{ButtonStyle, Component, Node, NoticeLevel, Reply};
 use crate::extensions::hooks::{self, Hooked};
+use crate::extensions::ui::{ButtonStyle, Component, Node, NoticeLevel, Reply};
 
 impl From<hooks::Request> for event_hook::Request {
     fn from(r: hooks::Request) -> Self {
@@ -105,9 +104,9 @@ impl TryFrom<wit::Field> for Field {
 
     fn try_from(f: wit::Field) -> Result<Self, String> {
         let default = match f.default {
-            Some(json) => Some(
-                serde_json::from_str(&json).map_err(|_| format!("its form's default for {} isn't JSON", f.name))?,
-            ),
+            Some(json) => {
+                Some(serde_json::from_str(&json).map_err(|_| format!("its form's default for {} isn't JSON", f.name))?)
+            },
             None => None,
         };
 

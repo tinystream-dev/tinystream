@@ -119,12 +119,14 @@ pub async fn push(
     match (open, batch) {
         (Some((id, created_at)), Some((_, window))) => {
             let due = (created_at + ms(window.at_most)).min(now + ms(window.quiet));
-            sqlx::query("UPDATE extension_queue SET items = json_insert(items, '$[#]', json(?)), due_at = ? WHERE id = ?")
-                .bind(&item)
-                .bind(due)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE extension_queue SET items = json_insert(items, '$[#]', json(?)), due_at = ? WHERE id = ?",
+            )
+            .bind(&item)
+            .bind(due)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         },
         _ => {
             let due = batch.map_or(now, |(_, w)| now + ms(w.quiet.min(w.at_most)));

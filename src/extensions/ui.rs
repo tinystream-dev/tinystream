@@ -65,7 +65,9 @@ pub fn check(view: &[Node], libraries: &[String]) -> Result<(), String> {
             match holder.map(|p| &p.component) {
                 Some(Component::Section { .. } | Component::List | Component::Row { .. }) => {},
                 Some(_) => return Err(format!("part {i} of its view sits in part {parent}, which can't hold others")),
-                None => return Err(format!("part {i} of its view sits in part {parent}, which doesn't come before it")),
+                None => {
+                    return Err(format!("part {i} of its view sits in part {parent}, which doesn't come before it"));
+                },
             }
         }
 
@@ -109,7 +111,10 @@ mod tests {
             node(None, Component::Section { title: Some("Discord".into()), description: None }),
             node(Some(0), Component::List),
             node(Some(1), Component::Row { label: "Linked as".into(), detail: Some("alice".into()) }),
-            node(Some(2), Component::Button { label: "Unlink".into(), action: "unlink".into(), style: ButtonStyle::Danger }),
+            node(
+                Some(2),
+                Component::Button { label: "Unlink".into(), action: "unlink".into(), style: ButtonStyle::Danger },
+            ),
             node(Some(0), input("dms", Kind::Toggle, Some(json!(true)))),
         ];
         check(&view, &[]).unwrap();

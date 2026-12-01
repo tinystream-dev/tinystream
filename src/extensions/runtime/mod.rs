@@ -358,17 +358,19 @@ impl Runtime {
         let now = queue::millis();
 
         let installed: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, manifest FROM extensions WHERE enabled ORDER BY id").fetch_all(&self.env.db).await?;
+            sqlx::query_as("SELECT id, manifest FROM extensions WHERE enabled ORDER BY id")
+                .fetch_all(&self.env.db)
+                .await?;
 
         for (id, manifest) in installed {
-            let Some(sub) = serde_json::from_str::<Manifest>(&manifest)
-                .ok()
-                .and_then(|m| m.subscription(hooked.kind()).cloned())
+            let Some(sub) =
+                serde_json::from_str::<Manifest>(&manifest).ok().and_then(|m| m.subscription(hooked.kind()).cloned())
             else {
                 continue;
             };
 
-            let batch = sub.batch.map(|b| (hooked.batch(&b.by), queue::Window { quiet: b.quiet(), at_most: b.at_most() }));
+            let batch =
+                sub.batch.map(|b| (hooked.batch(&b.by), queue::Window { quiet: b.quiet(), at_most: b.at_most() }));
             let batch = batch.as_ref().map(|(key, window)| (key.as_str(), *window));
             self.queue(&id, queue::Kind::Event, &item, batch, now).await?;
         }
@@ -386,7 +388,11 @@ impl Runtime {
     ) -> sqlx::Result<()> {
         let dropped = queue::push(&self.env.db, id, kind, item, batch, now).await?;
         if dropped > 0 {
-            self.logs.write(id, Level::Warn, format!("its queue was full, so the {dropped} oldest calls in it were dropped"));
+            self.logs.write(
+                id,
+                Level::Warn,
+                format!("its queue was full, so the {dropped} oldest calls in it were dropped"),
+            );
         }
         self.wake(id).await;
         Ok(())
@@ -442,7 +448,11 @@ impl Runtime {
     }
 
     /// Makes a call to `id` that wants an answer. Errors are meant for whoever made it.
-    async fn ask<T>(&self, id: &str, call: impl FnOnce(oneshot::Sender<Result<T, String>>) -> Call) -> Result<T, String> {
+    async fn ask<T>(
+        &self,
+        id: &str,
+        call: impl FnOnce(oneshot::Sender<Result<T, String>>) -> Call,
+    ) -> Result<T, String> {
         let (done, answer) = oneshot::channel();
         let sent = {
             let running = self.running.lock().await;
@@ -503,7 +513,8 @@ impl Runtime {
         }
 
         let form = self.form(id, Form::Recipient).await.map_err(SaveError::Refused)?;
-        let recipient: Map<String, Value> = recipient.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let recipient: Map<String, Value> =
+            recipient.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
         forms::check(&form, &recipient, &[], &self.libraries()).map_err(SaveError::Refused)?;
         channels::save(&self.env.db, id, user, &recipient, kinds).await?;
         Ok(())
@@ -1119,11 +1130,7 @@ impl Actor {
 }
 
 /// Waits for a call into the guest, for up to `limit`. An `Err` is a crash.
-async fn timed<T>(
-    limit: Duration,
-    what: &str,
-    call: impl Future<Output = wasmtime::Result<T>>,
-) -> Result<T, String> {
+async fn timed<T>(limit: Duration, what: &str, call: impl Future<Output = wasmtime::Result<T>>) -> Result<T, String> {
     match tokio::time::timeout(limit, call).await {
         Err(_) => Err(format!("{what} took longer than {}s", limit.as_secs())),
         Ok(Err(e)) => Err(trap(&e)),
@@ -1132,7 +1139,10 @@ async fn timed<T>(
 }
 
 /// Answers a call with what the guest said, or that it crashed, which is passed on.
-fn answer<T>(done: oneshot::Sender<Result<T, String>>, result: Result<Result<T, String>, String>) -> Result<(), String> {
+fn answer<T>(
+    done: oneshot::Sender<Result<T, String>>,
+    result: Result<Result<T, String>, String>,
+) -> Result<(), String> {
     match result {
         Ok(answer) => {
             let _ = done.send(answer);
@@ -1200,8 +1210,11 @@ impl Worker {
 
             match answer.await {
                 Ok(Ok(())) => self.finish(due.id).await,
-                Ok(Err(error)) => match queue::failed(&self.env.db, due.id, &error, &self.retry, queue::millis()).await {
-                    Ok(true) => self.log(Level::Error, format!("{what} kept failing, so it's on the failed list: {error}")),
+                Ok(Err(error)) => match queue::failed(&self.env.db, due.id, &error, &self.retry, queue::millis()).await
+                {
+                    Ok(true) => {
+                        self.log(Level::Error, format!("{what} kept failing, so it's on the failed list: {error}"))
+                    },
                     Ok(false) => self.log(Level::Warn, format!("{what} failed, and will be tried again: {error}")),
                     Err(e) => tracing::warn!("can't note that {}'s call failed: {e}", self.id),
                 },
