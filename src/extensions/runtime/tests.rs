@@ -666,3 +666,41 @@ async fn sends_notifications_through_the_channels_people_turned_on() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(t.count("test.ntfy", "to bob").await, 0);
 }
+
+#[tokio::test]
+async fn settings_follow_the_form() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "fail"})).await;
+    t.logged("test.probe", "couldn't start").await;
+
+    // A fresh instance answers while it doesn't run.
+    let form = t.runtime.settings_form("test.probe").await.unwrap();
+    let names: Vec<&str> = form.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["run", "url", "token", "count", "mode", "per-library"]);
+    assert_eq!(form[3].default, Some(json!(1)));
+
+    let refused = |r: Result<(), SaveError>| match r {
+        Err(SaveError::Refused(message)) => message,
+        other => panic!("{other:?}"),
+    };
+    let e = refused(t.runtime.save_settings("test.probe", &object(json!({"count": -1}))).await);
+    assert!(e.contains("count should be at least 0"), "{e}");
+    let e = refused(t.runtime.save_settings("test.probe", &object(json!({"colour": "red"}))).await);
+    assert!(e.contains("no setting called colour"), "{e}");
+
+    let values = object(json!({"run": "nothing", "token": "hunter2", "mode": "b"}));
+    t.runtime.save_settings("test.probe", &values).await.unwrap();
+    t.running("test.probe").await;
+    let form = t.runtime.settings_form("test.probe").await.unwrap();
+    assert_eq!(form.last().unwrap().name, "started");
+
+    let shown = settings::shown(&t.db, &t.secrets, "test.probe").await.unwrap();
+    assert_eq!(shown.secrets.get("token"), Some(&Secret::Set));
+    assert!(!Value::Object(shown.values).to_string().contains("hunter2"));
+
+    // A disabled extension still describes its form.
+    sqlx::query("UPDATE extensions SET enabled = 0").execute(&t.db).await.unwrap();
+    t.runtime.start("test.probe").await;
+    assert_eq!(t.status("test.probe").await, Status::Disabled);
+    assert_eq!(t.runtime.settings_form("test.probe").await.unwrap().len(), 6);
+}
