@@ -5,6 +5,7 @@
 use proc_macro::TokenStream;
 use syn::{DeriveInput, ItemFn, ItemImpl, parse_macro_input};
 
+mod action;
 mod choices;
 mod export;
 mod manifest;
@@ -31,6 +32,17 @@ mod words;
 pub fn derive_settings(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     settings::derive(input).unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+/// Makes an enum what a view's buttons do, for
+/// [`UserSettings`](https://docs.rs/tinystream/latest/tinystream/trait.UserSettings.html).
+///
+/// Variants can hold values, like `Remove(i64)` or `Rename { id: i64, name: String }`, which are
+/// written as JSON in the view and read back when the button is pressed.
+#[proc_macro_derive(Action)]
+pub fn derive_action(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    action::derive(input).unwrap_or_else(syn::Error::into_compile_error).into()
 }
 
 /// Makes an enum whose variants hold nothing the options of a select, for a settings field.

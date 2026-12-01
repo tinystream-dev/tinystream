@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::pin::Pin;
 use std::time::Duration;
 
-pub use serde_json::{Map as Object, Value};
+pub use serde_json::{self, Map as Object, Value};
 
 use crate::Result;
 use crate::events::{Event, Events};
@@ -70,6 +70,12 @@ pub struct Window {
     label = "add `#[export]` to its `impl Notifier`"
 )]
 pub trait ExportedNotifier {}
+
+#[diagnostic::on_unimplemented(
+    message = "`{Self}`'s section in people's settings isn't exported",
+    label = "add `#[export]` to its `impl UserSettings`"
+)]
+pub trait ExportedUserSettings {}
 
 #[diagnostic::on_unimplemented(
     message = "`{Self}`'s sockets aren't exported",
@@ -279,4 +285,14 @@ pub fn choices_parse<T: Choices>(value: Option<&Value>) -> Result<T, String> {
 
 pub fn choices_value<T: Choices>(value: &T) -> Option<Value> {
     Some(Value::String(value.value().into()))
+}
+
+/// Reads the values an action holds, written after its name and a colon.
+pub fn action_values<T: serde::de::DeserializeOwned>(json: &str) -> Option<T> {
+    serde_json::from_str(json).ok()
+}
+
+/// Writes the values an action holds after its name and a colon.
+pub fn action_with<T: serde::Serialize>(name: &str, values: &T) -> String {
+    format!("{name}:{}", serde_json::to_string(values).expect("actions' values write as JSON"))
 }

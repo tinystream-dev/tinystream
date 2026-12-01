@@ -7,7 +7,7 @@ use syn::{Error, Expr, ImplItem, ItemImpl, Lit, LitStr, Result, Type};
 
 use crate::manifest;
 
-const TRAITS: &str = "Extension, Events, Notifier, Timers or Sockets";
+const TRAITS: &str = "Extension, Events, Notifier, UserSettings, Timers or Sockets";
 
 pub fn export(item: ItemImpl) -> Result<TokenStream> {
     let Some((path, _)) = &item.trait_ else {
@@ -22,6 +22,7 @@ pub fn export(item: ItemImpl) -> Result<TokenStream> {
         "Extension" => extension(item),
         "Events" => events(item),
         "Notifier" => registry(item, "ExportedNotifier", "notifier", "NotifierExport"),
+        "UserSettings" => registry(item, "ExportedUserSettings", "user_settings", "UserSettingsExport"),
         "Timers" => registry(item, "ExportedTimers", "timer_handler", "TimerHandler"),
         "Sockets" => registry(item, "ExportedSockets", "websocket_handler", "WebsocketHandler"),
         _ => Err(Error::new(path.span(), format!("#[export] goes on an impl of {TRAITS}"))),

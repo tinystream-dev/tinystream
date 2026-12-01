@@ -10,11 +10,14 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::bindings::{event_hook, lifecycle, notifier, settings, timer_handler, websocket_handler};
+use super::bindings::tinystream::ext::ui;
+use super::bindings::{event_hook, lifecycle, notifier, settings, timer_handler, user_settings, websocket_handler};
 use super::wasm::field;
 use crate::events::{Episode, Event, Events, Imported, Request, ScanFinished, ScanStarted};
 use crate::notifier::{Notification, NotificationKind, Notifier};
 use crate::timers::Timers;
+use crate::user_settings::{Action, UserSettings, Values};
+use crate::view::{Level, Node, Reply, Style, View};
 use crate::websocket::{Socket, Sockets};
 use crate::{Extension, Library, Settings, User};
 
@@ -157,5 +160,69 @@ impl<T: Events> event_hook::exports::tinystream::ext::event_hook::Guest for Even
             })
             .collect();
         running::<T>()?.handle(events).await.map_err(|e| crate::error::shown(&e))
+    }
+}
+
+fn view<A: Action>(view: &View<A>) -> Vec<ui::Node> {
+    view.flatten()
+        .into_iter()
+        .map(|(parent, node)| {
+            let component = match node {
+                Node::Section(s) => {
+                    ui::Component::Section(ui::Section { title: s.title.clone(), description: s.description.clone() })
+                },
+                Node::List(_) => ui::Component::List,
+                Node::Row(r) => ui::Component::Row(ui::Row { label: r.label.clone(), detail: r.detail.clone() }),
+                Node::Text(t) => ui::Component::Text(t.clone()),
+                Node::Notice(n) => ui::Component::Notice(ui::Notice {
+                    level: match n.level {
+                        Level::Info => ui::NoticeLevel::Info,
+                        Level::Success => ui::NoticeLevel::Success,
+                        Level::Warning => ui::NoticeLevel::Warning,
+                        Level::Error => ui::NoticeLevel::Error,
+                    },
+                    text: n.text.clone(),
+                }),
+                Node::Button(b) => ui::Component::Button(ui::Button {
+                    label: b.label.clone(),
+                    action: b.action.encode(),
+                    style: match b.style {
+                        Style::Normal => ui::ButtonStyle::Normal,
+                        Style::Primary => ui::ButtonStyle::Primary,
+                        Style::Danger => ui::ButtonStyle::Danger,
+                    },
+                }),
+                Node::Input(i) => ui::Component::Input(ui::Input {
+                    field: field(i.field.clone()),
+                    value: i.value.as_ref().map(|v| v.to_string()),
+                }),
+            };
+            ui::Node { parent, component }
+        })
+        .collect()
+}
+
+pub struct UserSettingsExport<T>(PhantomData<T>);
+
+impl<T: UserSettings> user_settings::exports::tinystream::ext::user_settings::Guest for UserSettingsExport<T> {
+    async fn get_view(user: i64) -> Result<Vec<ui::Node>, String> {
+        let shown = running::<T>()?.view(User::from_id(user)).await.map_err(|e| crate::error::shown(&e))?;
+        Ok(view(&shown))
+    }
+
+    async fn act(user: i64, action: String, values: String) -> Result<ui::Reply, String> {
+        let pressed = T::Action::decode(&action).ok_or_else(|| format!("there's no action called {action}"))?;
+        let values: Value = serde_json::from_str(&values).map_err(|e| format!("the values aren't JSON: {e}"))?;
+        let Value::Object(values) = values else { return Err("the values aren't a JSON object".into()) };
+        let reply = running::<T>()?
+            .act(User::from_id(user), pressed, Values::from(values))
+            .await
+            .map_err(|e| crate::error::shown(&e))?;
+        Ok(match reply {
+            Reply::Refresh => ui::Reply::Refresh,
+            Reply::Replace(v) => ui::Reply::Replace(view(&v)),
+            Reply::Navigate(to) => ui::Reply::Navigate(to),
+            Reply::Toast(message) => ui::Reply::Toast(message),
+        })
     }
 }

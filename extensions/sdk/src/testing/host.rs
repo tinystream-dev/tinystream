@@ -65,6 +65,8 @@ pub(crate) struct State {
     pub queue: Vec<Queued>,
     /// Events that kept failing for a day, with the last error.
     pub failed: Vec<(Vec<Event>, String)>,
+    /// Whose views the extension said changed, with `None` for everyone's.
+    pub views_changed: Vec<Option<User>>,
 }
 
 pub(crate) struct Batch {
@@ -144,6 +146,7 @@ impl State {
             batches: Vec::new(),
             queue: Vec::new(),
             failed: Vec::new(),
+            views_changed: Vec::new(),
         }
     }
 
@@ -260,6 +263,10 @@ pub fn now() -> SystemTime {
 
 pub fn log(level: Level, message: &str) {
     with(|s| s.logs.push((level, message.to_string())));
+}
+
+pub fn view_changed(user: Option<i64>) {
+    with(|s| s.views_changed.push(user.map(User::from_id)));
 }
 
 pub fn public_url() -> Option<String> {

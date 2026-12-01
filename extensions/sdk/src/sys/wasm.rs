@@ -36,6 +36,10 @@ pub fn now() -> std::time::SystemTime {
     std::time::SystemTime::now()
 }
 
+pub fn view_changed(user: Option<i64>) {
+    wit::views::changed(user);
+}
+
 pub fn public_url() -> Option<String> {
     wit::server::public_url()
 }

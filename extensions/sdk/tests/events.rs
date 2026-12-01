@@ -81,10 +81,7 @@ fn subscribes_to_the_methods_it_wrote() {
     let window = Window { by: "item", quiet: 5 * MINUTE, at_most: 30 * MINUTE };
     assert_eq!(
         Watcher::EVENTS,
-        [
-            Subscription { kind: "imported", batch: Some(window) },
-            Subscription { kind: "request-created", batch: None },
-        ]
+        [Subscription { kind: "imported", batch: Some(window) }, Subscription { kind: "request-created", batch: None },]
     );
 }
 

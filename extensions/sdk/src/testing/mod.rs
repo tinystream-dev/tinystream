@@ -36,7 +36,9 @@ use crate::library::{Item, ItemKind, LibraryInfo, LibraryKind, Provider};
 use crate::log::Level;
 use crate::metadata::Title;
 use crate::notifier::{Notification, Notifier};
+use crate::user_settings::{UserSettings, Values};
 use crate::users::{Account, NewInvite, NewRequest, User};
+use crate::view::{Reply, View};
 use crate::websocket::{Message, Socket, Sockets};
 use crate::{Extension, Library, Result, Settings};
 
@@ -180,6 +182,27 @@ impl<T: Extension> TestHost<T> {
         T: Notifier,
     {
         self.extension().send(to, notification).await
+    }
+
+    /// The extension's section in `user`'s settings.
+    pub async fn view(&self, user: User) -> Result<View<T::Action>>
+    where
+        T: UserSettings,
+    {
+        self.extension().view(user).await
+    }
+
+    /// Presses a button with `action` in `user`'s section, with its inputs' `values`.
+    pub async fn act(&self, user: User, action: T::Action, values: Values) -> Result<Reply<T::Action>>
+    where
+        T: UserSettings,
+    {
+        self.extension().act(user, action, values).await
+    }
+
+    /// Whose sections the extension said changed, oldest first, with `None` for everyone's.
+    pub fn views_changed(&self) -> Vec<Option<User>> {
+        self.with(|s| s.views_changed.clone())
     }
 
     /// What the extension wrote to its log, oldest first.
