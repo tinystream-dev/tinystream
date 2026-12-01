@@ -30,6 +30,7 @@ mod config;
 mod db;
 mod error;
 mod events;
+mod extensions;
 mod library;
 mod logging;
 mod mail;

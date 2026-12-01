@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// The custom section a `.wasm` carries its manifest in, as JSON.
+pub const SECTION: &str = "tinystream:manifest";
+
+/// The `tinystream:ext` version this server speaks.
+pub const INTERFACES: &str = "0.1.0";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    #[serde(default)]
+    pub capabilities: Capabilities,
+}
+
+/// What an extension may use, beyond logs, timers and facts about the server, which every
+/// extension gets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Capabilities {
+    /// Hosts it may reach over HTTP: `example.com`, `*.example.com` for any subdomain, or
+    /// `setting:<name>` for the host in that setting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub http: Vec<String>,
+    /// Hosts it may open WebSocket connections to, written the same way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub websocket: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub store: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub library: bool,
+    /// What it may do as a user: `request`, `invite`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub users: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub accounts: bool,
+}
+
+const KNOWN: [&str; 6] = ["http", "websocket", "store", "library", "users", "accounts"];
+const OPERATIONS: [&str; 2] = ["request", "invite"];
+
+impl Manifest {
+    pub fn parse(json: &[u8]) -> Result<Self, String> {
+        let value: Value = serde_json::from_slice(json).map_err(|e| format!("its manifest isn't valid JSON: {e}"))?;
+
+        if let Some(capabilities) = value.get("capabilities").and_then(Value::as_object) {
+            Capabilities::check_names(capabilities)?;
+        }
+
+        let manifest: Manifest = serde_json::from_value(value).map_err(|e| format!("its manifest is wrong: {e}"))?;
+        manifest.check()?;
+        Ok(manifest)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let id_ok = (3..=64).contains(&self.id.len())
+            && self.id.split('.').count() >= 2
+            && self.id.split('.').all(|part| {
+                !part.is_empty()
+                    && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    && !part.starts_with('-')
+            });
+
+        if !id_ok {
+            return Err(format!(
+                "its ID {:?} should look like a reversed domain, like `dev.example.ntfy`, in lowercase",
+                self.id
+            ));
+        }
+
+        let name = self.name.trim();
+        if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
+            return Err("its name should be 1 to 64 characters".into());
+        }
+
+        if self.version.is_empty() || self.version.len() > 32 || self.version.chars().any(char::is_whitespace) {
+            return Err(format!("its version {:?} isn't a version", self.version));
+        }
+
+        self.capabilities.check()
+    }
+}
+
+impl Capabilities {
+    fn check_names(capabilities: &Map<String, Value>) -> Result<(), String> {
+        let unknown: Vec<&str> = capabilities.keys().map(String::as_str).filter(|name| !KNOWN.contains(name)).collect();
+
+        if unknown.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("it asks for capabilities this tinystream doesn't know: {}", unknown.join(", ")))
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        for host in self.http.iter().chain(&self.websocket) {
+            if !valid_host(host) {
+                return Err(format!("{host:?} isn't a host: write `example.com`, `*.example.com` or `setting:<name>`"));
+            }
+        }
+
+        let unknown: Vec<&str> = self.users.iter().map(String::as_str).filter(|op| !OPERATIONS.contains(op)).collect();
+
+        if !unknown.is_empty() {
+            return Err(format!(
+                "it asks to do things as a user that tinystream doesn't offer: {}",
+                unknown.join(", ")
+            ));
+        }
+
+        Ok(())
+    }
+
+    /// Everything in `self` that `approved` doesn't cover, in plain words.
+    pub fn beyond(&self, approved: &Capabilities) -> Vec<String> {
+        let mut out = Vec::new();
+
+        for host in self.http.iter().filter(|h| !approved.http.contains(h)) {
+            out.push(format!("HTTP to {host}"));
+        }
+        for host in self.websocket.iter().filter(|h| !approved.websocket.contains(h)) {
+            out.push(format!("WebSocket connections to {host}"));
+        }
+        if self.store && !approved.store {
+            out.push("a store of its own".into());
+        }
+        if self.library && !approved.library {
+            out.push("reading the libraries".into());
+        }
+        for op in self.users.iter().filter(|op| !approved.users.contains(op)) {
+            out.push(format!("{op} as a user"));
+        }
+        if self.accounts && !approved.accounts {
+            out.push("linking accounts".into());
+        }
+
+        out
+    }
+
+    /// The capability a `tinystream:ext` interface needs, or `None` for ones everyone gets.
+    pub fn needed_for(interface: &str) -> Option<&'static str> {
+        match interface {
+            "http" => Some("http"),
+            "websocket" => Some("websocket"),
+            "store" => Some("store"),
+            "library" => Some("library"),
+            "users" => Some("users"),
+            "accounts" => Some("accounts"),
+            _ => None,
+        }
+    }
+
+    pub fn has(&self, capability: &str) -> bool {
+        match capability {
+            "http" => !self.http.is_empty(),
+            "websocket" => !self.websocket.is_empty(),
+            "store" => self.store,
+            "library" => self.library,
+            "users" => !self.users.is_empty(),
+            "accounts" => self.accounts,
+            _ => false,
+        }
+    }
+}
+
+fn valid_host(host: &str) -> bool {
+    if let Some(setting) = host.strip_prefix("setting:") {
+        return !setting.is_empty() && setting.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    }
+
+    let name = host.strip_prefix("*.").unwrap_or(host);
+    !name.is_empty()
+        && name.len() <= 253
+        && name.split('.').all(|label| {
+            !label.is_empty()
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && !label.starts_with('-')
+        })
+}
+
+/// Whether `pattern`, written as in the manifest but with any `setting:` already replaced, covers
+/// `host`.
+pub fn host_matches(pattern: &str, host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+
+    match pattern.strip_prefix("*.") {
+        Some(domain) => host.strip_suffix(&domain.to_ascii_lowercase()).is_some_and(|rest| rest.ends_with('.')),
+        None => host == pattern.to_ascii_lowercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(capabilities: &str) -> Result<Manifest, String> {
+        Manifest::parse(
+            format!(
+                r#"{{"id": "dev.example.bot", "name": "Bot", "version": "1.0.0", "capabilities": {capabilities}}}"#
+            )
+            .as_bytes(),
+        )
+    }
+
+    #[test]
+    fn reads_a_manifest() {
+        let m = manifest(r#"{"http": ["discord.com", "setting:server"], "users": ["invite"], "store": true}"#).unwrap();
+        assert_eq!(m.capabilities.http, ["discord.com", "setting:server"]);
+        assert!(m.capabilities.store && !m.capabilities.accounts);
+    }
+
+    #[test]
+    fn names_unknown_capabilities() {
+        let e = manifest(r#"{"http": ["a.com"], "filesystem": true, "raw-sql": true}"#).unwrap_err();
+        assert!(e.contains("filesystem, raw-sql"), "{e}");
+
+        let e = manifest(r#"{"users": ["invite", "delete"]}"#).unwrap_err();
+        assert!(e.contains("delete"), "{e}");
+    }
+
+    #[test]
+    fn refuses_odd_ids_and_hosts() {
+        let e = Manifest::parse(br#"{"id": "Bot", "name": "Bot", "version": "1"}"#).unwrap_err();
+        assert!(e.contains("reversed domain"), "{e}");
+        assert!(manifest(r#"{"http": ["https://a.com/x"]}"#).is_err());
+        assert!(manifest(r#"{"http": ["setting:"]}"#).is_err());
+    }
+
+    #[test]
+    fn says_what_approval_is_missing() {
+        let wanted = manifest(r#"{"http": ["a.com", "b.com"], "accounts": true}"#).unwrap().capabilities;
+        let approved = Capabilities { http: vec!["a.com".into()], ..Default::default() };
+        assert_eq!(wanted.beyond(&approved), ["HTTP to b.com", "linking accounts"]);
+        assert!(wanted.beyond(&wanted).is_empty());
+    }
+
+    #[test]
+    fn matches_hosts() {
+        assert!(host_matches("discord.com", "Discord.com"));
+        assert!(!host_matches("discord.com", "gateway.discord.com"));
+        assert!(host_matches("*.discord.gg", "gateway.discord.gg"));
+        assert!(!host_matches("*.discord.gg", "discord.gg"));
+        assert!(!host_matches("*.discord.gg", "evildiscord.gg"));
+    }
+}
