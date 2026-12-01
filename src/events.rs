@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::sync::{Arc, OnceLock};
+
 use serde::Serialize;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
 use crate::notifications::Notification;
 
@@ -86,18 +88,35 @@ pub enum Event {
 }
 
 #[derive(Clone)]
-pub struct Events(broadcast::Sender<Event>);
+pub struct Events {
+    tx: broadcast::Sender<Event>,
+    /// Extensions hear about some events too. They keep them until they're handled, so these go
+    /// through a channel that never drops any when they fall behind.
+    extensions: Arc<OnceLock<mpsc::UnboundedSender<Event>>>,
+}
 
 impl Events {
     pub fn new() -> Self {
-        Self(broadcast::channel(256).0)
+        Self { tx: broadcast::channel(256).0, extensions: Default::default() }
     }
 
     pub fn send(&self, event: Event) {
-        let _ = self.0.send(event);
+        if let Some(extensions) = self.extensions.get()
+            && crate::extensions::hooks::heard(&event)
+        {
+            let _ = extensions.send(event.clone());
+        }
+        let _ = self.tx.send(event);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.0.subscribe()
+        self.tx.subscribe()
+    }
+
+    /// The events extensions hear about, from now on. Only the first call gets them.
+    #[cfg_attr(not(feature = "extensions"), allow(dead_code))]
+    pub fn forward(&self) -> Option<mpsc::UnboundedReceiver<Event>> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.extensions.set(tx).ok().map(|_| rx)
     }
 }
