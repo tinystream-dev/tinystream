@@ -13,6 +13,7 @@ use crate::passkeys::{self, Ceremony};
 
 pub mod extensions;
 mod fields;
+pub mod manage;
 mod requests;
 pub mod view;
 
@@ -34,7 +35,9 @@ pub enum Tab {
     File,
     Desktop,
     Credits,
-    /// An extension's settings page, the one `Extensions` has open.
+    /// The installed extensions.
+    Extensions,
+    /// An installed extension, the one `Manage` has open.
     Extension,
 }
 
@@ -57,6 +60,7 @@ impl Tab {
             Self::File => "Config file",
             Self::Desktop => "Desktop",
             Self::Credits => "Credits",
+            Self::Extensions => "Extensions",
             Self::Extension => "Extension",
         }
     }
@@ -80,12 +84,17 @@ impl Tab {
             Self::File => Icon::Keyboard,
             Self::Desktop => Icon::Settings,
             Self::Credits => Icon::Sparkles,
-            Self::Extension => Icon::Puzzle,
+            Self::Extensions | Self::Extension => Icon::Puzzle,
         }
     }
 
     pub fn admin(self) -> bool {
-        !matches!(self, Self::Account | Self::Appearance | Self::Desktop | Self::Credits)
+        !matches!(self, Self::Account | Self::Appearance | Self::Desktop | Self::Credits) && !self.manager()
+    }
+
+    /// Whether it's for people who manage extensions.
+    pub fn manager(self) -> bool {
+        matches!(self, Self::Extensions | Self::Extension)
     }
 
     pub fn downloads(self) -> bool {
@@ -108,6 +117,7 @@ impl Tab {
             Self::Torrents => &["Settings", "SettingsEngine"],
             Self::Renames => &["RenameSuggestions", "FileHistory"],
             Self::Users => &["Settings", "Users", "PermissionDefaults", "Invites"],
+            Self::Extensions => &["InstalledExtensions"],
             _ => &[],
         }
     }
@@ -181,7 +191,7 @@ impl Editor {
 #[derive(Clone)]
 pub enum Message {
     Tab(Tab),
-    /// Opens an extension's settings page.
+    /// Opens an installed extension.
     OpenExtension(String),
     Loaded(u64, &'static str, u64, Result<Arc<Value>, api::Error>),
     Done(u64, Result<Arc<Value>, api::Error>),
@@ -211,6 +221,7 @@ pub enum Message {
     PasskeyClose,
     PasskeyDone(u64, Result<(), passkeys::Error>),
     Extension(extensions::Message),
+    Manage(manage::Message),
 }
 
 impl std::fmt::Debug for Message {
@@ -244,6 +255,7 @@ pub struct Settings {
     pub passkey_name: String,
     pub passkey: Option<(u64, Ceremony)>,
     pub extensions: extensions::Extensions,
+    pub manage: manage::Manage,
     passkeys: u64,
     downloads: bool,
     generation: u64,
@@ -267,6 +279,7 @@ impl Default for Settings {
             passkey_name: String::new(),
             passkey: None,
             extensions: Default::default(),
+            manage: Default::default(),
             passkeys: 0,
             downloads: false,
             generation: 0,
@@ -293,6 +306,7 @@ impl Settings {
         revision: u64,
         admin: bool,
         invite: bool,
+        manager: bool,
         downloads: bool,
         api: &Api,
         effects: &mut Vec<Effect>,
@@ -317,9 +331,10 @@ impl Settings {
                 ]
                 .contains(key)
                     || (invite && *key == "Invites")
+                    || (manager && *key == "InstalledExtensions")
             });
         }
-        if (self.tab.admin() && !admin) || (self.tab.downloads() && !downloads) {
+        if (self.tab.admin() && !admin) || (self.tab.downloads() && !downloads) || (self.tab.manager() && !manager) {
             self.tab = Tab::Account;
             self.editor = None;
             self.confirm = None;
@@ -334,6 +349,10 @@ impl Settings {
         // Not one of the tab's own: views need the server, so they're left out offline without
         // saying so.
         queries.push("ExtensionContributions");
+        if manager {
+            // The settings menu lists every installed extension.
+            queries.push("InstalledExtensions");
+        }
         if self.tab == Tab::Account {
             queries.push("NotificationChannels");
         }
@@ -358,7 +377,10 @@ impl Settings {
             })));
         }
         if self.tab == Tab::Extension {
-            self.extensions.follow_page(generation, api, effects);
+            self.manage.follow(generation, api, effects);
+            if self.manage.has_settings() {
+                self.extensions.follow_page(generation, api, effects);
+            }
         }
         if self.tab == Tab::Account {
             let sections: Vec<String> = self
@@ -386,6 +408,7 @@ impl Settings {
             Message::OpenExtension(extension) => {
                 if !self.busy {
                     self.tab = Tab::Extension;
+                    self.manage.open(&extension);
                     self.extensions.open(extension);
                     self.editor = None;
                     self.result = None;
@@ -416,6 +439,21 @@ impl Settings {
                 }
                 self.busy = false;
                 match result {
+                    Ok(value) if self.manage.done(&value) => {
+                        self.error = None;
+                        if std::mem::take(&mut self.manage.changed) {
+                            self.invalidate();
+                        }
+                        match self.manage.go.take() {
+                            Some(manage::Go::List) => self.tab = Tab::Extensions,
+                            Some(manage::Go::Page(id)) => {
+                                self.tab = Tab::Extension;
+                                self.manage.open(&id);
+                                self.extensions.open(id);
+                            },
+                            None => {},
+                        }
+                    },
                     Ok(value) if self.extensions.done(&value) => {
                         self.error = None;
                         if extensions::channels_changed(&value) {
@@ -597,7 +635,9 @@ impl Settings {
                 effects.push(Effect::Request(Box::pin(async move {
                     AppMessage::Settings(Message::Done(
                         generation,
-                        if action.operation == "Avatar" {
+                        if action.operation == "InspectExtensionFile" {
+                            api.inspect_extension().await.map(|package| Arc::new(json!({"inspectExtension": package})))
+                        } else if action.operation == "Avatar" {
                             api.avatar(action.variables["userId"].as_i64(), action.variables["reset"] == true)
                                 .await
                                 .map(|_| Arc::new(json!({})))
@@ -673,6 +713,12 @@ impl Settings {
                 if g != self.generation => {},
             Message::Extension(message) => {
                 if let Some(action) = self.extensions.update(message) {
+                    self.update(Message::Act(action), api, effects);
+                }
+            },
+            Message::Manage(manage::Message::Loaded(g, ..)) if g != self.generation => {},
+            Message::Manage(message) => {
+                if let Some(action) = self.manage.update(message) {
                     self.update(Message::Act(action), api, effects);
                 }
             },
@@ -773,22 +819,22 @@ mod tests {
     fn regular_users_never_fetch_admin_settings() {
         let mut state = Settings { tab: Tab::General, ..Settings::default() };
         let mut effects = vec![];
-        state.follow(0, 0, false, false, false, &api(), &mut effects);
+        state.follow(0, 0, false, false, false, false, &api(), &mut effects);
         assert_eq!(state.tab, Tab::Account);
         assert!(state.cache.keys().all(|key| {
             ["Passkeys", "MyEmail", "AppPasswords", "ExtensionContributions", "NotificationChannels"].contains(key)
         }));
         state.tab = Tab::Sources;
-        state.follow(0, 0, true, false, false, &api(), &mut effects);
+        state.follow(0, 0, true, false, false, false, &api(), &mut effects);
         assert_eq!(state.tab, Tab::Account);
     }
     #[test]
     fn people_who_can_invite_fetch_their_own_invites_on_the_account_tab() {
         let mut state = Settings { tab: Tab::Account, ..Settings::default() };
         let mut effects = vec![];
-        state.follow(0, 0, false, true, false, &api(), &mut effects);
+        state.follow(0, 0, false, true, false, false, &api(), &mut effects);
         assert!(state.cache.contains_key("Invites"));
-        state.follow(0, 0, false, false, false, &api(), &mut effects);
+        state.follow(0, 0, false, false, false, false, &api(), &mut effects);
         assert!(!state.cache.contains_key("Invites"));
     }
     #[test]
@@ -821,7 +867,7 @@ mod tests {
     fn invalidation_during_load_and_old_sessions_do_not_lose_updates() {
         let mut state = Settings::default();
         let mut effects = vec![];
-        state.follow(0, 0, false, false, false, &api(), &mut effects);
+        state.follow(0, 0, false, false, false, false, &api(), &mut effects);
         let serial = state.cache["Passkeys"].serial;
         state.invalidate();
         state.update(
@@ -831,9 +877,9 @@ mod tests {
         );
         assert!(state.cache["Passkeys"].dirty);
         effects.clear();
-        state.follow(0, 0, false, false, false, &api(), &mut effects);
+        state.follow(0, 0, false, false, false, false, &api(), &mut effects);
         assert_eq!(effects.len(), 1);
-        state.follow(2, 0, false, false, false, &api(), &mut effects);
+        state.follow(2, 0, false, false, false, false, &api(), &mut effects);
         state.update(
             Message::Loaded(0, "Passkeys", serial, Ok(Arc::new(json!({"secret":"old"})))),
             &api(),

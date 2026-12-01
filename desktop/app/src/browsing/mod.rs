@@ -23,8 +23,8 @@ pub mod preview;
 mod view;
 
 use model::*;
-pub(crate) use view::medium_date;
 pub use view::{allowed, art, dialog, notifications, palette, search, view, watch_image};
+pub(crate) use view::{clock_time, medium_date};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {

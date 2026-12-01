@@ -500,7 +500,7 @@ impl Extensions {
 }
 
 impl Extensions {
-    /// The settings page open, for admins: its form, and Save.
+    /// The settings page open, for people who manage extensions: its form, and Save.
     pub fn page<'a>(
         &'a self,
         busy: bool,
@@ -561,7 +561,7 @@ impl Extensions {
             .spacing(8)
             .boxed(),
         );
-        card(scalar(&data["extensionName"]), body.boxed())
+        card("Settings".into(), body.boxed())
     }
 }
 
@@ -1066,6 +1066,9 @@ mod render_tests {
         crate::snapshot::snapshot(&mut app, size, 1.0, None, &output.join("extensions-account.png"), &[]).unwrap();
 
         app.settings.tab = Tab::Extension;
+        app.settings.manage.show(json!({"id": "dev.example.probe", "name": "Probe", "version": "1.0.0", "authors": [],
+            "status": "RUNNING", "enabled": true, "signing": {"author": null, "maintainers": []}, "capabilities": [],
+            "hasSettings": true, "logs": [], "failedCalls": []}));
         app.settings.extensions.open("dev.example.probe".into());
         app.settings.extensions.page.as_mut().unwrap().data = Some(json!({
             "extension": "dev.example.probe", "extensionName": "Probe",

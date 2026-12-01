@@ -277,6 +277,7 @@ impl App {
                 self.session.revision,
                 self.browsing.viewer().is_some_and(|u| u.is_admin),
                 self.browsing.can().invite,
+                self.browsing.can().manage_extensions,
                 self.browsing.features(),
                 &api,
                 effects,
@@ -373,7 +374,8 @@ impl App {
                     return;
                 }
                 // What extensions answer only changes their own views.
-                if matches!(&message, crate::settings::Message::Done(_, Ok(v)) if !crate::settings::extensions::theirs(v))
+                if matches!(&message, crate::settings::Message::Done(_, Ok(v))
+                    if !crate::settings::extensions::theirs(v) && !crate::settings::manage::ours(v))
                 {
                     self.browsing.invalidate(|_| true);
                     self.session.refresh(effects);
@@ -382,6 +384,9 @@ impl App {
                     self.settings.update(message, &api, effects);
                 }
                 if let Some(message) = self.settings.extensions.toast.take() {
+                    self.toast(message, None, crate::ui::overlay::Tone::Quiet, effects);
+                }
+                if let Some(message) = self.settings.manage.toast.take() {
                     self.toast(message, None, crate::ui::overlay::Tone::Quiet, effects);
                 }
                 if let Some(to) = self.settings.extensions.navigate.take() {

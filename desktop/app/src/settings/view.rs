@@ -114,14 +114,15 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
     let state = &app.settings;
     let admin = app.browsing.viewer().is_some_and(|u| u.is_admin);
     let downloads = app.browsing.features();
-    // Extensions' settings pages, by ID and name.
+    // The installed extensions, by ID and name, for people who manage them.
+    let manager = app.browsing.can().manage_extensions && app.session.online;
     let pages: Vec<(String, String)> = state
-        .data("ExtensionContributions")
-        .filter(|_| admin && app.session.online)
-        .map(|v| array(&v["extensionContributions"], "settingsPages"))
+        .data("InstalledExtensions")
+        .filter(|_| manager)
+        .map(|v| array(v, "installedExtensions"))
         .unwrap_or_default()
         .iter()
-        .map(|p| (scalar(&p["extension"]), scalar(&p["extensionName"])))
+        .map(|e| (scalar(&e["id"]), scalar(&e["name"])))
         .collect();
     let mut nav = Column::new().spacing(4).width(192);
     for (title, tabs) in [
@@ -149,6 +150,27 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
         ("Desktop", &[(Tab::Desktop, "Desktop")][..]),
         ("About", &[(Tab::Credits, "Credits")][..]),
     ] {
+        if title == "Desktop" && manager {
+            nav = nav.push((container(text("Extensions", type_::XS, look.ink_3)).padding([12, 10])).boxed());
+            nav = nav.push(crate::ui::controls::menu_item(
+                Some(Tab::Extensions.icon()),
+                text("Installed", type_::SM, look.ink_2),
+                None,
+                state.tab == Tab::Extensions,
+                (!state.busy).then(|| msg(Message::Tab(Tab::Extensions))),
+                look,
+            ));
+            for (extension, name) in &pages {
+                nav = nav.push(crate::ui::controls::menu_item(
+                    Some(Tab::Extension.icon()),
+                    text(name.clone(), type_::SM, look.ink_2),
+                    None,
+                    state.tab == Tab::Extension && state.extensions.open_page() == Some(extension.as_str()),
+                    (!state.busy).then(|| msg(Message::OpenExtension(extension.clone()))),
+                    look,
+                ));
+            }
+        }
         let visible: Vec<_> =
             tabs.iter().filter(|(tab, _)| (!tab.admin() || admin) && (!tab.downloads() || downloads)).collect();
         if visible.is_empty() {
@@ -164,19 +186,6 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
                 (!state.busy).then(|| msg(Message::Tab(*tab))),
                 look,
             ));
-        }
-        if title == "Server" && !pages.is_empty() {
-            nav = nav.push((container(text("Extensions", type_::XS, look.ink_3)).padding([12, 10])).boxed());
-            for (extension, name) in &pages {
-                nav = nav.push(crate::ui::controls::menu_item(
-                    Some(Tab::Extension.icon()),
-                    text(name.clone(), type_::SM, look.ink_2),
-                    None,
-                    state.tab == Tab::Extension && state.extensions.open_page() == Some(extension.as_str()),
-                    (!state.busy).then(|| msg(Message::OpenExtension(extension.clone()))),
-                    look,
-                ));
-            }
         }
     }
     let mut body = Column::new().spacing(20).width(Length::Fill);
@@ -286,7 +295,13 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
         } else {
             ADMIN
         };
-        let mut extensions = row![].spacing(4);
+        let mut extensions = row![crate::ui::controls::chip(
+            "Installed extensions",
+            state.tab == Tab::Extensions,
+            msg(Message::Tab(Tab::Extensions)),
+            look,
+        )]
+        .spacing(4);
         for (extension, name) in &pages {
             let open = state.tab == Tab::Extension && state.extensions.open_page() == Some(extension.as_str());
             extensions = extensions.push(crate::ui::controls::chip(
@@ -297,14 +312,14 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
             ));
         }
         let mut top = Column::new().spacing(24).push(crate::ui::select::select(
-            Some(state.tab).filter(|t| *t != Tab::Extension),
+            Some(state.tab).filter(|t| !t.manager()),
             tabs,
             |tab| tab.label().into(),
             |tab| msg(Message::Tab(tab)),
             look,
         ));
-        if !pages.is_empty() {
-            top = top.push(extensions.boxed());
+        if manager {
+            top = top.push(extensions.wrap().boxed());
         }
         top.push(body.boxed()).boxed()
     } else {
@@ -550,7 +565,15 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             look,
         ),
         Tab::Account => account(app, look),
-        Tab::Extension => s.extensions.page(s.busy, |title, body| card(title, container(body), look), look),
+        Tab::Extensions => {
+            s.manage.list(s.data("InstalledExtensions"), s.busy, |title, body| card(title, container(body), look), look)
+        },
+        Tab::Extension => s.manage.page(
+            s.extensions.page(s.busy, |title, body| card(title, container(body), look), look),
+            s.busy,
+            |title, body| card(title, container(body), look),
+            look,
+        ),
         Tab::Appearance => appearance(app, look),
         Tab::Libraries | Tab::Sources | Tab::Profiles => {
             let Some(settings) = settings else {
