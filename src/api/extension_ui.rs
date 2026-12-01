@@ -271,7 +271,7 @@ pub enum ViewComponent {
     Text(ViewText),
     Notice(ViewNotice),
     Button(ViewButton),
-    Input(ViewInput),
+    Input(Box<ViewInput>),
 }
 
 /// One node of a view, which is a flat list: GraphQL can't ask for a tree as deep as it goes.
@@ -326,10 +326,10 @@ impl ExtensionView {
                         };
                         ViewComponent::Button(ViewButton { label, action, style })
                     },
-                    Component::Input { field, value } => ViewComponent::Input(ViewInput {
+                    Component::Input { field, value } => ViewComponent::Input(Box::new(ViewInput {
                         field: FormField::new(field, libraries),
                         value: value.map(Json),
-                    }),
+                    })),
                 },
             })
             .collect();
