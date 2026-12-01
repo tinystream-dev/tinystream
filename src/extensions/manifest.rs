@@ -371,6 +371,29 @@ mod tests {
     }
 
     #[test]
+    fn says_what_it_asks_for_in_plain_words() {
+        let wanted = manifest(
+            r#"{"http": ["discord.com", "setting:server_url"], "websocket": ["*.discord.gg"], "store": true,
+                "library": true, "users": ["request", "invite"]}"#,
+        )
+        .unwrap()
+        .capabilities;
+
+        assert_eq!(
+            wanted.describe(),
+            [
+                "connect to discord.com",
+                "connect to the host you enter in Server url",
+                "keep connections open to any host under discord.gg",
+                "keep data of its own on this server",
+                "look through your libraries",
+                "request titles as the people who link their accounts",
+                "invite people as the people who link their accounts",
+            ]
+        );
+    }
+
+    #[test]
     fn reads_subscriptions() {
         let m = Manifest::parse(
             br#"{"id": "dev.example.bot", "name": "Bot", "version": "1", "events": [
