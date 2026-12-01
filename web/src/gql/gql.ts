@@ -194,6 +194,8 @@ type Documents = {
     "\n  mutation StartPasskeyRegistration($name: String) {\n    startPasskeyRegistration(name: $name) {\n      challenge\n      options\n    }\n  }\n": typeof types.StartPasskeyRegistrationDocument,
     "\n  mutation FinishPasskeyRegistration($challenge: String!, $credential: JSON!) {\n    finishPasskeyRegistration(challenge: $challenge, credential: $credential) {\n      id\n    }\n  }\n": typeof types.FinishPasskeyRegistrationDocument,
     "\n  mutation DeletePasskey($id: Int!) {\n    deletePasskey(id: $id) {\n      id\n    }\n  }\n": typeof types.DeletePasskeyDocument,
+    "\n  query LinkedAccounts {\n    linkedAccounts {\n      extension\n      extensionName\n      identity\n      linkedAt\n    }\n  }\n": typeof types.LinkedAccountsDocument,
+    "\n  mutation UnlinkAccount($extension: String!) {\n    unlinkAccount(extension: $extension)\n  }\n": typeof types.UnlinkAccountDocument,
     "\n  mutation ChangePassword($current: String!, $new: String!) {\n    changePassword(current: $current, new: $new)\n  }\n": typeof types.ChangePasswordDocument,
     "\n  query MyEmail {\n    viewer {\n      email\n    }\n  }\n": typeof types.MyEmailDocument,
     "\n  mutation SetEmail($email: String, $password: String!) {\n    setEmail(email: $email, password: $password)\n  }\n": typeof types.SetEmailDocument,
@@ -391,6 +393,8 @@ const documents: Documents = {
     "\n  mutation StartPasskeyRegistration($name: String) {\n    startPasskeyRegistration(name: $name) {\n      challenge\n      options\n    }\n  }\n": types.StartPasskeyRegistrationDocument,
     "\n  mutation FinishPasskeyRegistration($challenge: String!, $credential: JSON!) {\n    finishPasskeyRegistration(challenge: $challenge, credential: $credential) {\n      id\n    }\n  }\n": types.FinishPasskeyRegistrationDocument,
     "\n  mutation DeletePasskey($id: Int!) {\n    deletePasskey(id: $id) {\n      id\n    }\n  }\n": types.DeletePasskeyDocument,
+    "\n  query LinkedAccounts {\n    linkedAccounts {\n      extension\n      extensionName\n      identity\n      linkedAt\n    }\n  }\n": types.LinkedAccountsDocument,
+    "\n  mutation UnlinkAccount($extension: String!) {\n    unlinkAccount(extension: $extension)\n  }\n": types.UnlinkAccountDocument,
     "\n  mutation ChangePassword($current: String!, $new: String!) {\n    changePassword(current: $current, new: $new)\n  }\n": types.ChangePasswordDocument,
     "\n  query MyEmail {\n    viewer {\n      email\n    }\n  }\n": types.MyEmailDocument,
     "\n  mutation SetEmail($email: String, $password: String!) {\n    setEmail(email: $email, password: $password)\n  }\n": types.SetEmailDocument,
@@ -1125,6 +1129,14 @@ export function graphql(source: "\n  mutation FinishPasskeyRegistration($challen
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeletePasskey($id: Int!) {\n    deletePasskey(id: $id) {\n      id\n    }\n  }\n"): typeof import('./graphql').DeletePasskeyDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query LinkedAccounts {\n    linkedAccounts {\n      extension\n      extensionName\n      identity\n      linkedAt\n    }\n  }\n"): typeof import('./graphql').LinkedAccountsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UnlinkAccount($extension: String!) {\n    unlinkAccount(extension: $extension)\n  }\n"): typeof import('./graphql').UnlinkAccountDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

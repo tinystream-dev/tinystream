@@ -1900,6 +1900,18 @@ export type DeletePasskeyMutationVariables = Exact<{
 
 export type DeletePasskeyMutation = { deletePasskey: Array<{ id: number }> };
 
+export type LinkedAccountsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type LinkedAccountsQuery = { linkedAccounts: Array<{ extension: string, extensionName: string, identity: string, linkedAt: number }> };
+
+export type UnlinkAccountMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type UnlinkAccountMutation = { unlinkAccount: boolean };
+
 export type ChangePasswordMutationVariables = Exact<{
   current: string;
   new: string;
@@ -7259,6 +7271,21 @@ export const DeletePasskeyDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<DeletePasskeyMutation, DeletePasskeyMutationVariables>;
+export const LinkedAccountsDocument = new TypedDocumentString(`
+    query LinkedAccounts {
+  linkedAccounts {
+    extension
+    extensionName
+    identity
+    linkedAt
+  }
+}
+    `) as unknown as TypedDocumentString<LinkedAccountsQuery, LinkedAccountsQueryVariables>;
+export const UnlinkAccountDocument = new TypedDocumentString(`
+    mutation UnlinkAccount($extension: String!) {
+  unlinkAccount(extension: $extension)
+}
+    `) as unknown as TypedDocumentString<UnlinkAccountMutation, UnlinkAccountMutationVariables>;
 export const ChangePasswordDocument = new TypedDocumentString(`
     mutation ChangePassword($current: String!, $new: String!) {
   changePassword(current: $current, new: $new)
