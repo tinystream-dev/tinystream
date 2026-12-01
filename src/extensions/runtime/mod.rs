@@ -233,7 +233,6 @@ impl Runtime {
         }
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
     pub async fn status(&self, id: &str) -> Option<Status> {
         let running = self.running.lock().await;
         running.get(id).map(|r| r.status.borrow().clone())
@@ -326,7 +325,6 @@ impl Runtime {
     }
 
     /// The extensions that plug into `registry`, running or not, by ID.
-    #[cfg_attr(not(test), expect(dead_code, reason = "contributions come with #162"))]
     pub async fn registered(&self, registry: Registry) -> Vec<String> {
         let running = self.running.lock().await;
         let mut ids: Vec<String> =

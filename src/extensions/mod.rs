@@ -57,6 +57,32 @@ pub struct Extensions {
 }
 
 impl Extensions {
+    #[cfg(feature = "extensions")]
+    fn runtime(&self) -> Result<&runtime::Runtime, String> {
+        self.runtime.get().map(|r| &**r).ok_or_else(|| "extensions haven't started yet".into())
+    }
+
+    /// The extensions that plug into `registry`, running or not, by ID.
+    pub async fn registered(&self, registry: Registry) -> Vec<String> {
+        #[cfg(feature = "extensions")]
+        if let Ok(runtime) = self.runtime() {
+            return runtime.registered(registry).await;
+        }
+
+        let _ = registry;
+        Vec::new()
+    }
+
+    pub async fn running(&self, id: &str) -> bool {
+        #[cfg(feature = "extensions")]
+        if let Ok(runtime) = self.runtime() {
+            return runtime.status(id).await == Some(runtime::Status::Running);
+        }
+
+        let _ = id;
+        false
+    }
+
     /// Starts the runtime and every enabled extension.
     pub fn spawn(state: &Arc<AppState>) {
         #[cfg(feature = "extensions")]

@@ -5,7 +5,7 @@ use sqlx::SqlitePool;
 
 use super::schema::Ctx;
 use crate::error::{ApiError, ApiResult};
-use crate::extensions::links;
+use crate::extensions::{Registry, links};
 
 /// What an extension's link would connect to your account.
 #[derive(SimpleObject)]
@@ -26,6 +26,30 @@ pub struct LinkedAccount {
     extension_name: String,
     identity: String,
     linked_at: i64,
+}
+
+/// A page or section an extension adds to tinystream.
+#[derive(SimpleObject)]
+pub struct Contribution {
+    extension: String,
+    extension_name: String,
+}
+
+/// What extensions add to tinystream for you.
+#[derive(SimpleObject)]
+pub struct Contributions {
+    /// Extensions' settings pages, for admins.
+    settings_pages: Vec<Contribution>,
+    /// Sections in your settings, from extensions that are running.
+    user_sections: Vec<Contribution>,
+}
+
+async fn contributions(db: &SqlitePool, ids: Vec<String>) -> ApiResult<Vec<Contribution>> {
+    let mut out = Vec::new();
+    for extension in ids {
+        out.push(Contribution { extension_name: name(db, &extension).await?, extension });
+    }
+    Ok(out)
 }
 
 async fn approved(db: &SqlitePool, extension: &str) -> ApiResult<Vec<String>> {
@@ -68,6 +92,24 @@ impl ExtensionQuery {
             identity: pending.identity.name,
             expires_at: pending.expires_at,
         }))
+    }
+
+    async fn extension_contributions(&self, ctx: &Context<'_>) -> ApiResult<Contributions> {
+        let state = ctx.state();
+        let me = ctx.user()?;
+
+        let pages = if me.is_admin { state.extensions.registered(Registry::Settings).await } else { Vec::new() };
+        let mut sections = Vec::new();
+        for id in state.extensions.registered(Registry::UserSettings).await {
+            if state.extensions.running(&id).await {
+                sections.push(id);
+            }
+        }
+
+        Ok(Contributions {
+            settings_pages: contributions(&state.db, pages).await?,
+            user_sections: contributions(&state.db, sections).await?,
+        })
     }
 
     /// The accounts elsewhere that extensions linked to yours.
