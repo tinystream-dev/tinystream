@@ -132,7 +132,7 @@ export function FormInput({ field, value, onChange, secret }: { field: Extension
     default:
       return (
         <Field label={field.label} hint={hint}>
-          <Control kind={field.kind} label={field.label} choices={field.choices} required={field.required} value={value} onChange={onChange} secret={secret} />
+          <Control kind={field.kind} label={field.label} choices={field.choices} required={field.required} value={value} onChange={onChange} secret={secret} fallback={field.default} />
         </Field>
       )
   }
@@ -146,6 +146,7 @@ function Control({
   value,
   onChange,
   secret,
+  fallback,
 }: {
   kind: ExtensionFieldFragment['kind']
   label: string
@@ -154,12 +155,15 @@ function Control({
   value: unknown
   onChange: (v: unknown) => void
   secret?: SecretState
+  /** The default, shown while it's empty. */
+  fallback?: unknown
 }) {
+  const placeholder = fallback == null ? undefined : String(fallback)
   switch (kind) {
     case 'TOGGLE':
       return <Toggle label={label} checked={!!value} onChange={onChange} />
     case 'NUMBER':
-      return <NumberInput value={value} onChange={onChange} />
+      return <NumberInput value={value} onChange={onChange} placeholder={placeholder} />
     case 'SELECT': {
       const none = value == null || !required ? [{ value: '', label: required ? 'Choose…' : 'None' }] : []
       return <Select value={typeof value === 'string' ? value : ''} options={[...none, ...choices]} onChange={(v) => onChange(v || null)} />
@@ -169,14 +173,14 @@ function Control({
       return <Input type="password" autoComplete="new-password" placeholder={placeholder} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
     }
     case 'URL':
-      return <Input type="url" placeholder="https://" value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
+      return <Input type="url" placeholder={placeholder ?? 'https://'} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
     default:
-      return <Input value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
+      return <Input placeholder={placeholder} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
   }
 }
 
 /** Keeps what's typed, so `2.` stays while the number is still being written. */
-function NumberInput({ value, onChange }: { value: unknown; onChange: (v: unknown) => void }) {
+function NumberInput({ value, onChange, placeholder }: { value: unknown; onChange: (v: unknown) => void; placeholder?: string }) {
   const [text, setText] = useState(value == null ? '' : String(value))
   useEffect(() => {
     if (typedNumber(text) !== (value ?? null)) setText(value == null ? '' : String(value))
@@ -184,6 +188,7 @@ function NumberInput({ value, onChange }: { value: unknown; onChange: (v: unknow
   return (
     <Input
       inputMode="decimal"
+      placeholder={placeholder}
       value={text}
       onChange={(e) => {
         setText(e.target.value)
@@ -227,7 +232,7 @@ function Parts({ branches, draw }: { branches: Branch<Node>[]; draw: Draw }) {
   )
 }
 
-function Part({ branch, draw }: { branch: Branch<Node>; draw: Draw }) {
+function Part({ branch, draw, listed }: { branch: Branch<Node>; draw: Draw; listed?: boolean }) {
   const c = branch.node.component
   switch (c.__typename) {
     case 'ViewSection':
@@ -242,13 +247,13 @@ function Part({ branch, draw }: { branch: Branch<Node>; draw: Draw }) {
       return (
         <div className="-mx-2 space-y-0.5">
           {branch.children.map((b) => (
-            <Part key={b.node.id} branch={b} draw={draw} />
+            <Part key={b.node.id} branch={b} draw={draw} listed />
           ))}
         </div>
       )
     case 'ViewRow':
       return (
-        <div className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-hover">
+        <div className={`flex items-center gap-3 rounded-xl ${listed ? 'px-2 py-2 hover:bg-hover' : ''}`}>
           <div className="min-w-0 flex-1">
             <p className="text-sm">{c.label}</p>
             {c.detail && <p className="text-xs text-ink-3">{c.detail}</p>}
