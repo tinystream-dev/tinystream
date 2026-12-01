@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   ArrowDownToLine,
+  Blocks,
   BookOpen,
   ChevronRight,
   CircleUser,
@@ -39,7 +40,8 @@ import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSetting
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { ClipSettings } from '../components/ClipSettings'
 import { Credits } from '../components/Credits'
-import { ExtensionSections, ExtensionSettings, NotificationChannels, useContributions } from '../components/Extensions'
+import { ExtensionSections, ExtensionSettings, NotificationChannels } from '../components/Extensions'
+import { InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Squircle } from '../components/Squircle'
@@ -207,7 +209,7 @@ import { notifyEnabled, setNotify } from '../lib/notify'
 import { useTitle } from '../lib/title'
 import { createCredential } from '../lib/webauthn'
 
-type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'extension' | 'credits'
+type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'extensions' | 'extension' | 'credits'
 
 type TabLink = { id: Tab; label: string; icon: LucideIcon; extension?: string }
 
@@ -227,9 +229,9 @@ function SettingsPage() {
   const admin = !!me?.isAdmin
   const current: Tab = tab ?? 'account'
   const { data: settings } = useSettings()
-  const { data: contributions } = useContributions()
+  const manager = !!me?.permissions.manageExtensions
+  const { data: installed } = useInstalledExtensions(manager)
   const downloads = admin && !!settings?.downloads
-  const pages = contributions?.settingsPages ?? []
   const sections: { title: string; tabs: TabLink[] }[] = [
     {
       title: 'You',
@@ -271,9 +273,17 @@ function SettingsPage() {
               { id: 'file', label: 'Config file', icon: FileCode },
             ],
           },
-          ...(pages.length
-            ? [{ title: 'Extensions', tabs: pages.map((p) => ({ id: 'extension', label: p.extensionName, icon: Puzzle, extension: p.extension })) }]
-            : []),
+        ]
+      : []),
+    ...(manager
+      ? [
+          {
+            title: 'Extensions',
+            tabs: [
+              { id: 'extensions', label: 'Installed', icon: Blocks },
+              ...(installed?.installedExtensions ?? []).map((e) => ({ id: 'extension', label: e.name, icon: Puzzle, extension: e.id })),
+            ],
+          },
         ]
       : []),
     {
@@ -324,6 +334,7 @@ function SettingsPage() {
           {current === 'appearance' && <AppearanceSettings />}
           {current === 'file' && admin && <RawConfig />}
           {current === 'skipped' && admin && <Skipped />}
+          {current === 'extensions' && manager && <InstalledExtensions />}
           {current === 'extension' && admin && extension && <ExtensionSettings extension={extension} />}
           {current === 'credits' && <Credits />}
         </div>

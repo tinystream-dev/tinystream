@@ -1221,6 +1221,34 @@ export type FinishPasskeySignInMutationVariables = Exact<{
 
 export type FinishPasskeySignInMutation = { finishPasskeySignIn: { user: { id: number } } };
 
+export type InstalledExtensionsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type InstalledExtensionsQuery = { keptExtensionData: Array<string>, installedExtensions: Array<{ id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } }> };
+
+export type InspectExtensionMutationVariables = Exact<{
+  file?: Blob | null | undefined;
+  url?: string | null | undefined;
+}>;
+
+
+export type InspectExtensionMutation = { inspectExtension: { token: string, id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, installedVersion: string | null, asks: Array<string>, keyChanged: boolean, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type InstallExtensionMutationVariables = Exact<{
+  token: string;
+  trustNewKey: boolean;
+}>;
+
+
+export type InstallExtensionMutation = { installExtension: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type RemoveExtensionDataMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type RemoveExtensionDataMutation = { removeExtensionData: boolean };
+
 export type SaveMusicConfigMutationVariables = Exact<{
   music: MusicConfigInput;
 }>;
@@ -4654,6 +4682,99 @@ export const FinishPasskeySignInDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<FinishPasskeySignInMutation, FinishPasskeySignInMutationVariables>;
+export const InstalledExtensionsDocument = new TypedDocumentString(`
+    query InstalledExtensions {
+  installedExtensions {
+    ...InstalledExtensionFields
+  }
+  keptExtensionData
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<InstalledExtensionsQuery, InstalledExtensionsQueryVariables>;
+export const InspectExtensionDocument = new TypedDocumentString(`
+    mutation InspectExtension($file: Upload, $url: String) {
+  inspectExtension(file: $file, url: $url) {
+    ...ExtensionPackageFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment ExtensionPackageFields on ExtensionPackage {
+  token
+  id
+  name
+  version
+  description
+  authors
+  license
+  signing {
+    ...ExtensionSigningFields
+  }
+  installedVersion
+  asks
+  keyChanged
+}`) as unknown as TypedDocumentString<InspectExtensionMutation, InspectExtensionMutationVariables>;
+export const InstallExtensionDocument = new TypedDocumentString(`
+    mutation InstallExtension($token: String!, $trustNewKey: Boolean!) {
+  installExtension(token: $token, trustNewKey: $trustNewKey) {
+    ...InstalledExtensionFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<InstallExtensionMutation, InstallExtensionMutationVariables>;
+export const RemoveExtensionDataDocument = new TypedDocumentString(`
+    mutation RemoveExtensionData($extension: String!) {
+  removeExtensionData(extension: $extension)
+}
+    `) as unknown as TypedDocumentString<RemoveExtensionDataMutation, RemoveExtensionDataMutationVariables>;
 export const SaveMusicConfigDocument = new TypedDocumentString(`
     mutation SaveMusicConfig($music: MusicConfigInput!) {
   updateSettings(patch: { music: $music }) {
