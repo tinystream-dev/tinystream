@@ -1739,6 +1739,20 @@ export type LibraryQueryVariables = Exact<{
 
 export type LibraryQuery = { library: { titles: Array<{ id: number, kind: TitleKind, library: string, name: string, year: number | null, poster: string | null, backdrop: string | null, watchedCount: number, videoCount: number, progress: number | null, freshCount: number }> } | null };
 
+export type AccountLinkQueryVariables = Exact<{
+  code: string;
+}>;
+
+
+export type AccountLinkQuery = { accountLink: { extensionName: string, identity: string, can: Array<string> } | null };
+
+export type ConfirmAccountLinkMutationVariables = Exact<{
+  code: string;
+}>;
+
+
+export type ConfirmAccountLinkMutation = { confirmAccountLink: { extension: string } };
+
 export type ListenRoomQueryVariables = Exact<{
   code: string;
 }>;
@@ -6958,6 +6972,22 @@ export const LibraryDocument = new TypedDocumentString(`
   progress
   freshCount
 }`) as unknown as TypedDocumentString<LibraryQuery, LibraryQueryVariables>;
+export const AccountLinkDocument = new TypedDocumentString(`
+    query AccountLink($code: String!) {
+  accountLink(code: $code) {
+    extensionName
+    identity
+    can
+  }
+}
+    `) as unknown as TypedDocumentString<AccountLinkQuery, AccountLinkQueryVariables>;
+export const ConfirmAccountLinkDocument = new TypedDocumentString(`
+    mutation ConfirmAccountLink($code: String!) {
+  confirmAccountLink(code: $code) {
+    extension
+  }
+}
+    `) as unknown as TypedDocumentString<ConfirmAccountLinkMutation, ConfirmAccountLinkMutationVariables>;
 export const ListenRoomDocument = new TypedDocumentString(`
     query ListenRoom($code: String!) {
   listenRoom(code: $code) {

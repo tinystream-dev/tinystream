@@ -171,6 +171,8 @@ type Documents = {
     "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n      libraries\n    }\n  }\n": typeof types.InviteDocument,
     "\n  mutation AcceptInvite($token: String!, $username: String!, $password: String!) {\n    acceptInvite(token: $token, username: $username, password: $password) {\n      user {\n        id\n      }\n    }\n  }\n": typeof types.AcceptInviteDocument,
     "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": typeof types.LibraryDocument,
+    "\n  query AccountLink($code: String!) {\n    accountLink(code: $code) {\n      extensionName\n      identity\n      can\n    }\n  }\n": typeof types.AccountLinkDocument,
+    "\n  mutation ConfirmAccountLink($code: String!) {\n    confirmAccountLink(code: $code) {\n      extension\n    }\n  }\n": typeof types.ConfirmAccountLinkDocument,
     "\n  query ListenRoom($code: String!) {\n    listenRoom(code: $code) {\n      code\n      hostName\n      signedIn\n      isHost\n      canShare\n      canInvite\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": typeof types.ListenRoomDocument,
     "\n  query Playlist($id: Int!) {\n    playlist(id: $id) {\n      ...PlaylistCard\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": typeof types.PlaylistDocument,
     "\n  mutation UpdatePlaylist($id: Int!, $input: PlaylistInput!) {\n    updatePlaylist(id: $id, input: $input) {\n      id\n    }\n  }\n": typeof types.UpdatePlaylistDocument,
@@ -366,6 +368,8 @@ const documents: Documents = {
     "\n  query Invite($token: String!) {\n    invite(token: $token) {\n      expiresAt\n      libraries\n    }\n  }\n": types.InviteDocument,
     "\n  mutation AcceptInvite($token: String!, $username: String!, $password: String!) {\n    acceptInvite(token: $token, username: $username, password: $password) {\n      user {\n        id\n      }\n    }\n  }\n": types.AcceptInviteDocument,
     "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": types.LibraryDocument,
+    "\n  query AccountLink($code: String!) {\n    accountLink(code: $code) {\n      extensionName\n      identity\n      can\n    }\n  }\n": types.AccountLinkDocument,
+    "\n  mutation ConfirmAccountLink($code: String!) {\n    confirmAccountLink(code: $code) {\n      extension\n    }\n  }\n": types.ConfirmAccountLinkDocument,
     "\n  query ListenRoom($code: String!) {\n    listenRoom(code: $code) {\n      code\n      hostName\n      signedIn\n      isHost\n      canShare\n      canInvite\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": types.ListenRoomDocument,
     "\n  query Playlist($id: Int!) {\n    playlist(id: $id) {\n      ...PlaylistCard\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": types.PlaylistDocument,
     "\n  mutation UpdatePlaylist($id: Int!, $input: PlaylistInput!) {\n    updatePlaylist(id: $id, input: $input) {\n      id\n    }\n  }\n": types.UpdatePlaylistDocument,
@@ -1029,6 +1033,14 @@ export function graphql(source: "\n  mutation AcceptInvite($token: String!, $use
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n"): typeof import('./graphql').LibraryDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AccountLink($code: String!) {\n    accountLink(code: $code) {\n      extensionName\n      identity\n      can\n    }\n  }\n"): typeof import('./graphql').AccountLinkDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ConfirmAccountLink($code: String!) {\n    confirmAccountLink(code: $code) {\n      extension\n    }\n  }\n"): typeof import('./graphql').ConfirmAccountLinkDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
