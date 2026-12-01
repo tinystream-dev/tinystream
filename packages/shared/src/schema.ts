@@ -14,6 +14,18 @@ export type Scalars = {
   Upload: { input: Blob; output: Blob; }
 };
 
+/** What an extension's link would connect to your account. */
+export type AccountLink = {
+  /** What the extension may do as whoever links: `request`, `invite`. */
+  can: Array<Scalars['String']['output']>;
+  expiresAt: Scalars['Int']['output'];
+  extension: Scalars['String']['output'];
+  /** The extension's name, or its ID if it isn't installed any more. */
+  extensionName: Scalars['String']['output'];
+  /** The account somewhere else, like a Discord username. */
+  identity: Scalars['String']['output'];
+};
+
 export type Album = {
   addedAt: Scalars['Int']['output'];
   artist: Scalars['String']['output'];
@@ -780,6 +792,13 @@ export type LibraryKind =
   | 'MUSIC'
   | 'VIDEO';
 
+export type LinkedAccount = {
+  extension: Scalars['String']['output'];
+  extensionName: Scalars['String']['output'];
+  identity: Scalars['String']['output'];
+  linkedAt: Scalars['Int']['output'];
+};
+
 export type ListChanged = {
   list: ChangedList;
 };
@@ -912,6 +931,8 @@ export type Mutation = {
   approveRequest: Request;
   cancelClipRender: Clip;
   changePassword: Scalars['Boolean']['output'];
+  /** Links the account in the code to yours, replacing what either was linked to before. */
+  confirmAccountLink: LinkedAccount;
   createAppPassword: NewAppPassword;
   createClip: Clip;
   /**
@@ -1088,6 +1109,11 @@ export type MutationCancelClipRenderArgs = {
 export type MutationChangePasswordArgs = {
   current: Scalars['String']['input'];
   new: Scalars['String']['input'];
+};
+
+
+export type MutationConfirmAccountLinkArgs = {
+  code: Scalars['String']['input'];
 };
 
 
@@ -1922,6 +1948,7 @@ export type ProviderTitle = {
 };
 
 export type Query = {
+  accountLink?: Maybe<AccountLink>;
   airedEpisodes: Scalars['Int']['output'];
   album?: Maybe<Album>;
   albums: Array<Album>;
@@ -2002,6 +2029,11 @@ export type Query = {
   video?: Maybe<Video>;
   viewer?: Maybe<User>;
   wanted: Array<WantedEpisode>;
+};
+
+
+export type QueryAccountLinkArgs = {
+  code: Scalars['String']['input'];
 };
 
 

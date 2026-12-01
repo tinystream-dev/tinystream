@@ -1,3 +1,23 @@
+"""
+What an extension's link would connect to your account.
+"""
+type AccountLink {
+	extension: String!
+	"""
+	The extension's name, or its ID if it isn't installed any more.
+	"""
+	extensionName: String!
+	"""
+	The account somewhere else, like a Discord username.
+	"""
+	identity: String!
+	"""
+	What the extension may do as whoever links: `request`, `invite`.
+	"""
+	can: [String!]!
+	expiresAt: Int!
+}
+
 type Album {
 	id: Int!
 	name: String!
@@ -857,6 +877,13 @@ enum LibraryKind {
 	BOOKS
 }
 
+type LinkedAccount {
+	extension: String!
+	extensionName: String!
+	identity: String!
+	linkedAt: Int!
+}
+
 type ListChanged {
 	list: ChangedList!
 }
@@ -1017,6 +1044,10 @@ type Mutation {
 	"""
 	setEmail(email: String, password: String!): String
 	sendTestEmail(to: String!): Boolean!
+	"""
+	Links the account in the code to yours, replacing what either was linked to before.
+	"""
+	confirmAccountLink(code: String!): LinkedAccount!
 	createUser(input: NewUser!): User!
 	updateUser(id: Int!, input: UserPatch!): User!
 	deleteUser(id: Int!): Int!
@@ -1521,6 +1552,7 @@ type Query {
 	Whose password a reset link is for, while it still works.
 	"""
 	passwordReset(token: String!): String
+	accountLink(code: String!): AccountLink
 	users: [User!]!
 	user(id: Int!): User
 	"""
