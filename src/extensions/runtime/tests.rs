@@ -23,7 +23,11 @@ use crate::extensions::{links, logs, queue, settings};
 
 const PROBE: &[u8] = include_bytes!("../../../extensions/fixtures/probe.wasm");
 
-struct Fake;
+#[derive(Default)]
+struct Fake {
+    /// The views marked stale, by extension and user.
+    changed: Mutex<Vec<(String, Option<i64>)>>,
+}
 
 impl Backend for Fake {
     fn public_url(&self) -> Option<String> {
@@ -44,6 +48,10 @@ impl Backend for Fake {
 
     fn invite(&self, _: i64, _: NewInvite) -> BoxFuture<'_, Result<Invite, Error>> {
         Box::pin(async { Err(Error::Refused("no".into())) })
+    }
+
+    fn view_changed(&self, extension: &str, user: Option<i64>) {
+        self.changed.lock().unwrap().push((extension.to_string(), user));
     }
 }
 
@@ -88,6 +96,7 @@ fn caps(value: &Value) -> Capabilities {
 
 struct Test {
     runtime: Runtime,
+    backend: Arc<Fake>,
     db: SqlitePool,
     secrets: Arc<Secrets>,
     port: u16,
@@ -114,9 +123,10 @@ impl Test {
         let (db, key) = crate::secrets::tests::setup().await;
         let secrets = Arc::new(Secrets::open(&key, &db).await.unwrap());
         let dir = key.parent().unwrap().join("extensions");
-        let env = Env { db: db.clone(), secrets: secrets.clone(), backend: Arc::new(Fake), dir };
+        let backend = Arc::new(Fake::default());
+        let env = Env { db: db.clone(), secrets: secrets.clone(), backend: backend.clone(), dir };
         let runtime = Runtime::new(env, limits).unwrap();
-        Self { runtime, db, secrets, port: serve().await.port() }
+        Self { runtime, backend, db, secrets, port: serve().await.port() }
     }
 
     fn url(&self, path: &str) -> String {
@@ -150,7 +160,7 @@ impl Test {
         let env = Env {
             db: self.db.clone(),
             secrets: self.secrets.clone(),
-            backend: Arc::new(Fake),
+            backend: Arc::new(Fake::default()),
             dir: self.runtime.env.dir.clone(),
         };
         Runtime::new(env, self.runtime.limits.clone()).unwrap()

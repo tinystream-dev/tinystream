@@ -21,6 +21,15 @@ interface server {
     version: func() -> string;
 }
 
+/// The views the extension shows in tinystream's clients.
+interface views {
+    use types.{user-id};
+
+    /// Says the extension's section in `user`'s settings changed, or in everyone's when none.
+    /// Clients showing it ask for it again.
+    changed: func(user: option<user-id>);
+}
+
 /// Timers. tinystream owns them, so they keep going between calls.
 interface timers {
     /// Calls `timer-handler.fired` with `name` after `delay-ms`, then every `every-ms` when given.

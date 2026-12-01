@@ -24,7 +24,7 @@ use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
 use super::bindings::tinystream::ext::{
-    accounts, forms, http, library, log, server, store, timers, types, ui, users, websocket,
+    accounts, forms, http, library, log, server, store, timers, types, ui, users, views, websocket,
 };
 use super::{Call, Env, net};
 use crate::extensions::links::{self, Identity};
@@ -46,6 +46,10 @@ pub trait Backend: Send + Sync + 'static {
     fn request(&self, user: i64, request: NewRequest) -> BoxFuture<'_, Result<Request, Error>>;
 
     fn invite(&self, user: i64, invite: NewInvite) -> BoxFuture<'_, Result<Invite, Error>>;
+
+    /// Tells the clients showing `extension`'s section in `user`'s settings, or in everyone's, to
+    /// ask for it again.
+    fn view_changed(&self, extension: &str, user: Option<i64>);
 }
 
 impl From<sqlx::Error> for Error {
@@ -304,6 +308,12 @@ impl server::Host for State {
 
     fn version(&mut self) -> String {
         env!("CARGO_PKG_VERSION").into()
+    }
+}
+
+impl views::Host for State {
+    fn changed(&mut self, user: Option<i64>) {
+        self.host.env.backend.view_changed(&self.host.id, user);
     }
 }
 

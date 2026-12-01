@@ -13,6 +13,7 @@ use super::runtime::bindings::tinystream::ext::users::{Invite, NewInvite, NewReq
 use crate::auth::permissions::Overrides;
 use crate::auth::{invites, load_user};
 use crate::config::{self, LibraryKind as Kind};
+use crate::events::Event;
 use crate::metadata::ItemKind;
 use crate::state::AppState;
 
@@ -149,6 +150,12 @@ impl Backend for Server {
             let url = format!("{}/invite#{token}", base.trim_end_matches('/'));
             Ok(Invite { id: made.id, url, expires_at: made.expires_at })
         })
+    }
+
+    fn view_changed(&self, extension: &str, user: Option<i64>) {
+        if let Some(state) = self.0.upgrade() {
+            state.events.send(Event::ExtensionViewChanged { extension: extension.to_string(), user_id: user });
+        }
     }
 }
 

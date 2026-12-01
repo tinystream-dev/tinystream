@@ -156,6 +156,7 @@ interface websocket-handler {
 world host {
     import log;
     import server;
+    import views;
     import timers;
     import http;
     import websocket;
