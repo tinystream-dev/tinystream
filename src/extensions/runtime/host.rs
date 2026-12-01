@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
@@ -19,8 +20,9 @@ use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
+use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::{http, log, server, store, timers, types, websocket};
+use super::bindings::tinystream::ext::{http, library, log, server, store, timers, types, websocket};
 use super::{Call, Env, net};
 use crate::extensions::logs::{Level, Logs};
 use crate::extensions::manifest::{Capabilities, host_matches};
@@ -32,6 +34,10 @@ const SHORTEST_TIMER: u64 = 10;
 /// What extensions reach in the rest of tinystream.
 pub trait Backend: Send + Sync + 'static {
     fn public_url(&self) -> Option<String>;
+
+    fn libraries(&self) -> Vec<LibraryInfo>;
+
+    fn find_titles<'a>(&'a self, library: &'a str, query: &'a str) -> BoxFuture<'a, Result<Vec<Title>, Error>>;
 }
 
 impl From<sqlx::Error> for Error {
@@ -381,5 +387,83 @@ impl store::HostWithStore<State> for Ext {
         let host = context(accessor);
         host.allow("store")?;
         Ok(kv::keys(&host.env.db, &host.id, &prefix).await?)
+    }
+}
+
+impl library::Host for State {}
+
+type ItemRow =
+    (i64, String, String, String, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>);
+
+macro_rules! items {
+    ($rest:literal) => {
+        concat!("SELECT id, library, kind, title, year, overview, poster, provider, provider_id FROM items ", $rest)
+    };
+}
+
+fn provider(name: &str) -> Option<library::Provider> {
+    match name {
+        "anilist" => Some(library::Provider::Anilist),
+        "tmdb" => Some(library::Provider::Tmdb),
+        _ => None,
+    }
+}
+
+fn item((id, library, kind, title, year, overview, poster, provider_name, provider_id): ItemRow) -> library::Item {
+    library::Item {
+        id,
+        library,
+        kind: if kind == "movie" { library::ItemKind::Movie } else { library::ItemKind::Show },
+        title,
+        year: year.and_then(|y| i32::try_from(y).ok()),
+        overview,
+        poster: poster.filter(|p| p.starts_with("http")),
+        provider: provider_name.as_deref().and_then(provider),
+        provider_id,
+    }
+}
+
+impl library::HostWithStore<State> for Ext {
+    async fn libraries(accessor: &Accessor<State, Self>) -> Result<Vec<LibraryInfo>, Error> {
+        let host = context(accessor);
+        host.allow("library")?;
+        Ok(host.env.backend.libraries())
+    }
+
+    async fn get_item(accessor: &Accessor<State, Self>, id: i64) -> Result<Option<library::Item>, Error> {
+        let host = context(accessor);
+        host.allow("library")?;
+        let row: Option<ItemRow> = sqlx::query_as(items!("WHERE id = ?")).bind(id).fetch_optional(&host.env.db).await?;
+        Ok(row.map(item))
+    }
+
+    async fn search(
+        accessor: &Accessor<State, Self>,
+        query: String,
+        library: Option<String>,
+    ) -> Result<Vec<library::Item>, Error> {
+        let host = context(accessor);
+        host.allow("library")?;
+        let pattern = format!("%{}%", query.trim().replace(['%', '_'], ""));
+        let rows: Vec<ItemRow> = sqlx::query_as(items!(
+            "WHERE title LIKE ?1 AND (?2 IS NULL OR library = ?2) ORDER BY title LIKE ?3 DESC, length(title), sort_title
+             LIMIT 25"
+        ))
+        .bind(&pattern)
+        .bind(library)
+        .bind(format!("{}%", query.trim()))
+        .fetch_all(&host.env.db)
+        .await?;
+        Ok(rows.into_iter().map(item).collect())
+    }
+
+    async fn find_titles(
+        accessor: &Accessor<State, Self>,
+        library: String,
+        query: String,
+    ) -> Result<Vec<Title>, Error> {
+        let host = context(accessor);
+        host.allow("library")?;
+        host.env.backend.find_titles(&library, &query).await
     }
 }
