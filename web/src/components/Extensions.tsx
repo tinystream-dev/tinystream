@@ -345,7 +345,7 @@ export function ExtensionSections() {
   return data?.userSections.map((s) => <ExtensionSection key={s.extension} extension={s.extension} name={s.extensionName} />)
 }
 
-/** An extension's settings page, for admins. Saving starts it again with them. */
+/** An extension's settings page, for people who manage extensions. Saving starts it again with them. */
 export function ExtensionSettings({ extension }: { extension: string }) {
   const qc = useQueryClient()
   const key = ['extension-settings', extension]
@@ -384,7 +384,7 @@ export function ExtensionSettings({ extension }: { extension: string }) {
   if (!data) return null
 
   return (
-    <Card title={data.extensionName} description="Saving starts it again with these settings.">
+    <Card title="Settings" description="Saving starts it again with these settings.">
       <div className="space-y-4">
         {data.fields.length === 0 && <p className="text-sm text-ink-3">It has no settings.</p>}
         {data.fields.map((f) => {
