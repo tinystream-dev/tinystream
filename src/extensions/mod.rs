@@ -10,6 +10,7 @@ mod backend;
 pub mod channels;
 pub mod forms;
 pub mod hooks;
+pub mod keys;
 pub mod links;
 pub mod logs;
 pub mod manifest;
