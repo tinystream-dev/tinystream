@@ -4,6 +4,7 @@
 //! instance and hands it calls.
 
 pub(super) mod bindings;
+mod convert;
 mod host;
 mod net;
 
@@ -19,16 +20,18 @@ use futures::stream::FuturesUnordered;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
-use self::bindings::exports::tinystream::ext::{lifecycle, timer_handler, websocket_handler};
+use self::bindings::exports::tinystream::ext::{event_hook, lifecycle, timer_handler, websocket_handler};
 use self::bindings::tinystream::ext::websocket::Message;
 pub use self::host::Backend;
 use self::host::{Context, Ext, State};
+use super::hooks::Hooked;
 use super::logs::{Level, Logs};
 use super::manifest::{self, Capabilities, Manifest};
+use super::queue::{self, Retry};
 use super::settings;
 use crate::db::now;
 use crate::secrets::Secrets;
@@ -54,6 +57,8 @@ pub struct Limits {
     /// How long to wait before starting an extension that keeps crashing; it doubles each time.
     pub backoff: Duration,
     pub longest_backoff: Duration,
+    /// How queued calls that failed are tried again.
+    pub retry: Retry,
 }
 
 impl Default for Limits {
@@ -64,6 +69,7 @@ impl Default for Limits {
             busy: Duration::from_secs(5),
             backoff: Duration::from_secs(1),
             longest_backoff: Duration::from_secs(300),
+            retry: Retry::default(),
         }
     }
 }
@@ -95,15 +101,27 @@ pub enum Call {
         code: u16,
         reason: String,
     },
+    /// A call from the queue. The answer says whether it's done.
+    Deliver {
+        delivery: Delivery,
+        done: oneshot::Sender<Result<(), String>>,
+    },
     /// Start again with a fresh instance, after the settings changed.
     Restart,
     Stop,
+}
+
+pub enum Delivery {
+    Events(Vec<Hooked>),
 }
 
 struct Running {
     calls: mpsc::UnboundedSender<Call>,
     status: watch::Sender<Status>,
     task: Option<tokio::task::JoinHandle<()>>,
+    /// Hands it what waits in its queue.
+    worker: Option<tokio::task::JoinHandle<()>>,
+    wake: Arc<Notify>,
 }
 
 pub struct Runtime {
@@ -199,10 +217,22 @@ impl Runtime {
 
         let (tx, rx) = mpsc::unbounded_channel();
         let status = watch::Sender::new(Status::Starting);
+        let wake = Arc::new(Notify::new());
+        let mut worker = None;
 
         let task = match self.load(id).await {
             Ok(Loaded::Ready(actor)) => {
                 let actor = Actor { calls: tx.clone(), status: status.clone(), ..*actor };
+                let queue = Worker {
+                    id: id.to_string(),
+                    env: self.env.clone(),
+                    retry: self.limits.retry.clone(),
+                    logs: self.logs.clone(),
+                    calls: tx.clone(),
+                    status: status.subscribe(),
+                    wake: wake.clone(),
+                };
+                worker = Some(tokio::spawn(queue.run()));
                 Some(tokio::spawn(actor.run(rx)))
             },
             Ok(Loaded::Disabled) => {
@@ -223,7 +253,24 @@ impl Runtime {
             },
         };
 
-        running.insert(id.to_string(), Running { calls: tx, status, task });
+        running.insert(id.to_string(), Running { calls: tx, status, task, worker, wake });
+    }
+
+    /// Tells `id` something new is in its queue.
+    pub async fn wake(&self, id: &str) {
+        if let Some(r) = self.running.lock().await.get(id) {
+            r.wake.notify_one();
+        }
+    }
+
+    /// Takes a call off `id`'s failed list and queues it again. Returns whether there was one.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the admin pages come with #163"))]
+    pub async fn retry(&self, id: &str, call: i64) -> sqlx::Result<bool> {
+        let queued = queue::retry(&self.env.db, id, call, queue::millis()).await?;
+        if queued {
+            self.wake(id).await;
+        }
+        Ok(queued)
     }
 
     /// Starts `id` again with fresh settings, without loading it again.
@@ -280,6 +327,7 @@ impl Runtime {
             lifecycle: lifecycle::GuestIndices::new(&pre)?,
             timers: timer_handler::GuestIndices::new(&pre).ok(),
             websockets: websocket_handler::GuestIndices::new(&pre).ok(),
+            events: event_hook::GuestIndices::new(&pre).ok(),
         };
 
         let (calls, _) = mpsc::unbounded_channel();
@@ -332,6 +380,9 @@ impl Runtime {
 
 async fn stop(running: Running) {
     let _ = running.calls.send(Call::Stop);
+    if let Some(worker) = running.worker {
+        worker.abort();
+    }
 
     if let Some(mut task) = running.task
         && tokio::time::timeout(Duration::from_secs(5), &mut task).await.is_err()
@@ -405,6 +456,7 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
     }
 
     let mut lifecycle = false;
+    let mut hooks = false;
     for (name, _) in ty.exports(engine) {
         let Some((interface, version)) = ours(name) else { continue };
         if version != manifest::INTERFACES {
@@ -414,6 +466,7 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
             ));
         }
         lifecycle |= interface == "lifecycle";
+        hooks |= interface == "event-hook";
     }
 
     if !missing.is_empty() {
@@ -423,6 +476,10 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
 
     if !lifecycle {
         return Err("it doesn't export tinystream:ext/lifecycle, which every extension does".into());
+    }
+
+    if !manifest.events.is_empty() && !hooks {
+        return Err("its manifest subscribes to events, but it doesn't export tinystream:ext/event-hook".into());
     }
 
     Ok(())
@@ -439,12 +496,14 @@ struct Exports {
     lifecycle: lifecycle::GuestIndices,
     timers: Option<timer_handler::GuestIndices>,
     websockets: Option<websocket_handler::GuestIndices>,
+    events: Option<event_hook::GuestIndices>,
 }
 
 struct Guest {
     lifecycle: lifecycle::Guest,
     timers: Option<timer_handler::Guest>,
     websockets: Option<websocket_handler::Guest>,
+    events: Option<event_hook::Guest>,
 }
 
 enum Outcome {
@@ -604,10 +663,12 @@ impl Actor {
             lifecycle: self.exports.lifecycle.load(&mut *store, &instance)?,
             timers: self.exports.timers.as_ref().map(|t| t.load(&mut *store, &instance)).transpose()?,
             websockets: self.exports.websockets.as_ref().map(|w| w.load(&mut *store, &instance)).transpose()?,
+            events: self.exports.events.as_ref().map(|e| e.load(&mut *store, &instance)).transpose()?,
         })
     }
 
-    /// Hands one call to the guest. An `Err` is a crash; the guest's own errors are only logged.
+    /// Hands one call to the guest. An `Err` is a crash; the guest's own errors are logged, or
+    /// answered when the call wants an answer.
     async fn deliver(
         &self,
         accessor: &Accessor<State>,
@@ -616,39 +677,170 @@ impl Actor {
         call: Call,
     ) -> Result<(), String> {
         let limit = self.limits.call;
-        let timed = |what: &'static str| move |_| format!("{what} took longer than {}s", limit.as_secs());
 
-        let (what, result) = match call {
+        match call {
             Call::Fired(name) => {
                 let Some(timers) = &guest.timers else { return Ok(()) };
-                let what = "a timer";
-                (what, tokio::time::timeout(limit, timers.call_fired(accessor, name)).await.map_err(timed(what))?)
+                let result = timed(limit, "a timer", timers.call_fired(accessor, name)).await?;
+                self.handled("a timer", result);
             },
             Call::Received { socket, message, done } => {
                 let Some(websockets) = &guest.websockets else { return Ok(()) };
                 let what = "a WebSocket message";
-                let result = tokio::time::timeout(limit, websockets.call_received(accessor, socket, message)).await;
+                let result = timed(limit, what, websockets.call_received(accessor, socket, message)).await;
                 let _ = done.send(());
-                (what, result.map_err(timed(what))?)
+                self.handled(what, result?);
             },
             Call::Closed { socket, code, reason } => {
                 net::forget(host, socket);
                 let Some(websockets) = &guest.websockets else { return Ok(()) };
                 let what = "a closed WebSocket";
-                let result = tokio::time::timeout(limit, websockets.call_closed(accessor, socket, code, reason)).await;
-                (what, result.map_err(timed(what))?)
+                let result = timed(limit, what, websockets.call_closed(accessor, socket, code, reason)).await?;
+                self.handled(what, result);
             },
-            Call::Restart | Call::Stop => return Ok(()),
-        };
-
-        match result {
-            Err(e) => Err(trap(&e)),
-            Ok(Err(message)) => {
-                self.log(Level::Warn, format!("{what} failed: {message}"));
-                Ok(())
+            Call::Deliver { delivery, done } => {
+                let result = match delivery {
+                    Delivery::Events(events) => match &guest.events {
+                        Some(hook) => {
+                            let events = events.into_iter().map(Into::into).collect();
+                            timed(limit, "handling events", hook.call_handle(accessor, events)).await
+                        },
+                        None => Ok(Err("it doesn't export tinystream:ext/event-hook".into())),
+                    },
+                };
+                return answer(done, result);
             },
-            Ok(Ok(())) => Ok(()),
+            Call::Restart | Call::Stop => {},
         }
+
+        Ok(())
+    }
+
+    fn handled(&self, what: &str, result: Result<(), String>) {
+        if let Err(message) = result {
+            self.log(Level::Warn, format!("{what} failed: {message}"));
+        }
+    }
+}
+
+/// Waits for a call into the guest, for up to `limit`. An `Err` is a crash.
+async fn timed<T>(
+    limit: Duration,
+    what: &str,
+    call: impl Future<Output = wasmtime::Result<T>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(limit, call).await {
+        Err(_) => Err(format!("{what} took longer than {}s", limit.as_secs())),
+        Ok(Err(e)) => Err(trap(&e)),
+        Ok(Ok(value)) => Ok(value),
+    }
+}
+
+/// Answers a call with what the guest said, or that it crashed, which is passed on.
+fn answer<T>(done: oneshot::Sender<Result<T, String>>, result: Result<Result<T, String>, String>) -> Result<(), String> {
+    match result {
+        Ok(answer) => {
+            let _ = done.send(answer);
+            Ok(())
+        },
+        Err(crash) => {
+            let _ = done.send(Err(format!("it crashed: {crash}")));
+            Err(crash)
+        },
+    }
+}
+
+/// Hands an extension what waits in its queue while it runs, one call at a time.
+struct Worker {
+    id: String,
+    env: Arc<Env>,
+    retry: Retry,
+    logs: Logs,
+    calls: mpsc::UnboundedSender<Call>,
+    status: watch::Receiver<Status>,
+    wake: Arc<Notify>,
+}
+
+impl Worker {
+    async fn run(mut self) {
+        loop {
+            if self.status.wait_for(|s| *s == Status::Running).await.is_err() {
+                return;
+            }
+
+            let due = match queue::next(&self.env.db, &self.id, queue::millis()).await {
+                Ok(due) => due,
+                Err(e) => {
+                    tracing::warn!("can't read {}'s queue: {e}", self.id);
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    continue;
+                },
+            };
+
+            let Some(due) = due else {
+                let wait = match queue::next_due(&self.env.db, &self.id).await {
+                    Ok(Some(at)) => Duration::from_millis((at - queue::millis()).max(0) as u64),
+                    _ => Duration::from_secs(3600),
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => {},
+                    _ = self.wake.notified() => {},
+                    _ = self.status.changed() => {},
+                }
+                continue;
+            };
+
+            let (what, delivery) = match self.delivery(&due).await {
+                Some(found) => found,
+                None => {
+                    self.finish(due.id).await;
+                    continue;
+                },
+            };
+
+            let (done, answer) = oneshot::channel();
+            if self.calls.send(Call::Deliver { delivery, done }).is_err() {
+                return;
+            }
+
+            match answer.await {
+                Ok(Ok(())) => self.finish(due.id).await,
+                Ok(Err(error)) => match queue::failed(&self.env.db, due.id, &error, &self.retry, queue::millis()).await {
+                    Ok(true) => self.log(Level::Error, format!("{what} kept failing, so it's on the failed list: {error}")),
+                    Ok(false) => self.log(Level::Warn, format!("{what} failed, and will be tried again: {error}")),
+                    Err(e) => tracing::warn!("can't note that {}'s call failed: {e}", self.id),
+                },
+                // The instance went away before it answered, for another reason. The call comes
+                // again once the extension runs.
+                Err(_) => {
+                    let _ = self.status.changed().await;
+                },
+            }
+        }
+    }
+
+    /// What to hand over for `due`, and what to call it in the log. None when there's nothing
+    /// left to hand over.
+    async fn delivery(&self, due: &queue::Due) -> Option<(&'static str, Delivery)> {
+        match due.kind {
+            queue::Kind::Event => {
+                let events: Vec<Hooked> =
+                    due.items.iter().filter_map(|item| serde_json::from_value(item.clone()).ok()).collect();
+                let what = if events.len() == 1 { "an event" } else { "a batch of events" };
+                (!events.is_empty()).then_some((what, Delivery::Events(events)))
+            },
+            queue::Kind::Notification => None,
+        }
+    }
+
+    async fn finish(&self, id: i64) {
+        if let Err(e) = queue::done(&self.env.db, id).await {
+            tracing::warn!("can't take a call off {}'s queue: {e}", self.id);
+        }
+    }
+
+    fn log(&self, level: Level, message: String) {
+        self.logs.write(&self.id, level, message);
     }
 }
 

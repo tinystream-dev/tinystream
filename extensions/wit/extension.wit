@@ -71,11 +71,11 @@ interface event-hook {
         request-declined(request),
     }
 
-    /// Handles events, in the order they happened. Events of a kind the manifest batches come
-    /// together once the batch's window closes; others come one at a time.
+    /// Handles events, one call at a time. Events of a kind the manifest batches come together once
+    /// the batch's window closes; others come one by one, in the order they happened.
     ///
-    /// An error hands the same events again later, waiting longer each time, for up to 24 hours.
-    /// After that they go on the failed list on the extension's admin page.
+    /// An error hands the same events again later, waiting longer each time, while others go on.
+    /// Once they've failed for 24 hours, they go on the failed list on the extension's admin page.
     handle: async func(events: list<event>) -> result<_, string>;
 }
 

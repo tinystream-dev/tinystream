@@ -101,6 +101,11 @@ impl Test {
             busy: Duration::from_millis(500),
             backoff: Duration::from_millis(10),
             longest_backoff: Duration::from_millis(50),
+            retry: Retry {
+                first: Duration::from_millis(20),
+                longest: Duration::from_millis(50),
+                until: Duration::from_millis(300),
+            },
         })
         .await
     }

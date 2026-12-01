@@ -9,6 +9,7 @@ wasmtime::component::bindgen!({
             include tinystream:ext/extension@0.1.0;
             export tinystream:ext/timer-handler@0.1.0;
             export tinystream:ext/websocket-handler@0.1.0;
+            export tinystream:ext/event-hook@0.1.0;
         }
     ",
     world: "tinystream:server/server",
