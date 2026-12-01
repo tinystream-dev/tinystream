@@ -17,6 +17,7 @@ pub mod queue;
 #[cfg(feature = "extensions")]
 mod runtime;
 pub mod settings;
+pub mod signing;
 pub mod store;
 pub mod ui;
 
