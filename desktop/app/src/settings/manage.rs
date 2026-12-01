@@ -826,6 +826,52 @@ fn allowed<'a>(title: &'a str, items: Vec<String>, none: &'a str, look: &Look) -
 }
 
 #[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_who_vouches() {
+        let signing = |author: Value, maintainers: Value| json!({"author": author, "maintainers": maintainers});
+        assert_eq!(signed_by(&signing(json!("k"), json!(["Ana", "Bo", "Cy"]))).0, "Reviewed by Ana, Bo and Cy");
+        assert!(signed_by(&signing(json!("k"), json!([]))).1 == Trust::Author);
+        assert!(signed_by(&signing(Value::Null, json!([]))).1 == Trust::None);
+        assert_eq!(short_key("iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w="), "iojj3XQJ…bQPb1w");
+    }
+
+    #[test]
+    fn installs_only_once_a_changed_key_is_trusted() {
+        let mut manage = Manage::default();
+        manage.update(Message::StartInstall(None));
+        assert!(manage.update(Message::Check).is_none(), "nothing typed");
+        manage.update(Message::Url("https://example.com/bot.wasm".into()));
+        assert_eq!(manage.update(Message::Check).unwrap().operation, "InspectExtension");
+
+        assert!(manage.done(&json!({"inspectExtension": {"token": "t", "keyChanged": true}})));
+        assert!(manage.update(Message::Install).is_none());
+        manage.update(Message::Trust(true));
+        let install = manage.update(Message::Install).unwrap();
+        assert_eq!(install.variables, json!({"token": "t", "trustNewKey": true}));
+
+        assert!(manage.done(&json!({"installExtension": {"id": "dev.example.bot", "name": "Bot", "version": "1"}})));
+        assert!(manage.install.is_none() && manage.changed);
+        assert!(matches!(manage.go.take(), Some(Go::Page(id)) if id == "dev.example.bot"));
+        assert!(!manage.done(&json!({"saveExtensionSettings": {}})));
+    }
+
+    #[test]
+    fn uninstalling_asks_first_and_goes_back_to_the_list() {
+        let mut manage = Manage::default();
+        manage.open("dev.example.bot");
+        let action = manage.update(Message::Uninstall { remove_data: true }).unwrap();
+        assert_eq!(action.variables, json!({"extension": "dev.example.bot", "removeData": true}));
+        assert!(action.confirm.unwrap().contains("can’t be undone"));
+
+        manage.done(&json!({"uninstallExtension": true}));
+        assert!(matches!(manage.go, Some(Go::List)) && manage.info.is_none());
+    }
+}
+
+#[cfg(test)]
 impl Manage {
     /// Opens `data`'s extension as if the server had just sent its details.
     pub fn show(&mut self, data: Value) {
