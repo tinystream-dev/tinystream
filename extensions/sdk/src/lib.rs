@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+#![doc = include_str!("../README.md")]
+
 extern crate self as tinystream;
 
 #[doc(hidden)]
@@ -41,3 +43,15 @@ pub use crate::timers::Timers;
 pub use crate::user_settings::{Action, UserSettings, Values};
 pub use crate::users::User;
 pub use crate::websocket::Sockets;
+
+/// Everything most extensions use, in one import.
+pub mod prelude {
+    pub use crate::events::{Episode, Event, Imported, Request, ScanFinished, ScanStarted};
+    pub use crate::form::Field;
+    pub use crate::view::{self, Reply, View};
+    pub use crate::{
+        Action, Choices, Context, Events, Extension, Library, Map, Notification, NotificationKind, Notifier, Result,
+        Secret, Settings, Sockets, Timers, Url, User, UserSettings, Values, accounts, bail, debug, ensure, error,
+        export, http, info, library, metadata, store, timers, warn, websocket,
+    };
+}
