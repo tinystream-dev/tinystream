@@ -18,6 +18,7 @@ pub mod queue;
 mod runtime;
 pub mod settings;
 pub mod store;
+pub mod ui;
 
 use std::sync::Arc;
 

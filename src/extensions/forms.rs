@@ -130,7 +130,8 @@ pub fn check(fields: &[Field], given: &Map<String, Value>, saved: &[&str], libra
     Ok(())
 }
 
-fn check_value(field: &Field, value: &Value, libraries: &[String]) -> Result<(), String> {
+/// Checks one value against its field.
+pub fn check_value(field: &Field, value: &Value, libraries: &[String]) -> Result<(), String> {
     let label = &field.label;
 
     match &field.kind {
