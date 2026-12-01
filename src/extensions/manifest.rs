@@ -51,6 +51,14 @@ pub struct Batch {
 }
 
 impl Batch {
+    pub fn quiet(&self) -> Duration {
+        duration(&self.quiet).unwrap_or_default()
+    }
+
+    pub fn at_most(&self) -> Duration {
+        duration(&self.at_most).unwrap_or_default()
+    }
+
     fn check(&self, kind: &str, fields: &[&str]) -> Result<(), String> {
         if !fields.contains(&self.by.as_str()) {
             return Err(format!(
@@ -161,6 +169,10 @@ impl Manifest {
         }
 
         self.capabilities.check()
+    }
+
+    pub fn subscription(&self, kind: &str) -> Option<&Subscription> {
+        self.events.iter().find(|sub| sub.kind == kind)
     }
 }
 
