@@ -839,3 +839,23 @@ async fn refuses_extensions_changed_after_signing() {
     assert!(e.to_string().contains("changed after it was signed"), "{e}");
     assert!(t.runtime.install(tampered, &caps(&everything()), true).await.is_err());
 }
+
+#[tokio::test]
+async fn updates_ask_only_for_whats_new() {
+    let t = Test::new().await;
+    let first = everything();
+    t.runtime
+        .install(with_manifest(PROBE, &manifest("test.probe", first.clone())), &caps(&first), false)
+        .await
+        .unwrap();
+
+    let mut wider = everything();
+    wider["http"] = json!(["127.0.0.1", "localhost"]);
+    wider["library"] = json!(true);
+    let update = with_manifest(PROBE, &manifest("test.probe", wider.clone()));
+    let inspection = t.runtime.inspect(&update).await.unwrap();
+    assert_eq!(inspection.asks.describe(), ["connect to localhost", "look through your libraries"]);
+
+    t.runtime.install(update, &caps(&wider), false).await.unwrap();
+    t.running("test.probe").await;
+}
