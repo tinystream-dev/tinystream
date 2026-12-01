@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use super::hooks;
 
 /// The custom section a `.wasm` carries its manifest in, as JSON.
 pub const SECTION: &str = "tinystream:manifest";
@@ -22,6 +26,63 @@ pub struct Manifest {
     pub authors: Vec<String>,
     #[serde(default)]
     pub capabilities: Capabilities,
+    /// The server events it hooks into.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<Subscription>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Subscription {
+    /// The kind of event, like `imported`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<Batch>,
+}
+
+/// Holds events back and hands them over together: events with the same value in the field `by`
+/// wait until none came for `quiet`, or until the first has waited `at_most`. Durations are
+/// written like `500ms`, `30s`, `5m` or `1h`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Batch {
+    pub by: String,
+    pub quiet: String,
+    pub at_most: String,
+}
+
+impl Batch {
+    fn check(&self, kind: &str, fields: &[&str]) -> Result<(), String> {
+        if !fields.contains(&self.by.as_str()) {
+            return Err(format!(
+                "it batches {kind} events by {:?}, but they can only be batched by {}",
+                self.by,
+                fields.join(", ")
+            ));
+        }
+
+        let (Some(quiet), Some(at_most)) = (duration(&self.quiet), duration(&self.at_most)) else {
+            return Err(format!("its {kind} batch should give durations like `5m` or `30s`"));
+        };
+
+        if at_most.is_zero() || quiet > at_most || at_most > Duration::from_secs(24 * 3600) {
+            return Err(format!("its {kind} batch should be quiet for no longer than it waits at most, up to 24h"));
+        }
+
+        Ok(())
+    }
+}
+
+fn duration(s: &str) -> Option<Duration> {
+    let split = s.find(|c: char| !c.is_ascii_digit())?;
+    let n: u64 = s[..split].parse().ok()?;
+
+    match &s[split..] {
+        "ms" => Some(Duration::from_millis(n)),
+        "s" => Some(Duration::from_secs(n)),
+        "m" => Some(Duration::from_secs(n.checked_mul(60)?)),
+        "h" => Some(Duration::from_secs(n.checked_mul(3600)?)),
+        _ => None,
+    }
 }
 
 /// What an extension may use, beyond logs, timers and facts about the server, which every
@@ -85,6 +146,18 @@ impl Manifest {
 
         if self.version.is_empty() || self.version.len() > 32 || self.version.chars().any(char::is_whitespace) {
             return Err(format!("its version {:?} isn't a version", self.version));
+        }
+
+        for (i, sub) in self.events.iter().enumerate() {
+            let Some((_, fields)) = hooks::KINDS.iter().find(|(kind, _)| *kind == sub.kind) else {
+                return Err(format!("it hooks into {:?} events, which tinystream doesn't have", sub.kind));
+            };
+            if self.events[..i].iter().any(|other| other.kind == sub.kind) {
+                return Err(format!("it subscribes to {} events twice", sub.kind));
+            }
+            if let Some(batch) = &sub.batch {
+                batch.check(&sub.kind, fields)?;
+            }
         }
 
         self.capabilities.check()
@@ -242,6 +315,41 @@ mod tests {
         let approved = Capabilities { http: vec!["a.com".into()], ..Default::default() };
         assert_eq!(wanted.beyond(&approved), ["HTTP to b.com", "linking accounts"]);
         assert!(wanted.beyond(&wanted).is_empty());
+    }
+
+    #[test]
+    fn reads_subscriptions() {
+        let m = Manifest::parse(
+            br#"{"id": "dev.example.bot", "name": "Bot", "version": "1", "events": [
+                {"type": "imported", "batch": {"by": "item", "quiet": "5m", "at_most": "30m"}},
+                {"type": "request-created"}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(m.events[0].batch.as_ref().unwrap().by, "item");
+        assert_eq!(m.events[1].kind, "request-created");
+        assert_eq!(duration("30m"), Some(Duration::from_secs(1800)));
+        assert_eq!(duration("250ms"), Some(Duration::from_millis(250)));
+    }
+
+    #[test]
+    fn refuses_odd_subscriptions() {
+        let events = |events: &str| {
+            Manifest::parse(
+                format!(r#"{{"id": "dev.example.bot", "name": "Bot", "version": "1", "events": {events}}}"#)
+                    .as_bytes(),
+            )
+            .unwrap_err()
+        };
+
+        assert!(events(r#"[{"type": "exploded"}]"#).contains("exploded"));
+        assert!(events(r#"[{"type": "imported"}, {"type": "imported"}]"#).contains("twice"));
+        let e = events(r#"[{"type": "imported", "batch": {"by": "episodes", "quiet": "1m", "at_most": "5m"}}]"#);
+        assert!(e.contains("library, show, item"), "{e}");
+        let e = events(r#"[{"type": "imported", "batch": {"by": "item", "quiet": "5 min", "at_most": "5m"}}]"#);
+        assert!(e.contains("durations"), "{e}");
+        let e = events(r#"[{"type": "imported", "batch": {"by": "item", "quiet": "1h", "at_most": "5m"}}]"#);
+        assert!(e.contains("no longer"), "{e}");
     }
 
     #[test]
