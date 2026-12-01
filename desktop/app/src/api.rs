@@ -299,6 +299,36 @@ impl Api {
         self.post(request, "Couldn't upload the picture.").await.map(|_| ())
     }
 
+    /// Asks for an extension's `.wasm` and has the server look at it before installing it, or
+    /// `None` when the person cancelled.
+    pub async fn inspect_extension(&self) -> Result<Option<Value>, Error> {
+        use graphql_client::GraphQLQuery;
+
+        use crate::platform::{Current, Desktop};
+        const MAX: u64 = 32 * 1024 * 1024;
+        let Some(path) = Current::choose_extension().await.map_err(Error::message)? else {
+            return Ok(None);
+        };
+        let too_big = || Error::message("That extension is too big (32 MB at most).");
+        let metadata = tokio::fs::metadata(&path).await.map_err(|_| Error::message("Couldn't read that file."))?;
+        if metadata.len() > MAX {
+            return Err(too_big());
+        }
+        let bytes = tokio::fs::read(&path).await.map_err(|_| Error::message("Couldn't read that file."))?;
+        if bytes.len() as u64 > MAX {
+            return Err(too_big());
+        }
+        let operation =
+            serde_json::to_value(SettingsInspectExtension::build_query(settings_inspect_extension::Variables {
+                file: None,
+                url: None,
+            }))
+            .map_err(|_| Error::message("Couldn't prepare the upload."))?;
+        let name = path.file_name().map_or_else(|| "extension.wasm".into(), |n| n.to_string_lossy().into_owned());
+        let request = self.multipart(&operation, "file", &name, "application/wasm", bytes);
+        self.post(request, "Couldn't upload the extension.").await.map(Some)
+    }
+
     fn graphql(&self) -> reqwest::RequestBuilder {
         let request = self.http.post(self.origin.join("api/graphql").expect("validated origin"));
         match &self.token {
