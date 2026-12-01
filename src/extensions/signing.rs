@@ -249,7 +249,7 @@ mod tests {
         let by_author = sign(PROBE, &author);
         let keys = verify(&by_author).unwrap();
         let signers = Signers::of(&keys, &maintainers);
-        assert_eq!(signers.authors, [author_key.clone()]);
+        assert_eq!(signers.authors, std::slice::from_ref(&author_key));
         assert!(signers.maintainers.is_empty());
 
         let reviewed = sign(PROBE, &reviewer);
@@ -258,7 +258,7 @@ mod tests {
         // A maintainer co-signs what the author signed, and both signatures hold.
         let both = sign(&by_author, &reviewer);
         let signers = Signers::of(&verify(&both).unwrap(), &maintainers);
-        assert_eq!(signers.authors, [author_key.clone()]);
+        assert_eq!(signers.authors, std::slice::from_ref(&author_key));
         assert_eq!(signers.maintainers, ["Phrolova"]);
         assert_eq!(signers.author(None), Some(author_key.as_str()));
     }

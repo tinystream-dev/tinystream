@@ -524,7 +524,7 @@ mod tests {
     fn sums_up_failed_calls() {
         let imported = json!({"type": "imported", "library": "Anime", "show": "Frieren", "item": 1, "episodes": []});
         let request = json!({"type": "request-declined", "name": "Dune", "id": 1, "user": 2, "title-id": "x"});
-        assert_eq!(summary(Kind::Event, &[imported.clone()]), "Frieren imported");
+        assert_eq!(summary(Kind::Event, std::slice::from_ref(&imported)), "Frieren imported");
         assert_eq!(
             summary(Kind::Event, &[request, imported.clone(), imported]),
             "the request for Dune declined, and 2 more"
