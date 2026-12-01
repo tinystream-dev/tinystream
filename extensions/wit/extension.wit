@@ -79,6 +79,51 @@ interface event-hook {
     handle: async func(events: list<event>) -> result<_, string>;
 }
 
+/// A channel for people's notifications, next to tinystream's own inbox. Each person turns it on
+/// in their notification settings, fills in its recipient form, and picks what it gets.
+interface notifier {
+    use types.{user-id};
+    use forms.{field};
+
+    enum notification-kind {
+        /// A new episode aired.
+        aired,
+        /// Something is ready to watch.
+        ready,
+        invite,
+        /// Someone asked for a show or movie.
+        request,
+        request-approved,
+        request-declined,
+        /// Someone shared a clip.
+        clip,
+        clip-ready,
+        other,
+    }
+
+    record notification {
+        kind: notification-kind,
+        title: string,
+        body: option<string>,
+        /// A picture's URL.
+        image: option<string>,
+        /// Where it leads: an absolute URL when tinystream knows its address, a path otherwise.
+        link: option<string>,
+        priority: bool,
+        /// Unix seconds.
+        created-at: s64,
+    }
+
+    /// What each person fills in to get notifications this way, like an ntfy topic. It can't have
+    /// secret fields.
+    recipient: async func() -> list<field>;
+
+    /// Sends `notification` to `user`, with what they filled in, as a JSON object.
+    ///
+    /// An error sends it again later, the same way events are handed again.
+    send: async func(user: user-id, recipient: string, notification: notification) -> result<_, string>;
+}
+
 /// Delivers the timers set with `timers.set`.
 interface timer-handler {
     fired: async func(name: string) -> result<_, string>;
