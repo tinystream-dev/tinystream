@@ -8,6 +8,7 @@
 #[cfg(feature = "extensions")]
 mod backend;
 pub mod channels;
+pub mod data;
 pub mod forms;
 pub mod hooks;
 pub mod keys;
