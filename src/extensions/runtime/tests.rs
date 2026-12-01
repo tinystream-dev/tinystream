@@ -738,6 +738,18 @@ async fn shows_sections_in_peoples_settings() {
     let e = t.runtime.act("test.one", 7, "explode", &Map::new()).await.unwrap_err();
     assert!(e.contains("no action called explode"), "{e}");
 
+    assert_eq!(t.count("test.two", "pressed").await, 0);
+
     t.runtime.stop("test.one").await;
     assert!(t.runtime.user_view("test.one", 7).await.unwrap_err().contains("isn't installed"));
+}
+
+#[tokio::test]
+async fn extensions_mark_their_views_stale() {
+    let t = Test::new().await;
+    t.probe("test.one", json!({})).await;
+
+    assert_eq!(t.runtime.act("test.one", 7, "stale", &Map::new()).await.unwrap(), Reply::Refresh);
+    let changed = t.backend.changed.lock().unwrap().clone();
+    assert_eq!(changed, [("test.one".to_string(), Some(7)), ("test.one".to_string(), None)]);
 }

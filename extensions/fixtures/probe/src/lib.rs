@@ -34,7 +34,7 @@ use exports::tinystream::ext::{
     event_hook, lifecycle, notifier, settings as settings_page, timer_handler, user_settings, websocket_handler,
 };
 use tinystream::ext::types::Error;
-use tinystream::ext::{accounts, forms, http, log, store, timers, ui, websocket};
+use tinystream::ext::{accounts, forms, http, log, store, timers, ui, views, websocket};
 
 struct Probe;
 
@@ -252,6 +252,11 @@ impl user_settings::Guest for Probe {
             "refresh" => Ok(ui::Reply::Refresh),
             "toast" => Ok(ui::Reply::Toast(format!("hi {user}"))),
             "replace" => Ok(ui::Reply::Replace(view(user + 1))),
+            "stale" => {
+                views::changed(Some(user));
+                views::changed(None);
+                Ok(ui::Reply::Refresh)
+            },
             other => Err(format!("no action called {other}")),
         }
     }
