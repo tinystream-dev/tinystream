@@ -17,6 +17,7 @@ store = true
 websocket = ["*.example"]
 library = true
 users = ["request", "invite"]
+accounts = true
 
 [dependencies]
 anyhow = "1"
