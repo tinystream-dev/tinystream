@@ -372,8 +372,18 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "serde_json",
+ "tinystream-macros",
  "url",
  "wit-bindgen",
+]
+
+[[package]]
+name = "tinystream-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

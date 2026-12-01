@@ -1,5 +1,5 @@
 [workspace]
-members = ["fixtures/*", "sdk"]
+members = ["fixtures/*", "sdk", "sdk/macros"]
 resolver = "3"
 
 [workspace.package]

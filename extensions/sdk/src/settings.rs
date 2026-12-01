@@ -358,8 +358,8 @@ impl<K: Ord, V> FromIterator<(K, V)> for Map<K, V> {
 }
 
 impl<K, V> IntoIterator for Map<K, V> {
-    type Item = (K, V);
     type IntoIter = std::collections::btree_map::IntoIter<K, V>;
+    type Item = (K, V);
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()
@@ -367,8 +367,8 @@ impl<K, V> IntoIterator for Map<K, V> {
 }
 
 impl<'a, K, V> IntoIterator for &'a Map<K, V> {
-    type Item = (&'a K, &'a V);
     type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
+    type Item = (&'a K, &'a V);
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.iter()

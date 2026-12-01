@@ -8,7 +8,8 @@ pub mod bindings;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use crate::testing::host::*;
 #[cfg(target_arch = "wasm32")]
 pub use wasm::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use crate::testing::host::*;
