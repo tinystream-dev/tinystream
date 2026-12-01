@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+wasmtime::component::bindgen!({
+    path: "extensions/wit",
+    inline: "
+        package tinystream:server;
+
+        world server {
+            import tinystream:ext/log@0.1.0;
+            import tinystream:ext/server@0.1.0;
+            export tinystream:ext/lifecycle@0.1.0;
+        }
+    ",
+    world: "tinystream:server/server",
+});

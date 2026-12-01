@@ -8,5 +8,7 @@
 pub mod links;
 pub mod logs;
 pub mod manifest;
+#[cfg(feature = "extensions")]
+mod runtime;
 pub mod settings;
 pub mod store;
