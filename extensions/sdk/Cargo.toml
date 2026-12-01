@@ -12,6 +12,7 @@ include = ["src", "wit/*.wit", "README.md"]
 # For the SDK's own tests.
 [package.metadata.tinystream]
 id = "dev.tinystream.sdk"
+http = ["setting:server", "example.com"]
 
 [dependencies]
 anyhow = "1"
