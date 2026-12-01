@@ -193,6 +193,38 @@ async fn waits_for_approval() {
 }
 
 #[tokio::test]
+async fn a_loop_is_interrupted() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "count", "then": "loop"})).await;
+
+    t.logged("test.probe", "crashed: it ran too long without pausing").await;
+    t.logged("test.probe", "started 2").await;
+}
+
+#[tokio::test]
+async fn a_trap_gets_a_fresh_instance() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "count", "then": "trap"})).await;
+
+    t.logged("test.probe", "panicked at").await;
+    t.logged("test.probe", "crashed: it panicked").await;
+    t.logged("test.probe", "started 2").await;
+    while t.status("test.probe").await != Status::Running {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn memory_is_capped() {
+    let t = Test::new().await;
+    t.probe("test.probe", json!({"run": "count", "then": "grow"})).await;
+
+    t.logged("test.probe", "crashed: it used more memory than it may").await;
+    t.logged("test.probe", "started 2").await;
+    assert!(t.count("test.probe", "holding 40 MiB").await == 0);
+}
+
+#[tokio::test]
 async fn a_failed_start_waits_for_new_settings() {
     let t = Test::new().await;
     t.probe("test.probe", json!({"run": "fail"})).await;
