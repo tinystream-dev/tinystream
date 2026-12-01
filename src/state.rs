@@ -21,6 +21,8 @@ pub struct AppState {
     pub config: Arc<ConfigStore>,
     pub db: SqlitePool,
     pub events: Events,
+    #[cfg_attr(not(feature = "extensions"), allow(dead_code))]
+    pub extensions: crate::extensions::Extensions,
     pub log: LogHandle,
     pub scanner: Scanner,
     pub metadata: MetadataService,

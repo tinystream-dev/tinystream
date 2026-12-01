@@ -5,6 +5,8 @@
 
 #![cfg_attr(not(feature = "extensions"), allow(dead_code))]
 
+#[cfg(feature = "extensions")]
+mod backend;
 pub mod links;
 pub mod logs;
 pub mod manifest;
@@ -12,3 +14,41 @@ pub mod manifest;
 mod runtime;
 pub mod settings;
 pub mod store;
+
+use std::sync::Arc;
+
+use crate::state::AppState;
+
+/// The extension runtime, once the server has started it.
+#[derive(Default)]
+pub struct Extensions {
+    #[cfg(feature = "extensions")]
+    runtime: std::sync::OnceLock<Arc<runtime::Runtime>>,
+}
+
+impl Extensions {
+    /// Starts the runtime and every enabled extension.
+    pub fn spawn(state: &Arc<AppState>) {
+        #[cfg(feature = "extensions")]
+        {
+            let env = runtime::Env {
+                db: state.db.clone(),
+                secrets: state.secrets.clone(),
+                backend: Arc::new(backend::Server(Arc::downgrade(state))),
+                dir: state.paths.extensions_dir(),
+            };
+
+            match runtime::Runtime::new(env, Default::default()) {
+                Ok(runtime) => {
+                    let runtime = Arc::new(runtime);
+                    let _ = state.extensions.runtime.set(runtime.clone());
+                    tokio::spawn(async move { runtime.start_all().await });
+                },
+                Err(e) => tracing::error!("can't start the extension runtime: {e:#}"),
+            }
+        }
+
+        #[cfg(not(feature = "extensions"))]
+        let _ = state;
+    }
+}

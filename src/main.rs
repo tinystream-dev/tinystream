@@ -233,6 +233,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         config,
         db,
         events,
+        extensions: Default::default(),
         log,
         scanner,
         metadata: metadata::MetadataService::new(http.clone()),
@@ -255,6 +256,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
     music::spawn(state.clone());
     books::spawn(state.clone());
     tailscale::spawn(state.clone());
+    extensions::Extensions::spawn(&state);
 
     #[cfg(feature = "torrent")]
     automation::spawn(state.clone());

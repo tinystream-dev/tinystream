@@ -80,6 +80,11 @@ impl Paths {
     pub fn cache_dir(&self) -> PathBuf {
         self.data_dir.join("cache")
     }
+
+    #[cfg(feature = "extensions")]
+    pub fn extensions_dir(&self) -> PathBuf {
+        self.data_dir.join("extensions")
+    }
 }
 
 fn absolute(p: &Path) -> anyhow::Result<PathBuf> {
