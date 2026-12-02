@@ -1216,6 +1216,7 @@ input NewRequest {
 	library: String!
 	providerId: String!
 	name: String!
+	kind: TitleKind
 	year: Int
 	poster: String
 	overview: String
@@ -1724,6 +1725,7 @@ type Request {
 	provider: Provider!
 	providerId: String!
 	name: String!
+	kind: TitleKind!
 	year: Int
 	poster: String
 	overview: String
