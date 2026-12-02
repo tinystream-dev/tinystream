@@ -41,16 +41,26 @@ authors = ["Phrolova <me@phrolova.moe>"]
 repository = "https://github.com/phrolova/tinystream"
 
 [features]
-default = ["web-ui", "metadata", "torrent"]
+default = ["web-ui", "metadata", "torrent", "extensions"]
 web-ui = ["dep:axum-frontend", "dep:rust-embed"]
 metadata = []
 torrent = ["metadata", "dep:libtorrent-sys"]
 smtp = ["dep:lettre"]
+extensions = [
+    "dep:wasmtime",
+    "dep:wasmtime-wasi",
+    "dep:wasmparser",
+    "dep:tokio-tungstenite",
+    "dep:rustls",
+    "dep:webpki-roots",
+    "dep:ring",
+]
 
 [dependencies]
 anyhow = "1"
 argon2 = "0.5"
 async-stream = "0.3"
+chacha20poly1305 = "0.10"
 axum = { version = "0.8", features = ["macros", "ws"] }
 axum-frontend = { version = "0.1", optional = true }
 base64 = "0.22"
@@ -127,6 +137,26 @@ tracing-subscriber = { version = "0.3", features = [
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+wasmtime = { version = "51", optional = true, default-features = false, features = [
+    "std",
+    "runtime",
+    "cranelift",
+    "parallel-compilation",
+    "async",
+    "anyhow",
+    "backtrace",
+    "component-model",
+    "component-model-async",
+] }
+wasmtime-wasi = { version = "51", optional = true, default-features = false, features = ["p2", "p3"] }
+wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model"] }
+tokio-tungstenite = { version = "0.29", optional = true, default-features = false, features = [
+    "connect",
+    "rustls-tls-webpki-roots",
+] }
+ring = { version = "0.17", optional = true }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = { version = "1", optional = true }
 webauthn-rs = { version = "0.5", features = [
     "danger-user-presence-only-security-keys",
 ] }

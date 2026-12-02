@@ -1,0 +1,17 @@
+[package]
+name = "nickname"
+description = "Lets people choose what bots call them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tinysdk = { path = "../.." }
+
+[package.metadata.tinystream]
+id = "dev.tinystream.examples.nickname"
+store = true

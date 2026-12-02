@@ -27,6 +27,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
 
 fragment Viewer on User {
@@ -785,4 +786,118 @@ fragment QuoteMark on Clip {
       ...Person
     }
   }
+}
+
+fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+
+fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}
+
+fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}
+
+fragment ExtensionPackageFields on ExtensionPackage {
+  token
+  id
+  name
+  version
+  description
+  authors
+  license
+  signing {
+    ...ExtensionSigningFields
+  }
+  installedVersion
+  asks
+  keyChanged
 }

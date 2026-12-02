@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/// What every extension exports.
+interface lifecycle {
+    /// Called with the extension's settings, as a JSON object, when it starts.
+    ///
+    /// tinystream starts the extension again, with a fresh instance, when its settings change and
+    /// after it crashes. An error stops it until its settings change.
+    start: async func(settings: string) -> result<_, string>;
+}
+
+/// The extension's settings page, for admins.
+interface settings {
+    use forms.{field};
+
+    /// The settings form. It's asked of the running instance, or of one that hasn't started when
+    /// the extension isn't running, so the settings can be fixed.
+    schema: async func() -> list<field>;
+}
+
+/// Things that happen in tinystream. An extension gets the kinds its manifest subscribes to.
+///
+/// They wait in a queue that outlives restarts, so none are lost while the extension isn't running.
+interface event-hook {
+    use types.{user-id};
+
+    record episode {
+        season: u32,
+        number: u32,
+    }
+
+    /// New episodes or a movie were brought into a library.
+    record imported {
+        library: string,
+        show: string,
+        /// The show or movie, when the library has it yet.
+        item: option<s64>,
+        episodes: list<episode>,
+    }
+
+    record scan-started {
+        library: string,
+    }
+
+    record scan-finished {
+        library: string,
+        titles: u64,
+        videos: u64,
+        skipped: u64,
+    }
+
+    /// A show or movie someone asked for.
+    record request {
+        id: s64,
+        user: user-id,
+        library: option<string>,
+        /// The title's ID at the library's provider.
+        title-id: string,
+        name: string,
+        year: option<s32>,
+        poster: option<string>,
+        note: option<string>,
+    }
+
+    variant event {
+        imported(imported),
+        scan-started(scan-started),
+        scan-finished(scan-finished),
+        request-created(request),
+        request-approved(request),
+        request-declined(request),
+    }
+
+    /// Handles events, one call at a time. Events of a kind the manifest batches come together once
+    /// the batch's window closes; others come one by one, in the order they happened.
+    ///
+    /// An error hands the same events again later, waiting longer each time, while others go on.
+    /// Once they've failed for 24 hours, they go on the failed list on the extension's admin page.
+    handle: async func(events: list<event>) -> result<_, string>;
+}
+
+/// A channel for people's notifications, next to tinystream's own inbox. Each person turns it on
+/// in their notification settings, fills in its recipient form, and picks what it gets.
+interface notifier {
+    use types.{user-id};
+    use forms.{field};
+
+    enum notification-kind {
+        /// A new episode aired.
+        aired,
+        /// Something is ready to watch.
+        ready,
+        invite,
+        /// Someone asked for a show or movie.
+        request,
+        request-approved,
+        request-declined,
+        /// Someone shared a clip.
+        clip,
+        clip-ready,
+        other,
+    }
+
+    record notification {
+        kind: notification-kind,
+        title: string,
+        body: option<string>,
+        /// A picture's URL.
+        image: option<string>,
+        /// Where it leads: an absolute URL when tinystream knows its address, a path otherwise.
+        link: option<string>,
+        priority: bool,
+        /// Unix seconds.
+        created-at: s64,
+    }
+
+    /// What each person fills in to get notifications this way, like an ntfy topic. It can't have
+    /// secret fields.
+    recipient: async func() -> list<field>;
+
+    /// Sends `notification` to `user`, with what they filled in, as a JSON object.
+    ///
+    /// An error sends it again later, the same way events are handed again.
+    send: async func(user: user-id, recipient: string, notification: notification) -> result<_, string>;
+}
+
+/// A section in each person's settings.
+interface user-settings {
+    use types.{user-id};
+    use ui.{view, reply};
+
+    /// The section as `user` sees it.
+    get-view: async func(user: user-id) -> result<view, string>;
+
+    /// `user` pressed a button with `action` in the section. `values` holds its inputs' values, as
+    /// a JSON object.
+    act: async func(user: user-id, action: string, values: string) -> result<reply, string>;
+}
+
+/// Delivers the timers set with `timers.set`.
+interface timer-handler {
+    fired: async func(name: string) -> result<_, string>;
+}
+
+/// Delivers what happens on connections opened with `websocket.connect`.
+interface websocket-handler {
+    use websocket.{socket, message};
+
+    received: async func(socket: socket, message: message) -> result<_, string>;
+
+    closed: async func(socket: socket, code: u16, reason: string) -> result<_, string>;
+}
+
+/// Everything tinystream offers. A component only imports what it uses, and only what its
+/// manifest asks for.
+world host {
+    import log;
+    import server;
+    import views;
+    import timers;
+    import http;
+    import websocket;
+    import store;
+    import library;
+    import users;
+    import accounts;
+}
+
+/// The smallest extension. Extensions export the handlers and registries they use on top.
+world extension {
+    include host;
+
+    export lifecycle;
+}

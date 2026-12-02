@@ -951,14 +951,117 @@ async fn request(ctx: &Context<'_>, id: i64) -> ApiResult<Request> {
 
 #[derive(InputObject)]
 pub struct NewRequest {
-    library: String,
-    provider_id: String,
-    name: String,
-    kind: Option<TitleKind>,
-    year: Option<i64>,
-    poster: Option<String>,
-    overview: Option<String>,
-    note: Option<String>,
+    pub library: String,
+    pub provider_id: String,
+    pub name: String,
+    pub kind: Option<TitleKind>,
+    pub year: Option<i64>,
+    pub poster: Option<String>,
+    pub overview: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Asks for a title as `user`, with their permissions and limits. Returns the request's ID.
+pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: NewRequest) -> ApiResult<i64> {
+    let perms = &user.permissions;
+
+    if !perms.request {
+        return Err(ApiError::forbidden());
+    }
+
+    user.can_access(state, &input.library).await?;
+    let provider = library_provider(state, &input.library)?;
+    let movie = input.kind == Some(TitleKind::Movie);
+    let kind = if movie { "movie" } else { "show" };
+    let auto_movie = if movie && perms.auto_approve {
+        Some(movies::NewMovie::prepare(state, &input.library, provider, &input.provider_id).await.map_err(bad)?)
+    } else {
+        None
+    };
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+
+    if perms.request_limit > 0 && !perms.manage_requests {
+        let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE user_id = ? AND state = 'pending'")
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+        if open >= perms.request_limit as i64 {
+            return Err(ApiError::bad_request(format!("you already have {open} requests waiting; that's the limit")));
+        }
+    }
+
+    let existing: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM requests WHERE provider = ?1 AND provider_id = ?2 AND kind = ?3 AND state = 'pending')
+           OR (?3 = 'movie' AND EXISTS(SELECT 1 FROM movies WHERE provider = ?1 AND provider_id = ?2 AND library = ?4))",
+    )
+    .bind(provider.as_str())
+    .bind(&input.provider_id)
+    .bind(kind)
+    .bind(&input.library)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if existing {
+        return Err(ApiError::conflict("someone already asked for this one"));
+    }
+
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO requests (user_id, provider, provider_id, title, kind, year, poster, overview, library, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(user.id)
+    .bind(provider.as_str())
+    .bind(&input.provider_id)
+    .bind(&input.name)
+    .bind(kind)
+    .bind(input.year)
+    .bind(&input.poster)
+    .bind(&input.overview)
+    .bind(&input.library)
+    .bind(&input.note)
+    .bind(now())
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if let Some(movie) = &auto_movie {
+        decide_approval(&mut tx, id, None, None, None).await?;
+        movie.enqueue(&mut tx).await?;
+    }
+    tx.commit().await?;
+
+    state.events.send(Event::Requested { request_id: id });
+
+    if auto_movie.is_some() {
+        state.automation.wake();
+        state.events.send(Event::RequestDecided { request_id: id, approved: true });
+    } else if perms.auto_approve {
+        approve(state, id, None, None).await?;
+    } else {
+        let managers = notifications::everyone_who(state, |p| p.manage_requests).await;
+        let managers: Vec<i64> = managers.into_iter().filter(|&m| m != user.id).collect();
+
+        notifications::send(
+            state,
+            &managers,
+            notifications::New {
+                kind: "request",
+                title: format!("{} requested {}", user.username, input.name),
+                body: input
+                    .note
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .or_else(|| Some(format!("For {}.", input.library))),
+                image: input.poster.clone(),
+                link: Some("/requests".into()),
+                actor_id: Some(user.id),
+                ..Default::default()
+            },
+        )
+        .await;
+    }
+
+    Ok(id)
 }
 
 fn library_provider(state: &AppState, library: &str) -> ApiResult<Provider> {
@@ -1025,7 +1128,7 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
         decide_approval(&mut db, id, admin, Some(series_id), None).await?;
     }
 
-    state.events.send(Event::RequestsChanged);
+    state.events.send(Event::RequestDecided { request_id: id, approved: true });
     Ok(())
 }
 
@@ -1052,6 +1155,51 @@ async fn decide_approval(
         return Err(ApiError::conflict("this request is no longer pending"));
     }
     Ok(())
+}
+
+async fn decline(state: &AppState, id: i64, admin: &User, note: Option<String>) -> ApiResult<()> {
+    let result = sqlx::query(
+        "UPDATE requests SET state = 'declined', note = COALESCE(?, note), decided_at = ?, decided_by = ?
+         WHERE id = ? AND state = 'pending'",
+    )
+    .bind(&note)
+    .bind(now())
+    .bind(admin.id)
+    .bind(id)
+    .execute(&state.db)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::conflict("this request is no longer pending"));
+    }
+
+    tell_requester(state, id, admin, Err(note)).await;
+    state.events.send(Event::RequestDecided { request_id: id, approved: false });
+    Ok(())
+}
+
+/// Approves or declines a pending request as `user`, as long as they may manage requests, in the
+/// library it was asked for.
+pub(crate) async fn decide(state: &Arc<AppState>, user: &User, id: i64, approved: bool) -> ApiResult<()> {
+    if !user.permissions.manage_requests {
+        return Err(ApiError::forbidden());
+    }
+
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT state FROM requests WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+    match current.as_deref() {
+        None => return Err(ApiError::not_found("request")),
+        Some("pending") => {},
+        Some(_) => return Err(ApiError::conflict("it was decided already")),
+    }
+
+    if approved {
+        approve(state, id, Some(user.id), None).await?;
+        tell_requester(state, id, user, Ok(())).await;
+        Ok(())
+    } else {
+        decline(state, id, user, None).await
+    }
 }
 
 async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Result<(), Option<String>>) {
@@ -1818,106 +1966,7 @@ impl AutomationMutation {
     }
 
     async fn create_request(&self, ctx: &Context<'_>, input: NewRequest) -> ApiResult<Request> {
-        let state = ctx.state();
-        let user = ctx.user()?;
-        let perms = &user.permissions;
-
-        if !perms.request {
-            return Err(ApiError::forbidden());
-        }
-
-        user.can_access(state, &input.library).await?;
-        let provider = library_provider(state, &input.library)?;
-        let movie = input.kind == Some(TitleKind::Movie);
-        let kind = if movie { "movie" } else { "show" };
-        let auto_movie = if movie && perms.auto_approve {
-            Some(movies::NewMovie::prepare(state, &input.library, provider, &input.provider_id).await.map_err(bad)?)
-        } else {
-            None
-        };
-        let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-
-        if perms.request_limit > 0 && !perms.manage_requests {
-            let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE user_id = ? AND state = 'pending'")
-                .bind(user.id)
-                .fetch_one(&mut *tx)
-                .await?;
-
-            if open >= perms.request_limit as i64 {
-                return Err(ApiError::bad_request(format!(
-                    "you already have {open} requests waiting; that's the limit"
-                )));
-            }
-        }
-
-        let existing: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM requests WHERE provider = ?1 AND provider_id = ?2 AND kind = ?3 AND state = 'pending')
-               OR (?3 = 'movie' AND EXISTS(SELECT 1 FROM movies WHERE provider = ?1 AND provider_id = ?2 AND library = ?4))",
-        )
-        .bind(provider.as_str())
-        .bind(&input.provider_id)
-        .bind(kind)
-        .bind(&input.library)
-        .fetch_one(&mut *tx)
-        .await?;
-
-        if existing {
-            return Err(ApiError::conflict("someone already asked for this one"));
-        }
-
-        let id: i64 = sqlx::query_scalar(
-            "INSERT INTO requests (user_id, provider, provider_id, title, kind, year, poster, overview, library, note, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        )
-        .bind(user.id)
-        .bind(provider.as_str())
-        .bind(&input.provider_id)
-        .bind(&input.name)
-        .bind(kind)
-        .bind(input.year)
-        .bind(&input.poster)
-        .bind(&input.overview)
-        .bind(&input.library)
-        .bind(&input.note)
-        .bind(now())
-        .fetch_one(&mut *tx)
-        .await?;
-
-        if let Some(movie) = &auto_movie {
-            decide_approval(&mut tx, id, None, None, None).await?;
-            movie.enqueue(&mut tx).await?;
-        }
-        tx.commit().await?;
-
-        if auto_movie.is_some() {
-            state.automation.wake();
-        } else if perms.auto_approve {
-            approve(state, id, None, None).await?;
-        } else {
-            let managers = notifications::everyone_who(state, |p| p.manage_requests).await;
-            let managers: Vec<i64> = managers.into_iter().filter(|&m| m != user.id).collect();
-
-            notifications::send(
-                state,
-                &managers,
-                notifications::New {
-                    kind: "request",
-                    title: format!("{} requested {}", user.username, input.name),
-                    body: input
-                        .note
-                        .clone()
-                        .filter(|n| !n.trim().is_empty())
-                        .or_else(|| Some(format!("For {}.", input.library))),
-                    image: input.poster.clone(),
-                    link: Some("/requests".into()),
-                    actor_id: Some(user.id),
-                    ..Default::default()
-                },
-            )
-            .await;
-        }
-
-        state.events.send(Event::RequestsChanged);
+        let id = create_request(ctx.state(), ctx.user()?, input).await?;
         request(ctx, id).await
     }
 
@@ -1937,20 +1986,7 @@ impl AutomationMutation {
     async fn decline_request(&self, ctx: &Context<'_>, id: i64, note: Option<String>) -> ApiResult<Request> {
         let state = ctx.state();
         let admin = ctx.allowed(|p| p.manage_requests)?;
-
-        let result = sqlx::query("UPDATE requests SET state = 'declined', note = COALESCE(?, note), decided_at = ?, decided_by = ? WHERE id = ? AND state = 'pending'")
-            .bind(&note)
-            .bind(now())
-            .bind(admin.id)
-            .bind(id)
-            .execute(&state.db)
-            .await?;
-        if result.rows_affected() == 0 {
-            return Err(ApiError::conflict("this request is no longer pending"));
-        }
-
-        tell_requester(state, id, admin, Err(note)).await;
-        state.events.send(Event::RequestsChanged);
+        decline(state, id, admin, note).await?;
         request(ctx, id).await
     }
 

@@ -44,6 +44,7 @@ const InvitesQuery = graphql(`
         offlineDownloads
         invite
         inviteLimit
+        manageExtensions
       }
     }
   }

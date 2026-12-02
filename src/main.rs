@@ -30,6 +30,7 @@ mod config;
 mod db;
 mod error;
 mod events;
+mod extensions;
 mod library;
 mod logging;
 mod mail;
@@ -38,6 +39,7 @@ mod metadata;
 mod music;
 mod notifications;
 mod paths;
+mod secrets;
 mod state;
 mod tailscale;
 mod tint;
@@ -80,6 +82,7 @@ fn main() -> std::process::ExitCode {
         },
         Command::Check => check(&paths),
         Command::ResetPassword { username, password } => run_async(reset_password(paths, username, password)),
+        Command::RotateSecretKey => run_async(rotate_secret_key(paths)),
         Command::Serve => run_async(serve(paths)),
     }
 }
@@ -102,6 +105,7 @@ fn print_paths(paths: &Paths) {
     println!("data      {}  ({})", paths.data_dir.display(), paths.data_source);
     println!("database  {}", paths.database().display());
     println!("logs      {}, {}", paths.current_log().display(), paths.previous_log().display());
+    println!("key       {}", paths.secret_key.display());
 
     match std::env::var("HOME") {
         Ok(h) if !h.is_empty() => println!("$HOME     {h}"),
@@ -179,6 +183,19 @@ async fn reset_password(paths: Paths, username: String, password: Option<String>
     Ok(())
 }
 
+async fn rotate_secret_key(paths: Paths) -> anyhow::Result<()> {
+    let db = db::open(&paths.database()).await?;
+    let secrets = secrets::Secrets::open(&paths.secret_key, &db).await?;
+    let count = secrets.rotate(&db).await?;
+
+    println!(
+        "{} has a new key; {count} secret {} sealed with it.",
+        paths.secret_key.display(),
+        if count == 1 { "setting is" } else { "settings are" }
+    );
+    Ok(())
+}
+
 async fn serve(paths: Paths) -> anyhow::Result<()> {
     let level = std::fs::read_to_string(&paths.config_file)
         .ok()
@@ -195,6 +212,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
     let config = ConfigStore::load(&paths.config_file, events.clone())?;
     config.watch().context("can't watch config.toml for changes")?;
     let db = db::open(&paths.database()).await.context("can't open the database")?;
+    let secrets = Arc::new(secrets::Secrets::open(&paths.secret_key, &db).await?);
 
     let http = reqwest::Client::builder()
         .user_agent(concat!("tinystream/", env!("CARGO_PKG_VERSION")))
@@ -215,6 +233,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         config,
         db,
         events,
+        extensions: Default::default(),
         log,
         scanner,
         metadata: metadata::MetadataService::new(http.clone()),
@@ -222,6 +241,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         passkeys: Default::default(),
         throttle: Default::default(),
         http,
+        secrets,
         together: Default::default(),
         clips: Default::default(),
         music: Default::default(),
@@ -236,6 +256,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
     music::spawn(state.clone());
     books::spawn(state.clone());
     tailscale::spawn(state.clone());
+    extensions::Extensions::spawn(&state);
 
     #[cfg(feature = "torrent")]
     automation::spawn(state.clone());

@@ -183,6 +183,15 @@ impl MetadataService {
         unavailable()
     }
 
+    pub async fn search_any(
+        &self,
+        _state: &AppState,
+        _provider: Provider,
+        _query: &str,
+    ) -> anyhow::Result<Vec<Candidate>> {
+        unavailable()
+    }
+
     pub async fn trending(
         &self,
         _state: &AppState,
@@ -279,6 +288,27 @@ impl MetadataService {
             Provider::Tmdb => {
                 let config = state.config.current();
                 self.tmdb.search(&config.metadata, kind, query, year).await
+            },
+        }
+    }
+
+    /// Shows and movies matching `query`, as quickly as the provider allows: extensions like the
+    /// Discord bot suggest titles as people type.
+    pub async fn search_any(
+        &self,
+        state: &AppState,
+        provider: Provider,
+        query: &str,
+    ) -> anyhow::Result<Vec<Candidate>> {
+        match provider {
+            Provider::Anilist => self.anilist.search_any(query).await,
+            Provider::Tmdb => {
+                let config = state.config.current();
+                let (shows, movies) = futures::join!(
+                    self.tmdb.search(&config.metadata, ItemKind::Show, query, None),
+                    self.tmdb.search(&config.metadata, ItemKind::Movie, query, None),
+                );
+                Ok([shows?, movies?].concat())
             },
         }
     }

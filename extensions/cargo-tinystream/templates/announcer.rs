@@ -1,0 +1,1 @@
+../../sdk/examples/announcer/src/lib.rs

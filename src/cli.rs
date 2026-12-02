@@ -13,6 +13,10 @@ pub struct Cli {
     #[arg(long, env = "TINYSTREAM_DATA_DIR", global = true, value_name = "DIR")]
     pub data_dir: Option<PathBuf>,
 
+    /// The key that seals secret settings; `secret.key` in the data directory by default.
+    #[arg(long, env = "TINYSTREAM_SECRET_KEY_FILE", global = true, value_name = "FILE")]
+    pub secret_key_file: Option<PathBuf>,
+
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -27,4 +31,6 @@ pub enum Command {
         #[arg(long)]
         password: Option<String>,
     },
+    /// Seal every secret setting again with a new key encryption key.
+    RotateSecretKey,
 }

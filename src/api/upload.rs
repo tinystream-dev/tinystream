@@ -9,14 +9,19 @@ use axum::response::{IntoResponse, Response};
 
 use crate::library::ARTWORK_MAX;
 
+/// The biggest file a request can carry: an extension, or a picture. Each mutation checks its own
+/// files' sizes too.
+const MAX_FILE: usize =
+    if crate::extensions::MAX_SIZE > ARTWORK_MAX { crate::extensions::MAX_SIZE } else { ARTWORK_MAX };
+
 pub(super) async fn graphql_request(req: Request) -> Result<async_graphql::Request, Response> {
     let content_type = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_owned);
 
-    let body = to_bytes(req.into_body(), ARTWORK_MAX + 1024 * 1024)
+    let body = to_bytes(req.into_body(), MAX_FILE + 1024 * 1024)
         .await
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE.into_response())?;
 
-    let opts = MultipartOptions::default().max_file_size(ARTWORK_MAX);
+    let opts = MultipartOptions::default().max_file_size(MAX_FILE);
     let req = receive_body(content_type, body.as_ref(), opts).await.map_err(|e| GraphQLRejection(e).into_response())?;
 
     if req.uploads.len() > 1 {
@@ -61,21 +66,21 @@ mod tests {
 
     #[tokio::test]
     async fn request_body_is_bounded_without_content_length() {
-        let req = HttpRequest::builder().body(Body::from(vec![0; ARTWORK_MAX + 1024 * 1024 + 1])).unwrap();
+        let req = HttpRequest::builder().body(Body::from(vec![0; MAX_FILE + 1024 * 1024 + 1])).unwrap();
         assert_eq!(graphql_request(req).await.err().unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     #[tokio::test]
     async fn multipart_enforces_file_size_and_count() {
         assert_eq!(
-            graphql_request(multipart(&[ARTWORK_MAX + 1])).await.err().unwrap().status(),
+            graphql_request(multipart(&[MAX_FILE + 1])).await.err().unwrap().status(),
             StatusCode::PAYLOAD_TOO_LARGE
         );
 
         assert_eq!(graphql_request(multipart(&[1, 1])).await.err().unwrap().status(), StatusCode::BAD_REQUEST);
-        let req = graphql_request(multipart(&[ARTWORK_MAX])).await.unwrap();
+        let req = graphql_request(multipart(&[MAX_FILE])).await.unwrap();
         assert_eq!(req.uploads.len(), 1);
-        assert_eq!(req.uploads[0].content.len(), ARTWORK_MAX);
+        assert_eq!(req.uploads[0].content.len(), MAX_FILE);
     }
 
     #[tokio::test]

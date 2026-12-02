@@ -1,3 +1,23 @@
+"""
+What an extension's link would connect to your account.
+"""
+type AccountLink {
+	extension: String!
+	"""
+	The extension's name, or its ID if it isn't installed any more.
+	"""
+	extensionName: String!
+	"""
+	The account somewhere else, like a Discord username.
+	"""
+	identity: String!
+	"""
+	What the extension may do as whoever links: `request`, `invite`.
+	"""
+	can: [String!]!
+	expiresAt: Int!
+}
+
 type Album {
 	id: Int!
 	name: String!
@@ -506,6 +526,28 @@ type ContrastWarning {
 	minimum: Float!
 }
 
+"""
+A page or section an extension adds to tinystream.
+"""
+type Contribution {
+	extension: String!
+	extensionName: String!
+}
+
+"""
+What extensions add to tinystream for you.
+"""
+type Contributions {
+	"""
+	Extensions' settings pages, for people who manage extensions.
+	"""
+	settingsPages: [Contribution!]!
+	"""
+	Sections in your settings, from extensions that are running.
+	"""
+	userSections: [Contribution!]!
+}
+
 type CreatedInvite {
 	invite: Invite!
 	link: String!
@@ -681,7 +723,7 @@ type EpisodesImported {
 	episodes: [EpisodeNumber!]!
 }
 
-union Event = ConfigChanged | ScanStarted | ScanFinished | LibraryChanged | MetadataChanged | ListChanged | SeriesChanged | EpisodesImported | NotificationReceived | ClipChanged | QueueChanged | PlaybackChanged
+union Event = ConfigChanged | ScanStarted | ScanFinished | LibraryChanged | MetadataChanged | ListChanged | SeriesChanged | EpisodesImported | NotificationReceived | ClipChanged | QueueChanged | PlaybackChanged | ExtensionViewChanged
 
 enum Expose {
 	"""
@@ -696,6 +738,209 @@ enum Expose {
 	Serve and Funnel put it on the internet too.
 	"""
 	PUBLIC
+}
+
+enum ExtensionCallKind {
+	"""
+	Server events it hooks into.
+	"""
+	EVENT
+	"""
+	A notification for someone's channel.
+	"""
+	NOTIFICATION
+}
+
+enum ExtensionLogLevel {
+	DEBUG
+	INFO
+	WARN
+	ERROR
+}
+
+type ExtensionLogLine {
+	id: Int!
+	at: Int!
+	level: ExtensionLogLevel!
+	message: String!
+}
+
+"""
+A `.wasm` that was looked at before installing it.
+"""
+type ExtensionPackage {
+	"""
+	What installing it takes.
+	"""
+	token: String!
+	id: String!
+	name: String!
+	version: String!
+	description: String
+	authors: [String!]!
+	license: String
+	signing: ExtensionSigning!
+	"""
+	The version installed now, when it's an update.
+	"""
+	installedVersion: String
+	"""
+	What installing it approves, in plain words: everything it asks for and the events it
+	hears about, or for an update, only what's new.
+	"""
+	asks: [String!]!
+	"""
+	It isn't signed by the author key it's pinned to, so installing it trusts its new key.
+	"""
+	keyChanged: Boolean!
+}
+
+"""
+What happens after a button was pressed.
+"""
+type ExtensionReply {
+	kind: ExtensionReplyKind!
+	view: ExtensionView
+	to: String
+	message: String
+}
+
+enum ExtensionReplyKind {
+	"""
+	Ask for the view again.
+	"""
+	REFRESH
+	"""
+	Show `view` instead.
+	"""
+	REPLACE
+	"""
+	Open `to`: a tinystream path like `/requests`, or an absolute URL.
+	"""
+	NAVIGATE
+	"""
+	Show `message` for a moment.
+	"""
+	TOAST
+}
+
+"""
+An extension's settings page.
+"""
+type ExtensionSettings {
+	extension: String!
+	extensionName: String!
+	fields: [FormField!]!
+	"""
+	What's saved, as a JSON object with a key per field. Secrets are never in it.
+	"""
+	values: JSON!
+	"""
+	Whether each secret field is set.
+	"""
+	secrets: [SecretSetting!]!
+}
+
+"""
+Who signed an extension.
+"""
+type ExtensionSigning {
+	"""
+	The author key it's signed with, in base64.
+	"""
+	author: String
+	"""
+	The tinystream maintainers who reviewed it and signed it.
+	"""
+	maintainers: [String!]!
+	"""
+	The author key its updates have to be signed with.
+	"""
+	pinned: String
+	pinnedAt: Int
+}
+
+enum ExtensionStatus {
+	STARTING
+	RUNNING
+	"""
+	It said it couldn't start; it waits for its settings to change.
+	"""
+	FAILED
+	"""
+	It crashed, and starts again shortly.
+	"""
+	CRASHED
+	"""
+	It asks for more than was approved.
+	"""
+	NEEDS_APPROVAL
+	"""
+	It can't be loaded.
+	"""
+	BROKEN
+	DISABLED
+	"""
+	Extensions don't run on this server.
+	"""
+	STOPPED
+}
+
+"""
+What an extension shows, drawn in order.
+"""
+type ExtensionView {
+	extension: String!
+	extensionName: String!
+	nodes: [ViewNode!]!
+}
+
+"""
+An extension's view changed; ask for it again.
+"""
+type ExtensionViewChanged {
+	extension: String!
+}
+
+"""
+A call that kept failing for a day, which waits to be retried by hand.
+"""
+type FailedExtensionCall {
+	id: Int!
+	kind: ExtensionCallKind!
+	"""
+	What it was about, in a few words.
+	"""
+	summary: String!
+	"""
+	What it hands the extension, as JSON.
+	"""
+	items: JSON!
+	attempts: Int!
+	error: String
+	createdAt: Int!
+	failedAt: Int!
+}
+
+type FieldChoice {
+	value: String!
+	label: String!
+}
+
+enum FieldKind {
+	TEXT
+	NUMBER
+	TOGGLE
+	URL
+	SELECT
+	"""
+	Written but never shown again.
+	"""
+	SECRET
+	"""
+	A value per library, drawn as a row per library.
+	"""
+	LIBRARY_MAP
 }
 
 type FileOperation {
@@ -730,6 +975,45 @@ type ForYouShelf {
 	key: String!
 	name: String!
 	results: [DiscoverResult!]!
+}
+
+"""
+A field of a form an extension describes. Values are JSON: a string for text, URLs, selects
+and secrets, a number, a boolean for toggles, and an object from library names to values for
+library maps.
+"""
+type FormField {
+	"""
+	The field's key in the values.
+	"""
+	name: String!
+	label: String!
+	"""
+	Shown under the field.
+	"""
+	help: String
+	kind: FieldKind!
+	"""
+	For numbers.
+	"""
+	range: NumberRange
+	"""
+	For selects.
+	"""
+	choices: [FieldChoice!]!
+	"""
+	For library maps.
+	"""
+	each: LibraryValue
+	"""
+	The libraries a library map has a row for: the ones you can see.
+	"""
+	libraries: [String!]!
+	"""
+	The value used while nothing is saved.
+	"""
+	default: JSON
+	required: Boolean!
 }
 
 type Gains {
@@ -794,6 +1078,37 @@ type Inbox {
 	unread: Int!
 }
 
+type InstalledExtension {
+	id: String!
+	name: String!
+	version: String!
+	description: String
+	authors: [String!]!
+	license: String
+	status: ExtensionStatus!
+	"""
+	What went wrong, or what it's waiting to be allowed.
+	"""
+	problem: String
+	enabled: Boolean!
+	signing: ExtensionSigning!
+	"""
+	What it's allowed, in plain words: its capabilities and the events it hears about.
+	"""
+	capabilities: [String!]!
+	hasSettings: Boolean!
+	installedAt: Int!
+	updatedAt: Int!
+	"""
+	Its newest log lines, newest first.
+	"""
+	logs(limit: Int! = 200): [ExtensionLogLine!]!
+	"""
+	Calls that kept failing for a day, newest first.
+	"""
+	failedCalls: [FailedExtensionCall!]!
+}
+
 type Invite {
 	id: Int!
 	label: String!
@@ -855,6 +1170,29 @@ enum LibraryKind {
 	VIDEO
 	MUSIC
 	BOOKS
+}
+
+"""
+What each library's value in a library map is.
+"""
+type LibraryValue {
+	kind: LibraryValueKind!
+	range: NumberRange
+	choices: [FieldChoice!]!
+}
+
+enum LibraryValueKind {
+	TEXT
+	NUMBER
+	TOGGLE
+	SELECT
+}
+
+type LinkedAccount {
+	extension: String!
+	extensionName: String!
+	identity: String!
+	linkedAt: Int!
 }
 
 type ListChanged {
@@ -1017,6 +1355,61 @@ type Mutation {
 	"""
 	setEmail(email: String, password: String!): String
 	sendTestEmail(to: String!): Boolean!
+	"""
+	Links the account in the code to yours, replacing what either was linked to before.
+	"""
+	confirmAccountLink(code: String!): LinkedAccount!
+	"""
+	Saves the settings in `values`, a JSON object with a key per field, and starts the
+	extension again with them. Settings left out stay as they are, and `null` removes one.
+	"""
+	saveExtensionSettings(extension: String!, values: JSON!): ExtensionSettings!
+	"""
+	Presses a button with `action` in an extension's section in your settings. `values` holds
+	the view's inputs, as a JSON object with a key per input.
+	"""
+	extensionAction(extension: String!, action: String!, values: JSON!): ExtensionReply!
+	"""
+	Turns an extension on as a channel for your notifications of `kinds`, every kind when
+	none, or changes what it gets. `recipient` is its form filled in, as a JSON object.
+	"""
+	saveNotificationChannel(extension: String!, recipient: JSON!, kinds: [NotificationKind!]): NotificationChannel!
+	removeNotificationChannel(extension: String!): Boolean!
+	unlinkAccount(extension: String!): Boolean!
+	"""
+	Checks a `.wasm`, uploaded as `file` or downloaded from `url`, and says what installing it
+	would do. Nothing is installed until `installExtension` is called with its token.
+	"""
+	inspectExtension(file: Upload, url: String): ExtensionPackage!
+	"""
+	Installs or updates the extension that `inspectExtension` gave `token` for, approving what
+	it asks for. When it isn't signed by the author key it's pinned to, `trustNewKey` has to be
+	set, and its new key is pinned.
+	"""
+	installExtension(token: String!, trustNewKey: Boolean! = false): InstalledExtension!
+	"""
+	Uninstalls an extension. Its data stays, so installing it again brings it back, unless
+	`removeData`.
+	"""
+	uninstallExtension(extension: String!, removeData: Boolean! = false): Boolean!
+	"""
+	Deletes what an uninstalled extension kept: its settings, store, linked accounts, people's
+	channels and pinned key.
+	"""
+	removeExtensionData(extension: String!): Boolean!
+	setExtensionEnabled(extension: String!, enabled: Boolean!): InstalledExtension!
+	"""
+	Takes a call off an extension's failed list and tries it again.
+	"""
+	retryExtensionCall(extension: String!, call: Int!): Boolean!
+	"""
+	Pins an extension to another author key, in base64: its updates have to be signed with it.
+	"""
+	pinExtensionKey(extension: String!, key: String!): InstalledExtension!
+	"""
+	Forgets the author key an extension is pinned to, so the next update pins its own.
+	"""
+	unpinExtensionKey(extension: String!): InstalledExtension!
 	createUser(input: NewUser!): User!
 	updateUser(id: Int!, input: UserPatch!): User!
 	deleteUser(id: Int!): Int!
@@ -1254,7 +1647,7 @@ input NewUser {
 	username: String!
 	password: String!
 	isAdmin: Boolean! = false
-	permissions: PermissionOverridesInput! = {allLibraries: null, libraries: null, request: null, autoApprove: null, requestLimit: null, manageRequests: null, manageShows: null, downloads: null, editMetadata: null, watchTogether: null, shareLinks: null, clip: null, clipMaxLength: null, clipLimit: null, clipStorage: null, clipLinks: null, offlineDownloads: null, invite: null, inviteLimit: null}
+	permissions: PermissionOverridesInput! = {allLibraries: null, libraries: null, request: null, autoApprove: null, requestLimit: null, manageRequests: null, manageShows: null, downloads: null, editMetadata: null, watchTogether: null, shareLinks: null, clip: null, clipMaxLength: null, clipLimit: null, clipStorage: null, clipLinks: null, offlineDownloads: null, invite: null, inviteLimit: null, manageExtensions: null}
 }
 
 type NextUp {
@@ -1276,6 +1669,28 @@ type Notification {
 	readAt: Int
 }
 
+"""
+An extension that delivers notifications somewhere else, like ntfy, and whether you turned
+it on.
+"""
+type NotificationChannel {
+	extension: String!
+	extensionName: String!
+	"""
+	What you fill in to get notifications this way.
+	"""
+	form: [FormField!]!
+	on: Boolean!
+	"""
+	What you filled in, as a JSON object with a key per field.
+	"""
+	recipient: JSON!
+	"""
+	The kinds it gets; every kind when none.
+	"""
+	kinds: [NotificationKind!]
+}
+
 enum NotificationKind {
 	AIRED
 	READY
@@ -1290,6 +1705,15 @@ enum NotificationKind {
 
 type NotificationReceived {
 	notification: Notification!
+}
+
+type NumberRange {
+	min: Float
+	max: Float
+	"""
+	Only whole numbers.
+	"""
+	integer: Boolean!
 }
 
 enum Numbering {
@@ -1340,6 +1764,7 @@ type PermissionOverrides {
 	offlineDownloads: Boolean
 	invite: Boolean
 	inviteLimit: Int
+	manageExtensions: Boolean
 }
 
 input PermissionOverridesInput {
@@ -1362,6 +1787,7 @@ input PermissionOverridesInput {
 	offlineDownloads: Boolean
 	invite: Boolean
 	inviteLimit: Int
+	manageExtensions: Boolean
 }
 
 type Permissions {
@@ -1384,6 +1810,7 @@ type Permissions {
 	offlineDownloads: Boolean!
 	invite: Boolean!
 	inviteLimit: Int!
+	manageExtensions: Boolean!
 }
 
 input PermissionsInput {
@@ -1406,6 +1833,7 @@ input PermissionsInput {
 	offlineDownloads: Boolean!
 	invite: Boolean!
 	inviteLimit: Int!
+	manageExtensions: Boolean!
 }
 
 type PlayQueue {
@@ -1522,6 +1950,30 @@ type Query {
 	Whose password a reset link is for, while it still works.
 	"""
 	passwordReset(token: String!): String
+	accountLink(code: String!): AccountLink
+	extensionContributions: Contributions!
+	"""
+	An extension's settings page, for people who manage extensions.
+	"""
+	extensionSettings(extension: String!): ExtensionSettings!
+	"""
+	Your view of an extension's section in your settings.
+	"""
+	extensionView(extension: String!): ExtensionView!
+	"""
+	The extensions you can get notifications through, besides tinystream's own inbox.
+	"""
+	notificationChannels: [NotificationChannel!]!
+	"""
+	The accounts elsewhere that extensions linked to yours.
+	"""
+	linkedAccounts: [LinkedAccount!]!
+	installedExtensions: [InstalledExtension!]!
+	installedExtension(extension: String!): InstalledExtension!
+	"""
+	The extensions that were uninstalled but kept their data, by ID.
+	"""
+	keptExtensionData: [String!]!
 	users: [User!]!
 	user(id: Int!): User
 	"""
@@ -1852,6 +2304,20 @@ type Season {
 	overview: String
 	poster: String
 	episodes: [Video!]!
+}
+
+type SecretSetting {
+	name: String!
+	state: SecretState!
+}
+
+enum SecretState {
+	SET
+	NOT_SET
+	"""
+	It was sealed with a key the server doesn't have any more.
+	"""
+	NEEDS_ENTERING
 }
 
 enum SeedAction {
@@ -2424,6 +2890,94 @@ type VideoTrack {
 	fps: Float!
 	bitDepth: Int!
 	hdr: Boolean!
+}
+
+type ViewButton {
+	label: String!
+	"""
+	Sent back with `extensionAction` when it's pressed.
+	"""
+	action: String!
+	style: ViewButtonStyle!
+}
+
+enum ViewButtonStyle {
+	NORMAL
+	PRIMARY
+	"""
+	For things that can't be undone, like unlinking an account.
+	"""
+	DANGER
+}
+
+"""
+tinystream's components extensions build their views from.
+"""
+union ViewComponent = ViewSection | ViewList | ViewRow | ViewText | ViewNotice | ViewButton | ViewInput
+
+"""
+A form field. Every input's value goes back with the action of the button pressed.
+"""
+type ViewInput {
+	field: FormField!
+	"""
+	The value it shows.
+	"""
+	value: JSON
+}
+
+"""
+The rows in it are drawn as one list.
+"""
+type ViewList {
+	"""
+	How many nodes it holds.
+	"""
+	rows: Int!
+}
+
+"""
+One node of a view, which is a flat list: GraphQL can't ask for a tree as deep as it goes.
+"""
+type ViewNode {
+	id: Int!
+	"""
+	The node it sits in, which comes before it; none puts it at the top.
+	"""
+	parent: Int
+	component: ViewComponent!
+}
+
+type ViewNotice {
+	level: ViewNoticeLevel!
+	text: String!
+}
+
+enum ViewNoticeLevel {
+	INFO
+	SUCCESS
+	WARNING
+	ERROR
+}
+
+"""
+A row of a list. Nodes in it, like a button, sit at its end.
+"""
+type ViewRow {
+	label: String!
+	detail: String
+}
+
+"""
+Holds the nodes after it whose parent it is.
+"""
+type ViewSection {
+	title: String
+	description: String
+}
+
+type ViewText {
+	text: String!
 }
 
 type WantedEpisode {

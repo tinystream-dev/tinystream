@@ -150,6 +150,54 @@ export type Expose =
   /** Serve puts tinystream behind HTTPS on the tailnet. */
   | 'TAILNET';
 
+export type ExtensionCallKind =
+  /** Server events it hooks into. */
+  | 'EVENT'
+  /** A notification for someone's channel. */
+  | 'NOTIFICATION';
+
+export type ExtensionLogLevel =
+  | 'DEBUG'
+  | 'ERROR'
+  | 'INFO'
+  | 'WARN';
+
+export type ExtensionReplyKind =
+  /** Open `to`: a tinystream path like `/requests`, or an absolute URL. */
+  | 'NAVIGATE'
+  /** Ask for the view again. */
+  | 'REFRESH'
+  /** Show `view` instead. */
+  | 'REPLACE'
+  /** Show `message` for a moment. */
+  | 'TOAST';
+
+export type ExtensionStatus =
+  /** It can't be loaded. */
+  | 'BROKEN'
+  /** It crashed, and starts again shortly. */
+  | 'CRASHED'
+  | 'DISABLED'
+  /** It said it couldn't start; it waits for its settings to change. */
+  | 'FAILED'
+  /** It asks for more than was approved. */
+  | 'NEEDS_APPROVAL'
+  | 'RUNNING'
+  | 'STARTING'
+  /** Extensions don't run on this server. */
+  | 'STOPPED';
+
+export type FieldKind =
+  /** A value per library, drawn as a row per library. */
+  | 'LIBRARY_MAP'
+  | 'NUMBER'
+  /** Written but never shown again. */
+  | 'SECRET'
+  | 'SELECT'
+  | 'TEXT'
+  | 'TOGGLE'
+  | 'URL';
+
 export type Hardware =
   | 'AUTO'
   | 'NVENC'
@@ -183,6 +231,12 @@ export type LibraryKind =
   | 'BOOKS'
   | 'MUSIC'
   | 'VIDEO';
+
+export type LibraryValueKind =
+  | 'NUMBER'
+  | 'SELECT'
+  | 'TEXT'
+  | 'TOGGLE';
 
 export type LogConfigInput = {
   level: string;
@@ -341,6 +395,7 @@ export type PermissionOverridesInput = {
   invite?: boolean | null | undefined;
   inviteLimit?: number | null | undefined;
   libraries?: Array<string> | null | undefined;
+  manageExtensions?: boolean | null | undefined;
   manageRequests?: boolean | null | undefined;
   manageShows?: boolean | null | undefined;
   offlineDownloads?: boolean | null | undefined;
@@ -363,6 +418,7 @@ export type PermissionsInput = {
   invite: boolean;
   inviteLimit: number;
   libraries: Array<string>;
+  manageExtensions: boolean;
   manageRequests: boolean;
   manageShows: boolean;
   offlineDownloads: boolean;
@@ -470,6 +526,12 @@ export type SchemeMode =
   | 'SINGLE'
   /** One scheme for the system's light mode, one for its dark mode. */
   | 'SYSTEM';
+
+export type SecretState =
+  /** It was sealed with a key the server doesn't have any more. */
+  | 'NEEDS_ENTERING'
+  | 'NOT_SET'
+  | 'SET';
 
 export type SeedAction =
   | 'PAUSE'
@@ -605,11 +667,23 @@ export type UserPatch = {
   username?: string | null | undefined;
 };
 
+export type ViewButtonStyle =
+  /** For things that can't be undone, like unlinking an account. */
+  | 'DANGER'
+  | 'NORMAL'
+  | 'PRIMARY';
+
+export type ViewNoticeLevel =
+  | 'ERROR'
+  | 'INFO'
+  | 'SUCCESS'
+  | 'WARNING';
+
 export type PersonFragment = { id: number, username: string, avatar: string | null };
 
-export type PermissionsFieldsFragment = { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number };
+export type PermissionsFieldsFragment = { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean };
 
-export type ViewerFragment = { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } };
+export type ViewerFragment = { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } };
 
 export type CardFragment = { id: number, kind: TitleKind, library: string, name: string, year: number | null, poster: string | null, backdrop: string | null, watchedCount: number, videoCount: number, progress: number | null, freshCount: number };
 
@@ -658,6 +732,24 @@ export type BookCardFragment = { id: number, library: string, title: string, aut
 export type BookDetailFragment = { description: string | null, publisher: string | null, published: string | null, language: string | null, isbn: string | null, genres: Array<string>, format: BookFormat, chapterCount: number, pages: number | null, rating: number | null, size: number, provider: string | null, providerUrl: string | null, fetched: boolean, coverTint: string | null, content: string, files: string, file: string, id: number, library: string, title: string, authors: Array<string>, series: string | null, seriesIndex: number | null, year: number | null, cover: string | null, length: number, addedAt: number, reading: { position: number, progress: number, finished: boolean, updatedAt: number } | null };
 
 export type QuoteMarkFragment = { id: number, name: string, mine: boolean, canManage: boolean, public: boolean, link: string | null, linkLive: boolean, createdAt: number, sharedAt: number | null, owner: { id: number, username: string, avatar: string | null }, source: { label: string | null }, quote: { text: string, range: { start: number, end: number } | null } | null, recipients: Array<{ user: { id: number, username: string, avatar: string | null } }> };
+
+export type ExtensionFieldFragment = { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null };
+
+export type ExtensionViewFieldsFragment = { extension: string, extensionName: string, nodes: Array<{ id: number, parent: number | null, component:
+      | { __typename: 'ViewButton', label: string, action: string, style: ViewButtonStyle }
+      | { __typename: 'ViewInput', value: unknown, field: { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null } }
+      | { __typename: 'ViewList', rows: number }
+      | { __typename: 'ViewNotice', level: ViewNoticeLevel, text: string }
+      | { __typename: 'ViewRow', label: string, detail: string | null }
+      | { __typename: 'ViewSection', title: string | null, description: string | null }
+      | { __typename: 'ViewText', text: string }
+     }> };
+
+export type ExtensionSigningFieldsFragment = { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null };
+
+export type InstalledExtensionFieldsFragment = { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } };
+
+export type ExtensionPackageFieldsFragment = { token: string, id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, installedVersion: string | null, asks: Array<string>, keyChanged: boolean, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } };
 
 export type BooksQueryVariables = Exact<{
   library: string;
@@ -1004,10 +1096,87 @@ export type UndoFileChangesMutationVariables = Exact<{
 
 export type UndoFileChangesMutation = { undoFileChanges: { undone: number, problems: Array<string> } };
 
+export type ExtensionContributionsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type ExtensionContributionsQuery = { extensionContributions: { settingsPages: Array<{ extension: string, extensionName: string }>, userSections: Array<{ extension: string, extensionName: string }> } };
+
+export type ExtensionViewQueryVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type ExtensionViewQuery = { extensionView: { extension: string, extensionName: string, nodes: Array<{ id: number, parent: number | null, component:
+        | { __typename: 'ViewButton', label: string, action: string, style: ViewButtonStyle }
+        | { __typename: 'ViewInput', value: unknown, field: { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null } }
+        | { __typename: 'ViewList', rows: number }
+        | { __typename: 'ViewNotice', level: ViewNoticeLevel, text: string }
+        | { __typename: 'ViewRow', label: string, detail: string | null }
+        | { __typename: 'ViewSection', title: string | null, description: string | null }
+        | { __typename: 'ViewText', text: string }
+       }> } };
+
+export type ExtensionActionMutationVariables = Exact<{
+  extension: string;
+  action: string;
+  values: unknown;
+}>;
+
+
+export type ExtensionActionMutation = { extensionAction: { kind: ExtensionReplyKind, to: string | null, message: string | null, view: { extension: string, extensionName: string, nodes: Array<{ id: number, parent: number | null, component:
+          | { __typename: 'ViewButton', label: string, action: string, style: ViewButtonStyle }
+          | { __typename: 'ViewInput', value: unknown, field: { name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null } }
+          | { __typename: 'ViewList', rows: number }
+          | { __typename: 'ViewNotice', level: ViewNoticeLevel, text: string }
+          | { __typename: 'ViewRow', label: string, detail: string | null }
+          | { __typename: 'ViewSection', title: string | null, description: string | null }
+          | { __typename: 'ViewText', text: string }
+         }> } | null } };
+
+export type ExtensionSettingsQueryVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type ExtensionSettingsQuery = { extensionSettings: { extension: string, extensionName: string, values: unknown, fields: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }>, secrets: Array<{ name: string, state: SecretState }> } };
+
+export type SaveExtensionSettingsMutationVariables = Exact<{
+  extension: string;
+  values: unknown;
+}>;
+
+
+export type SaveExtensionSettingsMutation = { saveExtensionSettings: { extension: string, extensionName: string, values: unknown, fields: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }>, secrets: Array<{ name: string, state: SecretState }> } };
+
+export type ExtensionSettingsPageFragment = { extension: string, extensionName: string, values: unknown, fields: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }>, secrets: Array<{ name: string, state: SecretState }> };
+
+export type NotificationChannelsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type NotificationChannelsQuery = { notificationChannels: Array<{ extension: string, extensionName: string, on: boolean, recipient: unknown, kinds: Array<NotificationKind> | null, form: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }> }> };
+
+export type SaveNotificationChannelMutationVariables = Exact<{
+  extension: string;
+  recipient: unknown;
+  kinds?: Array<NotificationKind> | NotificationKind | null | undefined;
+}>;
+
+
+export type SaveNotificationChannelMutation = { saveNotificationChannel: { extension: string, extensionName: string, on: boolean, recipient: unknown, kinds: Array<NotificationKind> | null, form: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }> } };
+
+export type RemoveNotificationChannelMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type RemoveNotificationChannelMutation = { removeNotificationChannel: boolean };
+
+export type ChannelFieldsFragment = { extension: string, extensionName: string, on: boolean, recipient: unknown, kinds: Array<NotificationKind> | null, form: Array<{ name: string, label: string, help: string | null, kind: FieldKind, libraries: Array<string>, default: unknown, required: boolean, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }>, each: { kind: LibraryValueKind, range: { min: number | null, max: number | null, integer: boolean } | null, choices: Array<{ value: string, label: string }> } | null }> };
+
 export type InvitesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type InvitesQuery = { invites: Array<{ id: number, label: string, createdBy: number, expiresAt: number, maxUses: number, uses: number, revoked: boolean, scope: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null } }> };
+export type InvitesQuery = { invites: Array<{ id: number, label: string, createdBy: number, expiresAt: number, maxUses: number, uses: number, revoked: boolean, scope: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null, manageExtensions: boolean | null } }> };
 
 export type CreateInviteMutationVariables = Exact<{
   label: string;
@@ -1065,6 +1234,80 @@ export type FinishPasskeySignInMutationVariables = Exact<{
 
 export type FinishPasskeySignInMutation = { finishPasskeySignIn: { user: { id: number } } };
 
+export type InstalledExtensionsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type InstalledExtensionsQuery = { keptExtensionData: Array<string>, installedExtensions: Array<{ id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } }> };
+
+export type InstalledExtensionQueryVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type InstalledExtensionQuery = { installedExtension: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, logs: Array<{ id: number, at: number, level: ExtensionLogLevel, message: string }>, failedCalls: Array<{ id: number, kind: ExtensionCallKind, summary: string, attempts: number, error: string | null, failedAt: number }>, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type InspectExtensionMutationVariables = Exact<{
+  file?: Blob | null | undefined;
+  url?: string | null | undefined;
+}>;
+
+
+export type InspectExtensionMutation = { inspectExtension: { token: string, id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, installedVersion: string | null, asks: Array<string>, keyChanged: boolean, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type InstallExtensionMutationVariables = Exact<{
+  token: string;
+  trustNewKey: boolean;
+}>;
+
+
+export type InstallExtensionMutation = { installExtension: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type UninstallExtensionMutationVariables = Exact<{
+  extension: string;
+  removeData: boolean;
+}>;
+
+
+export type UninstallExtensionMutation = { uninstallExtension: boolean };
+
+export type RemoveExtensionDataMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type RemoveExtensionDataMutation = { removeExtensionData: boolean };
+
+export type SetExtensionEnabledMutationVariables = Exact<{
+  extension: string;
+  enabled: boolean;
+}>;
+
+
+export type SetExtensionEnabledMutation = { setExtensionEnabled: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type RetryExtensionCallMutationVariables = Exact<{
+  extension: string;
+  call: number;
+}>;
+
+
+export type RetryExtensionCallMutation = { retryExtensionCall: boolean };
+
+export type PinExtensionKeyMutationVariables = Exact<{
+  extension: string;
+  key: string;
+}>;
+
+
+export type PinExtensionKeyMutation = { pinExtensionKey: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
+export type UnpinExtensionKeyMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type UnpinExtensionKeyMutation = { unpinExtensionKey: { id: string, name: string, version: string, description: string | null, authors: Array<string>, license: string | null, status: ExtensionStatus, problem: string | null, enabled: boolean, capabilities: Array<string>, hasSettings: boolean, installedAt: number, updatedAt: number, signing: { author: string | null, maintainers: Array<string>, pinned: string | null, pinnedAt: number | null } } };
+
 export type SaveMusicConfigMutationVariables = Exact<{
   music: MusicConfigInput;
 }>;
@@ -1094,14 +1337,14 @@ export type DeleteAppPasswordMutation = { deleteAppPassword: boolean };
 export type UsersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type UsersQuery = { users: Array<{ createdAt: number, lastSeen: number | null, isAdmin: boolean, id: number, username: string, avatar: string | null, overrides: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null }, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } }> };
+export type UsersQuery = { users: Array<{ createdAt: number, lastSeen: number | null, isAdmin: boolean, id: number, username: string, avatar: string | null, overrides: { allLibraries: boolean | null, libraries: Array<string> | null, request: boolean | null, autoApprove: boolean | null, requestLimit: number | null, manageRequests: boolean | null, manageShows: boolean | null, downloads: boolean | null, editMetadata: boolean | null, watchTogether: boolean | null, shareLinks: boolean | null, clip: boolean | null, clipMaxLength: number | null, clipLimit: number | null, clipStorage: number | null, clipLinks: boolean | null, offlineDownloads: boolean | null, invite: boolean | null, inviteLimit: number | null, manageExtensions: boolean | null }, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } }> };
 
 export type SetPermissionDefaultsMutationVariables = Exact<{
   permissions: PermissionsInput;
 }>;
 
 
-export type SetPermissionDefaultsMutation = { setPermissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } };
+export type SetPermissionDefaultsMutation = { setPermissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } };
 
 export type UpdateUserMutationVariables = Exact<{
   id: number;
@@ -1128,7 +1371,7 @@ export type CreateUserMutation = { createUser: { id: number } };
 export type PermissionDefaultsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type PermissionDefaultsQuery = { permissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } };
+export type PermissionDefaultsQuery = { permissionDefaults: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } };
 
 export type TitleSeriesQueryVariables = Exact<{
   id: number;
@@ -1292,7 +1535,7 @@ export type RenderingClipsQuery = { clips: Array<{ id: number, kind: ClipKind, s
 export type StatusQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type StatusQuery = { server: { setupRequired: boolean, clips: boolean, downloads: boolean, sources: number, smtp: boolean, email: boolean, publicUrl: string | null }, viewer: { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number } } | null };
+export type StatusQuery = { server: { setupRequired: boolean, clips: boolean, downloads: boolean, sources: number, smtp: boolean, email: boolean, publicUrl: string | null }, viewer: { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } } | null };
 
 export type PeopleQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -1544,6 +1787,7 @@ export type EventsSubscription = { events:
     | { __typename: 'ClipChanged', clipId: number, state: ClipState | null, progress: number | null }
     | { __typename: 'ConfigChanged', error: string | null }
     | { __typename: 'EpisodesImported', library: string }
+    | { __typename: 'ExtensionViewChanged', extension: string }
     | { __typename: 'LibraryChanged', library: string }
     | { __typename: 'ListChanged', list: ChangedList }
     | { __typename: 'MetadataChanged', titleId: number, status: MetadataStatus }
@@ -1740,6 +1984,20 @@ export type LibraryQueryVariables = Exact<{
 
 export type LibraryQuery = { library: { titles: Array<{ id: number, kind: TitleKind, library: string, name: string, year: number | null, poster: string | null, backdrop: string | null, watchedCount: number, videoCount: number, progress: number | null, freshCount: number }> } | null };
 
+export type AccountLinkQueryVariables = Exact<{
+  code: string;
+}>;
+
+
+export type AccountLinkQuery = { accountLink: { extensionName: string, identity: string, can: Array<string> } | null };
+
+export type ConfirmAccountLinkMutationVariables = Exact<{
+  code: string;
+}>;
+
+
+export type ConfirmAccountLinkMutation = { confirmAccountLink: { extension: string } };
+
 export type ListenRoomQueryVariables = Exact<{
   code: string;
 }>;
@@ -1886,6 +2144,18 @@ export type DeletePasskeyMutationVariables = Exact<{
 
 
 export type DeletePasskeyMutation = { deletePasskey: Array<{ id: number }> };
+
+export type LinkedAccountsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type LinkedAccountsQuery = { linkedAccounts: Array<{ extension: string, extensionName: string, identity: string, linkedAt: number }> };
+
+export type UnlinkAccountMutationVariables = Exact<{
+  extension: string;
+}>;
+
+
+export type UnlinkAccountMutation = { unlinkAccount: boolean };
 
 export type ChangePasswordMutationVariables = Exact<{
   current: string;
@@ -2045,6 +2315,7 @@ export const PermissionsFieldsFragmentDoc = new TypedDocumentString(`
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
     `, {"fragmentName":"PermissionsFields"}) as unknown as TypedDocumentString<PermissionsFieldsFragment, unknown>;
 export const ViewerFragmentDoc = new TypedDocumentString(`
@@ -2080,6 +2351,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }`, {"fragmentName":"Viewer"}) as unknown as TypedDocumentString<ViewerFragment, unknown>;
 export const CardFragmentDoc = new TypedDocumentString(`
     fragment Card on Title {
@@ -2916,6 +3188,248 @@ export const QuoteMarkFragmentDoc = new TypedDocumentString(`
   username
   avatar
 }`, {"fragmentName":"QuoteMark"}) as unknown as TypedDocumentString<QuoteMarkFragment, unknown>;
+export const ExtensionFieldFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+    `, {"fragmentName":"ExtensionField"}) as unknown as TypedDocumentString<ExtensionFieldFragment, unknown>;
+export const ExtensionViewFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`, {"fragmentName":"ExtensionViewFields"}) as unknown as TypedDocumentString<ExtensionViewFieldsFragment, unknown>;
+export const ExtensionSigningFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+    `, {"fragmentName":"ExtensionSigningFields"}) as unknown as TypedDocumentString<ExtensionSigningFieldsFragment, unknown>;
+export const InstalledExtensionFieldsFragmentDoc = new TypedDocumentString(`
+    fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}`, {"fragmentName":"InstalledExtensionFields"}) as unknown as TypedDocumentString<InstalledExtensionFieldsFragment, unknown>;
+export const ExtensionPackageFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionPackageFields on ExtensionPackage {
+  token
+  id
+  name
+  version
+  description
+  authors
+  license
+  signing {
+    ...ExtensionSigningFields
+  }
+  installedVersion
+  asks
+  keyChanged
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}`, {"fragmentName":"ExtensionPackageFields"}) as unknown as TypedDocumentString<ExtensionPackageFieldsFragment, unknown>;
+export const ExtensionSettingsPageFragmentDoc = new TypedDocumentString(`
+    fragment ExtensionSettingsPage on ExtensionSettings {
+  extension
+  extensionName
+  fields {
+    ...ExtensionField
+  }
+  values
+  secrets {
+    name
+    state
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`, {"fragmentName":"ExtensionSettingsPage"}) as unknown as TypedDocumentString<ExtensionSettingsPageFragment, unknown>;
+export const ChannelFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ChannelFields on NotificationChannel {
+  extension
+  extensionName
+  on
+  recipient
+  kinds
+  form {
+    ...ExtensionField
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}`, {"fragmentName":"ChannelFields"}) as unknown as TypedDocumentString<ChannelFieldsFragment, unknown>;
 export const SchemeFieldsFragmentDoc = new TypedDocumentString(`
     fragment SchemeFields on ColorScheme {
   id
@@ -3762,6 +4276,374 @@ export const UndoFileChangesDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<UndoFileChangesMutation, UndoFileChangesMutationVariables>;
+export const ExtensionContributionsDocument = new TypedDocumentString(`
+    query ExtensionContributions {
+  extensionContributions {
+    settingsPages {
+      extension
+      extensionName
+    }
+    userSections {
+      extension
+      extensionName
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ExtensionContributionsQuery, ExtensionContributionsQueryVariables>;
+export const ExtensionViewDocument = new TypedDocumentString(`
+    query ExtensionView($extension: String!) {
+  extensionView(extension: $extension) {
+    ...ExtensionViewFields
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}`) as unknown as TypedDocumentString<ExtensionViewQuery, ExtensionViewQueryVariables>;
+export const ExtensionActionDocument = new TypedDocumentString(`
+    mutation ExtensionAction($extension: String!, $action: String!, $values: JSON!) {
+  extensionAction(extension: $extension, action: $action, values: $values) {
+    kind
+    to
+    message
+    view {
+      ...ExtensionViewFields
+    }
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionViewFields on ExtensionView {
+  extension
+  extensionName
+  nodes {
+    id
+    parent
+    component {
+      __typename
+      ... on ViewSection {
+        title
+        description
+      }
+      ... on ViewList {
+        rows
+      }
+      ... on ViewRow {
+        label
+        detail
+      }
+      ... on ViewText {
+        text
+      }
+      ... on ViewNotice {
+        level
+        text
+      }
+      ... on ViewButton {
+        label
+        action
+        style
+      }
+      ... on ViewInput {
+        value
+        field {
+          ...ExtensionField
+        }
+      }
+    }
+  }
+}`) as unknown as TypedDocumentString<ExtensionActionMutation, ExtensionActionMutationVariables>;
+export const ExtensionSettingsDocument = new TypedDocumentString(`
+    query ExtensionSettings($extension: String!) {
+  extensionSettings(extension: $extension) {
+    ...ExtensionSettingsPage
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionSettingsPage on ExtensionSettings {
+  extension
+  extensionName
+  fields {
+    ...ExtensionField
+  }
+  values
+  secrets {
+    name
+    state
+  }
+}`) as unknown as TypedDocumentString<ExtensionSettingsQuery, ExtensionSettingsQueryVariables>;
+export const SaveExtensionSettingsDocument = new TypedDocumentString(`
+    mutation SaveExtensionSettings($extension: String!, $values: JSON!) {
+  saveExtensionSettings(extension: $extension, values: $values) {
+    ...ExtensionSettingsPage
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ExtensionSettingsPage on ExtensionSettings {
+  extension
+  extensionName
+  fields {
+    ...ExtensionField
+  }
+  values
+  secrets {
+    name
+    state
+  }
+}`) as unknown as TypedDocumentString<SaveExtensionSettingsMutation, SaveExtensionSettingsMutationVariables>;
+export const NotificationChannelsDocument = new TypedDocumentString(`
+    query NotificationChannels {
+  notificationChannels {
+    ...ChannelFields
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ChannelFields on NotificationChannel {
+  extension
+  extensionName
+  on
+  recipient
+  kinds
+  form {
+    ...ExtensionField
+  }
+}`) as unknown as TypedDocumentString<NotificationChannelsQuery, NotificationChannelsQueryVariables>;
+export const SaveNotificationChannelDocument = new TypedDocumentString(`
+    mutation SaveNotificationChannel($extension: String!, $recipient: JSON!, $kinds: [NotificationKind!]) {
+  saveNotificationChannel(
+    extension: $extension
+    recipient: $recipient
+    kinds: $kinds
+  ) {
+    ...ChannelFields
+  }
+}
+    fragment ExtensionField on FormField {
+  name
+  label
+  help
+  kind
+  range {
+    min
+    max
+    integer
+  }
+  choices {
+    value
+    label
+  }
+  each {
+    kind
+    range {
+      min
+      max
+      integer
+    }
+    choices {
+      value
+      label
+    }
+  }
+  libraries
+  default
+  required
+}
+fragment ChannelFields on NotificationChannel {
+  extension
+  extensionName
+  on
+  recipient
+  kinds
+  form {
+    ...ExtensionField
+  }
+}`) as unknown as TypedDocumentString<SaveNotificationChannelMutation, SaveNotificationChannelMutationVariables>;
+export const RemoveNotificationChannelDocument = new TypedDocumentString(`
+    mutation RemoveNotificationChannel($extension: String!) {
+  removeNotificationChannel(extension: $extension)
+}
+    `) as unknown as TypedDocumentString<RemoveNotificationChannelMutation, RemoveNotificationChannelMutationVariables>;
 export const InvitesDocument = new TypedDocumentString(`
     query Invites {
   invites {
@@ -3792,6 +4674,7 @@ export const InvitesDocument = new TypedDocumentString(`
       offlineDownloads
       invite
       inviteLimit
+      manageExtensions
     }
   }
 }
@@ -3858,6 +4741,243 @@ export const FinishPasskeySignInDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<FinishPasskeySignInMutation, FinishPasskeySignInMutationVariables>;
+export const InstalledExtensionsDocument = new TypedDocumentString(`
+    query InstalledExtensions {
+  installedExtensions {
+    ...InstalledExtensionFields
+  }
+  keptExtensionData
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<InstalledExtensionsQuery, InstalledExtensionsQueryVariables>;
+export const InstalledExtensionDocument = new TypedDocumentString(`
+    query InstalledExtension($extension: String!) {
+  installedExtension(extension: $extension) {
+    ...InstalledExtensionFields
+    logs(limit: 200) {
+      id
+      at
+      level
+      message
+    }
+    failedCalls {
+      id
+      kind
+      summary
+      attempts
+      error
+      failedAt
+    }
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<InstalledExtensionQuery, InstalledExtensionQueryVariables>;
+export const InspectExtensionDocument = new TypedDocumentString(`
+    mutation InspectExtension($file: Upload, $url: String) {
+  inspectExtension(file: $file, url: $url) {
+    ...ExtensionPackageFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment ExtensionPackageFields on ExtensionPackage {
+  token
+  id
+  name
+  version
+  description
+  authors
+  license
+  signing {
+    ...ExtensionSigningFields
+  }
+  installedVersion
+  asks
+  keyChanged
+}`) as unknown as TypedDocumentString<InspectExtensionMutation, InspectExtensionMutationVariables>;
+export const InstallExtensionDocument = new TypedDocumentString(`
+    mutation InstallExtension($token: String!, $trustNewKey: Boolean!) {
+  installExtension(token: $token, trustNewKey: $trustNewKey) {
+    ...InstalledExtensionFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<InstallExtensionMutation, InstallExtensionMutationVariables>;
+export const UninstallExtensionDocument = new TypedDocumentString(`
+    mutation UninstallExtension($extension: String!, $removeData: Boolean!) {
+  uninstallExtension(extension: $extension, removeData: $removeData)
+}
+    `) as unknown as TypedDocumentString<UninstallExtensionMutation, UninstallExtensionMutationVariables>;
+export const RemoveExtensionDataDocument = new TypedDocumentString(`
+    mutation RemoveExtensionData($extension: String!) {
+  removeExtensionData(extension: $extension)
+}
+    `) as unknown as TypedDocumentString<RemoveExtensionDataMutation, RemoveExtensionDataMutationVariables>;
+export const SetExtensionEnabledDocument = new TypedDocumentString(`
+    mutation SetExtensionEnabled($extension: String!, $enabled: Boolean!) {
+  setExtensionEnabled(extension: $extension, enabled: $enabled) {
+    ...InstalledExtensionFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<SetExtensionEnabledMutation, SetExtensionEnabledMutationVariables>;
+export const RetryExtensionCallDocument = new TypedDocumentString(`
+    mutation RetryExtensionCall($extension: String!, $call: Int!) {
+  retryExtensionCall(extension: $extension, call: $call)
+}
+    `) as unknown as TypedDocumentString<RetryExtensionCallMutation, RetryExtensionCallMutationVariables>;
+export const PinExtensionKeyDocument = new TypedDocumentString(`
+    mutation PinExtensionKey($extension: String!, $key: String!) {
+  pinExtensionKey(extension: $extension, key: $key) {
+    ...InstalledExtensionFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<PinExtensionKeyMutation, PinExtensionKeyMutationVariables>;
+export const UnpinExtensionKeyDocument = new TypedDocumentString(`
+    mutation UnpinExtensionKey($extension: String!) {
+  unpinExtensionKey(extension: $extension) {
+    ...InstalledExtensionFields
+  }
+}
+    fragment ExtensionSigningFields on ExtensionSigning {
+  author
+  maintainers
+  pinned
+  pinnedAt
+}
+fragment InstalledExtensionFields on InstalledExtension {
+  id
+  name
+  version
+  description
+  authors
+  license
+  status
+  problem
+  enabled
+  signing {
+    ...ExtensionSigningFields
+  }
+  capabilities
+  hasSettings
+  installedAt
+  updatedAt
+}`) as unknown as TypedDocumentString<UnpinExtensionKeyMutation, UnpinExtensionKeyMutationVariables>;
 export const SaveMusicConfigDocument = new TypedDocumentString(`
     mutation SaveMusicConfig($music: MusicConfigInput!) {
   updateSettings(patch: { music: $music }) {
@@ -3920,6 +5040,7 @@ export const UsersDocument = new TypedDocumentString(`
       offlineDownloads
       invite
       inviteLimit
+      manageExtensions
     }
   }
 }
@@ -3948,6 +5069,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
 fragment Viewer on User {
   ...Person
@@ -3982,6 +5104,7 @@ export const SetPermissionDefaultsDocument = new TypedDocumentString(`
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }`) as unknown as TypedDocumentString<SetPermissionDefaultsMutation, SetPermissionDefaultsMutationVariables>;
 export const UpdateUserDocument = new TypedDocumentString(`
     mutation UpdateUser($id: Int!, $input: UserPatch!) {
@@ -4028,6 +5151,7 @@ export const PermissionDefaultsDocument = new TypedDocumentString(`
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }`) as unknown as TypedDocumentString<PermissionDefaultsQuery, PermissionDefaultsQueryVariables>;
 export const TitleSeriesDocument = new TypedDocumentString(`
     query TitleSeries($id: Int!) {
@@ -4898,6 +6022,7 @@ fragment PermissionsFields on Permissions {
   offlineDownloads
   invite
   inviteLimit
+  manageExtensions
 }
 fragment Viewer on User {
   ...Person
@@ -6016,6 +7141,9 @@ export const EventsDocument = new TypedDocumentString(`
       position
       paused
     }
+    ... on ExtensionViewChanged {
+      extension
+    }
   }
 }
     fragment Person on User {
@@ -6959,6 +8087,22 @@ export const LibraryDocument = new TypedDocumentString(`
   progress
   freshCount
 }`) as unknown as TypedDocumentString<LibraryQuery, LibraryQueryVariables>;
+export const AccountLinkDocument = new TypedDocumentString(`
+    query AccountLink($code: String!) {
+  accountLink(code: $code) {
+    extensionName
+    identity
+    can
+  }
+}
+    `) as unknown as TypedDocumentString<AccountLinkQuery, AccountLinkQueryVariables>;
+export const ConfirmAccountLinkDocument = new TypedDocumentString(`
+    mutation ConfirmAccountLink($code: String!) {
+  confirmAccountLink(code: $code) {
+    extension
+  }
+}
+    `) as unknown as TypedDocumentString<ConfirmAccountLinkMutation, ConfirmAccountLinkMutationVariables>;
 export const ListenRoomDocument = new TypedDocumentString(`
     query ListenRoom($code: String!) {
   listenRoom(code: $code) {
@@ -7231,6 +8375,21 @@ export const DeletePasskeyDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<DeletePasskeyMutation, DeletePasskeyMutationVariables>;
+export const LinkedAccountsDocument = new TypedDocumentString(`
+    query LinkedAccounts {
+  linkedAccounts {
+    extension
+    extensionName
+    identity
+    linkedAt
+  }
+}
+    `) as unknown as TypedDocumentString<LinkedAccountsQuery, LinkedAccountsQueryVariables>;
+export const UnlinkAccountDocument = new TypedDocumentString(`
+    mutation UnlinkAccount($extension: String!) {
+  unlinkAccount(extension: $extension)
+}
+    `) as unknown as TypedDocumentString<UnlinkAccountMutation, UnlinkAccountMutationVariables>;
 export const ChangePasswordDocument = new TypedDocumentString(`
     mutation ChangePassword($current: String!, $new: String!) {
   changePassword(current: $current, new: $new)

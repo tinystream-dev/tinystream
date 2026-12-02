@@ -1,0 +1,17 @@
+[package]
+name = "tinysdk-macros"
+description = "The macros of the tinystream extension SDK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository = "https://github.com/tinystream-dev/tinystream"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+serde_json = "1"
+syn = { version = "3", features = ["full"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }

@@ -14,6 +14,7 @@ import {
   ListChecks,
   Minus,
   Plus,
+  Puzzle,
   RotateCcw,
   Scissors,
   Sparkles,
@@ -249,6 +250,15 @@ export function PermissionEditor(props: EditorProps) {
           was={(d) => onOff(d.editMetadata)}
         >
           <Toggle label="Fix details" checked={p.editMetadata} onChange={(v) => onChange({ editMetadata: v })} />
+        </Setting>
+        <Setting
+          {...row(['manageExtensions'])}
+          icon={<Puzzle />}
+          label="Manage extensions"
+          hint="Install, set up and remove them"
+          was={(d) => onOff(d.manageExtensions)}
+        >
+          <Toggle label="Manage extensions" checked={p.manageExtensions} onChange={(v) => onChange({ manageExtensions: v })} />
         </Setting>
         {!props.ceiling && (
           <>

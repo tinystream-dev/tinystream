@@ -107,6 +107,9 @@ const EventsSubscription = graphql(`
         position
         paused
       }
+      ... on ExtensionViewChanged {
+        extension
+      }
     }
   }
 `)
@@ -189,6 +192,9 @@ function useLiveUpdates(enabled: boolean) {
                 break
             }
             break
+          case 'ExtensionViewChanged':
+            invalidate(['extension-view', e.extension])
+            break
           case 'SeriesChanged':
             invalidate(['series'], ['wanted'], ['calendar'])
             break
@@ -228,7 +234,7 @@ function Gate() {
   // page commits would remount the old one mid-navigation (under the view
   // transition's snapshot, and without whatever was named for it to morph).
   const path = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname })
-  const fullscreen = path.startsWith('/watch/') || path.startsWith('/together/') || path.startsWith('/listen/')
+  const fullscreen = path === '/link' || path.startsWith('/watch/') || path.startsWith('/together/') || path.startsWith('/listen/')
   const video = path.startsWith('/watch/') || path.startsWith('/together/')
   useLiveUpdates(!!data?.viewer)
   useAppearance(data?.viewer?.id ?? null, !isPending)

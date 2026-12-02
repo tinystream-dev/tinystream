@@ -33,6 +33,7 @@ const UsersQuery = graphql(`
         offlineDownloads
         invite
         inviteLimit
+        manageExtensions
       }
     }
   }
@@ -102,6 +103,7 @@ function summary(p: Permissions, isAdmin: boolean, libraries: string[], download
   else if (p.clipLinks) parts.push('shares public clips')
   if (p.offlineDownloads) parts.push('keeps offline copies')
   if (p.invite) parts.push('invites people')
+  if (p.manageExtensions) parts.push('manages extensions')
   return parts.join(' · ')
 }
 export function People() {

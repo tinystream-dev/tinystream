@@ -28,7 +28,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    fn parse(s: &str) -> Self {
+    pub(super) fn parse(s: &str) -> Self {
         match s {
             "aired" => Self::Aired,
             "ready" => Self::Ready,
@@ -39,6 +39,20 @@ impl NotificationKind {
             "clip" => Self::Clip,
             "clipReady" => Self::ClipReady,
             _ => Self::Other,
+        }
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Aired => "aired",
+            Self::Ready => "ready",
+            Self::Invite => "invite",
+            Self::Request => "request",
+            Self::RequestApproved => "requestApproved",
+            Self::RequestDeclined => "requestDeclined",
+            Self::Clip => "clip",
+            Self::ClipReady => "clipReady",
+            Self::Other => "other",
         }
     }
 }

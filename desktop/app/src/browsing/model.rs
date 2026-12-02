@@ -59,6 +59,7 @@ pub struct Permissions {
     pub clip: bool,
     pub offline_downloads: bool,
     pub invite: bool,
+    pub manage_extensions: bool,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
