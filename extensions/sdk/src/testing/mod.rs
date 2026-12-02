@@ -3,10 +3,10 @@
 //! Testing extensions natively, with `cargo test`, against a fake tinystream with virtual time.
 //!
 //! ```ignore
-//! use tinystream::testing::TestHost;
+//! use tinysdk::testing::TestHost;
 //!
-//! #[tinystream::test]
-//! async fn starts() -> tinystream::Result<()> {
+//! #[tinysdk::test]
+//! async fn starts() -> tinysdk::Result<()> {
 //!     let host = TestHost::<Ntfy>::new();
 //!     host.start(Config { server: "https://ntfy.sh".parse()?, token: None }).await?;
 //!     assert!(host.logged("ready"));

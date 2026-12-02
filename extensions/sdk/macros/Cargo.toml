@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-macros"
+name = "tinysdk-macros"
 description = "The macros of the tinystream extension SDK"
 version.workspace = true
 edition.workspace = true

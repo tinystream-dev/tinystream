@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The macros of the tinystream SDK. Use them through the `tinystream` crate.
+//! The macros of the tinystream SDK. Use them through the `tinysdk` crate.
 
 use proc_macro::TokenStream;
 use syn::{DeriveInput, ItemFn, ItemImpl, parse_macro_input};
@@ -35,7 +35,7 @@ pub fn derive_settings(input: TokenStream) -> TokenStream {
 }
 
 /// Makes an enum what a view's buttons do, for
-/// [`UserSettings`](https://docs.rs/tinystream/latest/tinystream/trait.UserSettings.html).
+/// [`UserSettings`](https://docs.rs/tinysdk/latest/tinysdk/trait.UserSettings.html).
 ///
 /// Variants can hold values, like `Remove(i64)` or `Rename { id: i64, name: String }`, which are
 /// written as JSON in the view and read back when the button is pressed.
@@ -67,12 +67,12 @@ pub fn export(args: TokenStream, input: TokenStream) -> TokenStream {
 
 /// Runs an `async fn` as a test, against the [`TestHost`] it makes, with virtual time.
 ///
-/// [`TestHost`]: https://docs.rs/tinystream/latest/tinystream/testing/struct.TestHost.html
+/// [`TestHost`]: https://docs.rs/tinysdk/latest/tinysdk/testing/struct.TestHost.html
 #[proc_macro_attribute]
 pub fn test(args: TokenStream, input: TokenStream) -> TokenStream {
     if !args.is_empty() {
         let args = proc_macro2::TokenStream::from(args);
-        return syn::Error::new_spanned(args, "#[tinystream::test] takes nothing").into_compile_error().into();
+        return syn::Error::new_spanned(args, "#[tinysdk::test] takes nothing").into_compile_error().into();
     }
     let item = parse_macro_input!(input as ItemFn);
     test::test(item).unwrap_or_else(syn::Error::into_compile_error).into()

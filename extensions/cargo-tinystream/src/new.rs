@@ -85,7 +85,7 @@ description = "{description}"
 crate-type = ["cdylib"]
 
 [dependencies]
-tinystream = {dependency}
+tinysdk = {dependency}
 
 [profile.release]
 opt-level = "s"

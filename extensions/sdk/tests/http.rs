@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use serde_json::json;
-use tinystream::testing::TestHost;
-use tinystream::{Extension, HostError, Result, Settings, Url, export, http};
+use tinysdk::testing::TestHost;
+use tinysdk::{Extension, HostError, Result, Settings, Url, export, http};
 
 #[derive(Settings)]
 struct Config {
@@ -32,7 +32,7 @@ async fn started(server: &str) -> TestHost<Client> {
     host
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn sends_requests_and_reads_responses() -> Result<()> {
     let host = started("https://ntfy.example").await;
     host.on("POST", "https://ntfy.example/mine").status(201).json(&json!({"id": "abc"}));
@@ -62,7 +62,7 @@ async fn sends_requests_and_reads_responses() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn answers_with_the_newest_matching_mock() -> Result<()> {
     let host = started("https://api.example").await;
     host.on("*", "https://api.example/*").body("any");
@@ -78,7 +78,7 @@ async fn answers_with_the_newest_matching_mock() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn only_reaches_hosts_it_asked_for() {
     // The SDK's Cargo.toml lets its tests reach the host in the `server` setting, and example.com.
     let host = started("https://ntfy.example/").await;

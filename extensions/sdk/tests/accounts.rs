@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinystream::accounts::{self, Identity};
-use tinystream::testing::TestHost;
-use tinystream::{Extension, Result, export};
+use tinysdk::accounts::{self, Identity};
+use tinysdk::testing::TestHost;
+use tinysdk::{Extension, Result, export};
 
 struct Linker;
 
@@ -15,7 +15,7 @@ impl Extension for Linker {
     }
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn links_identities() -> Result<()> {
     let host = TestHost::<Linker>::new();
     let ada = host.add_user("ada", false);
@@ -37,7 +37,7 @@ async fn links_identities() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn needs_to_know_where_tinystream_is() {
     let host = TestHost::<Linker>::new();
     host.set_public_url(None);

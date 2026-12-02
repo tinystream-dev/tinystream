@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-tinystream = { path = "../.." }
+tinysdk = { path = "../.." }
 
 [package.metadata.tinystream]
 id = "dev.tinystream.examples.nickname"

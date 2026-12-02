@@ -3,8 +3,8 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use tinystream::testing::TestHost;
-use tinystream::{Extension, Result, Timers, export, timers};
+use tinysdk::testing::TestHost;
+use tinysdk::{Extension, Result, Timers, export, timers};
 
 struct Clock {
     ticks: Cell<u32>,
@@ -29,16 +29,16 @@ impl Timers for Clock {
             "tick" => self.ticks.set(self.ticks.get() + 1),
             "once" => {
                 timers::sleep(Duration::from_secs(5)).await;
-                tinystream::info!("once, at {:?}", timers::now());
+                tinysdk::info!("once, at {:?}", timers::now());
                 timers::cancel("tick");
             },
-            _ => tinystream::bail!("no timer called {name}"),
+            _ => tinysdk::bail!("no timer called {name}"),
         }
         Ok(())
     }
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn fires_timers_as_time_passes() -> Result<()> {
     let host = TestHost::<Clock>::new();
     host.start(()).await?;
@@ -58,7 +58,7 @@ async fn fires_timers_as_time_passes() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn starting_again_stops_timers() -> Result<()> {
     let host = TestHost::<Clock>::new();
     host.start(()).await?;
@@ -69,7 +69,7 @@ async fn starting_again_stops_timers() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn sleeps_in_virtual_time() {
     let host = TestHost::<Clock>::new();
     let before = host.now();

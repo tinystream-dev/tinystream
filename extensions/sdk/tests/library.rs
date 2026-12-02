@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinystream::library::{self, ItemKind, LibraryKind, Provider};
-use tinystream::metadata::{self, Title};
-use tinystream::testing::TestHost;
-use tinystream::{Extension, Result, export};
+use tinysdk::library::{self, ItemKind, LibraryKind, Provider};
+use tinysdk::metadata::{self, Title};
+use tinysdk::testing::TestHost;
+use tinysdk::{Extension, Result, export};
 
 struct Reader;
 
@@ -20,7 +20,7 @@ fn title(id: &str, name: &str) -> Title {
     Title { provider: Provider::Anilist, id: id.into(), name: name.into(), year: None, overview: None, poster: None }
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn reads_libraries_and_items() -> Result<()> {
     let host = TestHost::<Reader>::new();
     host.add_library("Anime", LibraryKind::Video, Some(Provider::Anilist));
@@ -37,7 +37,7 @@ async fn reads_libraries_and_items() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn finds_titles_providers_know() -> Result<()> {
     let host = TestHost::<Reader>::new();
     host.add_title("Anime", title("154587", "Frieren"));

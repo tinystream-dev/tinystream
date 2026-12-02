@@ -72,14 +72,14 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             None => quote!(::std::option::Option::None),
         };
         let default = match &opts.default {
-            Some(value) => quote!(::std::option::Option::Some(::tinystream::__private::Value::from(#value))),
+            Some(value) => quote!(::std::option::Option::Some(::tinysdk::__private::Value::from(#value))),
             None => quote!(::std::option::Option::None),
         };
 
         let mut kind = match &opts.options {
             Some(path) => quote! {
-                ::std::option::Option::Some(::tinystream::__private::options::<#ty, _>(
-                    ::tinystream::__private::IntoChoices::into_choices(#path().await)
+                ::std::option::Option::Some(::tinysdk::__private::options::<#ty, _>(
+                    ::tinysdk::__private::IntoChoices::into_choices(#path().await)
                 ))
             },
             None => quote!(::std::option::Option::None),
@@ -91,8 +91,8 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             };
             let (min, max) = (bound(&opts.min), bound(&opts.max));
             kind = quote! {
-                ::std::option::Option::Some(::tinystream::__private::ranged(
-                    (#kind).unwrap_or_else(<#ty as ::tinystream::Setting>::kind),
+                ::std::option::Option::Some(::tinysdk::__private::ranged(
+                    (#kind).unwrap_or_else(<#ty as ::tinysdk::Setting>::kind),
                     #min,
                     #max,
                 ))
@@ -100,32 +100,32 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
 
         describe.push(quote! {
-            ::tinystream::__private::describe::<#ty>(#key, #label, #help, #default, #kind)
+            ::tinysdk::__private::describe::<#ty>(#key, #label, #help, #default, #kind)
         });
         read.push(quote! {
-            #ident: ::tinystream::__private::field::<#ty>(values, #key, #label, #default)?
+            #ident: ::tinysdk::__private::field::<#ty>(values, #key, #label, #default)?
         });
         write.push(quote! {
-            if let ::std::option::Option::Some(value) = ::tinystream::Setting::to_value(&self.#ident) {
+            if let ::std::option::Option::Some(value) = ::tinysdk::Setting::to_value(&self.#ident) {
                 values.insert(#key.into(), value);
             }
         });
     }
 
     Ok(quote! {
-        impl ::tinystream::Settings for #name {
-            async fn fields() -> ::std::vec::Vec<::tinystream::form::Field> {
+        impl ::tinysdk::Settings for #name {
+            async fn fields() -> ::std::vec::Vec<::tinysdk::form::Field> {
                 ::std::vec![#(#describe),*]
             }
 
             fn from_values(
-                values: &::tinystream::__private::Object<::std::string::String, ::tinystream::__private::Value>,
+                values: &::tinysdk::__private::Object<::std::string::String, ::tinysdk::__private::Value>,
             ) -> ::std::result::Result<Self, ::std::string::String> {
                 ::std::result::Result::Ok(Self { #(#read),* })
             }
 
-            fn to_values(&self) -> ::tinystream::__private::Object<::std::string::String, ::tinystream::__private::Value> {
-                let mut values = ::tinystream::__private::Object::new();
+            fn to_values(&self) -> ::tinysdk::__private::Object<::std::string::String, ::tinysdk::__private::Value> {
+                let mut values = ::tinysdk::__private::Object::new();
                 #(#write)*
                 values
             }

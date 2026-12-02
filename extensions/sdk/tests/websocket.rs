@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use tinystream::testing::TestHost;
-use tinystream::websocket::{self, Message, Socket};
-use tinystream::{Extension, Result, Sockets, export};
+use tinysdk::testing::TestHost;
+use tinysdk::websocket::{self, Message, Socket};
+use tinysdk::{Extension, Result, Sockets, export};
 
 struct Echo {
     socket: Socket,
@@ -42,7 +42,7 @@ impl Sockets for Echo {
     }
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn talks_over_a_connection() -> Result<()> {
     let host = TestHost::<Echo>::new();
     host.start(()).await?;
@@ -63,7 +63,7 @@ async fn talks_over_a_connection() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn hears_the_other_end_hang_up() -> Result<()> {
     let host = TestHost::<Echo>::new();
     host.start(()).await?;

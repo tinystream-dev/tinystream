@@ -12,7 +12,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "announcer"
 version = "0.1.0"
 dependencies = [
- "tinystream",
+ "tinysdk",
 ]
 
 [[package]]
@@ -357,14 +357,14 @@ dependencies = [
 name = "nickname"
 version = "0.1.0"
 dependencies = [
- "tinystream",
+ "tinysdk",
 ]
 
 [[package]]
 name = "ntfy"
 version = "0.1.0"
 dependencies = [
- "tinystream",
+ "tinysdk",
 ]
 
 [[package]]
@@ -476,7 +476,7 @@ dependencies = [
 name = "sdk-probe"
 version = "0.1.0"
 dependencies = [
- "tinystream",
+ "tinysdk",
 ]
 
 [[package]]
@@ -590,29 +590,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "tinystr"
-version = "0.8.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
-dependencies = [
- "displaydoc",
- "zerovec",
-]
-
-[[package]]
-name = "tinystream"
+name = "tinysdk"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "serde",
  "serde_json",
- "tinystream-macros",
+ "tinysdk-macros",
  "url",
  "wit-bindgen",
 ]
 
 [[package]]
-name = "tinystream-macros"
+name = "tinysdk-macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
@@ -620,6 +610,16 @@ dependencies = [
  "serde_json",
  "syn",
  "toml",
+]
+
+[[package]]
+name = "tinystr"
+version = "0.8.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
+dependencies = [
+ "displaydoc",
+ "zerovec",
 ]
 
 [[package]]
@@ -677,7 +677,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 name = "uptime"
 version = "0.1.0"
 dependencies = [
- "tinystream",
+ "tinysdk",
 ]
 
 [[package]]

@@ -4,8 +4,8 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use serde_json::{Map, Value, json};
-use tinystream::form::{Choice, Each, Kind, Range};
-use tinystream::{Choices, Library, Secret, Settings, Url};
+use tinysdk::form::{Choice, Each, Kind, Range};
+use tinysdk::{Choices, Library, Secret, Settings, Url};
 
 /// Polls a future that doesn't wait on anything.
 fn ready<T>(future: impl Future<Output = T>) -> T {
@@ -39,12 +39,12 @@ struct Config {
     retries: u8,
     loud: bool,
     mode: Mode,
-    per_library: tinystream::Map<Library, bool>,
+    per_library: tinysdk::Map<Library, bool>,
     #[setting(options = voices, label = "Speaker")]
     voice: Option<String>,
 }
 
-async fn voices() -> tinystream::Result<Vec<(&'static str, &'static str)>> {
+async fn voices() -> tinysdk::Result<Vec<(&'static str, &'static str)>> {
     Ok(vec![("a", "Alice"), ("b", "Bob")])
 }
 

@@ -1,5 +1,5 @@
 [package]
-name = "tinystream"
+name = "tinysdk"
 description = "Write tinystream extensions in Rust"
 version.workspace = true
 edition.workspace = true
@@ -23,7 +23,7 @@ accounts = true
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tinystream-macros = { version = "=0.1.0", path = "macros" }
+tinysdk-macros = { version = "=0.1.0", path = "macros" }
 url = { version = "2", features = ["serde"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

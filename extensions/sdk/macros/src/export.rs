@@ -38,8 +38,8 @@ fn world(ty: &Type, world: &str, adapter: &str) -> TokenStream {
     quote! {
         #[cfg(target_arch = "wasm32")]
         const _: () = {
-            type #alias = ::tinystream::sys::exports::#adapter<#ty>;
-            ::tinystream::sys::bindings::#module::#export!(#alias with_types_in ::tinystream::sys::bindings::#module);
+            type #alias = ::tinysdk::sys::exports::#adapter<#ty>;
+            ::tinysdk::sys::bindings::#module::#export!(#alias with_types_in ::tinysdk::sys::bindings::#module);
         };
     }
 }
@@ -63,14 +63,14 @@ fn extension(item: ItemImpl) -> Result<TokenStream> {
     Ok(quote! {
         #item
 
-        impl ::tinystream::__private::Exported for #ty {
+        impl ::tinysdk::__private::Exported for #ty {
             const MANIFEST: &'static str = #json;
 
-            fn handlers() -> ::tinystream::__private::Handlers<Self> {
+            fn handlers() -> ::tinysdk::__private::Handlers<Self> {
                 #[allow(unused_imports)]
-                use ::tinystream::__private::probe::*;
-                let probe = ::tinystream::__private::Probe::<Self>::new();
-                ::tinystream::__private::Handlers {
+                use ::tinysdk::__private::probe::*;
+                let probe = ::tinysdk::__private::Probe::<Self>::new();
+                ::tinysdk::__private::Handlers {
                     fired: (&&probe).fired(),
                     closed: (&&probe).closed(),
                     handle: (&&probe).handle(),
@@ -95,7 +95,7 @@ fn registry(item: ItemImpl, marker: &str, module: &str, adapter: &str) -> Result
     Ok(quote! {
         #item
 
-        impl ::tinystream::__private::#marker for #ty {}
+        impl ::tinysdk::__private::#marker for #ty {}
         #world
     })
 }
@@ -215,9 +215,9 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
             Some(w) => {
                 let (by, quiet, at_most) = (&w.by, w.quiet.1, w.at_most.1);
                 subscriptions.push(quote! {
-                    ::tinystream::__private::Subscription {
+                    ::tinysdk::__private::Subscription {
                         kind: #kind,
-                        batch: ::std::option::Option::Some(::tinystream::__private::Window {
+                        batch: ::std::option::Option::Some(::tinysdk::__private::Window {
                             by: #by,
                             quiet: ::std::time::Duration::from_millis(#quiet),
                             at_most: ::std::time::Duration::from_millis(#at_most),
@@ -235,7 +235,7 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
             },
             None => {
                 subscriptions.push(quote! {
-                    ::tinystream::__private::Subscription { kind: #kind, batch: ::std::option::Option::None }
+                    ::tinysdk::__private::Subscription { kind: #kind, batch: ::std::option::Option::None }
                 });
                 manifest.push(serde_json::json!({ "type": kind }));
                 let method_name = &method.sig.ident;
@@ -254,7 +254,7 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
         if method_name.to_string().starts_with("__tinystream_batched_") {
             let pile = format_ident!("{}", method_name.to_string().trim_start_matches("__tinystream_batched_"));
             collect.push(quote!(let mut #pile = ::std::vec::Vec::new();));
-            arms.push(quote!(::tinystream::events::Event::#variant(event) => #pile.push(event),));
+            arms.push(quote!(::tinysdk::events::Event::#variant(event) => #pile.push(event),));
             flush.push(quote! {
                 if !#pile.is_empty() {
                     self.#method_name(#pile).await?;
@@ -263,7 +263,7 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
             inherent.push(method);
         } else {
             arms.push(quote! {
-                ::tinystream::events::Event::#variant(event) => <Self as ::tinystream::Events>::#method_name(self, event).await?,
+                ::tinysdk::events::Event::#variant(event) => <Self as ::tinysdk::Events>::#method_name(self, event).await?,
             });
         }
     }
@@ -279,13 +279,13 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
             #(#inherent)*
         }
 
-        impl ::tinystream::__private::ExportedEvents for #ty {
-            const EVENTS: &'static [::tinystream::__private::Subscription] = &[#(#subscriptions),*];
+        impl ::tinysdk::__private::ExportedEvents for #ty {
+            const EVENTS: &'static [::tinysdk::__private::Subscription] = &[#(#subscriptions),*];
 
             async fn handle(
                 &self,
-                events: ::std::vec::Vec<::tinystream::events::Event>,
-            ) -> ::tinystream::Result<()> {
+                events: ::std::vec::Vec<::tinysdk::events::Event>,
+            ) -> ::tinysdk::Result<()> {
                 #(#collect)*
                 for event in events {
                     #[allow(unreachable_patterns)]

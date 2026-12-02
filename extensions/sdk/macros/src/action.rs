@@ -31,11 +31,11 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             },
             Fields::Unnamed(_) => {
                 encode.push(quote! {
-                    Self::#ident(#(#bindings),*) => ::tinystream::__private::action_with(#key, &(#(#bindings,)*))
+                    Self::#ident(#(#bindings),*) => ::tinysdk::__private::action_with(#key, &(#(#bindings,)*))
                 });
                 decode.push(quote! {
                     (#key, ::std::option::Option::Some(values)) => {
-                        let (#(#bindings,)*): (#(#types,)*) = ::tinystream::__private::action_values(values)?;
+                        let (#(#bindings,)*): (#(#types,)*) = ::tinysdk::__private::action_values(values)?;
                         ::std::option::Option::Some(Self::#ident(#(#bindings),*))
                     }
                 });
@@ -43,11 +43,11 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             Fields::Named(fields) => {
                 let names: Vec<_> = fields.named.iter().map(|f| f.ident.as_ref().expect("named")).collect();
                 encode.push(quote! {
-                    Self::#ident { #(#names: #bindings),* } => ::tinystream::__private::action_with(#key, &(#(#bindings,)*))
+                    Self::#ident { #(#names: #bindings),* } => ::tinysdk::__private::action_with(#key, &(#(#bindings,)*))
                 });
                 decode.push(quote! {
                     (#key, ::std::option::Option::Some(values)) => {
-                        let (#(#bindings,)*): (#(#types,)*) = ::tinystream::__private::action_values(values)?;
+                        let (#(#bindings,)*): (#(#types,)*) = ::tinysdk::__private::action_values(values)?;
                         ::std::option::Option::Some(Self::#ident { #(#names: #bindings),* })
                     }
                 });
@@ -56,7 +56,7 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
 
     Ok(quote! {
-        impl ::tinystream::Action for #name {
+        impl ::tinysdk::Action for #name {
             fn encode(&self) -> ::std::string::String {
                 match self { #(#encode),* }
             }

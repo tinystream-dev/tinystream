@@ -3,10 +3,10 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use tinystream::__private::{ExportedEvents, Subscription, Window};
-use tinystream::events::{Episode, Event, Imported, Request, ScanStarted};
-use tinystream::testing::TestHost;
-use tinystream::{Events, Extension, Library, Result, User, export};
+use tinysdk::__private::{ExportedEvents, Subscription, Window};
+use tinysdk::events::{Episode, Event, Imported, Request, ScanStarted};
+use tinysdk::testing::TestHost;
+use tinysdk::{Events, Extension, Library, Result, User, export};
 
 #[derive(Default)]
 struct Watcher {
@@ -35,7 +35,7 @@ impl Events for Watcher {
     async fn request_created(&self, request: Request) -> Result<()> {
         if self.failures.get() > 0 {
             self.failures.set(self.failures.get() - 1);
-            tinystream::bail!("not now");
+            tinysdk::bail!("not now");
         }
         self.seen.borrow_mut().push(format!("{} asked for {}", request.user.id(), request.name));
         Ok(())
@@ -85,7 +85,7 @@ fn subscribes_to_the_methods_it_wrote() {
     );
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn hands_over_events_one_by_one() -> Result<()> {
     let host = started().await;
     host.emit(requested("Frieren")).await?;
@@ -94,7 +94,7 @@ async fn hands_over_events_one_by_one() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn batches_events_until_they_quiet_down() -> Result<()> {
     let host = started().await;
     host.emit(imported(1, "Frieren", 1)).await?;
@@ -109,7 +109,7 @@ async fn batches_events_until_they_quiet_down() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn batches_wait_at_most_so_long() -> Result<()> {
     let host = started().await;
     for number in 1..=10 {
@@ -122,7 +122,7 @@ async fn batches_wait_at_most_so_long() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn hands_failed_events_over_again() -> Result<()> {
     let host = started().await;
     host.extension().failures.set(2);
@@ -135,7 +135,7 @@ async fn hands_failed_events_over_again() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn gives_up_after_a_day() -> Result<()> {
     let host = started().await;
     host.extension().failures.set(u32::MAX);

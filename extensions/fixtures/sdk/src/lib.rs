@@ -8,8 +8,8 @@
 
 use std::time::Duration;
 
-use tinystream::prelude::*;
-use tinystream::websocket::{Message, Socket};
+use tinysdk::prelude::*;
+use tinysdk::websocket::{Message, Socket};
 
 #[derive(Settings)]
 struct Config {

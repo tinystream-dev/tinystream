@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinystream::accounts::{self, Identity};
-use tinystream::form::Field;
-use tinystream::testing::TestHost;
-use tinystream::view::{self, Node, Reply, View};
-use tinystream::{Action, Extension, Result, User, UserSettings, Values, export, store};
+use tinysdk::accounts::{self, Identity};
+use tinysdk::form::Field;
+use tinysdk::testing::TestHost;
+use tinysdk::view::{self, Node, Reply, View};
+use tinysdk::{Action, Extension, Result, User, UserSettings, Values, export, store};
 
 #[derive(Debug, Clone, PartialEq, Action)]
 enum Act {
@@ -60,7 +60,7 @@ impl UserSettings for Bot {
     }
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn shows_a_section_and_handles_its_buttons() -> Result<()> {
     let host = TestHost::<Bot>::new();
     host.start(()).await?;

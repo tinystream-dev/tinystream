@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use serde::{Deserialize, Serialize};
-use tinystream::testing::TestHost;
-use tinystream::{Extension, Result, export, store};
+use tinysdk::testing::TestHost;
+use tinysdk::{Extension, Result, export, store};
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Seen {
@@ -22,7 +22,7 @@ impl Extension for Counter {
     }
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn keeps_values_across_restarts() -> Result<()> {
     let host = TestHost::<Counter>::new();
     host.start(()).await?;
@@ -35,7 +35,7 @@ async fn keeps_values_across_restarts() -> Result<()> {
     Ok(())
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn lists_and_deletes_keys() -> Result<()> {
     let _host = TestHost::<Counter>::new();
     store::set_bytes("user/2", vec![2]).await?;

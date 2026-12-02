@@ -6,7 +6,7 @@ use syn::{Error, ItemFn, Result};
 
 pub fn test(mut item: ItemFn) -> Result<TokenStream> {
     if item.sig.asyncness.take().is_none() {
-        return Err(Error::new(item.sig.fn_token.span, "#[tinystream::test] goes on an `async fn`"));
+        return Err(Error::new(item.sig.fn_token.span, "#[tinysdk::test] goes on an `async fn`"));
     }
     let body = &item.block;
     let attrs = &item.attrs;
@@ -17,7 +17,7 @@ pub fn test(mut item: ItemFn) -> Result<TokenStream> {
         #[::core::prelude::v1::test]
         #(#attrs)*
         #vis #sig {
-            ::tinystream::testing::run(async move #body)
+            ::tinysdk::testing::run(async move #body)
         }
     })
 }

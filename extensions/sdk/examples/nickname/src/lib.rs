@@ -3,7 +3,7 @@
 //! A section in people's settings: each person picks the name bots call them, kept in the
 //! extension's store.
 
-use tinystream::prelude::*;
+use tinysdk::prelude::*;
 
 #[derive(Debug, PartialEq, Action)]
 enum Act {
@@ -66,11 +66,11 @@ impl UserSettings for Nicknames {
 
 #[cfg(test)]
 mod tests {
-    use tinystream::testing::TestHost;
+    use tinysdk::testing::TestHost;
 
     use super::*;
 
-    #[tinystream::test]
+    #[tinysdk::test]
     async fn saves_and_clears_a_nickname() -> Result<()> {
         let host = TestHost::<Nicknames>::new();
         host.start(()).await?;
@@ -87,7 +87,7 @@ mod tests {
         Ok(())
     }
 
-    #[tinystream::test]
+    #[tinysdk::test]
     async fn needs_a_nickname_to_save() -> Result<()> {
         let host = TestHost::<Nicknames>::new();
         host.start(()).await?;

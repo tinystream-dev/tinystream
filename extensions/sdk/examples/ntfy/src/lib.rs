@@ -2,7 +2,7 @@
 
 //! A notifier: each person gives their ntfy topic, and gets their notifications there.
 
-use tinystream::prelude::*;
+use tinysdk::prelude::*;
 
 #[derive(Settings)]
 struct Config {
@@ -54,11 +54,11 @@ impl Notifier for Ntfy {
 
 #[cfg(test)]
 mod tests {
-    use tinystream::testing::TestHost;
+    use tinysdk::testing::TestHost;
 
     use super::*;
 
-    #[tinystream::test]
+    #[tinysdk::test]
     async fn sends_to_the_topic() -> Result<()> {
         let host = TestHost::<Ntfy>::new();
         host.on("POST", "https://ntfy.sh/ada");
@@ -74,7 +74,7 @@ mod tests {
         Ok(())
     }
 
-    #[tinystream::test]
+    #[tinysdk::test]
     async fn signs_in_to_protected_servers() -> Result<()> {
         let host = TestHost::<Ntfy>::new();
         host.on("POST", "https://ntfy.example/*").status(401);

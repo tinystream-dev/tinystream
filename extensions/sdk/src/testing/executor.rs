@@ -14,7 +14,7 @@ impl Wake for Flag {
 }
 
 /// Runs a test's future to the end, on this thread. Time is virtual: when everything waits on a
-/// sleep, the clock jumps to the first one's end. [`#[tinystream::test]`](crate::test) uses it.
+/// sleep, the clock jumps to the first one's end. [`#[tinysdk::test]`](crate::test) uses it.
 pub fn run<F: Future>(future: F) -> F::Output {
     let flag = Arc::new(Flag(AtomicBool::new(false)));
     let waker = Waker::from(flag.clone());

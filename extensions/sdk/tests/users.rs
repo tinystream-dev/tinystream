@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinystream::library::Provider;
-use tinystream::metadata::Title;
-use tinystream::testing::TestHost;
-use tinystream::users::{NewInvite, NewRequest, RequestState};
-use tinystream::{Extension, HostError, Result, User, export};
+use tinysdk::library::Provider;
+use tinysdk::metadata::Title;
+use tinysdk::testing::TestHost;
+use tinysdk::users::{NewInvite, NewRequest, RequestState};
+use tinysdk::{Extension, HostError, Result, User, export};
 
 struct Helper;
 
@@ -17,7 +17,7 @@ impl Extension for Helper {
     }
 }
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn acts_on_peoples_behalf() -> Result<()> {
     let host = TestHost::<Helper>::new();
     let frieren = Title {

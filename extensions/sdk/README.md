@@ -1,4 +1,4 @@
-# tinystream
+# tinysdk
 
 Write [tinystream](https://github.com/tinystream-dev/tinystream) extensions in Rust.
 
@@ -10,7 +10,7 @@ happens on the server, `UserSettings` adds a section to everyone's settings. Eve
 A whole [ntfy](https://ntfy.sh) notifier:
 
 ```rust,ignore
-use tinystream::prelude::*;
+use tinysdk::prelude::*;
 
 #[derive(Settings)]
 struct Config {
@@ -73,7 +73,7 @@ description = "Sends notifications to ntfy"
 crate-type = ["cdylib"]
 
 [dependencies]
-tinystream = "0.1"
+tinysdk = "0.1"
 
 [package.metadata.tinystream]
 id = "dev.example.ntfy"
@@ -112,9 +112,9 @@ Tests run natively with `cargo test`, against a `TestHost`: a fake tinystream wi
 that answers HTTP requests with the responses a test gives.
 
 ```rust,ignore
-use tinystream::testing::TestHost;
+use tinysdk::testing::TestHost;
 
-#[tinystream::test]
+#[tinysdk::test]
 async fn sends_to_the_topic() -> Result<()> {
     let host = TestHost::<Ntfy>::new();
     host.on("POST", "https://ntfy.sh/ada").status(200);

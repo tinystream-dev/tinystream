@@ -2,7 +2,7 @@
 
 #![doc = include_str!("../README.md")]
 
-extern crate self as tinystream;
+extern crate self as tinysdk;
 
 #[doc(hidden)]
 #[path = "private.rs"]
@@ -32,7 +32,7 @@ pub mod websocket;
 
 pub use anyhow::{Context, Error, Result, anyhow, bail, ensure};
 pub use serde_json::{Value, json};
-pub use tinystream_macros::{Action, Choices, Settings, export, test};
+pub use tinysdk_macros::{Action, Choices, Settings, export, test};
 pub use url::Url;
 
 pub use crate::error::HostError;

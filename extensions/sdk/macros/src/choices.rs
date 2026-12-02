@@ -40,14 +40,14 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             })?;
         }
 
-        choices.push(quote!(::tinystream::form::Choice::new(#value, #label)));
+        choices.push(quote!(::tinysdk::form::Choice::new(#value, #label)));
         values.push(quote!(Self::#ident => #value));
         parse.push(quote!(#value => ::std::option::Option::Some(Self::#ident)));
     }
 
     Ok(quote! {
-        impl ::tinystream::Choices for #name {
-            fn choices() -> ::std::vec::Vec<::tinystream::form::Choice> {
+        impl ::tinysdk::Choices for #name {
+            fn choices() -> ::std::vec::Vec<::tinysdk::form::Choice> {
                 ::std::vec![#(#choices),*]
             }
 
@@ -63,25 +63,25 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
         }
 
-        impl ::tinystream::Setting for #name {
-            fn kind() -> ::tinystream::form::Kind {
-                ::tinystream::__private::choices_kind::<Self>()
+        impl ::tinysdk::Setting for #name {
+            fn kind() -> ::tinysdk::form::Kind {
+                ::tinysdk::__private::choices_kind::<Self>()
             }
 
             fn parse(
-                value: ::std::option::Option<&::tinystream::__private::Value>,
+                value: ::std::option::Option<&::tinysdk::__private::Value>,
             ) -> ::std::result::Result<Self, ::std::string::String> {
-                ::tinystream::__private::choices_parse(value)
+                ::tinysdk::__private::choices_parse(value)
             }
 
-            fn to_value(&self) -> ::std::option::Option<::tinystream::__private::Value> {
-                ::tinystream::__private::choices_value(self)
+            fn to_value(&self) -> ::std::option::Option<::tinysdk::__private::Value> {
+                ::tinysdk::__private::choices_value(self)
             }
         }
 
-        impl ::tinystream::PerLibrary for #name {
-            fn each() -> ::tinystream::form::Each {
-                ::tinystream::__private::choices_each::<Self>()
+        impl ::tinysdk::PerLibrary for #name {
+            fn each() -> ::tinysdk::form::Each {
+                ::tinysdk::__private::choices_each::<Self>()
             }
         }
     })
