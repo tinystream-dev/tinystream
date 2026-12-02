@@ -85,7 +85,7 @@ export function ResultCard({
             {!status && action && (
               <span className="flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-medium text-canvas">
                 {action === 'add' ? <Plus className="size-4" /> : <Send className="size-3.5" />}
-                {action === 'add' ? 'Add show' : 'Request'}
+                {action === 'add' ? 'Add' : 'Request'}
               </span>
             )}
           </div>

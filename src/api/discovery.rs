@@ -457,20 +457,6 @@ pub struct Discovery {
     results: Vec<Found>,
 }
 
-fn prioritize_search_matches(results: &mut [Found], query: &str) {
-    let query = query.trim().to_lowercase();
-    results.sort_by_key(|result| {
-        let candidate = &result.candidate;
-        if candidate.title.trim().to_lowercase() == query
-            || candidate.romaji.as_ref().is_some_and(|title| title.trim().to_lowercase() == query)
-        {
-            u8::from(result.title_id.is_none())
-        } else {
-            2
-        }
-    });
-}
-
 #[derive(Default)]
 pub struct DiscoveryQuery;
 
@@ -505,8 +491,6 @@ impl DiscoveryQuery {
 
         if trending {
             results.retain(|f| !f.here());
-        } else {
-            prioritize_search_matches(&mut results, &query);
         }
 
         Ok(Discovery { library, results })
@@ -554,27 +538,6 @@ mod tests {
 
     fn seed(id: &str, weight: f64) -> Seed {
         Seed { id: id.into(), title: format!("seed {id}"), weight }
-    }
-
-    #[test]
-    fn an_owned_movie_ranks_before_same_name_shows_and_other_movie_entries() {
-        let result = |id, title: &str, category, title_id| Found {
-            candidate: Candidate { title: title.into(), category, ..show(id) },
-            library: "Movies".into(),
-            title_id,
-            series_id: None,
-            monitor: None,
-            request_state: None,
-            because: None,
-        };
-        let mut results = [
-            result("1", "The Odyssey", MediaCategory::Episodes, None),
-            result("2", "Space Odyssey", MediaCategory::Episodes, None),
-            result("3", "The Odyssey", MediaCategory::Movies, None),
-            result("4", "The Odyssey", MediaCategory::Movies, Some(40)),
-        ];
-        prioritize_search_matches(&mut results, " the ODYSSEY ");
-        assert_eq!(results.map(|r| r.candidate.id), ["4", "1", "3", "2"]);
     }
 
     #[test]
