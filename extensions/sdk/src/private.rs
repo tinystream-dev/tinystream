@@ -225,12 +225,15 @@ pub fn describe<T: Setting>(
     }
 }
 
-/// A field of type `T` whose options come from the extension.
+/// A field of type `T` whose options come from the extension. Without any, like while the
+/// extension can't list them, it's a text field, so its value can still be entered and kept.
 pub fn options<T: Setting, C: Into<Choice>>(choices: impl IntoIterator<Item = C>) -> Kind {
-    let choices = choices.into_iter().map(Into::into).collect();
-    match T::kind() {
-        Kind::LibraryMap(_) => Kind::LibraryMap(Each::Select(choices)),
-        _ => Kind::Select(choices),
+    let choices: Vec<Choice> = choices.into_iter().map(Into::into).collect();
+    match (T::kind(), choices.is_empty()) {
+        (Kind::LibraryMap(_), true) => Kind::LibraryMap(Each::Text),
+        (Kind::LibraryMap(_), false) => Kind::LibraryMap(Each::Select(choices)),
+        (_, true) => Kind::Text,
+        (_, false) => Kind::Select(choices),
     }
 }
 

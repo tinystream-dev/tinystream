@@ -26,7 +26,8 @@ mod words;
 /// - `label = "Server"` and `help = "…"`: instead of the ones made from its name and doc comment.
 /// - `options = path::to::function`: makes it a select whose options come from the extension. The
 ///   function is `async` and gives `Vec` of choices, like `(value, label)` pairs, or a `Result` of
-///   one.
+///   one. It's also asked while the extension isn't running, when `Extension::running` is `None`;
+///   without any choices, the field is a text field instead.
 /// - `min = 1`, `max = 10`: bounds for a number.
 #[proc_macro_derive(Settings, attributes(setting))]
 pub fn derive_settings(input: TokenStream) -> TokenStream {

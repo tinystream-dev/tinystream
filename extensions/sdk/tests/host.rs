@@ -100,7 +100,7 @@ async fn options_see_the_running_extension() -> Result<()> {
 
     let host = TestHost::<Picker>::new();
     assert!(Picker::running().is_none());
-    assert_eq!(host.settings_form().await[0].kind, Kind::Select(Vec::new()));
+    assert_eq!(host.settings_form().await[0].kind, Kind::Text);
 
     host.start(Pick { greeting: "hi".into() }).await?;
     assert_eq!(Picker::running().unwrap().greeting, "hi");
