@@ -1056,7 +1056,13 @@ impl Actor {
                                 running.push(self.deliver(accessor, &guest, &host, call));
                             },
                         },
-                        Some(Err(crash)) = running.next(), if !running.is_empty() => return Outcome::Crashed(crash),
+                        // A pattern that doesn't match would stop polling the calls still running until
+                        // the next call came.
+                        Some(done) = running.next(), if !running.is_empty() => {
+                            if let Err(crash) = done {
+                                return Outcome::Crashed(crash);
+                            }
+                        },
                     }
                 }
             })
