@@ -121,6 +121,27 @@ pub struct Episode {
     pub number: u32,
 }
 
+impl Episode {
+    /// Says which episodes these are as tinystream's notifications do: `S01E03`, `S01E03–E05` for
+    /// a run in one season, or `4 episodes`.
+    pub fn label(episodes: &[Episode]) -> String {
+        let mut episodes: Vec<(u32, u32)> = episodes.iter().map(|e| (e.season, e.number)).collect();
+        episodes.sort();
+        episodes.dedup();
+
+        match episodes.as_slice() {
+            [] => String::new(),
+            [(season, number)] => format!("S{season:02}E{number:02}"),
+            [(season, first), .., (last_season, last)]
+                if season == last_season && (last - first) as usize == episodes.len() - 1 =>
+            {
+                format!("S{season:02}E{first:02}–E{last:02}")
+            },
+            _ => format!("{} episodes", episodes.len()),
+        }
+    }
+}
+
 /// New episodes or a movie were brought into a library.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {

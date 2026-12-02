@@ -148,3 +148,17 @@ async fn gives_up_after_a_day() -> Result<()> {
     assert_eq!((failed.len(), failed[0].1.as_str()), (1, "not now"));
     Ok(())
 }
+
+#[test]
+fn labels_episodes_as_tinystream_does() {
+    use tinysdk::events::Episode;
+
+    let episodes = |list: &[(u32, u32)]| -> Vec<Episode> {
+        list.iter().map(|&(season, number)| Episode { season, number }).collect()
+    };
+    assert_eq!(Episode::label(&episodes(&[(1, 3)])), "S01E03");
+    assert_eq!(Episode::label(&episodes(&[(1, 4), (1, 3), (1, 5), (1, 4)])), "S01E03–E05");
+    assert_eq!(Episode::label(&episodes(&[(1, 3), (1, 7)])), "2 episodes");
+    assert_eq!(Episode::label(&episodes(&[(1, 12), (2, 1)])), "2 episodes");
+    assert_eq!(Episode::label(&[]), "");
+}
