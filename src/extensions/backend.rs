@@ -71,14 +71,15 @@ impl Backend for Server {
                 Some(Some(p)) => p,
             };
 
-            let mut titles = Vec::new();
-            for kind in [ItemKind::Show, ItemKind::Movie] {
-                let found = state
-                    .metadata
-                    .search(&state, source, kind, query.trim(), None)
-                    .await
-                    .map_err(|e| Error::Failed(format!("{e:#}")))?;
+            // Together, since extensions like the Discord bot suggest titles as people type.
+            let (shows, movies) = futures::join!(
+                state.metadata.search(&state, source, ItemKind::Show, query.trim(), None),
+                state.metadata.search(&state, source, ItemKind::Movie, query.trim(), None),
+            );
 
+            let mut titles = Vec::new();
+            for found in [shows, movies] {
+                let found = found.map_err(|e| Error::Failed(format!("{e:#}")))?;
                 titles.extend(found.into_iter().map(|c| Title {
                     provider: provider(c.provider),
                     id: c.id,
