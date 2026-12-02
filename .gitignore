@@ -17,3 +17,4 @@
 /mobile/ios
 /mobile/.expo
 /mobile/modules/*/android/build
+/extensions/fixtures/*.wasm
