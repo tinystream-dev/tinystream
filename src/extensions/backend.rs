@@ -14,7 +14,6 @@ use crate::auth::permissions::Overrides;
 use crate::auth::{invites, load_user};
 use crate::config::{self, LibraryKind as Kind};
 use crate::events::Event;
-use crate::metadata::ItemKind;
 use crate::state::AppState;
 
 /// Holds the server weakly: the server holds the runtime, which holds this.
@@ -71,26 +70,21 @@ impl Backend for Server {
                 Some(Some(p)) => p,
             };
 
-            // Together, since extensions like the Discord bot suggest titles as people type.
-            let (shows, movies) = futures::join!(
-                state.metadata.search(&state, source, ItemKind::Show, query.trim(), None),
-                state.metadata.search(&state, source, ItemKind::Movie, query.trim(), None),
-            );
+            let found = state
+                .metadata
+                .search_any(&state, source, query.trim())
+                .await
+                .map_err(|e| Error::Failed(format!("{e:#}")))?;
 
-            let mut titles = Vec::new();
-            for found in [shows, movies] {
-                let found = found.map_err(|e| Error::Failed(format!("{e:#}")))?;
-                titles.extend(found.into_iter().map(|c| Title {
-                    provider: provider(c.provider),
-                    id: c.id,
-                    name: c.title,
-                    year: c.year.and_then(|y| i32::try_from(y).ok()),
-                    overview: c.overview,
-                    poster: c.poster,
-                }));
-            }
-
-            Ok(titles)
+            let titles = found.into_iter().map(|c| Title {
+                provider: provider(c.provider),
+                id: c.id,
+                name: c.title,
+                year: c.year.and_then(|y| i32::try_from(y).ok()),
+                overview: c.overview,
+                poster: c.poster,
+            });
+            Ok(titles.collect())
         })
     }
 
