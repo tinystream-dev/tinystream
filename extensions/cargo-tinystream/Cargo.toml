@@ -7,7 +7,7 @@ license.workspace = true
 repository = "https://github.com/tinystream-dev/tinystream"
 keywords = ["tinystream", "extension", "wasm", "cargo"]
 categories = ["development-tools::cargo-plugins", "wasm"]
-include = ["src", "templates/*/src/lib.rs"]
+include = ["src", "templates/*.rs"]
 
 [dependencies]
 base64 = "0.22"

@@ -16,25 +16,25 @@ const TEMPLATES: [Template; 4] = [
         name: "notifier",
         description: "Sends people's notifications to their ntfy topics",
         capabilities: "http = [\"setting:server\"]\n",
-        source: include_str!("../templates/ntfy/src/lib.rs"),
+        source: include_str!("../templates/ntfy.rs"),
     },
     Template {
         name: "events",
         description: "Posts what was added and requested to a chat webhook",
         capabilities: "http = [\"setting:webhook\"]\n",
-        source: include_str!("../templates/announcer/src/lib.rs"),
+        source: include_str!("../templates/announcer.rs"),
     },
     Template {
         name: "section",
         description: "Lets people choose what bots call them",
         capabilities: "store = true\n",
-        source: include_str!("../templates/nickname/src/lib.rs"),
+        source: include_str!("../templates/nickname.rs"),
     },
     Template {
         name: "timers",
         description: "Checks that a site is up, and says when it goes down",
         capabilities: "http = [\"setting:url\", \"setting:alert\"]\nstore = true\n",
-        source: include_str!("../templates/uptime/src/lib.rs"),
+        source: include_str!("../templates/uptime.rs"),
     },
 ];
 

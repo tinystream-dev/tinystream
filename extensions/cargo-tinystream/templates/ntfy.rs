@@ -1,0 +1,1 @@
+../../sdk/examples/ntfy/src/lib.rs
