@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use std::rc::Rc;
+
 use crate::{Result, Settings};
 
 /// An extension. Every extension implements it, marked with [`#[export]`](crate::export), and
@@ -15,4 +17,13 @@ pub trait Extension: Sized + 'static + crate::__private::Exported {
     type Settings: Settings;
 
     async fn start(settings: Self::Settings) -> Result<Self>;
+
+    /// The running extension, once [`start`](Extension::start) gave it.
+    ///
+    /// It's for code that isn't handed the extension, like the functions that give a setting's
+    /// options with `#[setting(options = …)]`: the settings form is also asked for while the
+    /// extension isn't running, so the settings can be fixed, and then this is `None`.
+    fn running() -> Option<Rc<Self>> {
+        crate::sys::running::<Self>()
+    }
 }

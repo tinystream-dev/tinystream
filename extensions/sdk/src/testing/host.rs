@@ -3,6 +3,7 @@
 //! The fake tinystream that [`TestHost`](super::TestHost) runs extensions against. The SDK calls
 //! into it as it calls into tinystream in a component.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::pin::Pin;
@@ -67,6 +68,8 @@ pub(crate) struct State {
     pub failed: Vec<(Vec<Event>, String)>,
     /// Whose views the extension said changed, with `None` for everyone's.
     pub views_changed: Vec<Option<User>>,
+    /// The extension, once it started.
+    pub running: Option<Rc<dyn Any>>,
 }
 
 pub(crate) struct Batch {
@@ -147,6 +150,7 @@ impl State {
             queue: Vec::new(),
             failed: Vec::new(),
             views_changed: Vec::new(),
+            running: None,
         }
     }
 
@@ -255,6 +259,10 @@ pub fn timer_set(name: &str, delay: Duration, every: Option<Duration>) {
 
 pub fn timer_cancel(name: &str) {
     with(|s| s.timers.remove(name));
+}
+
+pub fn running<T: 'static>() -> Option<Rc<T>> {
+    current()?.borrow().running.clone()?.downcast().ok()
 }
 
 pub fn now() -> SystemTime {

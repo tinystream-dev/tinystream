@@ -68,3 +68,42 @@ async fn keeps_virtual_time() {
     host.advance(Duration::from_secs(90)).await;
     assert_eq!(host.now().duration_since(start).unwrap(), Duration::from_secs(90));
 }
+
+#[derive(Settings)]
+struct Pick {
+    #[setting(options = greetings)]
+    greeting: String,
+}
+
+/// What the running extension says, once it runs.
+async fn greetings() -> Vec<(String, String)> {
+    let said = Picker::running().map(|p| p.greeting.clone());
+    said.into_iter().map(|g| (g.clone(), g)).collect()
+}
+
+struct Picker {
+    greeting: String,
+}
+
+#[export]
+impl Extension for Picker {
+    type Settings = Pick;
+
+    async fn start(pick: Pick) -> Result<Self> {
+        Ok(Self { greeting: pick.greeting })
+    }
+}
+
+#[tinysdk::test]
+async fn options_see_the_running_extension() -> Result<()> {
+    use tinysdk::form::{Choice, Kind};
+
+    let host = TestHost::<Picker>::new();
+    assert!(Picker::running().is_none());
+    assert_eq!(host.settings_form().await[0].kind, Kind::Select(Vec::new()));
+
+    host.start(Pick { greeting: "hi".into() }).await?;
+    assert_eq!(Picker::running().unwrap().greeting, "hi");
+    assert_eq!(host.settings_form().await[0].kind, Kind::Select(vec![Choice::new("hi", "hi")]));
+    Ok(())
+}

@@ -26,6 +26,11 @@ thread_local! {
     static RUNNING: RefCell<Option<Rc<dyn Any>>> = const { RefCell::new(None) };
 }
 
+/// The running extension, if it's a `T`.
+pub fn current<T: 'static>() -> Option<Rc<T>> {
+    RUNNING.with(|r| r.borrow().clone())?.downcast().ok()
+}
+
 /// The running extension.
 fn running<T: 'static>() -> Result<Rc<T>, String> {
     let running = RUNNING.with(|r| r.borrow().clone()).ok_or("the extension hasn't started")?;

@@ -11,6 +11,8 @@ pub mod exports;
 mod wasm;
 
 #[cfg(target_arch = "wasm32")]
+pub use exports::current as running;
+#[cfg(target_arch = "wasm32")]
 pub use wasm::*;
 
 #[cfg(not(target_arch = "wasm32"))]

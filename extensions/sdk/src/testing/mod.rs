@@ -85,8 +85,10 @@ impl<T: Extension> TestHost<T> {
             }
         });
         self.extension.replace(None);
-        let extension = T::start(settings).await?;
-        self.extension.replace(Some(Rc::new(extension)));
+        self.with(|s| s.running = None);
+        let extension = Rc::new(T::start(settings).await?);
+        self.with(|s| s.running = Some(extension.clone()));
+        self.extension.replace(Some(extension));
         Ok(())
     }
 
