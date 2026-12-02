@@ -111,12 +111,7 @@ impl Backend for Server {
                 let id = crate::api::automation::create_request(&state, &user, input).await?;
                 let st: String =
                     sqlx::query_scalar("SELECT state FROM requests WHERE id = ?").bind(id).fetch_one(&state.db).await?;
-                let state = match st.as_str() {
-                    "approved" => RequestState::Approved,
-                    "declined" => RequestState::Declined,
-                    _ => RequestState::Pending,
-                };
-                Ok(Request { id, state })
+                Ok(Request { id, state: request_state(&st) })
             }
 
             #[cfg(not(feature = "torrent"))]
@@ -152,10 +147,49 @@ impl Backend for Server {
         })
     }
 
+    fn get_request(&self, id: i64) -> BoxFuture<'_, Result<Option<Request>, Error>> {
+        Box::pin(async move {
+            let state = self.state()?;
+            let found: Option<String> = sqlx::query_scalar("SELECT state FROM requests WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&state.db)
+                .await?;
+            Ok(found.map(|st| Request { id, state: request_state(&st) }))
+        })
+    }
+
+    fn decide(&self, user: i64, id: i64, approve: bool) -> BoxFuture<'_, Result<Request, Error>> {
+        Box::pin(async move {
+            #[cfg(feature = "torrent")]
+            {
+                let state = self.state()?;
+                let user = self.user(&state, user).await?;
+                crate::api::automation::decide(&state, &user, id, approve).await?;
+                let st: String =
+                    sqlx::query_scalar("SELECT state FROM requests WHERE id = ?").bind(id).fetch_one(&state.db).await?;
+                Ok(Request { id, state: request_state(&st) })
+            }
+
+            #[cfg(not(feature = "torrent"))]
+            {
+                let _ = (user, id, approve);
+                Err(Error::Refused("this tinystream was built without requests (the `torrent` feature)".into()))
+            }
+        })
+    }
+
     fn view_changed(&self, extension: &str, user: Option<i64>) {
         if let Some(state) = self.0.upgrade() {
             state.events.send(Event::ExtensionViewChanged { extension: extension.to_string(), user_id: user });
         }
+    }
+}
+
+fn request_state(state: &str) -> RequestState {
+    match state {
+        "approved" => RequestState::Approved,
+        "declined" => RequestState::Declined,
+        _ => RequestState::Pending,
     }
 }
 

@@ -164,7 +164,7 @@ fn hearing(kind: &str) -> String {
 }
 
 const KNOWN: [&str; 6] = ["http", "websocket", "store", "library", "users", "accounts"];
-const OPERATIONS: [&str; 2] = ["request", "invite"];
+const OPERATIONS: [&str; 3] = ["request", "invite", "decide"];
 
 impl Manifest {
     /// Reads a manifest written as one JSON object, or as several one after another, each giving
@@ -314,6 +314,7 @@ impl Capabilities {
             out.push(match op.as_str() {
                 "request" => "request titles as the people who link their accounts".into(),
                 "invite" => "invite people as the people who link their accounts".into(),
+                "decide" => "approve and decline requests as the people who link their accounts".into(),
                 other => format!("{other} as the people who link their accounts"),
             });
         }

@@ -47,6 +47,10 @@ pub trait Backend: Send + Sync + 'static {
 
     fn invite(&self, user: i64, invite: NewInvite) -> BoxFuture<'_, Result<Invite, Error>>;
 
+    fn get_request(&self, id: i64) -> BoxFuture<'_, Result<Option<Request>, Error>>;
+
+    fn decide(&self, user: i64, id: i64, approve: bool) -> BoxFuture<'_, Result<Request, Error>>;
+
     /// Tells the clients showing `extension`'s section in `user`'s settings, or in everyone's, to
     /// ask for it again.
     fn view_changed(&self, extension: &str, user: Option<i64>);
@@ -536,6 +540,25 @@ impl users::HostWithStore<State> for Ext {
         let host = context(accessor);
         host.allow_user("invite")?;
         host.env.backend.invite(user, invite).await
+    }
+
+    async fn get_request(accessor: &Accessor<State, Self>, id: i64) -> Result<Option<Request>, Error> {
+        let host = context(accessor);
+        if host.allow_user("request").is_err() {
+            host.allow_user("decide")?;
+        }
+        host.env.backend.get_request(id).await
+    }
+
+    async fn decide_request(
+        accessor: &Accessor<State, Self>,
+        user: i64,
+        id: i64,
+        approve: bool,
+    ) -> Result<Request, Error> {
+        let host = context(accessor);
+        host.allow_user("decide")?;
+        host.env.backend.decide(user, id, approve).await
     }
 }
 

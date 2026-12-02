@@ -223,6 +223,13 @@ interface users {
 
     /// Makes an invite on `user`'s behalf. It can't give more than `user` has.
     create-invite: async func(user: user-id, invite: new-invite) -> result<invite, error>;
+
+    /// The request with this ID, as it is now.
+    get-request: async func(id: s64) -> result<option<request>, error>;
+
+    /// Approves or declines a pending request on `user`'s behalf, which needs them to be allowed to
+    /// manage requests. The person who asked hears about it, as when it's decided in tinystream.
+    decide-request: async func(user: user-id, id: s64, approve: bool) -> result<request, error>;
 }
 
 /// Linking tinystream accounts to accounts somewhere else, like Discord.

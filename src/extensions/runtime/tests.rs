@@ -55,6 +55,14 @@ impl Backend for Fake {
         Box::pin(async { Err(Error::Refused("no".into())) })
     }
 
+    fn get_request(&self, _: i64) -> BoxFuture<'_, Result<Option<Request>, Error>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn decide(&self, _: i64, _: i64, _: bool) -> BoxFuture<'_, Result<Request, Error>> {
+        Box::pin(async { Err(Error::Refused("no".into())) })
+    }
+
     fn view_changed(&self, extension: &str, user: Option<i64>) {
         self.changed.lock().unwrap().push((extension.to_string(), user));
     }
