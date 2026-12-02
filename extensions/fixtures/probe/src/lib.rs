@@ -232,7 +232,10 @@ fn view(user: i64) -> ui::View {
         node(Some(0), button("Toast", "toast")),
         node(
             Some(0),
-            ui::Component::Input(ui::Input { field: input("loud", forms::FieldKind::Toggle), value: Some("true".into()) }),
+            ui::Component::Input(ui::Input {
+                field: input("loud", forms::FieldKind::Toggle),
+                value: Some("true".into()),
+            }),
         ),
     ]
 }
