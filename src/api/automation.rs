@@ -1084,6 +1084,46 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
     Ok(series_id)
 }
 
+async fn decline(state: &AppState, id: i64, admin: &User, note: Option<String>) -> ApiResult<()> {
+    sqlx::query(
+        "UPDATE requests SET state = 'declined', note = COALESCE(?, note), decided_at = ?, decided_by = ? WHERE id = ?",
+    )
+    .bind(&note)
+    .bind(now())
+    .bind(admin.id)
+    .bind(id)
+    .execute(&state.db)
+    .await?;
+
+    tell_requester(state, id, admin, Err(note)).await;
+    state.events.send(Event::RequestDecided { request_id: id, approved: false });
+    Ok(())
+}
+
+/// Approves or declines a pending request as `user`, as long as they may manage requests, in the
+/// library it was asked for.
+pub(crate) async fn decide(state: &Arc<AppState>, user: &User, id: i64, approved: bool) -> ApiResult<()> {
+    if !user.permissions.manage_requests {
+        return Err(ApiError::forbidden());
+    }
+
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT state FROM requests WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+    match current.as_deref() {
+        None => return Err(ApiError::not_found("request")),
+        Some("pending") => {},
+        Some(_) => return Err(ApiError::conflict("it was decided already")),
+    }
+
+    if approved {
+        approve(state, id, Some(user.id), None).await?;
+        tell_requester(state, id, user, Ok(())).await;
+        Ok(())
+    } else {
+        decline(state, id, user, None).await
+    }
+}
+
 async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Result<(), Option<String>>) {
     let row: Option<(i64, String, Option<String>)> =
         sqlx::query_as("SELECT user_id, title, poster FROM requests WHERE id = ?")
@@ -1866,17 +1906,7 @@ impl AutomationMutation {
     async fn decline_request(&self, ctx: &Context<'_>, id: i64, note: Option<String>) -> ApiResult<Request> {
         let state = ctx.state();
         let admin = ctx.allowed(|p| p.manage_requests)?;
-
-        sqlx::query("UPDATE requests SET state = 'declined', note = COALESCE(?, note), decided_at = ?, decided_by = ? WHERE id = ?")
-            .bind(&note)
-            .bind(now())
-            .bind(admin.id)
-            .bind(id)
-            .execute(&state.db)
-            .await?;
-
-        tell_requester(state, id, admin, Err(note)).await;
-        state.events.send(Event::RequestDecided { request_id: id, approved: false });
+        decline(state, id, admin, note).await?;
         request(ctx, id).await
     }
 
