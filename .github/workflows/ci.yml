@@ -226,16 +226,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-deps
+      # The extension tests run fixtures built for WebAssembly.
       - uses: ./.github/actions/rust
+        with:
+          targets: wasm32-wasip2
       # Only main saves: pull requests restore its cache, and their own copies would push it out.
       - uses: Swatinem/rust-cache@v2
         with:
+          workspaces: |
+            . -> target
+            extensions -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
           path: web/dist
       - run: cargo build --locked
+      - run: extensions/fixtures/build.sh
       - run: cargo test --locked
       - run: cargo check --locked --no-default-features
       - run: cargo check --locked --no-default-features --features web-ui
