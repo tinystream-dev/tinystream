@@ -2002,6 +2002,7 @@ export type NewQuote = {
 };
 
 export type NewRequest = {
+  kind?: InputMaybe<TitleKind>;
   library: Scalars['String']['input'];
   name: Scalars['String']['input'];
   note?: InputMaybe<Scalars['String']['input']>;
@@ -2741,6 +2742,7 @@ export type Request = {
   decidedAt?: Maybe<Scalars['Int']['output']>;
   have?: Maybe<Scalars['Int']['output']>;
   id: Scalars['Int']['output'];
+  kind: TitleKind;
   library?: Maybe<Scalars['String']['output']>;
   name: Scalars['String']['output'];
   note?: Maybe<Scalars['String']['output']>;

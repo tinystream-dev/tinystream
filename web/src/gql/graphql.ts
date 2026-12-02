@@ -322,6 +322,7 @@ export type NewQuote = {
 };
 
 export type NewRequest = {
+  kind?: TitleKind | null | undefined;
   library: string;
   name: string;
   note?: string | null | undefined;
@@ -2029,7 +2030,7 @@ export type DeletePlaylistMutation = { deletePlaylist: boolean };
 export type RequestsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type RequestsQuery = { requests: Array<{ id: number, name: string, year: number | null, poster: string | null, library: string | null, state: RequestState, note: string | null, createdAt: number, have: number | null, aired: number | null, user: { id: number, username: string, avatar: string | null } | null, title: { id: number } | null }> };
+export type RequestsQuery = { requests: Array<{ id: number, name: string, kind: TitleKind, year: number | null, poster: string | null, library: string | null, state: RequestState, note: string | null, createdAt: number, have: number | null, aired: number | null, user: { id: number, username: string, avatar: string | null } | null, title: { id: number } | null }> };
 
 export type ApproveRequestMutationVariables = Exact<{
   id: number;
@@ -8237,6 +8238,7 @@ export const RequestsDocument = new TypedDocumentString(`
       ...Person
     }
     name
+    kind
     year
     poster
     library

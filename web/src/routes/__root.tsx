@@ -175,7 +175,7 @@ function useLiveUpdates(enabled: boolean) {
                 invalidate(['renames'], ['skipped'])
                 break
               case 'REQUESTS':
-                invalidate(['requests'])
+                invalidate(['requests'], ['discover'])
                 break
               case 'USERS':
                 // Permissions decide what's on screen, so everything that depends on them goes.

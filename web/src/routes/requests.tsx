@@ -27,6 +27,7 @@ const RequestsQueryDoc = graphql(`
         ...Person
       }
       name
+      kind
       year
       poster
       library
@@ -78,11 +79,13 @@ function RequestsPage() {
     <Page arrive={arrived}>
       <PageTitle
         aside={
-          <Link to="/discover" className="pb-0.5">
-            <Button variant="primary">
-              <Plus className="size-4" /> {me?.permissions.manageShows ? 'Add a show' : 'Request a show'}
-            </Button>
-          </Link>
+          (me?.permissions.manageShows || me?.permissions.request) && (
+            <Link to="/discover" className="pb-0.5">
+              <Button variant="primary">
+                <Plus className="size-4" /> {me?.permissions.manageShows ? 'Browse titles' : 'Request a title'}
+              </Button>
+            </Link>
+          )
         }
       >
         Requests
@@ -119,6 +122,7 @@ function RequestRow({ r }: { r: MediaRequest }) {
   const done = () => {
     void qc.invalidateQueries({ queryKey: ['requests'] })
     void qc.invalidateQueries({ queryKey: ['calendar'] })
+    void qc.invalidateQueries({ queryKey: ['discover'] })
   }
   const approve = useMutation({
     mutationFn: () => request(Approve, { id: r.id }),
@@ -128,6 +132,7 @@ function RequestRow({ r }: { r: MediaRequest }) {
   const decline = useMutation({ mutationFn: () => request(Decline, { id: r.id }), onSuccess: done, onError: toastError })
   const cancel = useMutation({ mutationFn: () => request(Delete, { id: r.id }), onSuccess: done, onError: toastError })
   const progress = r.aired ? (r.have ?? 0) / r.aired : null
+  const movie = r.kind === 'MOVIE'
   const error = (approve.error ?? decline.error ?? cancel.error) as Error | null
   return (
     <Squircle radius={16} edge className="flex gap-4 bg-raised p-3">
@@ -143,9 +148,9 @@ function RequestRow({ r }: { r: MediaRequest }) {
           ) : (
             <span className="truncate text-sm font-medium">{r.name}</span>
           )}
-          {r.year && <span className="text-xs text-ink-3">{r.year}</span>}
+          {(movie || r.year) && <span className="text-xs text-ink-3">{[movie && 'Movie', r.year].filter(Boolean).join(' · ')}</span>}
           <Badge tone={r.state === 'APPROVED' ? 'ok' : r.state === 'DECLINED' ? 'danger' : 'warn'}>
-            {r.state === 'APPROVED' ? 'Approved' : r.state === 'DECLINED' ? 'Declined' : 'Pending'}
+            {r.state === 'APPROVED' ? movie && r.title ? 'Available' : 'Approved' : r.state === 'DECLINED' ? 'Declined' : 'Pending'}
           </Badge>
         </div>
         <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-3">

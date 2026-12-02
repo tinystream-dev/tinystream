@@ -43,6 +43,7 @@ struct Genre {
 struct Show {
     #[serde(alias = "title")]
     name: String,
+    original_title: Option<String>,
     #[serde(alias = "release_date")]
     first_air_date: Option<String>,
     overview: Option<String>,
@@ -312,7 +313,7 @@ impl Client {
             rating: show.vote_average.filter(|v| *v > 0.0),
             poster: img("w780", &show.poster_path),
             backdrop: img("w1280", &show.backdrop_path),
-            aliases: Vec::new(),
+            aliases: show.original_title.into_iter().collect(),
             seasons: Vec::new(),
         };
 

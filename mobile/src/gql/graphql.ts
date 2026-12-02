@@ -299,6 +299,7 @@ export type NewQuote = {
 };
 
 export type NewRequest = {
+  kind?: TitleKind | null | undefined;
   library: string;
   name: string;
   note?: string | null | undefined;

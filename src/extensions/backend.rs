@@ -98,6 +98,7 @@ impl Backend for Server {
                     library: request.library,
                     provider_id: request.title_id,
                     name: request.name,
+                    kind: None,
                     year: request.year.map(i64::from),
                     poster: request.poster,
                     overview: request.overview,

@@ -197,7 +197,7 @@ type Documents = {
     "\n  query Playlist($id: Int!) {\n    playlist(id: $id) {\n      ...PlaylistCard\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": typeof types.PlaylistDocument,
     "\n  mutation UpdatePlaylist($id: Int!, $input: PlaylistInput!) {\n    updatePlaylist(id: $id, input: $input) {\n      id\n    }\n  }\n": typeof types.UpdatePlaylistDocument,
     "\n  mutation DeletePlaylist($id: Int!) {\n    deletePlaylist(id: $id)\n  }\n": typeof types.DeletePlaylistDocument,
-    "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n": typeof types.RequestsDocument,
+    "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      kind\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n": typeof types.RequestsDocument,
     "\n  mutation ApproveRequest($id: Int!) {\n    approveRequest(id: $id) {\n      id\n    }\n  }\n": typeof types.ApproveRequestDocument,
     "\n  mutation DeclineRequest($id: Int!) {\n    declineRequest(id: $id) {\n      id\n    }\n  }\n": typeof types.DeclineRequestDocument,
     "\n  mutation DeleteRequest($id: Int!) {\n    deleteRequest(id: $id)\n  }\n": typeof types.DeleteRequestDocument,
@@ -416,7 +416,7 @@ const documents: Documents = {
     "\n  query Playlist($id: Int!) {\n    playlist(id: $id) {\n      ...PlaylistCard\n      tracks {\n        ...MusicTrack\n      }\n    }\n  }\n": types.PlaylistDocument,
     "\n  mutation UpdatePlaylist($id: Int!, $input: PlaylistInput!) {\n    updatePlaylist(id: $id, input: $input) {\n      id\n    }\n  }\n": types.UpdatePlaylistDocument,
     "\n  mutation DeletePlaylist($id: Int!) {\n    deletePlaylist(id: $id)\n  }\n": types.DeletePlaylistDocument,
-    "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n": types.RequestsDocument,
+    "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      kind\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n": types.RequestsDocument,
     "\n  mutation ApproveRequest($id: Int!) {\n    approveRequest(id: $id) {\n      id\n    }\n  }\n": types.ApproveRequestDocument,
     "\n  mutation DeclineRequest($id: Int!) {\n    declineRequest(id: $id) {\n      id\n    }\n  }\n": types.DeclineRequestDocument,
     "\n  mutation DeleteRequest($id: Int!) {\n    deleteRequest(id: $id)\n  }\n": types.DeleteRequestDocument,
@@ -1184,7 +1184,7 @@ export function graphql(source: "\n  mutation DeletePlaylist($id: Int!) {\n    d
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n"): typeof import('./graphql').RequestsDocument;
+export function graphql(source: "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      kind\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n"): typeof import('./graphql').RequestsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

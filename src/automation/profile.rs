@@ -73,6 +73,14 @@ impl Rules {
     }
 
     pub fn judge(&self, release: &Release, a: &Attributes, episodes: u32, batch: bool) -> Verdict {
+        self.judge_release(release, a, episodes, batch, is_movie(&release.title))
+    }
+
+    pub fn judge_movie(&self, release: &Release, a: &Attributes) -> Verdict {
+        self.judge_release(release, a, 1, false, true)
+    }
+
+    fn judge_release(&self, release: &Release, a: &Attributes, episodes: u32, batch: bool, movie: bool) -> Verdict {
         let mut rejections = Vec::new();
         let mut warnings = Vec::new();
         let mut score: i64 = 0;
@@ -121,7 +129,6 @@ impl Rules {
                 rejections.push(format!("{per_episode} MB per episode is over the {max} MB maximum"));
             }
 
-            let movie = is_movie(&release.title);
             let limit = if movie { MOVIE_WARNING } else { EPISODE_WARNING };
             let bytes = (size / episodes.max(1) as i64) as u64;
 

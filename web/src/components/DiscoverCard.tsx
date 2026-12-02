@@ -39,12 +39,13 @@ import { Button, Dialog, Field, HoverCard, Input, Select } from './ui'
 import { Img } from './Img'
 import { useTilt } from '../lib/tilt'
 
-/** What someone can do with a show that isn't here: add it, ask for it, or neither. */
+/** What someone can do with a title outside the library. */
 export type Action = 'add' | 'request' | null
 
-export function useAction(): Action {
+export function useAction() {
   const me = useMe()
-  return me?.permissions.manageShows ? 'add' : me?.permissions.request ? 'request' : null
+  return (r: DiscoverResult): Action =>
+    r.category !== 'MOVIES' && me?.permissions.manageShows ? 'add' : me?.permissions.request ? 'request' : null
 }
 
 /** `because` off leaves out the "Like X" caption; the hover card still says it. */
@@ -59,7 +60,6 @@ export function ResultCard({
   onPick: () => void
   because?: boolean
 }) {
-  if (r.category === 'MOVIES') action = null
   const [broken, setBroken] = useState(false)
   const tilt = useTilt<HTMLDivElement>()
   const status = r.titleId
@@ -68,7 +68,9 @@ export function ResultCard({
       ? { label: 'Downloading', icon: <Clock className="size-3.5" /> }
       : r.requestState === 'PENDING'
         ? { label: 'Requested', icon: <Clock className="size-3.5" /> }
-        : null
+        : r.category === 'MOVIES' && r.requestState === 'APPROVED'
+          ? { label: 'Approved', icon: <Check className="size-3.5" /> }
+          : null
   const body = (
     <>
       <div ref={tilt.ref} className="tilt transition-[translate] duration-200 ease-out group-hover:-translate-y-0.5">
@@ -101,9 +103,9 @@ export function ResultCard({
       </p>
     </>
   )
-  const hint = r.titleId ? 'In your library' : r.category === 'MOVIES' ? 'Place a movie folder in your library to watch. Automatic downloads are available for shows.' : status ? status.label : action === 'add' ? 'Click to add' : action === 'request' ? 'Click to request' : null
+  const hint = status ? status.label : action === 'add' ? 'Click to add' : action === 'request' ? 'Click to request' : null
   return (
-    <HoverCard content={<ShowDetails r={r} hint={hint} />} className="min-w-0 self-start">
+    <HoverCard content={<TitleDetails r={r} hint={hint} />} className="min-w-0 self-start">
       {r.titleId ? (
         <Link to="/title/$id" params={{ id: String(r.titleId) }} className="group block min-w-0 text-left outline-none" {...tilt.handlers}>
           {body}
@@ -122,8 +124,8 @@ export function ResultCard({
   )
 }
 
-/** What the hover card says about a show. */
-function ShowDetails({ r, hint }: { r: DiscoverResult; hint: string | null }) {
+/** What the hover card says about a title. */
+function TitleDetails({ r, hint }: { r: DiscoverResult; hint: string | null }) {
   return (
     <>
       <p className="text-[15px] leading-snug font-semibold tracking-tight text-balance">{r.name}</p>
@@ -136,15 +138,14 @@ function ShowDetails({ r, hint }: { r: DiscoverResult; hint: string | null }) {
   )
 }
 
-/** The add or request dialog for a picked show, whichever this person gets. */
+/** The add or request dialog for the picked title. */
 export function PickDialog({ r, action, onClose }: { r: DiscoverResult; action: Action; onClose: () => void }) {
-  if (r.category === 'MOVIES') return null
   if (action === 'add') return <AddDialog r={r} onClose={onClose} />
   if (action === 'request') return <RequestDialog r={r} onClose={onClose} />
   return null
 }
 
-/** A shelf of shows from the provider, each one addable or requestable unless `actionable` is off. */
+/** A shelf of titles from the provider, each one addable or requestable unless `actionable` is off. */
 export function DiscoverShelf({
   title,
   results,
@@ -157,7 +158,7 @@ export function DiscoverShelf({
   actionable?: boolean
 }) {
   const allowed = useAction()
-  const action = actionable ? allowed : null
+  const action = (r: DiscoverResult) => actionable ? allowed(r) : null
   // "Like X" on every card says nothing when it's the same X each time.
   const varied = new Set(results.map((r) => r.because)).size > 1
   const [picked, setPicked] = useState<DiscoverResult | null>(null)
@@ -165,12 +166,12 @@ export function DiscoverShelf({
     <Section title={title} aside={aside}>
       <Row>
         {results.map((r) => (
-          <div key={`${r.provider}${r.id}`} className="w-38 shrink-0 snap-start">
-            <ResultCard r={r} because={varied} action={action} onPick={() => setPicked(r)} />
+          <div key={`${r.provider}${r.category}${r.id}`} className="w-38 shrink-0 snap-start">
+            <ResultCard r={r} because={varied} action={action(r)} onPick={() => setPicked(r)} />
           </div>
         ))}
       </Row>
-      {picked && <PickDialog r={picked} action={action} onClose={() => setPicked(null)} />}
+      {picked && <PickDialog r={picked} action={action(picked)} onClose={() => setPicked(null)} />}
     </Section>
   )
 }
@@ -297,6 +298,7 @@ export function RequestDialog({ r, onClose }: { r: DiscoverResult; onClose: () =
           library: r.library,
           providerId: r.id,
           name: r.name,
+          kind: r.category === 'MOVIES' ? 'MOVIE' : 'SHOW',
           year: r.year,
           poster: r.poster,
           overview: r.overview,

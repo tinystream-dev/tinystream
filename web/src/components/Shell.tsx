@@ -434,7 +434,7 @@ function DownloadsNav({ user, transfers }: { user: User; transfers: Transfers })
         </NavLink>
         {(can.request || can.manageShows) && (
           <NavLink to="/discover" icon={<Plus />}>
-            {can.manageShows ? 'Add shows' : 'Request shows'}
+            {can.manageShows ? 'Discover' : 'Request titles'}
           </NavLink>
         )}
         {(can.request || can.manageRequests) && (
@@ -692,7 +692,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
       ...(clipsOn ? [{ key: 'p/clips', group: 'Go to', title: 'Clips', icon: <Scissors />, go: go('/clips'), meta: 'G X' }] : []),
       ...(features ? [{ key: 'p/calendar', group: 'Go to', title: 'Calendar', icon: <CalendarDays />, go: go('/calendar'), meta: 'G C' }] : []),
       ...(features && (can.request || can.manageShows)
-        ? [{ key: 'p/discover', group: 'Go to', title: can.manageShows ? 'Add shows' : 'Request shows', icon: <Plus />, go: go('/discover'), meta: 'G A' }]
+        ? [{ key: 'p/discover', group: 'Go to', title: can.manageShows ? 'Discover' : 'Request titles', icon: <Plus />, go: go('/discover'), meta: 'G A' }]
         : []),
       ...(features && can.downloads
         ? [{ key: 'p/downloads', group: 'Go to', title: 'Downloads', icon: <ArrowDownToLine />, go: go('/downloads'), meta: 'G D' }]
@@ -889,7 +889,7 @@ const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['N', 'Notifications'],
       ['G then H', 'Home'],
       ['G then C', 'Calendar'],
-      ['G then A', 'Add shows'],
+      ['G then A', 'Discover'],
       ['G then R', 'Requests'],
       ['G then D', 'Downloads'],
       ['G then W', 'Wanted'],

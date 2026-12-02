@@ -7,7 +7,7 @@ use tokio::sync::OnceCell;
 
 use super::discovery::{RequestState, parse_monitor};
 use super::images;
-use super::library::{self, Title, Video};
+use super::library::{self, Title, TitleKind, Video};
 use super::schema::{Ctx, EpisodeNumber};
 use super::settings::Settings;
 use crate::auth::{self, User};
@@ -17,7 +17,7 @@ use crate::automation::naming::Style;
 use crate::automation::renames::Applied;
 use crate::automation::series::Counts;
 use crate::automation::sources::{Detected, Release};
-use crate::automation::{self, Candidate, Grab, fsops, naming, release, renames, series};
+use crate::automation::{self, Candidate, Grab, fsops, movies, naming, release, renames, series};
 use crate::config::{List, Monitor, Profile, Provider, Seeding, Source};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
@@ -180,6 +180,7 @@ struct DownloadRow {
     hash: Option<String>,
     name: String,
     series_id: Option<i64>,
+    movie_id: Option<i64>,
     episodes: String,
     source: Option<String>,
     size: Option<i64>,
@@ -206,8 +207,9 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
     let rows: Vec<DownloadRow> = sqlx::query_as(
         "SELECT d.id, d.hash, d.name, d.series_id, d.episodes, d.source, d.size, d.save_path, d.state, d.import_state,
                 d.import_error, d.import_mode, d.error, d.added_at, d.finished_at, d.imported_at, d.seeding,
-                s.title AS series_title, s.path AS series_path, s.poster AS series_poster, d.requested_by
-         FROM downloads d LEFT JOIN series s ON s.id = d.series_id
+                COALESCE(s.title, m.title) AS series_title, COALESCE(s.path, m.path) AS series_path,
+                COALESCE(s.poster, m.poster) AS series_poster, d.requested_by, d.movie_id
+         FROM downloads d LEFT JOIN series s ON s.id = d.series_id LEFT JOIN movies m ON m.id = d.movie_id
          WHERE (?1 IS NULL AND (d.state IN ('downloading', 'seeding', 'paused') OR d.added_at > ?2)) OR d.id = ?1
          ORDER BY d.added_at DESC LIMIT 300",
     )
@@ -246,7 +248,11 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
         let episodes: Vec<(u32, u32)> = serde_json::from_str(&r.episodes).unwrap_or_default();
 
         out.push(Download {
-            category: release::media_category(&r.name, &episodes),
+            category: if r.movie_id.is_some() {
+                crate::metadata::MediaCategory::Movies
+            } else {
+                release::media_category(&r.name, &episodes)
+            },
             id: r.id,
             name: r.name,
             series_id: r.series_id,
@@ -813,6 +819,7 @@ pub struct Request {
     provider: Provider,
     provider_id: String,
     name: String,
+    kind: TitleKind,
     year: Option<i64>,
     poster: Option<String>,
     overview: Option<String>,
@@ -849,11 +856,12 @@ async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>>
         Option<String>,
         i64,
         Option<i64>,
+        String,
     );
 
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT r.id, r.user_id, r.provider, r.provider_id, r.title, r.year, r.poster, r.overview, r.library, r.state,
-                r.series_id, r.note, r.created_at, r.decided_at
+                r.series_id, r.note, r.created_at, r.decided_at, r.kind
          FROM requests r WHERE (?1 OR r.user_id = ?2) AND (?3 IS NULL OR r.id = ?3) ORDER BY r.created_at DESC LIMIT 300",
     )
     .bind(user.permissions.manage_requests)
@@ -879,8 +887,10 @@ async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>>
         note,
         created_at,
         decided_at,
+        kind,
     ) in rows
     {
+        let kind = TitleKind::parse(&kind);
         let progress = match series_id {
             Some(s) => sqlx::query_as::<_, (i64, i64)>(
                 "SELECT COALESCE(SUM(state = 'done'), 0), COUNT(*) FROM episodes WHERE series_id = ? AND season > 0 AND (aired = 1 OR air_at <= ?)",
@@ -897,7 +907,12 @@ async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>>
                 Ok(row) => series::item_id(state, &row.path).await?,
                 Err(_) => None,
             },
-            None => None,
+            None => match (kind, library.as_deref()) {
+                (TitleKind::Movie, Some(library)) => {
+                    movies::item_id(&state.db, library, &provider, &provider_id).await?
+                },
+                _ => None,
+            },
         };
 
         let title_obj = match item {
@@ -911,6 +926,7 @@ async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>>
             provider: if provider == "anilist" { Provider::Anilist } else { Provider::Tmdb },
             provider_id,
             name: title,
+            kind,
             year,
             poster,
             overview,
@@ -938,6 +954,7 @@ pub struct NewRequest {
     pub library: String,
     pub provider_id: String,
     pub name: String,
+    pub kind: Option<TitleKind>,
     pub year: Option<i64>,
     pub poster: Option<String>,
     pub overview: Option<String>,
@@ -954,11 +971,19 @@ pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: Ne
 
     user.can_access(state, &input.library).await?;
     let provider = library_provider(state, &input.library)?;
+    let movie = input.kind == Some(TitleKind::Movie);
+    let kind = if movie { "movie" } else { "show" };
+    let auto_movie = if movie && perms.auto_approve {
+        Some(movies::NewMovie::prepare(state, &input.library, provider, &input.provider_id).await.map_err(bad)?)
+    } else {
+        None
+    };
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
 
     if perms.request_limit > 0 && !perms.manage_requests {
         let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM requests WHERE user_id = ? AND state = 'pending'")
             .bind(user.id)
-            .fetch_one(&state.db)
+            .fetch_one(&mut *tx)
             .await?;
 
         if open >= perms.request_limit as i64 {
@@ -966,37 +991,51 @@ pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: Ne
         }
     }
 
-    let existing: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM requests WHERE provider = ? AND provider_id = ? AND state = 'pending'")
-            .bind(provider.as_str())
-            .bind(&input.provider_id)
-            .fetch_optional(&state.db)
-            .await?;
+    let existing: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM requests WHERE provider = ?1 AND provider_id = ?2 AND kind = ?3 AND state = 'pending')
+           OR (?3 = 'movie' AND EXISTS(SELECT 1 FROM movies WHERE provider = ?1 AND provider_id = ?2 AND library = ?4))",
+    )
+    .bind(provider.as_str())
+    .bind(&input.provider_id)
+    .bind(kind)
+    .bind(&input.library)
+    .fetch_one(&mut *tx)
+    .await?;
 
-    if existing.is_some() {
+    if existing {
         return Err(ApiError::conflict("someone already asked for this one"));
     }
 
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO requests (user_id, provider, provider_id, title, year, poster, overview, library, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO requests (user_id, provider, provider_id, title, kind, year, poster, overview, library, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(user.id)
     .bind(provider.as_str())
     .bind(&input.provider_id)
     .bind(&input.name)
+    .bind(kind)
     .bind(input.year)
     .bind(&input.poster)
     .bind(&input.overview)
     .bind(&input.library)
     .bind(&input.note)
     .bind(now())
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
+
+    if let Some(movie) = &auto_movie {
+        decide_approval(&mut tx, id, None, None, None).await?;
+        movie.enqueue(&mut tx).await?;
+    }
+    tx.commit().await?;
 
     state.events.send(Event::Requested { request_id: id });
 
-    if perms.auto_approve {
+    if auto_movie.is_some() {
+        state.automation.wake();
+        state.events.send(Event::RequestDecided { request_id: id, approved: true });
+    } else if perms.auto_approve {
         approve(state, id, None, None).await?;
     } else {
         let managers = notifications::everyone_who(state, |p| p.manage_requests).await;
@@ -1031,8 +1070,8 @@ fn library_provider(state: &AppState, library: &str) -> ApiResult<Provider> {
     )
 }
 
-async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Option<String>) -> ApiResult<i64> {
-    let (provider, provider_id, title, year, poster, overview, req_library): (
+async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Option<String>) -> ApiResult<()> {
+    let (provider, provider_id, title, year, poster, overview, req_library, kind, status): (
         String,
         String,
         String,
@@ -1040,53 +1079,88 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
         Option<String>,
         Option<String>,
         Option<String>,
+        String,
+        String,
     ) = sqlx::query_as(
-        "SELECT provider, provider_id, title, year, poster, overview, library FROM requests WHERE id = ?",
+        "SELECT provider, provider_id, title, year, poster, overview, library, kind, state FROM requests WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| ApiError::not_found("request"))?;
+    if status != "pending" {
+        return Err(ApiError::conflict("this request has already been decided"));
+    }
 
     let library = library.or(req_library).ok_or_else(|| ApiError::bad_request("pick a library for it"))?;
+    let provider = if provider == "anilist" { Provider::Anilist } else { Provider::Tmdb };
     let config = state.config.current();
 
-    let series_id = series::create(
-        state,
-        series::NewSeries {
-            library,
-            provider: if provider == "anilist" { Provider::Anilist } else { Provider::Tmdb },
-            provider_id,
-            title,
-            year,
-            poster,
-            overview,
-            monitor: Some(if config.requests.monitor == Monitor::None {
-                Monitor::Missing
-            } else {
-                config.requests.monitor
-            }),
-            profile: None,
-        },
-    )
-    .await
-    .map_err(bad)?;
-
-    sqlx::query("UPDATE requests SET state = 'approved', series_id = ?, decided_at = ?, decided_by = ? WHERE id = ?")
-        .bind(series_id)
-        .bind(now())
-        .bind(admin)
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    if kind == "movie" {
+        let movie = movies::NewMovie::prepare(state, &library, provider, &provider_id).await.map_err(bad)?;
+        let mut tx = state.db.begin().await?;
+        decide_approval(&mut tx, id, admin, None, Some(&library)).await?;
+        movie.enqueue(&mut tx).await?;
+        tx.commit().await?;
+        state.automation.wake();
+    } else {
+        let series_id = series::create(
+            state,
+            series::NewSeries {
+                library,
+                provider,
+                provider_id,
+                title,
+                year,
+                poster,
+                overview,
+                monitor: Some(if config.requests.monitor == Monitor::None {
+                    Monitor::Missing
+                } else {
+                    config.requests.monitor
+                }),
+                profile: None,
+            },
+        )
+        .await
+        .map_err(bad)?;
+        let mut db = state.db.acquire().await?;
+        decide_approval(&mut db, id, admin, Some(series_id), None).await?;
+    }
 
     state.events.send(Event::RequestDecided { request_id: id, approved: true });
-    Ok(series_id)
+    Ok(())
+}
+
+async fn decide_approval(
+    db: &mut sqlx::SqliteConnection,
+    id: i64,
+    admin: Option<i64>,
+    series_id: Option<i64>,
+    library: Option<&str>,
+) -> ApiResult<()> {
+    let result = sqlx::query(
+        "UPDATE requests SET state = 'approved', series_id = ?, library = COALESCE(?, library), decided_at = ?, decided_by = ?
+         WHERE id = ? AND state = 'pending'",
+    )
+    .bind(series_id)
+    .bind(library)
+    .bind(now())
+    .bind(admin)
+    .bind(id)
+    .execute(db)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::conflict("this request is no longer pending"));
+    }
+    Ok(())
 }
 
 async fn decline(state: &AppState, id: i64, admin: &User, note: Option<String>) -> ApiResult<()> {
-    sqlx::query(
-        "UPDATE requests SET state = 'declined', note = COALESCE(?, note), decided_at = ?, decided_by = ? WHERE id = ?",
+    let result = sqlx::query(
+        "UPDATE requests SET state = 'declined', note = COALESCE(?, note), decided_at = ?, decided_by = ?
+         WHERE id = ? AND state = 'pending'",
     )
     .bind(&note)
     .bind(now())
@@ -1094,6 +1168,10 @@ async fn decline(state: &AppState, id: i64, admin: &User, note: Option<String>) 
     .bind(id)
     .execute(&state.db)
     .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::conflict("this request is no longer pending"));
+    }
 
     tell_requester(state, id, admin, Err(note)).await;
     state.events.send(Event::RequestDecided { request_id: id, approved: false });
@@ -1125,15 +1203,15 @@ pub(crate) async fn decide(state: &Arc<AppState>, user: &User, id: i64, approved
 }
 
 async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Result<(), Option<String>>) {
-    let row: Option<(i64, String, Option<String>)> =
-        sqlx::query_as("SELECT user_id, title, poster FROM requests WHERE id = ?")
+    let row: Option<(i64, String, Option<String>, String)> =
+        sqlx::query_as("SELECT user_id, title, poster, kind FROM requests WHERE id = ?")
             .bind(id)
             .fetch_optional(&state.db)
             .await
             .ok()
             .flatten();
 
-    let Some((user_id, title, poster)) = row else { return };
+    let Some((user_id, title, poster, kind)) = row else { return };
     let approved = decision.is_ok();
 
     if user_id == admin.id {
@@ -1151,6 +1229,7 @@ async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Resul
                 format!("{} declined {title}", admin.username)
             },
             body: match decision {
+                Ok(()) if kind == "movie" => Some("It'll show up once the movie is in the library.".into()),
                 Ok(()) => Some("It'll show up once the first episodes are in.".into()),
                 Err(reason) => reason.filter(|r| !r.trim().is_empty()),
             },
@@ -1488,6 +1567,7 @@ impl AutomationMutation {
         let user = ctx.allowed(|p| p.downloads)?;
 
         let grab = Grab {
+            movie_id: None,
             release,
             series_id,
             episodes: episodes.into_iter().map(Into::into).collect(),
@@ -1924,7 +2004,14 @@ impl AutomationMutation {
             return Err(ApiError::forbidden());
         }
 
-        sqlx::query("DELETE FROM requests WHERE id = ?").bind(id).execute(&state.db).await?;
+        let deleted = sqlx::query("DELETE FROM requests WHERE id = ? AND (? OR state = 'pending')")
+            .bind(id)
+            .bind(user.permissions.manage_requests)
+            .execute(&state.db)
+            .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(ApiError::conflict("this request is no longer pending"));
+        }
         state.events.send(Event::RequestsChanged);
         Ok(id)
     }
