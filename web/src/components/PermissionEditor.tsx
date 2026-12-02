@@ -137,8 +137,8 @@ export function PermissionEditor(props: EditorProps) {
 
       {downloads && (
         <Group title="Requests">
-          <Setting {...row(['request'])} icon={<Inbox />} label="Request shows" was={(d) => onOff(d.request)}>
-            <Toggle label="Request shows" checked={p.request} onChange={(v) => onChange({ request: v })} />
+          <Setting {...row(['request'])} icon={<Inbox />} label="Request titles" was={(d) => onOff(d.request)}>
+            <Toggle label="Request titles" checked={p.request} onChange={(v) => onChange({ request: v })} />
           </Setting>
           <Setting
             {...row(['autoApprove'])}

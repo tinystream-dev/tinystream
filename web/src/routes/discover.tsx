@@ -58,8 +58,10 @@ function DiscoverPage() {
   const [picked, setPicked] = useState<DiscoverResult | null>(null)
   const { data: libraries } = useQuery(librariesQuery)
   const manage = !!me?.permissions.manageShows
+  const canDiscover = manage || !!me?.permissions.request
   const action = useAction()
-  useTitle(manage ? 'Add shows' : 'Request shows')
+  const title = manage ? 'Discover' : 'Request titles'
+  useTitle(title)
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -73,21 +75,19 @@ function DiscoverPage() {
     queryKey: ['discover', query, library],
     queryFn: async () => (await request(DiscoverQuery, { query, library: library || null })).discover,
     // Nothing typed shows what's popular; one letter isn't worth a search yet.
-    enabled: query.length !== 1 && (manage || !!me?.permissions.request),
+    enabled: query.length !== 1 && canDiscover,
     placeholderData: (p) => p,
   })
   const forYou = useQuery({
     queryKey: ['discover', 'for-you', library],
     queryFn: async () => (await request(ForYouQuery, { library: library || null })).forYou,
-    enabled: !query && !!action,
+    enabled: !query && canDiscover,
     placeholderData: (p) => p,
     staleTime: 5 * 60_000,
   })
-  const admin = manage
-
   return (
     <Page>
-      <PageTitle>{admin ? 'Add shows' : 'Request shows'}</PageTitle>
+      <PageTitle>{title}</PageTitle>
       <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-center">
         <Squircle radius={14} edge className="flex h-12 min-w-0 flex-none items-center gap-3 bg-raised px-4 sm:flex-1">
           <Search className="size-4.5 shrink-0 text-ink-3" />
@@ -114,11 +114,11 @@ function DiscoverPage() {
         </div>
       </div>
 
-      {me && !manage && !me.permissions.request && (
-        <Empty title="You can't request shows" />
+      {me && !canDiscover && (
+        <Empty title="You can't request titles" />
       )}
       {error && <p className="text-sm text-danger">{(error as Error).message}</p>}
-      {!query && action && (forYou.data ? forYou.data.shelves.filter((row) => ofMediaType(row.results, category).length > 0).map((row) => <DiscoverShelf key={row.key} title={row.name} results={ofMediaType(row.results, category)} />) : forYou.isPending && <RowSkeleton />)}
+      {!query && canDiscover && (forYou.data ? forYou.data.shelves.filter((row) => ofMediaType(row.results, category).length > 0).map((row) => <DiscoverShelf key={row.key} title={row.name} results={ofMediaType(row.results, category)} />) : forYou.isPending && <RowSkeleton />)}
       {!query && data && ofMediaType(data.results, category).length > 0 && (
         <h2 className="mb-4 text-[15px] font-semibold tracking-tight">Popular right now</h2>
       )}
@@ -128,12 +128,12 @@ function DiscoverPage() {
       {data && (
         <PosterGrid>
           {ofMediaType(data.results, category).map((r) => (
-            <ResultCard key={`${r.provider}${r.category}${r.id}`} r={r} action={action} onPick={() => setPicked(r)} />
+            <ResultCard key={`${r.provider}${r.category}${r.id}`} r={r} action={action(r)} onPick={() => setPicked(r)} />
           ))}
         </PosterGrid>
       )}
 
-      {picked && <PickDialog r={picked} action={action} onClose={() => setPicked(null)} />}
+      {picked && <PickDialog r={picked} action={action(picked)} onClose={() => setPicked(null)} />}
     </Page>
   )
 }
