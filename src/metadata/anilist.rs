@@ -482,6 +482,19 @@ impl Client {
     }
 
     pub async fn search(&self, kind: ItemKind, query: &str) -> anyhow::Result<Vec<Candidate>> {
+        let formats = match kind {
+            ItemKind::Show => json!(["TV", "TV_SHORT", "ONA", "OVA", "SPECIAL"]),
+            ItemKind::Movie => json!(["MOVIE"]),
+        };
+        self.search_formats(formats, query).await
+    }
+
+    /// Shows and movies at once, in one request: AniList's requests are spaced out.
+    pub async fn search_any(&self, query: &str) -> anyhow::Result<Vec<Candidate>> {
+        self.search_formats(json!(["TV", "TV_SHORT", "ONA", "OVA", "SPECIAL", "MOVIE"]), query).await
+    }
+
+    async fn search_formats(&self, formats: serde_json::Value, query: &str) -> anyhow::Result<Vec<Candidate>> {
         #[derive(Deserialize)]
         #[serde(rename_all = "PascalCase")]
 
@@ -493,11 +506,6 @@ impl Client {
         struct Page {
             media: Vec<Media>,
         }
-
-        let formats = match kind {
-            ItemKind::Show => json!(["TV", "TV_SHORT", "ONA", "OVA", "SPECIAL"]),
-            ItemKind::Movie => json!(["MOVIE"]),
-        };
 
         let q = format!(
             "query ($search: String, $formats: [MediaFormat]) {{ Page(perPage: 10) {{

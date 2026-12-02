@@ -1,0 +1,1 @@
+../../sdk/examples/uptime/src/lib.rs

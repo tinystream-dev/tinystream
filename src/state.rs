@@ -21,6 +21,8 @@ pub struct AppState {
     pub config: Arc<ConfigStore>,
     pub db: SqlitePool,
     pub events: Events,
+    #[cfg_attr(not(feature = "extensions"), allow(dead_code))]
+    pub extensions: crate::extensions::Extensions,
     pub log: LogHandle,
     pub scanner: Scanner,
     pub metadata: MetadataService,
@@ -28,6 +30,8 @@ pub struct AppState {
     pub passkeys: Challenges,
     pub throttle: crate::auth::throttle::Throttle,
     pub http: reqwest::Client,
+    #[cfg_attr(not(feature = "extensions"), allow(dead_code))]
+    pub secrets: Arc<crate::secrets::Secrets>,
     pub together: Arc<Together>,
     pub clips: Arc<crate::clips::Clips>,
     pub music: crate::music::Music,

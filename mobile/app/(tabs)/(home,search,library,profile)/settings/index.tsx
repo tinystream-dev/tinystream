@@ -19,8 +19,8 @@ export default function Settings() {
       {groups.map((g) => (
         <Group key={g.title} title={g.sections.length > 1 ? g.title : undefined}>
           {g.sections.map((s, i) => (
-            <Divided key={s.id} first={i === 0}>
-              <ListRow icon={<s.icon size={20} color={tokens['ink-2']} />} label={s.label} onPress={() => go(`settings/${s.id}`)} />
+            <Divided key={s.id === 'extension' ? s.extension : s.id} first={i === 0}>
+              <ListRow icon={<s.icon size={20} color={tokens['ink-2']} />} label={s.label} onPress={() => go(s.id === 'extension' ? `settings/extension/${s.extension}` : `settings/${s.id}`)} />
             </Divided>
           ))}
         </Group>

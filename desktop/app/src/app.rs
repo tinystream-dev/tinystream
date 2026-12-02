@@ -277,6 +277,7 @@ impl App {
                 self.session.revision,
                 self.browsing.viewer().is_some_and(|u| u.is_admin),
                 self.browsing.can().invite,
+                self.browsing.can().manage_extensions,
                 self.browsing.features(),
                 &api,
                 effects,
@@ -372,12 +373,33 @@ impl App {
                     );
                     return;
                 }
-                if matches!(&message, crate::settings::Message::Done(_, Ok(_))) {
+                // What extensions answer only changes their own views.
+                if matches!(&message, crate::settings::Message::Done(_, Ok(v))
+                    if !crate::settings::extensions::theirs(v) && !crate::settings::manage::ours(v))
+                {
                     self.browsing.invalidate(|_| true);
                     self.session.refresh(effects);
                 }
                 if let Some(api) = self.session.api.clone() {
                     self.settings.update(message, &api, effects);
+                }
+                if let Some(message) = self.settings.extensions.toast.take() {
+                    self.toast(message, None, crate::ui::overlay::Tone::Quiet, effects);
+                }
+                if let Some(message) = self.settings.manage.toast.take() {
+                    self.toast(message, None, crate::ui::overlay::Tone::Quiet, effects);
+                }
+                if let Some(to) = self.settings.extensions.navigate.take() {
+                    if let Some(route) = Route::parse(&to) {
+                        self.navigate(route, effects);
+                    } else if url::Url::parse(&to).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                        use crate::platform::Desktop as _;
+                        effects.push(Effect::Listen(Box::new(move |_| {
+                            tokio::spawn(async move {
+                                let _ = crate::platform::Current::open_url(to).await;
+                            });
+                        })));
+                    }
                 }
             },
             Message::Browsing(generation, message) => {
@@ -493,6 +515,11 @@ impl App {
                         || matches!(live,crate::api::Live::Event(e) if matches!(&e.events,crate::api::events::EventsEvents::ConfigChanged(_) | crate::api::events::EventsEvents::ListChanged(_) | crate::api::events::EventsEvents::ClipChanged(_)))
                     {
                         self.settings.invalidate();
+                    }
+                    if let crate::api::Live::Event(event) = live
+                        && let crate::api::events::EventsEvents::ExtensionViewChanged(changed) = &event.events
+                    {
+                        self.settings.extensions.stale(&changed.extension);
                     }
                 }
                 self.session.update(message, effects);

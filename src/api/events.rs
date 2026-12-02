@@ -108,6 +108,12 @@ pub struct PlaybackChanged {
     paused: bool,
 }
 
+/// An extension's view changed; ask for it again.
+#[derive(SimpleObject)]
+pub struct ExtensionViewChanged {
+    extension: String,
+}
+
 #[derive(Union)]
 #[graphql(name = "Event")]
 pub enum ServerEvent {
@@ -123,6 +129,7 @@ pub enum ServerEvent {
     ClipChanged(ClipChanged),
     QueueChanged(QueueChanged),
     PlaybackChanged(PlaybackChanged),
+    ExtensionViewChanged(ExtensionViewChanged),
 }
 
 struct Viewer {
@@ -166,7 +173,7 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
         Event::MetadataFailed { item_id } => metadata(item_id, MetadataStatus::Failed),
         Event::DownloadsChanged => list(ChangedList::Downloads),
         Event::RenamesChanged => list(ChangedList::RenameSuggestions),
-        Event::RequestsChanged => list(ChangedList::Requests),
+        Event::RequestsChanged | Event::Requested { .. } | Event::RequestDecided { .. } => list(ChangedList::Requests),
         Event::UsersChanged => list(ChangedList::Users),
         Event::SeriesChanged { series_id } => Some(ServerEvent::SeriesChanged(SeriesChanged { series_id })),
         Event::Imported { library, show, item_id, episodes } => viewer.sees(&library).then(|| {
@@ -192,6 +199,9 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
         Event::PlaybackChanged { user_id, client, track_id, position, paused } => (user_id == me)
             .then_some(ServerEvent::PlaybackChanged(PlaybackChanged { client, track_id, position, paused })),
         Event::PlaylistsChanged => list(ChangedList::Playlists),
+        Event::ExtensionViewChanged { extension, user_id } => user_id
+            .is_none_or(|u| u == me)
+            .then_some(ServerEvent::ExtensionViewChanged(ExtensionViewChanged { extension })),
         Event::ClipChanged { clip_id, users, state, progress } => users
             .contains(&me)
             .then(|| ServerEvent::ClipChanged(ClipChanged { clip_id, state: ClipState::parse(&state), progress })),
@@ -280,5 +290,17 @@ mod tests {
         for event in events("Movies") {
             assert!(translate(event, &viewer(false)).is_some());
         }
+    }
+
+    #[test]
+    fn stale_views_reach_whose_they_are() {
+        let changed = |user_id| Event::ExtensionViewChanged { extension: "dev.example.probe".into(), user_id };
+
+        assert!(translate(changed(Some(2)), &viewer(false)).is_none());
+        assert!(matches!(
+            translate(changed(Some(1)), &viewer(false)),
+            Some(ServerEvent::ExtensionViewChanged(ExtensionViewChanged { extension })) if extension == "dev.example.probe"
+        ));
+        assert!(translate(changed(None), &viewer(false)).is_some());
     }
 }

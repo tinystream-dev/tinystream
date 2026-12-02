@@ -1,0 +1,1 @@
+../../sdk/examples/nickname/src/lib.rs

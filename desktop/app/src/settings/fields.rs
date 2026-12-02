@@ -86,6 +86,7 @@ pub fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
             ("offlineDownloads", "Boolean"),
             ("invite", "Boolean"),
             ("inviteLimit", "Int"),
+            ("manageExtensions", "Boolean"),
         ],
         "PermissionsInput" => &[
             ("allLibraries", "Boolean!"),
@@ -107,6 +108,7 @@ pub fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
             ("offlineDownloads", "Boolean!"),
             ("invite", "Boolean!"),
             ("inviteLimit", "Int!"),
+            ("manageExtensions", "Boolean!"),
         ],
         "ProfileInput" => &[
             ("name", "String!"),

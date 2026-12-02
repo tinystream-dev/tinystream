@@ -28,6 +28,7 @@ pub struct Paths {
     pub config_source: Source,
     pub data_dir: PathBuf,
     pub data_source: Source,
+    pub secret_key: PathBuf,
 }
 
 impl Paths {
@@ -52,7 +53,12 @@ impl Paths {
             },
         };
 
-        Ok(Self { config_file, config_source, data_dir, data_source })
+        let secret_key = match &cli.secret_key_file {
+            Some(p) => absolute(p)?,
+            None => data_dir.join("secret.key"),
+        };
+
+        Ok(Self { config_file, config_source, data_dir, data_source, secret_key })
     }
 
     pub fn config_dir(&self) -> &Path {
@@ -73,6 +79,11 @@ impl Paths {
 
     pub fn cache_dir(&self) -> PathBuf {
         self.data_dir.join("cache")
+    }
+
+    #[cfg(feature = "extensions")]
+    pub fn extensions_dir(&self) -> PathBuf {
+        self.data_dir.join("extensions")
     }
 }
 

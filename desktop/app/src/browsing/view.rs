@@ -597,7 +597,7 @@ fn big_countdown(at: i64) -> String {
         format!("{}:{:02}", s / 60, s % 60)
     }
 }
-fn clock_time(at: i64) -> String {
+pub(crate) fn clock_time(at: i64) -> String {
     use crate::platform::{Current, Desktop};
     let minutes = (at + Current::utc_offset(at)).rem_euclid(86400) / 60;
     let (h, m) = (minutes / 60, minutes % 60);

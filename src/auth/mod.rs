@@ -114,7 +114,7 @@ pub fn validate_username(username: &str) -> ApiResult<()> {
     Ok(())
 }
 
-fn token_hash(token: &str) -> String {
+pub(crate) fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 

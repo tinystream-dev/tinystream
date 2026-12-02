@@ -3,12 +3,15 @@
 mod appearance;
 mod auth;
 #[cfg(feature = "torrent")]
-mod automation;
+pub(crate) mod automation;
 mod books;
 mod clips;
 mod discovery;
 mod email;
 mod events;
+mod extension_admin;
+mod extension_ui;
+mod extensions;
 pub(crate) mod image_cache;
 mod images;
 mod invites;

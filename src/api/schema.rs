@@ -14,6 +14,8 @@ use super::clips::{ClipMutation, ClipQuery};
 use super::discovery::DiscoveryQuery;
 use super::email::{EmailMutation, EmailQuery};
 use super::events::EventSubscription;
+use super::extension_admin::{ExtensionAdminMutation, ExtensionAdminQuery};
+use super::extensions::{ExtensionMutation, ExtensionQuery};
 use super::invites::{InviteMutation, InviteQuery};
 use super::library::{LibraryMutation, LibraryQuery};
 use super::listen::{ListenMutation, ListenQuery};
@@ -33,6 +35,8 @@ pub struct Query(
     AuthQuery,
     InviteQuery,
     EmailQuery,
+    ExtensionQuery,
+    ExtensionAdminQuery,
     UserQuery,
     LibraryQuery,
     MusicQuery,
@@ -53,6 +57,8 @@ pub struct Query(
     AuthQuery,
     InviteQuery,
     EmailQuery,
+    ExtensionQuery,
+    ExtensionAdminQuery,
     UserQuery,
     LibraryQuery,
     MusicQuery,
@@ -72,6 +78,8 @@ pub struct Mutation(
     AuthMutation,
     InviteMutation,
     EmailMutation,
+    ExtensionMutation,
+    ExtensionAdminMutation,
     UserMutation,
     LibraryMutation,
     MusicMutation,
@@ -91,6 +99,8 @@ pub struct Mutation(
     AuthMutation,
     InviteMutation,
     EmailMutation,
+    ExtensionMutation,
+    ExtensionAdminMutation,
     UserMutation,
     LibraryMutation,
     MusicMutation,

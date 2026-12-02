@@ -65,5 +65,6 @@ subscription Events {
     ... on ClipChanged { clipId state progress }
     ... on QueueChanged { by }
     ... on PlaybackChanged { client trackId position paused }
+    ... on ExtensionViewChanged { extension }
   }
 }

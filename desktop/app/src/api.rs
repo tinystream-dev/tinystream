@@ -272,44 +272,93 @@ impl Api {
 
     async fn upload_picture(&self, operation: Value, reset: bool) -> Result<(), Error> {
         use crate::platform::{Current, Desktop};
-        let mut request = self.http.post(self.origin.join("api/graphql").expect("validated origin"));
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(&token.0);
-        }
         if reset {
-            request = request.json(&operation);
-        } else {
-            let Some(path) = Current::choose_image().await.map_err(Error::message)? else {
-                return Ok(());
-            };
-            let metadata =
-                tokio::fs::metadata(&path).await.map_err(|_| Error::message("Couldn't read that picture."))?;
-            if metadata.len() > 8 * 1024 * 1024 {
-                return Err(Error::message("That picture is too big (8 MB at most)."));
-            }
-            let bytes = tokio::fs::read(path).await.map_err(|_| Error::message("Couldn't read that picture."))?;
-            if bytes.len() > 8 * 1024 * 1024 {
-                return Err(Error::message("That picture is too big (8 MB at most)."));
-            }
-            let format =
-                image::guess_format(&bytes).map_err(|_| Error::message("Choose a PNG, JPEG, WebP or GIF picture."))?;
-            let mime = match format {
-                image::ImageFormat::Png => "image/png",
-                image::ImageFormat::Jpeg => "image/jpeg",
-                image::ImageFormat::WebP => "image/webp",
-                image::ImageFormat::Gif => "image/gif",
-                _ => return Err(Error::message("Choose a PNG, JPEG, WebP or GIF picture.")),
-            };
-            let boundary = format!(
-                "tinystream{}",
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
-            );
-            let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"operations\"\r\n\r\n{operation}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"map\"\r\n\r\n{{\"0\":[\"variables.image\"]}}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"0\"; filename=\"artwork\"\r\nContent-Type: {mime}\r\n\r\n").into_bytes();
-            body.extend(bytes);
-            body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
-            request = request.header("Content-Type", format!("multipart/form-data; boundary={boundary}")).body(body);
+            return self.post(self.graphql().json(&operation), "Couldn't upload the picture.").await.map(|_| ());
         }
-        let response = request.send().await.map_err(|_| Error::message("Couldn't upload the picture."))?;
+        let Some(path) = Current::choose_image().await.map_err(Error::message)? else {
+            return Ok(());
+        };
+        let metadata = tokio::fs::metadata(&path).await.map_err(|_| Error::message("Couldn't read that picture."))?;
+        if metadata.len() > 8 * 1024 * 1024 {
+            return Err(Error::message("That picture is too big (8 MB at most)."));
+        }
+        let bytes = tokio::fs::read(path).await.map_err(|_| Error::message("Couldn't read that picture."))?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err(Error::message("That picture is too big (8 MB at most)."));
+        }
+        let format =
+            image::guess_format(&bytes).map_err(|_| Error::message("Choose a PNG, JPEG, WebP or GIF picture."))?;
+        let mime = match format {
+            image::ImageFormat::Png => "image/png",
+            image::ImageFormat::Jpeg => "image/jpeg",
+            image::ImageFormat::WebP => "image/webp",
+            image::ImageFormat::Gif => "image/gif",
+            _ => return Err(Error::message("Choose a PNG, JPEG, WebP or GIF picture.")),
+        };
+        let request = self.multipart(&operation, "image", "artwork", mime, bytes);
+        self.post(request, "Couldn't upload the picture.").await.map(|_| ())
+    }
+
+    /// Asks for an extension's `.wasm` and has the server look at it before installing it, or
+    /// `None` when the person cancelled.
+    pub async fn inspect_extension(&self) -> Result<Option<Value>, Error> {
+        use graphql_client::GraphQLQuery;
+
+        use crate::platform::{Current, Desktop};
+        const MAX: u64 = 32 * 1024 * 1024;
+        let Some(path) = Current::choose_extension().await.map_err(Error::message)? else {
+            return Ok(None);
+        };
+        let too_big = || Error::message("That extension is too big (32 MB at most).");
+        let metadata = tokio::fs::metadata(&path).await.map_err(|_| Error::message("Couldn't read that file."))?;
+        if metadata.len() > MAX {
+            return Err(too_big());
+        }
+        let bytes = tokio::fs::read(&path).await.map_err(|_| Error::message("Couldn't read that file."))?;
+        if bytes.len() as u64 > MAX {
+            return Err(too_big());
+        }
+        let operation =
+            serde_json::to_value(SettingsInspectExtension::build_query(settings_inspect_extension::Variables {
+                file: None,
+                url: None,
+            }))
+            .map_err(|_| Error::message("Couldn't prepare the upload."))?;
+        let name = path.file_name().map_or_else(|| "extension.wasm".into(), |n| n.to_string_lossy().into_owned());
+        let request = self.multipart(&operation, "file", &name, "application/wasm", bytes);
+        self.post(request, "Couldn't upload the extension.").await.map(Some)
+    }
+
+    fn graphql(&self) -> reqwest::RequestBuilder {
+        let request = self.http.post(self.origin.join("api/graphql").expect("validated origin"));
+        match &self.token {
+            Some(token) => request.bearer_auth(&token.0),
+            None => request,
+        }
+    }
+
+    /// A GraphQL request carrying one file, as `variable` of `operation`.
+    fn multipart(
+        &self,
+        operation: &Value,
+        variable: &str,
+        name: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> reqwest::RequestBuilder {
+        let boundary = format!(
+            "tinystream{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+        );
+        let name = name.replace(['"', '\r', '\n'], "_");
+        let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"operations\"\r\n\r\n{operation}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"map\"\r\n\r\n{{\"0\":[\"variables.{variable}\"]}}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"0\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n").into_bytes();
+        body.extend(bytes);
+        body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
+        self.graphql().header("Content-Type", format!("multipart/form-data; boundary={boundary}")).body(body)
+    }
+
+    async fn post(&self, request: reqwest::RequestBuilder, failed: &str) -> Result<Value, Error> {
+        let response = request.send().await.map_err(|_| Error::message(failed))?;
         if response.status() == StatusCode::UNAUTHORIZED {
             return Err(Error::unauthorized());
         }
@@ -318,7 +367,7 @@ impl Api {
         }
         let body: Response<Value> =
             response.json().await.map_err(|_| Error::message("The server sent something unexpected."))?;
-        decode(body).map(|_| ())
+        decode(body)
     }
 
     pub async fn connection(&self) -> Result<connection::ResponseData, Error> {

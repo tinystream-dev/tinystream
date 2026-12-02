@@ -43,6 +43,10 @@ impl Desktop for Linux {
         Box::pin(file_picker::image())
     }
 
+    fn choose_extension() -> BoxFuture<'static, Result<Option<std::path::PathBuf>, String>> {
+        Box::pin(file_picker::extension())
+    }
+
     fn save_file(name: String, title: String) -> BoxFuture<'static, Result<Option<std::path::PathBuf>, String>> {
         Box::pin(file_picker::save(name, title))
     }

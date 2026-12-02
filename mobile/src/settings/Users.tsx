@@ -20,6 +20,7 @@ import {
   ListChecks,
   type LucideIcon,
   Plus,
+  Puzzle,
   RotateCcw,
   Scissors,
   Sparkles,
@@ -71,6 +72,7 @@ const UsersQuery = graphql(`
         offlineDownloads
         invite
         inviteLimit
+        manageExtensions
       }
     }
   }
@@ -161,6 +163,7 @@ function summary(p: Permissions, isAdmin: boolean, libraries: string[], download
   else if (p.clipLinks) parts.push('shares public clips')
   if (p.offlineDownloads) parts.push('keeps offline copies')
   if (p.invite) parts.push('invites people')
+  if (p.manageExtensions) parts.push('manages extensions')
   return parts.join(' · ')
 }
 
@@ -270,7 +273,7 @@ function PermissionEditor(props: EditorProps) {
   const row = (keys: Key[]) => ({ keys, ...props })
   const onOff = (v: boolean) => (v ? 'On' : 'Off')
   const limit = (n: number) => (n ? String(n) : 'No limit')
-  const toggle = (key: 'watchTogether' | 'shareLinks' | 'request' | 'autoApprove' | 'clip' | 'clipLinks' | 'manageRequests' | 'manageShows' | 'downloads' | 'editMetadata' | 'offlineDownloads' | 'invite', label: string) => (
+  const toggle = (key: 'watchTogether' | 'shareLinks' | 'request' | 'autoApprove' | 'clip' | 'clipLinks' | 'manageRequests' | 'manageShows' | 'downloads' | 'editMetadata' | 'offlineDownloads' | 'invite' | 'manageExtensions', label: string) => (
     <Toggle label={label} value={p[key]} onChange={(v) => onChange({ [key]: v })} disabled={disabled} />
   )
   return (
@@ -337,6 +340,9 @@ function PermissionEditor(props: EditorProps) {
       )}
       <Setting {...row(['editMetadata'])} icon={Wand2} label="Fix details" hint="Rematch and refresh titles" was={(d) => onOff(d.editMetadata)}>
         {toggle('editMetadata', 'Fix details')}
+      </Setting>
+      <Setting {...row(['manageExtensions'])} icon={Puzzle} label="Manage extensions" hint="Install, set up and remove them" was={(d) => onOff(d.manageExtensions)}>
+        {toggle('manageExtensions', 'Manage extensions')}
       </Setting>
       <Setting {...row(['invite'])} icon={UserPlus} label="Invite people" hint="With no more than they have themselves" was={(d) => onOff(d.invite)}>
         {toggle('invite', 'Invite people')}

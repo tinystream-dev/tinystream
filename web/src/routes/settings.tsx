@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   ArrowDownToLine,
+  Blocks,
   BookOpen,
   ChevronRight,
   CircleUser,
@@ -15,9 +16,11 @@ import {
   Heart,
   KeyRound,
   Library,
+  Link2,
   type LucideIcon,
   Palette,
   Plus,
+  Puzzle,
   RefreshCw,
   Rss,
   Music,
@@ -37,6 +40,8 @@ import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSetting
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { ClipSettings } from '../components/ClipSettings'
 import { Credits } from '../components/Credits'
+import { ExtensionSections, NotificationChannels } from '../components/Extensions'
+import { ExtensionPage, InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Squircle } from '../components/Squircle'
@@ -134,6 +139,23 @@ const DeletePasskey = graphql(`
   }
 `)
 
+const LinkedAccountsQuery = graphql(`
+  query LinkedAccounts {
+    linkedAccounts {
+      extension
+      extensionName
+      identity
+      linkedAt
+    }
+  }
+`)
+
+const UnlinkAccount = graphql(`
+  mutation UnlinkAccount($extension: String!) {
+    unlinkAccount(extension: $extension)
+  }
+`)
+
 const ChangePassword = graphql(`
   mutation ChangePassword($current: String!, $new: String!) {
     changePassword(current: $current, new: $new)
@@ -187,23 +209,30 @@ import { notifyEnabled, setNotify } from '../lib/notify'
 import { useTitle } from '../lib/title'
 import { createCredential } from '../lib/webauthn'
 
-type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'credits'
+type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'extensions' | 'extension' | 'credits'
+
+type TabLink = { id: Tab; label: string; icon: LucideIcon; extension?: string }
 
 export const Route = createFileRoute('/settings')({
-  validateSearch: (s: Record<string, unknown>): { tab?: Tab } => ({ tab: s.tab as Tab | undefined }),
+  validateSearch: (s: Record<string, unknown>): { tab?: Tab; extension?: string } => ({
+    tab: s.tab as Tab | undefined,
+    extension: typeof s.extension === 'string' ? s.extension : undefined,
+  }),
   component: SettingsPage,
 })
 
 function SettingsPage() {
   useTitle('Settings')
   const me = useMe()
-  const { tab } = Route.useSearch()
+  const { tab, extension } = Route.useSearch()
   const navigate = useNavigate()
   const admin = !!me?.isAdmin
   const current: Tab = tab ?? 'account'
   const { data: settings } = useSettings()
+  const manager = !!me?.permissions.manageExtensions
+  const { data: installed } = useInstalledExtensions(manager)
   const downloads = admin && !!settings?.downloads
-  const sections: { title: string; tabs: { id: Tab; label: string; icon: LucideIcon }[] }[] = [
+  const sections: { title: string; tabs: TabLink[] }[] = [
     {
       title: 'You',
       tabs: [
@@ -246,11 +275,22 @@ function SettingsPage() {
           },
         ]
       : []),
+    ...(manager
+      ? [
+          {
+            title: 'Extensions',
+            tabs: [
+              { id: 'extensions', label: 'Installed', icon: Blocks },
+              ...(installed?.installedExtensions ?? []).map((e) => ({ id: 'extension', label: e.name, icon: Puzzle, extension: e.id })),
+            ],
+          },
+        ]
+      : []),
     {
       title: 'About',
       tabs: [{ id: 'credits', label: 'Credits', icon: Heart }],
     },
-  ] as { title: string; tabs: { id: Tab; label: string; icon: LucideIcon }[] }[]
+  ] as { title: string; tabs: TabLink[] }[]
 
   return (
     <Page>
@@ -260,18 +300,21 @@ function SettingsPage() {
           {sections.map((section) => (
             <div key={section.title} className="contents md:flex md:flex-col md:gap-0.5">
               <p className="mb-1 hidden px-2.5 text-2xs font-medium tracking-wide text-ink-3 uppercase md:block">{section.title}</p>
-              {section.tabs.map((t) => (
-                <Squircle
-                  key={t.id}
-                  as="button"
-                  radius={8}
-                  onClick={() => navigate({ to: '/settings', search: { tab: t.id }, replace: true })}
-                  className={`flex h-8 shrink-0 items-center gap-2.5 px-2.5 text-left text-sm transition-colors ${current === t.id ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
-                >
-                  <t.icon className={`size-4 shrink-0 ${current === t.id ? 'text-ink' : 'text-ink-3'}`} />
-                  {t.label}
-                </Squircle>
-              ))}
+              {section.tabs.map((t) => {
+                const on = current === t.id && t.extension === (t.id === 'extension' ? extension : undefined)
+                return (
+                  <Squircle
+                    key={t.extension ?? t.id}
+                    as="button"
+                    radius={8}
+                    onClick={() => navigate({ to: '/settings', search: { tab: t.id, extension: t.extension }, replace: true })}
+                    className={`flex h-8 shrink-0 items-center gap-2.5 px-2.5 text-left text-sm transition-colors ${on ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
+                  >
+                    <t.icon className={`size-4 shrink-0 ${on ? 'text-ink' : 'text-ink-3'}`} />
+                    {t.label}
+                  </Squircle>
+                )
+              })}
             </div>
           ))}
         </nav>
@@ -291,6 +334,8 @@ function SettingsPage() {
           {current === 'appearance' && <AppearanceSettings />}
           {current === 'file' && admin && <RawConfig />}
           {current === 'skipped' && admin && <Skipped />}
+          {current === 'extensions' && manager && <InstalledExtensions />}
+          {current === 'extension' && manager && extension && <ExtensionPage extension={extension} />}
           {current === 'credits' && <Credits />}
         </div>
       </div>
@@ -957,6 +1002,7 @@ function Account() {
     <>
       <Profile />
       <Notifications />
+      <NotificationChannels />
       {me?.permissions.invite && !me.isAdmin && <Invites />}
       <AppPasswords />
       <Card title="Passkeys">
@@ -1008,7 +1054,41 @@ function Account() {
       </Card>
 
       <Email />
+      <LinkedAccounts />
+      <ExtensionSections />
     </>
+  )
+}
+
+function LinkedAccounts() {
+  const qc = useQueryClient()
+  const { data } = useQuery({ queryKey: ['linked-accounts'], queryFn: async () => (await request(LinkedAccountsQuery)).linkedAccounts })
+  const unlink = useMutation({
+    mutationFn: (extension: string) => request(UnlinkAccount, { extension }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['linked-accounts'] }),
+  })
+  if (!data?.length) return null
+  const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
+
+  return (
+    <Card title="Linked accounts" description="Accounts elsewhere that extensions connected to yours.">
+      <div className="-mx-2 space-y-0.5">
+        {data.map((a) => (
+          <div key={a.extension} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-hover">
+            <Link2 className="size-4 text-ink-3" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm">{a.identity}</p>
+              <p className="text-xs text-ink-3">
+                {a.extensionName}, linked {date(a.linkedAt)}
+              </p>
+            </div>
+            <Button variant="plain" disabled={unlink.isPending} onClick={() => unlink.mutate(a.extension)}>
+              Unlink
+            </Button>
+          </div>
+        ))}
+      </div>
+    </Card>
   )
 }
 

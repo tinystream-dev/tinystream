@@ -15,6 +15,7 @@ import { Route as ClipsRouteImport } from './routes/clips'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as DownloadsRouteImport } from './routes/downloads'
 import { Route as InviteRouteImport } from './routes/invite'
+import { Route as LinkRouteImport } from './routes/link'
 import { Route as RequestsRouteImport } from './routes/requests'
 import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -59,6 +60,11 @@ const DownloadsRoute = DownloadsRouteImport.update({
 const InviteRoute = InviteRouteImport.update({
   id: '/invite',
   path: '/invite',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LinkRoute = LinkRouteImport.update({
+  id: '/link',
+  path: '/link',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RequestsRoute = RequestsRouteImport.update({
@@ -144,6 +150,7 @@ export interface FileRoutesByFullPath {
   '/discover': typeof DiscoverRoute
   '/downloads': typeof DownloadsRoute
   '/invite': typeof InviteRoute
+  '/link': typeof LinkRoute
   '/requests': typeof RequestsRoute
   '/reset': typeof ResetRoute
   '/settings': typeof SettingsRoute
@@ -167,6 +174,7 @@ export interface FileRoutesByTo {
   '/discover': typeof DiscoverRoute
   '/downloads': typeof DownloadsRoute
   '/invite': typeof InviteRoute
+  '/link': typeof LinkRoute
   '/requests': typeof RequestsRoute
   '/reset': typeof ResetRoute
   '/settings': typeof SettingsRoute
@@ -191,6 +199,7 @@ export interface FileRoutesById {
   '/discover': typeof DiscoverRoute
   '/downloads': typeof DownloadsRoute
   '/invite': typeof InviteRoute
+  '/link': typeof LinkRoute
   '/requests': typeof RequestsRoute
   '/reset': typeof ResetRoute
   '/settings': typeof SettingsRoute
@@ -216,6 +225,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/downloads'
     | '/invite'
+    | '/link'
     | '/requests'
     | '/reset'
     | '/settings'
@@ -239,6 +249,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/downloads'
     | '/invite'
+    | '/link'
     | '/requests'
     | '/reset'
     | '/settings'
@@ -262,6 +273,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/downloads'
     | '/invite'
+    | '/link'
     | '/requests'
     | '/reset'
     | '/settings'
@@ -286,6 +298,7 @@ export interface RootRouteChildren {
   DiscoverRoute: typeof DiscoverRoute
   DownloadsRoute: typeof DownloadsRoute
   InviteRoute: typeof InviteRoute
+  LinkRoute: typeof LinkRoute
   RequestsRoute: typeof RequestsRoute
   ResetRoute: typeof ResetRoute
   SettingsRoute: typeof SettingsRoute
@@ -345,6 +358,13 @@ declare module '@tanstack/react-router' {
       path: '/invite'
       fullPath: '/invite'
       preLoaderRoute: typeof InviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/link': {
+      id: '/link'
+      path: '/link'
+      fullPath: '/link'
+      preLoaderRoute: typeof LinkRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/requests': {
@@ -462,6 +482,7 @@ const rootRouteChildren: RootRouteChildren = {
   DiscoverRoute: DiscoverRoute,
   DownloadsRoute: DownloadsRoute,
   InviteRoute: InviteRoute,
+  LinkRoute: LinkRoute,
   RequestsRoute: RequestsRoute,
   ResetRoute: ResetRoute,
   SettingsRoute: SettingsRoute,

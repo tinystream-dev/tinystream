@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Your account (web's Account tab): your picture, passwords for music apps,
-// passkeys and your password.
+// Your account (web's Account tab): your picture, channels for notifications,
+// passwords for music apps, passkeys, your password and extensions' sections.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Clipboard from 'expo-clipboard'
@@ -15,6 +15,7 @@ import { graphql } from '../gql'
 import { useMe } from '../queries'
 import { useApi, useSession } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { ExtensionSections, NotificationChannels } from './Extensions'
 import { Labeled } from './kit'
 
 const PasskeysQuery = graphql(`
@@ -87,9 +88,11 @@ export function Account() {
           </View>
         </Group>
       )}
+      <NotificationChannels />
       <AppPasswords />
       <Passkeys />
       <Password />
+      <ExtensionSections />
     </>
   )
 }

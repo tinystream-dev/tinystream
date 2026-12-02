@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MPL-2.0
+
+/// Settings forms. tinystream draws them on every client with its own components.
+///
+/// A form's values are a JSON object with a key per field: a string for `text`, `url`, `select`
+/// and `secret`, a number for `number`, a boolean for `toggle`, and an object from library names to
+/// values for `library-map`.
+interface forms {
+    /// One of a select's options.
+    record choice {
+        value: string,
+        label: string,
+    }
+
+    record number-range {
+        min: option<f64>,
+        max: option<f64>,
+        /// Only whole numbers.
+        integer: bool,
+    }
+
+    /// What each library's value in a `library-map` is.
+    variant library-value {
+        text,
+        number(number-range),
+        toggle,
+        select(list<choice>),
+    }
+
+    variant field-kind {
+        text,
+        number(number-range),
+        toggle,
+        url,
+        select(list<choice>),
+        /// Sealed with the server's key, written but never shown again, and only ever handed to
+        /// the extension.
+        secret,
+        /// A value per library, drawn as a row per library. Libraries without one are left out.
+        library-map(library-value),
+    }
+
+    record field {
+        /// The field's key in the values.
+        name: string,
+        label: string,
+        /// Shown under the field.
+        help: option<string>,
+        kind: field-kind,
+        /// The value used while nothing is saved, as JSON.
+        default: option<string>,
+        required: bool,
+    }
+}
+
+/// Views: what an extension shows in tinystream's clients, built only from tinystream's own
+/// components.
+interface ui {
+    use forms.{field};
+
+    enum button-style {
+        normal,
+        primary,
+        /// For things that can't be undone, like unlinking an account.
+        danger,
+    }
+
+    enum notice-level {
+        info,
+        success,
+        warning,
+        error,
+    }
+
+    record section {
+        title: option<string>,
+        description: option<string>,
+    }
+
+    record row {
+        label: string,
+        detail: option<string>,
+    }
+
+    record button {
+        label: string,
+        /// Handed back to the extension when it's pressed.
+        action: string,
+        style: button-style,
+    }
+
+    record notice {
+        level: notice-level,
+        text: string,
+    }
+
+    /// A form field. Its value goes back to the extension with the action of the button pressed.
+    record input {
+        field: field,
+        /// The value it shows, as JSON.
+        value: option<string>,
+    }
+
+    variant component {
+        section(section),
+        /// Rows inside it are drawn as one list.
+        %list,
+        row(row),
+        text(string),
+        notice(notice),
+        button(button),
+        input(input),
+    }
+
+    record node {
+        /// The node this one sits in, as an index into the view, which comes before this node.
+        /// Only sections, lists and rows hold other nodes. None puts it at the top.
+        parent: option<u32>,
+        component: component,
+    }
+
+    /// A view, as a flat list: WIT types can't hold themselves.
+    type view = list<node>;
+
+    /// What happens after a button was pressed.
+    variant reply {
+        /// The view is asked for again.
+        refresh,
+        /// This view is shown instead.
+        replace(view),
+        /// Opens a tinystream path like `/requests`, or an absolute URL.
+        navigate(string),
+        /// A short message that goes away by itself.
+        toast(string),
+    }
+}
