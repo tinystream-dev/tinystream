@@ -3,9 +3,8 @@
 //! An extension built with the SDK, which plugs into every registry, for the server's tests to
 //! check that what the SDK builds works in tinystream. It writes what happened to its log.
 //!
-//! The tests run `../sdk.wasm`. After changing this or the SDK, rebuild it in `extensions/` with
-//! `cargo build --release --target wasm32-wasip2 -p sdk-probe` and copy
-//! `target/wasm32-wasip2/release/sdk_probe.wasm` over it.
+//! The tests run `../sdk.wasm`, which `../build.sh` builds. After changing this or the SDK, run it
+//! again.
 
 use std::time::Duration;
 

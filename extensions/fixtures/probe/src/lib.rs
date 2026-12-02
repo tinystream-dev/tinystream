@@ -5,9 +5,7 @@
 //! plugs into every registry: the settings `events` and `notify` make those fail (`fail`,
 //! `fail-once`, `trap`), and `view` set to `broken` makes its view one tinystream refuses.
 //!
-//! The tests run `../probe.wasm`. After changing this, rebuild it in `extensions/` with
-//! `cargo build --release --target wasm32-wasip2 -p probe` and copy
-//! `target/wasm32-wasip2/release/probe.wasm` over it.
+//! The tests run `../probe.wasm`, which `../build.sh` builds. After changing this, run it again.
 
 wit_bindgen::generate!({
     path: "../../wit",
