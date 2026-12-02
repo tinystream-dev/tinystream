@@ -978,6 +978,10 @@ async fn runs_an_extension_built_with_the_sdk() {
     t.logged("test.sdk", "got hello").await;
     t.logged("test.sdk", "closed 1000 bye").await;
     t.logged("test.sdk", "fired tick").await;
+    // Tasks spawned in `start` and in a message's call keep going after the call returned, and
+    // the timer's call wakes the one `start` spawned.
+    t.logged("test.sdk", "the gate opened").await;
+    t.logged("test.sdk", "slept after the message").await;
     for registry in [Registry::EventHook, Registry::Notifier, Registry::Settings, Registry::UserSettings] {
         assert_eq!(t.runtime.registered(registry).await, ["test.sdk"], "{registry:?}");
     }

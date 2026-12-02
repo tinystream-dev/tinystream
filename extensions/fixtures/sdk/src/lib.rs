@@ -6,6 +6,10 @@
 //! The tests run `../sdk.wasm`, which `../build.sh` builds. After changing this or the SDK, run it
 //! again.
 
+use std::cell::RefCell;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context as Cx, Poll, Waker};
 use std::time::Duration;
 
 use tinysdk::prelude::*;
@@ -35,8 +39,32 @@ enum Act {
     Count,
 }
 
+/// Opened by a later call than the one whose task waits on it.
+#[derive(Default)]
+struct Gate {
+    open: bool,
+    waiting: Option<Waker>,
+}
+
+struct Opened(Rc<RefCell<Gate>>);
+
+impl Future for Opened {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Cx<'_>) -> Poll<()> {
+        let mut gate = self.0.borrow_mut();
+        if gate.open {
+            Poll::Ready(())
+        } else {
+            gate.waiting = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+}
+
 struct Probe {
     server: Url,
+    gate: Rc<RefCell<Gate>>,
 }
 
 #[export]
@@ -52,7 +80,14 @@ impl Extension for Probe {
         socket.set_scheme("ws").map_err(|_| anyhow!("the server isn't http"))?;
         websocket::connect(socket.join("ws")?).await?.send("hello").await?;
         timers::after("tick", Duration::from_millis(20));
-        Ok(Self { server: config.server })
+
+        let gate = Rc::new(RefCell::new(Gate::default()));
+        let opened = Opened(gate.clone());
+        spawn(async move {
+            opened.await;
+            info!("the gate opened");
+        });
+        Ok(Self { server: config.server, gate })
     }
 }
 
@@ -60,6 +95,11 @@ impl Extension for Probe {
 impl Timers for Probe {
     async fn fired(&self, name: &str) -> Result<()> {
         info!("fired {name}");
+        let mut gate = self.gate.borrow_mut();
+        gate.open = true;
+        if let Some(waker) = gate.waiting.take() {
+            waker.wake();
+        }
         Ok(())
     }
 }
@@ -68,6 +108,10 @@ impl Timers for Probe {
 impl Sockets for Probe {
     async fn received(&self, _: Socket, message: Message) -> Result<()> {
         info!("got {}", message.as_text().unwrap_or("bytes"));
+        spawn(async {
+            timers::sleep(Duration::from_millis(10)).await;
+            info!("slept after the message");
+        });
         Ok(())
     }
 
