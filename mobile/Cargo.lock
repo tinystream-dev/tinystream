@@ -1066,14 +1066,14 @@ dependencies = [
 
 [[package]]
 name = "tinystream-about"
-version = "0.40.2"
+version = "0.41.0"
 dependencies = [
  "uniffi",
 ]
 
 [[package]]
 name = "tinystream-decoder-android"
-version = "0.40.2"
+version = "0.41.0"
 dependencies = [
  "thiserror 2.0.21",
  "tinystream-decoder-core",
@@ -1082,7 +1082,7 @@ dependencies = [
 
 [[package]]
 name = "tinystream-decoder-core"
-version = "0.40.2"
+version = "0.41.0"
 dependencies = [
  "rubato",
  "symphonia",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "tinystream-subtitles"
-version = "0.40.2"
+version = "0.41.0"
 dependencies = [
  "jni",
  "rustyass",
@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.40.2"
+version = "0.41.0"
 dependencies = [
  "uniffi",
 ]
