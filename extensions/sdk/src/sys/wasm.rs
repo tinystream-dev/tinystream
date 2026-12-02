@@ -32,6 +32,11 @@ pub fn log(level: Level, message: &str) {
     wit::log::write(level, message);
 }
 
+pub fn spawn(task: std::pin::Pin<Box<dyn Future<Output = ()>>>) {
+    // Dropping the handle leaves the task running.
+    drop(wit_bindgen::spawn_local(task));
+}
+
 pub fn now() -> std::time::SystemTime {
     std::time::SystemTime::now()
 }

@@ -89,6 +89,7 @@ impl<T: Extension> TestHost<T> {
         let extension = Rc::new(T::start(settings).await?);
         self.with(|s| s.running = Some(extension.clone()));
         self.extension.replace(Some(extension));
+        self.settle().await;
         Ok(())
     }
 
@@ -148,6 +149,7 @@ impl<T: Extension> TestHost<T> {
             return Ok(());
         };
         let result = handle(&extension, events.clone()).await;
+        self.settle().await;
 
         if let Err(e) = &result {
             self.with(|s| {
@@ -183,7 +185,9 @@ impl<T: Extension> TestHost<T> {
     where
         T: Notifier,
     {
-        self.extension().send(to, notification).await
+        let result = self.extension().send(to, notification).await;
+        self.settle().await;
+        result
     }
 
     /// The extension's section in `user`'s settings.
@@ -199,7 +203,9 @@ impl<T: Extension> TestHost<T> {
     where
         T: UserSettings,
     {
-        self.extension().act(user, action, values).await
+        let result = self.extension().act(user, action, values).await;
+        self.settle().await;
+        result
     }
 
     /// Whose sections the extension said changed, oldest first, with `None` for everyone's.
@@ -236,6 +242,7 @@ impl<T: Extension> TestHost<T> {
                 self.with(|s| s.logs.push((Level::Warn, format!("a closed WebSocket failed: {e:#}"))));
             }
         }
+        self.settle().await;
 
         loop {
             let next = self.with(|s| {
@@ -262,9 +269,11 @@ impl<T: Extension> TestHost<T> {
             for queued in queued {
                 let _ = self.hand_over(queued.events, queued.attempts, Some(queued.failing_since)).await;
             }
+            self.settle().await;
         }
 
         self.with(|s| s.set_now(target));
+        self.settle().await;
     }
 
     async fn fire(&self, name: &str) {
@@ -272,6 +281,14 @@ impl<T: Extension> TestHost<T> {
         if let Err(e) = fired(&extension, name).await {
             self.with(|s| s.logs.push((Level::Warn, format!("a timer failed: {e:#}"))));
         }
+        self.settle().await;
+    }
+
+    /// Waits until what the extension [spawned](crate::spawn) waits on something only the test or
+    /// the clock can give, like a message on a connection. Calling into the extension does it
+    /// too, so tests rarely need it.
+    pub async fn settle(&self) {
+        executor::settle().await
     }
 
     /// The timers set now, by name, with how long until each goes off.
@@ -369,7 +386,9 @@ impl<T: Extension> TestHost<T> {
     {
         let open = self.with(|s| s.connections.get(&socket.0).is_some_and(|c| c.open));
         anyhow::ensure!(open, "the connection is closed");
-        self.extension().received(socket, message.into()).await
+        let result = self.extension().received(socket, message.into()).await;
+        self.settle().await;
+        result
     }
 
     /// Closes `socket` from the other end, and tells the extension.
@@ -379,7 +398,9 @@ impl<T: Extension> TestHost<T> {
     {
         let open = self.with(|s| s.connections.get_mut(&socket.0).map(|c| std::mem::replace(&mut c.open, false)));
         anyhow::ensure!(open == Some(true), "the connection is closed");
-        self.extension().closed(socket, code, reason).await
+        let result = self.extension().closed(socket, code, reason).await;
+        self.settle().await;
+        result
     }
 
     /// Answers the extension's requests to `url` with `method`, or any method for `"*"`, from now

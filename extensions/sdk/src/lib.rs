@@ -22,6 +22,7 @@ mod settings;
 pub mod store;
 #[doc(hidden)]
 pub mod sys;
+mod task;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod testing;
 pub mod timers;
@@ -40,6 +41,7 @@ pub use crate::events::Events;
 pub use crate::extension::Extension;
 pub use crate::notifier::{Notification, NotificationKind, Notifier};
 pub use crate::settings::{Choices, Library, Map, PerLibrary, Secret, Setting, Settings};
+pub use crate::task::spawn;
 pub use crate::timers::Timers;
 pub use crate::user_settings::{Action, UserSettings, Values};
 pub use crate::users::User;
@@ -53,6 +55,6 @@ pub mod prelude {
     pub use crate::{
         Action, Choices, Context, Events, Extension, Library, Map, Notification, NotificationKind, Notifier, Result,
         Secret, Settings, Sockets, Timers, Url, User, UserSettings, Values, accounts, anyhow, bail, debug, ensure,
-        error, export, http, info, json, library, metadata, store, timers, warn, websocket,
+        error, export, http, info, json, library, metadata, spawn, store, timers, warn, websocket,
     };
 }

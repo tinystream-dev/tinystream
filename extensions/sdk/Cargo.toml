@@ -27,4 +27,5 @@ tinysdk-macros = { version = "=0.1.0", path = "macros" }
 url = { version = "2", features = ["serde"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wit-bindgen = "0.63"
+# Tasks keep going after the call that spawned them, and a call can wake another's tasks.
+wit-bindgen = { version = "0.63", features = ["async-spawn", "inter-task-wakeup"] }

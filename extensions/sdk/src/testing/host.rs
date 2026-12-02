@@ -261,6 +261,10 @@ pub fn timer_cancel(name: &str) {
     with(|s| s.timers.remove(name));
 }
 
+pub fn spawn(task: Pin<Box<dyn Future<Output = ()>>>) {
+    super::executor::spawn(task);
+}
+
 pub fn running<T: 'static>() -> Option<Rc<T>> {
     current()?.borrow().running.clone()?.downcast().ok()
 }
