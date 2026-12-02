@@ -575,7 +575,7 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
             )}
           >
             {(close) => (
-              <Panel className="w-60 p-1.5">
+              <Panel className="w-64 p-1.5">
                 {live && (
                   <MenuItem onClick={() => (close(), act.mutate('recheck'))}>
                     <span className="flex items-center gap-2">
