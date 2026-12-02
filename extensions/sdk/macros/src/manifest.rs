@@ -62,9 +62,10 @@ pub fn read() -> Result<String> {
             },
             "users" => {
                 let operations = strings(key, value)?;
-                if let Some(odd) = operations.iter().find(|op| !matches!(op.as_str(), "request" | "invite")) {
+                if let Some(odd) = operations.iter().find(|op| !matches!(op.as_str(), "request" | "invite" | "decide"))
+                {
                     return Err(fail(format!(
-                        "`users` in {WHERE} lists what the extension does as a user, `request` or `invite`, not {odd:?}"
+                        "`users` in {WHERE} lists what the extension does as a user, `request`, `invite` or `decide`, not {odd:?}"
                     )));
                 }
                 capabilities.insert(key.clone(), json!(operations));

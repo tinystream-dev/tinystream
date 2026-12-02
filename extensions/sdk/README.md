@@ -83,7 +83,7 @@ http = ["setting:server"]
 ```
 
 The other capabilities are `websocket` (hosts, like `http`), `store = true` (a key-value store of
-its own), `library = true` (reading the libraries), `users = ["request", "invite"]` (acting on
+its own), `library = true` (reading the libraries), `users = ["request", "invite", "decide"]` (acting on
 people's behalf) and `accounts = true` (linking people's accounts elsewhere). Logs, timers and
 facts about the server need nothing. `name` can give a nicer name than the package's.
 

@@ -37,7 +37,7 @@ use crate::log::Level;
 use crate::metadata::Title;
 use crate::notifier::{Notification, Notifier};
 use crate::user_settings::{UserSettings, Values};
-use crate::users::{Account, NewInvite, NewRequest, User};
+use crate::users::{Account, NewInvite, NewRequest, RequestState, User};
 use crate::view::{Reply, View};
 use crate::websocket::{Message, Socket, Sockets};
 use crate::{Extension, Library, Result, Settings};
@@ -341,17 +341,21 @@ impl<T: Extension> TestHost<T> {
     }
 
     /// Opens a link from [`accounts::link_url`](crate::accounts::link_url) as `user`, which links
-    /// its identity to them.
+    /// its identity to them, and says whether it did: links work for 10 minutes.
     ///
     /// # Panics
     ///
     /// When the extension didn't hand out `url`, or it was opened already.
-    pub fn open_link(&self, url: &str, user: User) {
+    pub fn open_link(&self, url: &str, user: User) -> bool {
         self.with(|s| {
-            let at = s.link_urls.iter().position(|(u, _)| u == url).expect("the extension handed out this link");
-            let (_, identity) = s.link_urls.remove(at);
-            s.link(identity, user);
-        });
+            let at = s.link_urls.iter().position(|(u, ..)| u == url).expect("the extension handed out this link");
+            let (_, identity, handed_out) = s.link_urls.remove(at);
+            let fresh = s.now.saturating_sub(handed_out) < Duration::from_secs(10 * 60);
+            if fresh {
+                s.link(identity, user);
+            }
+            fresh
+        })
     }
 
     /// Links `identity` to `user`, as if they'd opened a link for it.
@@ -367,6 +371,22 @@ impl<T: Extension> TestHost<T> {
     /// The shows and movies the extension asked for on people's behalf, oldest first.
     pub fn title_requests(&self) -> Vec<(User, NewRequest)> {
         self.with(|s| s.title_requests.clone())
+    }
+
+    /// Adds a pending request, as if someone asked for a title in tinystream, and gives its ID.
+    pub fn add_request(&self) -> i64 {
+        self.with(|s| s.add_request())
+    }
+
+    /// The state a request is in now.
+    pub fn request_state(&self, id: i64) -> Option<RequestState> {
+        self.with(|s| s.request_states.get(&id).copied())
+    }
+
+    /// Gives `user` a permission, like `manageRequests`, `request` or `invite`, or takes it away.
+    /// Admins have every permission, and others all but `manageRequests`, until then.
+    pub fn set_permission(&self, user: User, permission: &str, allowed: bool) {
+        self.with(|s| s.permissions.push((user, permission.into(), allowed)));
     }
 
     /// The invites the extension made on people's behalf, oldest first.

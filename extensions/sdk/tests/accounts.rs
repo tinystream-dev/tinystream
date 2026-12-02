@@ -25,7 +25,7 @@ async fn links_identities() -> Result<()> {
     assert_eq!(url, "https://tinystream.test/link#test-1");
     assert_eq!(accounts::user_of("42").await?, None);
 
-    host.open_link(&url, ada);
+    assert!(host.open_link(&url, ada));
     assert_eq!(accounts::user_of("42").await?, Some(ada));
     assert_eq!(accounts::identity_of(ada).await?, Some(Identity::new("42", "ada#0042")));
 
@@ -45,4 +45,21 @@ async fn needs_to_know_where_tinystream_is() {
     host.set_public_url(Some("https://media.example/"));
     assert!(accounts::link_url(Identity::new("", "nobody")).await.is_err());
     assert_eq!(accounts::link_url(Identity::new("42", "ada")).await.unwrap(), "https://media.example/link#test-1");
+}
+
+#[tinysdk::test]
+async fn links_work_for_ten_minutes() -> Result<()> {
+    let host = TestHost::<Linker>::new();
+    let ada = host.add_user("ada", false);
+
+    let stale = accounts::link_url(Identity::new("42", "ada")).await?;
+    host.advance(std::time::Duration::from_secs(10 * 60)).await;
+    assert!(!host.open_link(&stale, ada));
+    assert_eq!(accounts::user_of("42").await?, None);
+
+    let fresh = accounts::link_url(Identity::new("42", "ada")).await?;
+    assert_ne!(fresh, stale);
+    host.advance(std::time::Duration::from_secs(9 * 60)).await;
+    assert!(host.open_link(&fresh, ada));
+    Ok(())
 }

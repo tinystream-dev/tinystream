@@ -16,7 +16,7 @@ http = ["setting:server", "example.com"]
 store = true
 websocket = ["*.example"]
 library = true
-users = ["request", "invite"]
+users = ["request", "invite", "decide"]
 accounts = true
 
 [dependencies]

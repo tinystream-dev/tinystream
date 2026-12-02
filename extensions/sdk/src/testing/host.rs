@@ -57,8 +57,14 @@ pub(crate) struct State {
     /// What the extension asked for on people's behalf.
     pub title_requests: Vec<(User, NewRequest)>,
     pub invites: Vec<(User, NewInvite)>,
-    /// Link URLs handed out and not yet opened, with what they link.
-    pub link_urls: Vec<(String, Identity)>,
+    /// Link URLs handed out and not yet opened, with what they link and when they were handed out.
+    pub link_urls: Vec<(String, Identity, Duration)>,
+    /// How many link URLs were handed out.
+    pub handed_out: usize,
+    /// Each request's state, by ID.
+    pub request_states: BTreeMap<i64, RequestState>,
+    /// Permissions given or taken away, by user.
+    pub permissions: Vec<(User, String, bool)>,
     pub links: Vec<(Identity, User)>,
     /// Batches of events waiting for their window to close.
     pub batches: Vec<Batch>,
@@ -145,6 +151,9 @@ impl State {
             title_requests: Vec::new(),
             invites: Vec::new(),
             link_urls: Vec::new(),
+            handed_out: 0,
+            request_states: BTreeMap::new(),
+            permissions: Vec::new(),
             links: Vec::new(),
             batches: Vec::new(),
             queue: Vec::new(),
@@ -415,8 +424,32 @@ pub async fn request_title(user: i64, request: NewRequest) -> Result<Requested, 
     with(|s| {
         capabilities::require_operation(&s.manifest, "request")?;
         account(s, user)?;
+        s.allowed(user, "request")?;
         s.title_requests.push((User::from_id(user), request));
-        Ok(Requested { id: s.title_requests.len() as i64, state: RequestState::Pending })
+        Ok(Requested { id: s.add_request(), state: RequestState::Pending })
+    })
+}
+
+pub async fn get_request(id: i64) -> Result<Option<Requested>, HostError> {
+    with(|s| {
+        if capabilities::require_operation(&s.manifest, "request").is_err() {
+            capabilities::require_operation(&s.manifest, "decide")?;
+        }
+        Ok(s.request_states.get(&id).map(|&state| Requested { id, state }))
+    })
+}
+
+pub async fn decide_request(user: i64, id: i64, approve: bool) -> Result<Requested, HostError> {
+    with(|s| {
+        capabilities::require_operation(&s.manifest, "decide")?;
+        account(s, user)?;
+        s.allowed(user, "manageRequests")?;
+        let state = s.request_states.get_mut(&id).ok_or_else(|| HostError::NotFound("request not found".into()))?;
+        if *state != RequestState::Pending {
+            return Err(HostError::Refused("it was decided already".into()));
+        }
+        *state = if approve { RequestState::Approved } else { RequestState::Declined };
+        Ok(Requested { id, state: *state })
     })
 }
 
@@ -424,6 +457,7 @@ pub async fn create_invite(user: i64, invite: NewInvite) -> Result<Invite, HostE
     with(|s| {
         capabilities::require_operation(&s.manifest, "invite")?;
         account(s, user)?;
+        s.allowed(user, "invite")?;
         if !(1..=1000).contains(&invite.max_uses) || !(1..=8760).contains(&invite.hours) {
             return Err(HostError::Refused("invites work for 1 to 1000 accounts, for 1 to 8760 hours".into()));
         }
@@ -447,13 +481,39 @@ pub async fn link_url(identity: Identity) -> Result<String, HostError> {
         let Some(base) = &s.public_url else {
             return Err(HostError::Refused("tinystream doesn't know the address people open it at".into()));
         };
-        let url = format!("{}/link#test-{}", base.trim_end_matches('/'), s.link_urls.len() + 1);
-        s.link_urls.push((url.clone(), identity));
+        s.handed_out += 1;
+        let url = format!("{}/link#test-{}", base.trim_end_matches('/'), s.handed_out);
+        s.link_urls.push((url.clone(), identity, s.now));
         Ok(url)
     })
 }
 
 impl State {
+    /// Adds a pending request, and gives its ID.
+    pub fn add_request(&mut self) -> i64 {
+        let id = self.request_states.len() as i64 + 1;
+        self.request_states.insert(id, RequestState::Pending);
+        id
+    }
+
+    /// Whether `user` has `permission`: admins have every one, others all but `manageRequests`,
+    /// until a test says otherwise.
+    pub fn permitted(&self, user: i64, permission: &str) -> bool {
+        let given = self.permissions.iter().rev().find(|(u, p, _)| u.id() == user && p == permission);
+        match given {
+            Some((_, _, allowed)) => *allowed,
+            None => self.accounts.iter().any(|a| a.user.id() == user && a.admin) || permission != "manageRequests",
+        }
+    }
+
+    fn allowed(&self, user: i64, permission: &str) -> Result<(), HostError> {
+        if self.permitted(user, permission) {
+            Ok(())
+        } else {
+            Err(HostError::Denied("you don't have access to this".into()))
+        }
+    }
+
     pub fn link(&mut self, identity: Identity, user: User) {
         self.links.retain(|(i, u)| i.id != identity.id && *u != user);
         self.links.push((identity, user));

@@ -2,7 +2,7 @@
 
 //! tinystream accounts, and what an extension does on their behalf, with their permissions and
 //! limits. Each operation needs its name under `users` in the extension's `Cargo.toml`, like
-//! `users = ["request", "invite"]`.
+//! `users = ["request", "invite", "decide"]`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,6 +40,24 @@ impl User {
     pub async fn invite(self, invite: NewInvite) -> Result<Invite> {
         Ok(crate::sys::create_invite(self.0, invite).await?)
     }
+
+    /// Approves a pending request on their behalf, if they may manage requests. Whoever asked for
+    /// it hears about it. It needs `"decide"` under `users`.
+    pub async fn approve(self, request: i64) -> Result<Requested> {
+        Ok(crate::sys::decide_request(self.0, request, true).await?)
+    }
+
+    /// Declines a pending request on their behalf, if they may manage requests. It needs
+    /// `"decide"` under `users`.
+    pub async fn decline(self, request: i64) -> Result<Requested> {
+        Ok(crate::sys::decide_request(self.0, request, false).await?)
+    }
+}
+
+/// The request with this ID, as it is now: someone may have decided it since it was made. It
+/// needs `"request"` or `"decide"` under `users`.
+pub async fn find_request(id: i64) -> Result<Option<Requested>> {
+    Ok(crate::sys::get_request(id).await?)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

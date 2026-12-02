@@ -206,6 +206,23 @@ pub async fn request_title(user: i64, r: NewRequest) -> Result<Requested, HostEr
     Ok(Requested { id: made.id, state })
 }
 
+fn requested(r: wit::users::Request) -> Requested {
+    let state = match r.state {
+        wit::users::RequestState::Pending => RequestState::Pending,
+        wit::users::RequestState::Approved => RequestState::Approved,
+        wit::users::RequestState::Declined => RequestState::Declined,
+    };
+    Requested { id: r.id, state }
+}
+
+pub async fn get_request(id: i64) -> Result<Option<Requested>, HostError> {
+    Ok(wit::users::get_request(id).await.map_err(error)?.map(requested))
+}
+
+pub async fn decide_request(user: i64, id: i64, approve: bool) -> Result<Requested, HostError> {
+    Ok(requested(wit::users::decide_request(user, id, approve).await.map_err(error)?))
+}
+
 pub async fn create_invite(user: i64, i: NewInvite) -> Result<Invite, HostError> {
     let invite = wit::users::NewInvite {
         label: i.label,

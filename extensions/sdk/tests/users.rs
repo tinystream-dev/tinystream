@@ -49,3 +49,30 @@ async fn acts_on_peoples_behalf() -> Result<()> {
     assert!(matches!(error.downcast_ref(), Some(HostError::NotFound(_))));
     Ok(())
 }
+
+#[tinysdk::test]
+async fn decides_requests_for_people_who_may() -> Result<()> {
+    use tinysdk::users::find_request;
+
+    let host = TestHost::<Helper>::new();
+    let (ada, bea, cid) = (host.add_user("ada", true), host.add_user("bea", false), host.add_user("cid", false));
+    let (first, second) = (host.add_request(), host.add_request());
+    assert_eq!(find_request(first).await?.unwrap().state, RequestState::Pending);
+    assert_eq!(find_request(99).await?, None);
+
+    let error = bea.approve(first).await.unwrap_err();
+    assert!(matches!(error.downcast_ref(), Some(HostError::Denied(_))));
+    assert_eq!(ada.approve(first).await?.state, RequestState::Approved);
+    assert_eq!(host.request_state(first), Some(RequestState::Approved));
+    let error = ada.decline(first).await.unwrap_err();
+    assert!(matches!(error.downcast_ref(), Some(HostError::Refused(_))));
+
+    host.set_permission(cid, "manageRequests", true);
+    assert_eq!(cid.decline(second).await?.state, RequestState::Declined);
+    assert_eq!(find_request(second).await?.unwrap().state, RequestState::Declined);
+
+    host.set_permission(bea, "invite", false);
+    let error = bea.invite(NewInvite::new("For Dee")).await.unwrap_err();
+    assert!(matches!(error.downcast_ref(), Some(HostError::Denied(_))));
+    Ok(())
+}
