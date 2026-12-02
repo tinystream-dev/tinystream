@@ -9,6 +9,8 @@
 mod backend;
 pub mod channels;
 pub mod data;
+#[cfg(all(test, feature = "extensions"))]
+pub mod fixtures;
 pub mod forms;
 pub mod hooks;
 pub mod keys;

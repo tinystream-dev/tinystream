@@ -230,8 +230,7 @@ pub fn key(seed: u8) -> (ring::signature::Ed25519KeyPair, String) {
 #[cfg(all(test, feature = "extensions"))]
 mod tests {
     use super::*;
-
-    const PROBE: &[u8] = include_bytes!("../../extensions/fixtures/probe.wasm");
+    use crate::extensions::fixtures::fixture;
 
     fn maintainer(seed: u8, name: &str) -> Maintainer {
         Maintainer { name: name.into(), key: key(seed).1 }
@@ -239,20 +238,21 @@ mod tests {
 
     #[test]
     fn reads_who_signed() {
+        let Some(probe) = fixture("probe") else { return };
         let (author, author_key) = key(1);
         let (reviewer, _) = key(2);
         let maintainers = [maintainer(2, "Phrolova")];
 
-        assert_eq!(verify(PROBE).unwrap(), Vec::<String>::new());
+        assert_eq!(verify(probe).unwrap(), Vec::<String>::new());
         assert_eq!(Signers::of(&[], &maintainers), Signers::default());
 
-        let by_author = sign(PROBE, &author);
+        let by_author = sign(probe, &author);
         let keys = verify(&by_author).unwrap();
         let signers = Signers::of(&keys, &maintainers);
         assert_eq!(signers.authors, std::slice::from_ref(&author_key));
         assert!(signers.maintainers.is_empty());
 
-        let reviewed = sign(PROBE, &reviewer);
+        let reviewed = sign(probe, &reviewer);
         assert_eq!(Signers::of(&verify(&reviewed).unwrap(), &maintainers).maintainers, ["Phrolova"]);
 
         // A maintainer co-signs what the author signed, and both signatures hold.
@@ -265,14 +265,15 @@ mod tests {
 
     #[test]
     fn refuses_what_changed_after_signing() {
+        let Some(probe) = fixture("probe") else { return };
         let (author, _) = key(1);
-        let signed = sign(PROBE, &author);
+        let signed = sign(probe, &author);
 
         let more = custom_section(&signed, "tinystream:manifest", b"{}");
         assert!(verify(&more).unwrap_err().contains("changed after it was signed"));
 
         let mut flipped = signed.clone();
-        flipped[PROBE.len() / 2] ^= 1;
+        flipped[probe.len() / 2] ^= 1;
         assert!(verify(&flipped).unwrap_err().contains("changed after it was signed"));
 
         let mut garbled = signed;
@@ -280,16 +281,17 @@ mod tests {
         garbled[last] ^= 1;
         assert!(verify(&garbled).unwrap_err().contains("changed after it was signed"));
 
-        let odd = custom_section(PROBE, SECTION, &[2, 1, 0]);
+        let odd = custom_section(probe, SECTION, &[2, 1, 0]);
         assert!(verify(&odd).unwrap_err().contains("can't read"));
         assert!(verify(b"not wasm at all").is_err());
     }
 
     #[test]
     fn picks_the_pinned_author() {
+        let Some(probe) = fixture("probe") else { return };
         let (first, first_key) = key(1);
         let (second, second_key) = key(3);
-        let keys = verify(&sign(&sign(PROBE, &first), &second)).unwrap();
+        let keys = verify(&sign(&sign(probe, &first), &second)).unwrap();
         let signers = Signers::of(&keys, &[]);
 
         assert_eq!(signers.author(None), Some(first_key.as_str()));

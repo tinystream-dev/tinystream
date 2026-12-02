@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! These run `extensions/fixtures/probe.wasm`, built from `extensions/fixtures/probe`. Its
-//! settings name a command to run on start; it writes what happened to its log.
+//! These run `extensions/fixtures/probe.wasm`, built from `extensions/fixtures/probe`, and skip
+//! when it isn't built. Its settings name a command to run on start; it writes what happened to its
+//! log.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -19,9 +20,13 @@ use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
 use super::*;
+use crate::extensions::fixtures::fixture;
 use crate::extensions::{data, links, logs, queue, settings, store};
 
-const PROBE: &[u8] = include_bytes!("../../../extensions/fixtures/probe.wasm");
+/// The probe, which every `Test` has.
+fn probe() -> &'static [u8] {
+    fixture("probe").expect("tests run only with the probe built")
+}
 
 #[derive(Default)]
 struct Fake {
@@ -109,12 +114,14 @@ struct Test {
 }
 
 impl Test {
-    async fn new() -> Self {
+    /// A test, or `None` when the probe isn't built.
+    async fn new() -> Option<Self> {
         Self::reviewed_by(Vec::new()).await
     }
 
     /// A test whose server trusts `maintainers`' signatures.
-    async fn reviewed_by(maintainers: Vec<Maintainer>) -> Self {
+    async fn reviewed_by(maintainers: Vec<Maintainer>) -> Option<Self> {
+        fixture("probe")?;
         let limits = Limits {
             memory: 32 << 20,
             call: Duration::from_secs(2),
@@ -127,7 +134,7 @@ impl Test {
                 until: Duration::from_millis(300),
             },
         };
-        Self::with(limits, maintainers).await
+        Some(Self::with(limits, maintainers).await)
     }
 
     async fn with(limits: Limits, maintainers: Vec<Maintainer>) -> Self {
@@ -153,7 +160,7 @@ impl Test {
         self.settings(id, values, &[]).await;
         let capabilities = everything();
         self.runtime
-            .install(with_manifest(PROBE, &manifest(id, capabilities.clone())), &caps(&capabilities), false)
+            .install(with_manifest(probe(), &manifest(id, capabilities.clone())), &caps(&capabilities), false)
             .await
             .unwrap();
     }
@@ -163,7 +170,7 @@ impl Test {
         self.settings(id, values, &[]).await;
         let mut manifest = manifest(id, everything());
         manifest["events"] = events;
-        self.runtime.install(with_manifest(PROBE, &manifest), &approving(&manifest), false).await.unwrap();
+        self.runtime.install(with_manifest(probe(), &manifest), &approving(&manifest), false).await.unwrap();
     }
 
     /// A runtime like a restarted server's, on the same database and files.
@@ -250,7 +257,7 @@ async fn serve() -> SocketAddr {
 
 #[tokio::test]
 async fn starts_an_installed_extension() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({})).await;
 
     t.logged("test.probe", "started").await;
@@ -259,10 +266,10 @@ async fn starts_an_installed_extension() {
 
 #[tokio::test]
 async fn refuses_what_it_cant_run() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let approve = caps(&everything());
 
-    let e = t.runtime.install(PROBE.to_vec(), &approve, false).await.unwrap_err();
+    let e = t.runtime.install(probe().to_vec(), &approve, false).await.unwrap_err();
     assert!(e.to_string().contains("no manifest"), "{e}");
 
     let module = b"\0asm\x01\0\0\0".to_vec();
@@ -271,26 +278,26 @@ async fn refuses_what_it_cant_run() {
 
     let e = t
         .runtime
-        .install(with_manifest(PROBE, &manifest("test.probe", json!({"telepathy": true}))), &approve, false)
+        .install(with_manifest(probe(), &manifest("test.probe", json!({"telepathy": true}))), &approve, false)
         .await;
     assert!(e.unwrap_err().to_string().contains("telepathy"));
 
     // The probe uses the store and account linking, so its manifest has to ask for them.
     let wanting = json!({"http": ["127.0.0.1"], "websocket": ["127.0.0.1"]});
     let e =
-        t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanting)), &approve, false).await.unwrap_err();
+        t.runtime.install(with_manifest(probe(), &manifest("test.probe", wanting)), &approve, false).await.unwrap_err();
     assert!(e.to_string().contains("doesn't ask for: accounts, store"), "{e}");
 }
 
 #[tokio::test]
 async fn waits_for_approval() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let wanted = everything();
     let approved = Approval {
         capabilities: Capabilities { store: true, accounts: true, ..Default::default() },
         events: Vec::new(),
     };
-    t.runtime.install(with_manifest(PROBE, &manifest("test.probe", wanted)), &approved, false).await.unwrap();
+    t.runtime.install(with_manifest(probe(), &manifest("test.probe", wanted)), &approved, false).await.unwrap();
 
     let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
     assert_eq!(missing, ["connect to 127.0.0.1", "keep connections open to 127.0.0.1"]);
@@ -298,7 +305,7 @@ async fn waits_for_approval() {
 
 #[tokio::test]
 async fn reaches_only_approved_hosts() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "http", "url": t.url("/hello")})).await;
     t.logged("test.probe", "status 200 hi").await;
 
@@ -314,7 +321,7 @@ async fn reaches_only_approved_hosts() {
 
 #[tokio::test]
 async fn setting_hosts_follow_the_setting() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let capabilities = json!({"http": ["setting:server"], "websocket": ["127.0.0.1"], "store": true, "accounts": true});
     t.settings(
         "test.probe",
@@ -323,7 +330,7 @@ async fn setting_hosts_follow_the_setting() {
     )
     .await;
     t.runtime
-        .install(with_manifest(PROBE, &manifest("test.probe", capabilities.clone())), &caps(&capabilities), false)
+        .install(with_manifest(probe(), &manifest("test.probe", capabilities.clone())), &caps(&capabilities), false)
         .await
         .unwrap();
     t.logged("test.probe", "status 200 hi").await;
@@ -335,7 +342,7 @@ async fn setting_hosts_follow_the_setting() {
 
 #[tokio::test]
 async fn stores_are_separate() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.one", json!({"run": "store", "value": "mine"})).await;
     t.logged("test.one", "keys probe/value").await;
 
@@ -348,7 +355,7 @@ async fn stores_are_separate() {
 
 #[tokio::test]
 async fn a_loop_is_interrupted() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "count", "then": "loop"})).await;
 
     t.logged("test.probe", "crashed: it ran too long without pausing").await;
@@ -357,7 +364,7 @@ async fn a_loop_is_interrupted() {
 
 #[tokio::test]
 async fn a_trap_gets_a_fresh_instance() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "count", "then": "trap"})).await;
 
     t.logged("test.probe", "panicked at").await;
@@ -370,7 +377,7 @@ async fn a_trap_gets_a_fresh_instance() {
 
 #[tokio::test]
 async fn memory_is_capped() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "count", "then": "grow"})).await;
 
     t.logged("test.probe", "crashed: it used more memory than it may").await;
@@ -380,7 +387,7 @@ async fn memory_is_capped() {
 
 #[tokio::test]
 async fn a_failed_start_waits_for_new_settings() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "fail"})).await;
 
     t.logged("test.probe", "couldn't start: asked to").await;
@@ -393,7 +400,7 @@ async fn a_failed_start_waits_for_new_settings() {
 
 #[tokio::test]
 async fn timers_fire() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "tick"})).await;
 
     t.logged("test.probe", "tick").await;
@@ -404,7 +411,7 @@ async fn timers_fire() {
 
 #[tokio::test]
 async fn stopping_stops_its_timers() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "tick"})).await;
     t.logged("test.probe", "tick").await;
 
@@ -418,14 +425,14 @@ async fn stopping_stops_its_timers() {
 
 #[tokio::test]
 async fn sleeps_without_blocking() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "sleep"})).await;
     t.logged("test.probe", "slept").await;
 }
 
 #[tokio::test]
 async fn talks_over_websockets() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "socket", "url": t.url("/ws").replace("http", "ws")})).await;
 
     t.logged("test.probe", "got hello").await;
@@ -434,7 +441,7 @@ async fn talks_over_websockets() {
 
 #[tokio::test]
 async fn links_accounts() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "link"})).await;
 
     let url = t.logged("test.probe", "https://tiny.example/link#").await;
@@ -453,7 +460,7 @@ async fn links_accounts() {
 
 #[tokio::test]
 async fn hands_secrets_to_the_extension_only() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.settings("test.probe", json!({"token": "hunter2"}), &["token"]).await;
     t.probe("test.probe", json!({"run": "settings"})).await;
 
@@ -465,7 +472,7 @@ async fn hands_secrets_to_the_extension_only() {
 
 #[tokio::test]
 async fn compiles_once() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({})).await;
     t.logged("test.probe", "started").await;
 
@@ -494,7 +501,7 @@ fn imported(item: i64, episode: u32) -> Event {
 
 #[tokio::test]
 async fn hands_events_to_the_extensions_that_hook_into_them() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.hooked("test.one", json!({}), json!([{"type": "imported"}])).await;
     t.hooked("test.two", json!({}), json!([{"type": "imported"}, {"type": "scan-started"}])).await;
     t.probe("test.none", json!({})).await;
@@ -514,19 +521,19 @@ async fn hands_events_to_the_extensions_that_hook_into_them() {
 
 #[tokio::test]
 async fn refuses_events_it_cant_handle() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let mut wanting = manifest("test.probe", everything());
     wanting["events"] = json!([{"type": "imported", "batch": {"by": "item", "quiet": "1m", "at_most": "1m"}}]);
-    t.runtime.install(with_manifest(PROBE, &wanting), &approving(&wanting), false).await.unwrap();
+    t.runtime.install(with_manifest(probe(), &wanting), &approving(&wanting), false).await.unwrap();
 
     wanting["events"] = json!([{"type": "imported", "batch": {"by": "episodes", "quiet": "1m", "at_most": "1m"}}]);
-    let e = t.runtime.install(with_manifest(PROBE, &wanting), &caps(&everything()), false).await.unwrap_err();
+    let e = t.runtime.install(with_manifest(probe(), &wanting), &caps(&everything()), false).await.unwrap_err();
     assert!(e.to_string().contains("can only be batched by"), "{e}");
 }
 
 #[tokio::test]
 async fn events_wait_while_it_doesnt_run() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.hooked("test.probe", json!({}), json!([{"type": "imported"}])).await;
     t.logged("test.probe", "started").await;
 
@@ -545,7 +552,7 @@ async fn events_wait_while_it_doesnt_run() {
 
 #[tokio::test]
 async fn failed_events_come_again() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.hooked("test.probe", json!({"events": "fail-once"}), json!([{"type": "imported"}])).await;
     t.hear(imported(1, 1)).await;
 
@@ -556,7 +563,7 @@ async fn failed_events_come_again() {
 
 #[tokio::test]
 async fn events_that_keep_failing_wait_on_the_failed_list() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.hooked("test.probe", json!({"events": "fail"}), json!([{"type": "imported"}])).await;
     t.hear(imported(1, 1)).await;
 
@@ -575,7 +582,7 @@ async fn events_that_keep_failing_wait_on_the_failed_list() {
 
 #[tokio::test]
 async fn a_crash_while_handling_is_a_failure() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.hooked("test.probe", json!({"events": "trap"}), json!([{"type": "imported"}])).await;
     t.hear(imported(1, 1)).await;
 
@@ -585,7 +592,7 @@ async fn a_crash_while_handling_is_a_failure() {
 
 #[tokio::test]
 async fn batches_a_season_into_one_call() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let batch = json!({"by": "item", "quiet": "300ms", "at_most": "10s"});
     t.hooked("test.probe", json!({}), json!([{"type": "imported", "batch": batch}])).await;
     t.running("test.probe").await;
@@ -604,7 +611,7 @@ async fn batches_a_season_into_one_call() {
 
 #[tokio::test]
 async fn batches_wait_at_most_so_long() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let batch = json!({"by": "show", "quiet": "300ms", "at_most": "500ms"});
     t.hooked("test.probe", json!({}), json!([{"type": "imported", "batch": batch}])).await;
     t.running("test.probe").await;
@@ -659,7 +666,7 @@ fn object(value: Value) -> Map<String, Value> {
 
 #[tokio::test]
 async fn sends_notifications_through_the_channels_people_turned_on() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.ntfy", json!({"notify": "fail-once"})).await;
     t.probe("test.other", json!({})).await;
     let (alice, bob) = (user(&t.db, "alice").await, user(&t.db, "bob").await);
@@ -697,7 +704,7 @@ async fn sends_notifications_through_the_channels_people_turned_on() {
 
 #[tokio::test]
 async fn settings_follow_the_form() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "fail"})).await;
     t.logged("test.probe", "couldn't start").await;
 
@@ -735,7 +742,7 @@ async fn settings_follow_the_form() {
 
 #[tokio::test]
 async fn shows_sections_in_peoples_settings() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.one", json!({})).await;
     t.probe("test.two", json!({"view": "broken"})).await;
 
@@ -764,7 +771,7 @@ async fn shows_sections_in_peoples_settings() {
 
 #[tokio::test]
 async fn extensions_mark_their_views_stale() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.one", json!({})).await;
 
     assert_eq!(t.runtime.act("test.one", 7, "stale", &Map::new()).await.unwrap(), Reply::Refresh);
@@ -774,7 +781,7 @@ async fn extensions_mark_their_views_stale() {
 
 /// The probe with `manifest`, signed with the keys made from `seeds`.
 fn signed(manifest: &Value, seeds: &[u8]) -> Vec<u8> {
-    let mut wasm = with_manifest(PROBE, manifest);
+    let mut wasm = with_manifest(probe(), manifest);
     for seed in seeds {
         wasm = signing::sign(&wasm, &signing::key(*seed).0);
     }
@@ -789,7 +796,7 @@ async fn installed_version(db: &SqlitePool, id: &str) -> String {
 
 #[tokio::test]
 async fn pins_the_author_key_and_asks_before_trusting_another() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let approve = caps(&everything());
     let first = manifest("test.probe", everything());
     let (_, author) = signing::key(1);
@@ -822,7 +829,8 @@ async fn pins_the_author_key_and_asks_before_trusting_another() {
 
 #[tokio::test]
 async fn pins_authors_not_maintainers() {
-    let t = Test::reviewed_by(vec![Maintainer { name: "Reviewer".into(), key: signing::key(9).1 }]).await;
+    let maintainers = vec![Maintainer { name: "Reviewer".into(), key: signing::key(9).1 }];
+    let Some(t) = Test::reviewed_by(maintainers).await else { return };
     let approve = caps(&everything());
     let m = manifest("test.probe", everything());
 
@@ -841,7 +849,7 @@ async fn pins_authors_not_maintainers() {
 
 #[tokio::test]
 async fn refuses_extensions_changed_after_signing() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let tampered = signing::custom_section(&signed(&manifest("test.probe", everything()), &[1]), "extra", b"!");
 
     let e = t.runtime.inspect(&tampered).await.unwrap_err();
@@ -851,17 +859,17 @@ async fn refuses_extensions_changed_after_signing() {
 
 #[tokio::test]
 async fn updates_ask_only_for_whats_new() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let first = everything();
     t.runtime
-        .install(with_manifest(PROBE, &manifest("test.probe", first.clone())), &caps(&first), false)
+        .install(with_manifest(probe(), &manifest("test.probe", first.clone())), &caps(&first), false)
         .await
         .unwrap();
 
     let mut wider = everything();
     wider["http"] = json!(["127.0.0.1", "localhost"]);
     wider["library"] = json!(true);
-    let update = with_manifest(PROBE, &manifest("test.probe", wider.clone()));
+    let update = with_manifest(probe(), &manifest("test.probe", wider.clone()));
     let inspection = t.runtime.inspect(&update).await.unwrap();
     assert_eq!(inspection.asks.describe(), ["connect to localhost", "look through your libraries"]);
 
@@ -871,7 +879,7 @@ async fn updates_ask_only_for_whats_new() {
 
 #[tokio::test]
 async fn uninstalling_keeps_data_until_its_removed() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"greeting": "hi"})).await;
     t.running("test.probe").await;
     store::set(&t.db, "test.probe", "count", b"3").await.unwrap();
@@ -905,7 +913,7 @@ async fn uninstalling_keeps_data_until_its_removed() {
 
 #[tokio::test]
 async fn turns_extensions_off_and_on() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({})).await;
     t.running("test.probe").await;
 
@@ -918,17 +926,17 @@ async fn turns_extensions_off_and_on() {
 
 #[tokio::test]
 async fn events_need_approval() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let mut hooked = manifest("test.probe", everything());
     hooked["events"] = json!([{"type": "imported"}]);
-    t.runtime.install(with_manifest(PROBE, &hooked), &caps(&everything()), false).await.unwrap();
+    t.runtime.install(with_manifest(probe(), &hooked), &caps(&everything()), false).await.unwrap();
 
     let Status::NeedsApproval(missing) = t.status("test.probe").await else { panic!() };
     assert_eq!(missing, ["hear when something is added to a library"]);
     t.hear(imported(1, 1)).await;
     assert!(queue::next(&t.db, "test.probe", i64::MAX).await.unwrap().is_none(), "it wasn't allowed to hear it");
 
-    t.runtime.install(with_manifest(PROBE, &hooked), &approving(&hooked), false).await.unwrap();
+    t.runtime.install(with_manifest(probe(), &hooked), &approving(&hooked), false).await.unwrap();
     t.running("test.probe").await;
     t.hear(imported(1, 2)).await;
     t.logged("test.probe", "handled").await;
@@ -936,27 +944,26 @@ async fn events_need_approval() {
 
 #[tokio::test]
 async fn updates_ask_for_new_events() {
-    let t = Test::new().await;
+    let Some(t) = Test::new().await else { return };
     let mut first = manifest("test.probe", everything());
     first["events"] = json!([{"type": "imported"}]);
-    t.runtime.install(with_manifest(PROBE, &first), &approving(&first), false).await.unwrap();
+    t.runtime.install(with_manifest(probe(), &first), &approving(&first), false).await.unwrap();
 
     let mut update = first.clone();
     update["events"] = json!([{"type": "imported"}, {"type": "request-created"}]);
-    let inspection = t.runtime.inspect(&with_manifest(PROBE, &update)).await.unwrap();
+    let inspection = t.runtime.inspect(&with_manifest(probe(), &update)).await.unwrap();
     assert_eq!(inspection.asks.describe(), ["hear about people's requests, and who made them"]);
 }
-
-/// Built with the SDK from `extensions/fixtures/sdk`.
-const SDK: &[u8] = include_bytes!("../../../extensions/fixtures/sdk.wasm");
 
 #[tokio::test]
 async fn runs_an_extension_built_with_the_sdk() {
     use crate::extensions::forms::{Choice, Kind};
     use crate::extensions::ui::Component;
 
-    let t = Test::new().await;
-    let manifest = read_manifest(SDK).unwrap();
+    // Built with the SDK from `extensions/fixtures/sdk`.
+    let Some(sdk) = fixture("sdk") else { return };
+    let Some(t) = Test::new().await else { return };
+    let manifest = read_manifest(sdk).unwrap();
     assert_eq!((manifest.id.as_str(), manifest.name.as_str()), ("test.sdk", "SDK probe"));
     assert_eq!(manifest.capabilities.http, ["setting:server"]);
     let batch = manifest.subscription("imported").unwrap().batch.clone().unwrap();
@@ -965,7 +972,7 @@ async fn runs_an_extension_built_with_the_sdk() {
 
     t.settings("test.sdk", json!({"server": t.url("/")}), &[]).await;
     t.settings("test.sdk", json!({"token": "hunter2"}), &["token"]).await;
-    t.runtime.install(SDK.to_vec(), &manifest.approval(), false).await.unwrap();
+    t.runtime.install(sdk.to_vec(), &manifest.approval(), false).await.unwrap();
 
     t.logged("test.sdk", "started 1 with a token: true, mode None").await;
     t.logged("test.sdk", "got hello").await;
