@@ -105,17 +105,25 @@ pub(super) async fn annotate(
                 .await?,
             };
 
-        let request_state: Option<String> = if movie {
-            None
+        #[cfg(feature = "torrent")]
+        let item_id = if movie && item_id.is_none() {
+            crate::automation::movies::item_id(&state.db, library, provider.as_str(), &c.id).await?
         } else {
-            sqlx::query_scalar(
-            "SELECT state FROM requests WHERE provider = ? AND provider_id = ? AND state != 'declined' ORDER BY id DESC LIMIT 1",
+            item_id
+        };
+        let request_state: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE(
+                (SELECT state FROM requests WHERE provider = ?1 AND provider_id = ?2 AND kind = ?3
+                     AND state != 'declined' AND (?3 = 'show' OR state = 'pending') ORDER BY id DESC LIMIT 1),
+                (SELECT 'approved' FROM movies WHERE ?3 = 'movie' AND provider = ?1 AND provider_id = ?2 AND library = ?4 LIMIT 1)
+            )",
         )
         .bind(provider.as_str())
         .bind(&c.id)
-        .fetch_optional(&state.db)
-        .await?
-        };
+        .bind(if movie { "movie" } else { "show" })
+        .bind(library)
+        .fetch_one(&state.db)
+        .await?;
 
         out.push(Found {
             candidate: c,
@@ -217,7 +225,7 @@ async fn taste(state: &AppState, libraries: &[String], provider: Provider, whose
 
     if !others {
         let asked: Vec<(String, String, i64)> = sqlx::query_as(
-            "SELECT provider_id, title, created_at FROM requests WHERE user_id = ? AND provider = ? AND state != 'declined'",
+            "SELECT provider_id, title, created_at FROM requests WHERE user_id = ? AND provider = ? AND kind = 'show' AND state != 'declined'",
         )
         .bind(user)
         .bind(provider.as_str())

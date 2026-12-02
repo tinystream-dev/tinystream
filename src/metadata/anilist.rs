@@ -697,6 +697,9 @@ impl Client {
 
         if kind == ItemKind::Movie {
             let first = self.entry(id).await?.media;
+            if first.format.as_deref() != Some("MOVIE") {
+                bail!("AniList entry {id} is not a movie");
+            }
             return Ok(Self::show(&first));
         }
 

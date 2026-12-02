@@ -191,6 +191,14 @@ impl Engine {
         self.session.add(params).map_err(|e| anyhow::anyhow!("{}", e.what()))
     }
 
+    pub(super) async fn download_turn(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, bool>> {
+        let turn = self.turn.lock().await;
+        if *turn {
+            anyhow::bail!("the torrent engine is shutting down");
+        }
+        Ok(turn)
+    }
+
     pub fn remove(&self, hash: &str, delete_files: bool) {
         self.session.remove(hash, delete_files);
         self.statuses.write().unwrap().remove(hash);

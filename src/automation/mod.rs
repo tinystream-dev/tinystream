@@ -5,6 +5,7 @@ pub mod fsops;
 pub mod import;
 pub mod matching;
 pub mod monitor;
+pub mod movies;
 pub mod naming;
 pub mod profile;
 pub mod release;
@@ -291,6 +292,8 @@ pub fn choose(candidates: &[Candidate], wanted: &HashSet<(u32, u32)>) -> Vec<(Ca
 pub struct Grab {
     pub release: Release,
     pub series_id: Option<i64>,
+    #[serde(skip)]
+    pub movie_id: Option<i64>,
     #[serde(default)]
     pub episodes: Vec<(u32, u32)>,
     #[serde(skip)]
@@ -304,9 +307,17 @@ pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
         Some(id) => Some(series::get(state, id).await?),
         None => None,
     };
+    let movie = match g.movie_id {
+        Some(id) => Some(movies::get(state, id).await?),
+        None => None,
+    };
 
     let source = config.source(&g.release.source);
-    let library = series.as_ref().and_then(|s| config.library(&s.library));
+    let library = series
+        .as_ref()
+        .map(|s| s.library.as_str())
+        .or_else(|| movie.as_ref().map(|m| m.library.as_str()))
+        .and_then(|name| config.library(name));
 
     let save_path = source
         .and_then(|s| s.download_path.clone())
@@ -353,30 +364,37 @@ pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
         paused: false,
     };
 
-    let hash = match state.automation.engine.add(&params) {
+    let engine = &state.automation.engine;
+    let turn = engine.download_turn().await?;
+    let hash = match engine.add(&params) {
         Ok(h) => h,
         Err(e) if e.to_string().contains("exist") => bail!("that release is already downloading"),
         Err(e) => return Err(e).context("the torrent engine didn't take it"),
     };
 
-    if let Some(existing) =
-        sqlx::query_scalar::<_, i64>("SELECT id FROM downloads WHERE hash = ? AND state NOT IN ('removed', 'failed')")
-            .bind(&hash)
-            .fetch_optional(&state.db)
-            .await?
+    if let Some((existing, movie_id)) = sqlx::query_as::<_, (i64, Option<i64>)>(
+        "SELECT id, movie_id FROM downloads WHERE hash = ? AND state NOT IN ('removed', 'failed')",
+    )
+    .bind(&hash)
+    .fetch_optional(&state.db)
+    .await?
     {
+        if g.movie_id.is_some() && g.movie_id != movie_id {
+            bail!("that release is already downloading for another title");
+        }
         return Ok(existing);
     }
 
     sqlx::query("DELETE FROM downloads WHERE hash = ?").bind(&hash).execute(&state.db).await?;
 
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO downloads (hash, name, series_id, episodes, source, link, size, save_path, torrent, seeding, requested_by, added_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO downloads (hash, name, series_id, movie_id, episodes, source, link, size, save_path, torrent, seeding, requested_by, added_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&hash)
     .bind(&g.release.title)
     .bind(g.series_id)
+    .bind(g.movie_id)
     .bind(serde_json::to_string(&g.episodes)?)
     .bind(&g.release.source)
     .bind(&g.release.link)
@@ -405,6 +423,7 @@ pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
 
         state.events.send(Event::SeriesChanged { series_id });
     }
+    drop(turn);
 
     tracing::info!("downloading {} from {}", g.release.title, g.release.source);
     state.events.send(Event::DownloadsChanged);

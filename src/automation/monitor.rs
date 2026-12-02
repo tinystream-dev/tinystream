@@ -190,6 +190,7 @@ async fn grab_picks(
             Grab {
                 release: candidate.release,
                 series_id: Some(series_id),
+                movie_id: None,
                 episodes: episodes.clone(),
                 requested_by: None,
             },
@@ -368,8 +369,13 @@ pub fn spawn(state: Arc<AppState>) {
                 tracing::warn!("announcing new episodes: {e:#}");
             }
 
-            if let Err(e) = run_searches(&state).await {
+            let (shows, movies) = tokio::join!(run_searches(&state), super::movies::search_due(&state));
+            if let Err(e) = shows {
                 tracing::error!("searches: {e:#}");
+            }
+
+            if let Err(e) = movies {
+                tracing::error!("movie searches: {e:#}");
             }
 
             if !config.sources.is_empty() && last_rss.is_none_or(|t| t.elapsed() >= *config.automation.rss_interval) {

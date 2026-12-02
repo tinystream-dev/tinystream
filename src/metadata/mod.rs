@@ -314,7 +314,7 @@ impl MetadataService {
         }
     }
 
-    async fn details(
+    pub(crate) async fn details(
         &self,
         state: &AppState,
         provider: Provider,
