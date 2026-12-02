@@ -787,6 +787,24 @@ async fn extensions_mark_their_views_stale() {
     assert_eq!(changed, [("test.one".to_string(), Some(7)), ("test.one".to_string(), None)]);
 }
 
+#[tokio::test]
+async fn answers_calls_that_finish_after_others() {
+    let Some(t) = Test::new().await else { return };
+    t.probe("test.one", json!({})).await;
+
+    // A call finishing while another runs mustn't leave the other unheard until the next call.
+    let none = Map::new();
+    let both = async {
+        tokio::join!(t.runtime.act("test.one", 7, "slow", &none), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            t.runtime.act("test.one", 7, "toast", &none).await
+        })
+    };
+    let (slow, fast) = tokio::time::timeout(Duration::from_secs(5), both).await.expect("the slow call went unanswered");
+    assert_eq!(fast.unwrap(), Reply::Toast("hi 7".into()));
+    assert_eq!(slow.unwrap(), Reply::Toast("slept".into()));
+}
+
 /// The probe with `manifest`, signed with the keys made from `seeds`.
 fn signed(manifest: &Value, seeds: &[u8]) -> Vec<u8> {
     let mut wasm = with_manifest(probe(), manifest);

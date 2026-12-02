@@ -252,6 +252,10 @@ impl user_settings::Guest for Probe {
         match action.as_str() {
             "refresh" => Ok(ui::Reply::Refresh),
             "toast" => Ok(ui::Reply::Toast(format!("hi {user}"))),
+            "slow" => {
+                timers::sleep(300).await;
+                Ok(ui::Reply::Toast("slept".into()))
+            },
             "replace" => Ok(ui::Reply::Replace(view(user + 1))),
             "stale" => {
                 views::changed(Some(user));
