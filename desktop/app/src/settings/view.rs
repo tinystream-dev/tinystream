@@ -816,6 +816,19 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         .spacing(16),
         look,
     ));
+    cards = cards.push(card(
+        "Playback",
+        row![
+            text("Play theme songs", type_::SM, look.ink).width(Length::Fill),
+            toggle(
+                app.session.config.theme_songs,
+                |on| AppMessage::Session(crate::session::Message::ThemeSongs(on)),
+                look
+            )
+        ]
+        .spacing(16),
+        look,
+    ));
     if app.session.online
         && let Some(channels) = s.data("NotificationChannels").and_then(|data| {
             s.extensions.channels(data, s.busy, |title, body| card(title, container(body), look), look)

@@ -24,11 +24,18 @@ pub enum Overlay {
     Credits,
 }
 
+struct TitleTheme {
+    generation: u64,
+    id: u64,
+    _engine: crate::music::engine::Engine,
+}
+
 pub struct App {
     pub history: History,
     pub browsing: crate::browsing::Browsing,
     pub books: crate::books::Books,
     pub music: crate::music::Music,
+    title_theme: Option<TitleTheme>,
     pub settings: crate::settings::Settings,
     pub clips: crate::clips::Clips,
     pub downloads: crate::offline::Downloads,
@@ -154,6 +161,7 @@ impl App {
             browsing: crate::browsing::Browsing::default(),
             books: crate::books::Books::default(),
             music: crate::music::Music::default(),
+            title_theme: None,
             settings: crate::settings::Settings::default(),
             clips: crate::clips::Clips::default(),
             downloads: crate::offline::Downloads::default(),
@@ -283,6 +291,7 @@ impl App {
                 effects,
             );
         }
+        self.follow_title_theme();
         self.follow_downloads(effects);
         let active = self.player.as_ref().is_some_and(crate::player::Player::playback_active);
         if active != self.video_active {
@@ -679,6 +688,41 @@ impl App {
 
     /// Starts the player when a video's route opens, and stops it (keeping its place) when it
     /// closes, or another video's opens.
+    fn follow_title_theme(&mut self) {
+        use crate::browsing::Key;
+        use crate::music::engine::Engine;
+        use crate::music::model::Item;
+
+        if let Route::Title(id) = self.history.current().route
+            && self.session.screen == crate::session::Screen::Ready
+            && self.session.config.theme_songs
+            && !self.hidden
+            && !self.music.player.playing
+            && self.music.room_code.is_none()
+            && self.player.is_none()
+            && self.local_video.is_none()
+            && self.browsing.data(&Key::Title(id as i64)).is_some_and(|data| data.title.is_some())
+            && let (Some(api), Some(runtime)) = (self.session.api.as_ref(), self.runtime.as_ref())
+        {
+            let generation = self.session.generation;
+            if self.title_theme.as_ref().is_some_and(|theme| theme.generation == generation && theme.id == id) {
+                return;
+            }
+
+            self.title_theme = None;
+            let path = format!("/api/titles/{id}/theme");
+            let mut engine = Engine::new(api.clone(), runtime.clone(), Arc::new(|_| {}));
+            engine.load(
+                vec![Item { key: path.clone(), path, size: 0, ext: "mp3".into(), gain: 1.0, crossfade: 0.0 }],
+                0.0,
+            );
+            engine.play();
+            self.title_theme = Some(TitleTheme { generation, id, _engine: engine });
+        } else {
+            self.title_theme = None;
+        }
+    }
+
     fn follow_route(&mut self, effects: &mut Vec<Effect>) {
         if self.hidden {
             return;
