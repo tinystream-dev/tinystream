@@ -141,7 +141,12 @@ impl RangeSource for Source {
             if !response.status().is_success() {
                 return Err(io::Error::other("Couldn't get the audio size"));
             }
-            response.content_length().filter(|n| *n > 0).ok_or_else(|| io::Error::other("Missing audio size"))
+            response
+                .headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|length| length.to_str().ok()?.parse().ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(|| io::Error::other("Missing audio size"))
         })
     }
 

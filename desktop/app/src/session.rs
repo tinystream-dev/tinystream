@@ -127,6 +127,7 @@ pub enum Message {
     OfflineDownloads(bool),
     DefaultQuality(Option<u32>),
     Notifications(bool),
+    ThemeSongs(bool),
     ReduceMotion(Option<bool>),
     AskRemove(Option<u64>),
     DismissMismatch,
@@ -340,6 +341,13 @@ impl Session {
                     Ok(Outcome::Saved(
                         store.save(|config| config.notifications = enabled).await.map_err(storage_error)?,
                     ))
+                });
+            },
+            Message::ThemeSongs(enabled) => {
+                let Some(store) = self.store.clone() else { return };
+                self.config.theme_songs = enabled;
+                self.task(effects, async move {
+                    Ok(Outcome::Saved(store.save(|config| config.theme_songs = enabled).await.map_err(storage_error)?))
                 });
             },
             Message::HardwareDecoding(enabled) => {
