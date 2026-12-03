@@ -31,6 +31,8 @@ export const Audio = requireNativeModule<{
   gain(key: string, gain: number): void
   volume(value: number): void
   metadata(value: Metadata): void
+  playTheme(url: string, headers: Record<string, string>): void
+  stopTheme(): void
   rate(): number
   addListener(event: string, listener: (event: any) => void): { remove(): void }
 }>('TinystreamAudio')

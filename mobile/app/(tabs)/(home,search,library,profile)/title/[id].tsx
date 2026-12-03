@@ -38,6 +38,7 @@ import { useWatch } from '../../../../src/nav'
 import { type Download, type Episode, type Item, type SeriesEpisode, titleQuery, useFeatures, useMe } from '../../../../src/queries'
 import { remember } from '../../../../src/recents'
 import { useApi, useSession } from '../../../../src/session'
+import { useTitleTheme } from '../../../../src/themeSongs'
 import { useTheme } from '../../../../src/theme/ThemeProvider'
 
 const SimilarQuery = graphql(`
@@ -130,6 +131,7 @@ export default function Title() {
     ...titleQuery(api, id),
     refetchInterval: awaitTint<Item | null>(tintPending),
   })
+  useTitleTheme(item?.id)
   const [season, setSeason] = useState<number | null>(null)
   const [menu, setMenu] = useState(false)
   const [matching, setMatching] = useState(false)

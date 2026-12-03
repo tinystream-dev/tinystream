@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package dev.tinystream.audio
 
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
@@ -37,6 +40,16 @@ class AudioMetadata : Record {
   @Field var repeat: Int = 0
 }
 class AudioModule : Module() {
+  private val main = Handler(Looper.getMainLooper())
+  private var theme: AudioEngine? = null
+  private var themeSession = 0
+
+  private fun stopTheme() {
+    themeSession++
+    theme?.close()
+    theme = null
+  }
+
   override fun definition() = ModuleDefinition {
     Name("TinystreamAudio")
     Events("track", "ended", "error", "starved", "position", "command")
@@ -56,6 +69,30 @@ class AudioModule : Module() {
     Function("volume") { volume: Double -> AudioService.existing()?.volume(volume.toFloat()) }
     Function("metadata") { data: AudioMetadata -> AudioService.metadata(data) }
     Function("rate") { AudioService.engine(requireNotNull(appContext.reactContext)).rate }
-    OnDestroy { AudioService.detach() }
+    Function("playTheme") { url: String, headers: Map<String, String> ->
+      main.post {
+        stopTheme()
+        val manager = appContext.reactContext?.getSystemService(AudioManager::class.java) ?: return@post
+        val rate = manager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48000
+        val session = themeSession
+        val engine = AudioEngine(rate) { event, _ ->
+          if (event == "ended" || event == "error") main.post { if (themeSession == session) stopTheme() }
+        }
+        theme = engine
+        engine.play()
+        engine.load(listOf(AudioItem(url, url, 0, "mp3", 1f, 0.0, headers)), 0.0) { error ->
+          if (error != null) main.post { if (theme === engine) stopTheme() }
+        }
+      }
+      Unit
+    }
+    Function("stopTheme") {
+      main.post { stopTheme() }
+      Unit
+    }
+    OnDestroy {
+      main.post { stopTheme() }
+      AudioService.detach()
+    }
   }
 }
