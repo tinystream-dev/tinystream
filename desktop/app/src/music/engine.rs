@@ -55,8 +55,19 @@ pub struct Engine {
 }
 impl Engine {
     pub fn new(api: Api, runtime: tokio::runtime::Handle, emit: Arc<dyn Fn(Update) + Send + Sync>) -> Self {
+        Self::spawn(api, runtime, emit, false)
+    }
+
+    pub fn play_once(api: Api, runtime: tokio::runtime::Handle, item: Item) -> Self {
+        let mut engine = Self::spawn(api, runtime, Arc::new(|_| {}), true);
+        engine.load(vec![item], 0.0);
+        engine.play();
+        engine
+    }
+
+    fn spawn(api: Api, runtime: tokio::runtime::Handle, emit: Arc<dyn Fn(Update) + Send + Sync>, once: bool) -> Self {
         let (commands, receive) = mpsc::channel();
-        std::thread::spawn(move || run(api, runtime, receive, emit));
+        std::thread::spawn(move || run(api, runtime, receive, emit, once));
         Self { commands, cancel: Arc::new(AtomicBool::new(false)) }
     }
 
@@ -222,6 +233,7 @@ fn run(
     runtime: tokio::runtime::Handle,
     commands: mpsc::Receiver<Command>,
     emit: Arc<dyn Fn(Update) + Send + Sync>,
+    once: bool,
 ) {
     let mut output: Option<Output> = None;
     let mut sequencer = Sequencer::new(48000);
@@ -278,6 +290,9 @@ fn run(
                             output = Some(audio);
                         },
                         Err(error) => {
+                            if once {
+                                return;
+                            }
                             let key = items.first().map_or(String::new(), |i| i.key.clone());
                             emit(Update::Error(key, error.to_string()));
                             continue;
@@ -337,6 +352,9 @@ fn run(
         if device_check.elapsed() >= Duration::from_secs(2) {
             device_check = Instant::now();
             if audio.failed() || audio.device_changed() {
+                if once {
+                    return;
+                }
                 output = None;
                 marks.clear();
                 sequencer.stop();
@@ -376,6 +394,7 @@ fn run(
                     end = None;
                 },
                 Event::End { frame } => end = Some(frame),
+                Event::Error { .. } if once => return,
                 Event::Error { key, message } => emit(Update::Error(key, message)),
             }
         }
@@ -392,6 +411,9 @@ fn run(
             }
         }
         if playing && end.is_some_and(|frame| heard >= frame) {
+            if once {
+                return;
+            }
             end = None;
             emit(Update::Ended);
         }
@@ -419,7 +441,7 @@ mod tests {
     use std::io::{Read, Write};
 
     use super::*;
-    fn response(status: &str, headers: &str, body: &str, read: impl FnOnce(Source)) {
+    fn response(status: &str, headers: &str, body: &str, size: u64, read: impl FnOnce(Source)) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let response = format!("HTTP/1.1 {status}\r\n{headers}Connection: close\r\n\r\n{body}");
@@ -430,7 +452,11 @@ mod tests {
             let n = socket.read(&mut buffer).unwrap();
             let request = String::from_utf8_lossy(&buffer[..n]);
             assert!(request.to_ascii_lowercase().contains("authorization: bearer test-token"));
-            assert!(request.to_ascii_lowercase().contains("range: bytes=1-3"));
+            if size > 0 {
+                assert!(request.to_ascii_lowercase().contains("range: bytes=1-3"));
+            } else {
+                assert!(request.starts_with("HEAD /audio "));
+            }
             socket.write_all(response.as_bytes()).unwrap();
         });
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
@@ -441,7 +467,7 @@ mod tests {
             )
             .unwrap(),
             path: "/audio".into(),
-            size: 5,
+            size,
             runtime: runtime.handle().clone(),
             cancel: Arc::new(AtomicBool::new(false)),
         });
@@ -459,14 +485,21 @@ mod tests {
     }
 
     #[test]
+    fn audio_without_a_known_size_reads_the_head_header() {
+        response("200 OK", "Content-Length: 8192\r\n", "", 0, |source| {
+            assert_eq!(source.len().unwrap(), 8192);
+        });
+    }
+
+    #[test]
     fn authenticated_audio_ranges_are_exact_and_bounded() {
-        response("206 Partial Content", "Content-Range: bytes 1-3/5\r\nContent-Length: 3\r\n", "bcd", |source| {
+        response("206 Partial Content", "Content-Range: bytes 1-3/5\r\nContent-Length: 3\r\n", "bcd", 5, |source| {
             assert_eq!(source.read_range(1, 3).unwrap(), b"bcd")
         });
-        response("206 Partial Content", "Content-Range: bytes 0-2/5\r\nContent-Length: 3\r\n", "abc", |source| {
+        response("206 Partial Content", "Content-Range: bytes 0-2/5\r\nContent-Length: 3\r\n", "abc", 5, |source| {
             assert!(source.read_range(1, 3).is_err())
         });
-        response("302 Found", "Location: http://127.0.0.1:1/stolen\r\nContent-Length: 0\r\n", "", |source| {
+        response("302 Found", "Location: http://127.0.0.1:1/stolen\r\nContent-Length: 0\r\n", "", 5, |source| {
             assert!(source.read_range(1, 3).is_err())
         });
     }

@@ -711,12 +711,11 @@ impl App {
 
             self.title_theme = None;
             let path = format!("/api/titles/{id}/theme");
-            let mut engine = Engine::new(api.clone(), runtime.clone(), Arc::new(|_| {}));
-            engine.load(
-                vec![Item { key: path.clone(), path, size: 0, ext: "mp3".into(), gain: 1.0, crossfade: 0.0 }],
-                0.0,
+            let engine = Engine::play_once(
+                api.clone(),
+                runtime.clone(),
+                Item { key: path.clone(), path, size: 0, ext: "mp3".into(), gain: 1.0, crossfade: 0.0 },
             );
-            engine.play();
             self.title_theme = Some(TitleTheme { generation, id, _engine: engine });
         } else {
             self.title_theme = None;
