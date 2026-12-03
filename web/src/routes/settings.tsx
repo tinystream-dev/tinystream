@@ -48,7 +48,7 @@ import { Squircle } from '../components/Squircle'
 import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import { type ConfigLibrary, type Provider, type Settings, request } from '../lib/api'
-import { setThemeSongs, themeSongsEnabled } from '../lib/themeSongs'
+import { setThemeSongs, useThemeSongs } from '../lib/themeSongs'
 
 const Scan = graphql(`
   mutation Scan($library: String) {
@@ -965,7 +965,7 @@ function TestEmail({ unsaved }: { unsaved: boolean }) {
 }
 
 function Account() {
-  const [themes, setThemes] = useState(themeSongsEnabled)
+  const themes = useThemeSongs()
   const me = useMe()
   const qc = useQueryClient()
   const { data: keys } = useQuery({ queryKey: ['passkeys'], queryFn: async () => (await request(PasskeysQuery)).viewer?.passkeys ?? [] })
@@ -1057,10 +1057,7 @@ function Account() {
 
       <Card title="Playback">
         <Row label="Play theme songs">
-          <Toggle label="Play theme songs" checked={themes} onChange={(on) => {
-            setThemeSongs(on)
-            setThemes(on)
-          }} />
+          <Toggle label="Play theme songs" checked={themes} onChange={setThemeSongs} />
         </Row>
       </Card>
       <Email />
