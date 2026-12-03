@@ -15,6 +15,7 @@ import { ArtworkEditor, useArtwork } from '../components/ArtworkEditor'
 import { Overview } from '../components/Overview'
 import { Poster, morphFrom } from '../components/Poster'
 import { Row } from '../components/Row'
+import { TitleTheme } from '../components/TitleTheme'
 import { TitleSkeleton } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
 import { Button, IconButton, Input, MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
@@ -23,6 +24,7 @@ import { type Download, type Episode, type Item, type Provider, type SeriesEpiso
 import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { remember } from '../lib/recents'
+import { themeSongsEnabled } from '../lib/themeSongs'
 import { preload, useFetching } from '../lib/refreshing'
 import { awaitTint, tintPending, titleTint } from '../lib/tint'
 import { useTitle } from '../lib/title'
@@ -391,6 +393,7 @@ function TitlePage() {
               <Users className="size-4.5" /> Watch together
             </Button>
           )}
+          {themeSongsEnabled() && <TitleTheme key={item.id} id={item.id} />}
           <TitleMenu
             item={item}
             watched={allWatched}
