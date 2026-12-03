@@ -15,6 +15,7 @@ import { Divider, Group, ListRow, Segmented, Toggle } from '../components/ui'
 import { logText } from '../log'
 import { useStatus } from '../queries'
 import { useTheme } from '../theme/ThemeProvider'
+import { themeSongs } from '../themeSongs'
 import { checkForUpdates } from '../updates'
 
 export function Device() {
@@ -22,6 +23,7 @@ export function Device() {
   const { tokens } = useTheme()
   const { data: status } = useStatus()
   const [haptics, setHaptics] = useState<HapticIntensity>(hapticIntensity)
+  const themes = themeSongs.use()
   const updates = checkForUpdates.use()
   const background = backgroundChecks.use()
   const icon = (Icon: typeof Bell) => <Icon size={20} color={tokens['ink-2']} />
@@ -53,6 +55,10 @@ export function Device() {
         />
         <Divider inset={52} />
         <ListRow icon={icon(Settings2)} label="Android notification settings" onPress={openNotificationSettings} />
+      </Group>
+
+      <Group title="Playback">
+        <ListRow label="Play theme songs" right={<Toggle label="Play theme songs" value={themes} onChange={themeSongs.set} />} />
       </Group>
 
       <Group title="Updates" description="Once a day, asks GitHub whether there's a newer release. Nothing else is sent.">
