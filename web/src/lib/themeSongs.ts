@@ -3,7 +3,11 @@
 const KEY = 'tinystream.themeSongs'
 
 export function themeSongsEnabled() {
-  return typeof window !== 'undefined' && localStorage.getItem(KEY) === 'on'
+  try {
+    return typeof window !== 'undefined' && localStorage.getItem(KEY) === 'on'
+  } catch {
+    return false
+  }
 }
 
 export function setThemeSongs(enabled: boolean) {
