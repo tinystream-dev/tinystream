@@ -131,6 +131,32 @@ pub async fn file(
     original_file(&user.username, &path, q, req).await
 }
 
+pub async fn theme(
+    State(state): State<Arc<AppState>>,
+    user: User,
+    Path(id): Path<i64>,
+    req: Request,
+) -> ApiResult<Response> {
+    let missing = || ApiError::not_found("theme");
+    let (library, path): (String, String) = sqlx::query_as("SELECT library, path FROM items WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(missing)?;
+    user.can_access(&state, &library).await?;
+
+    let path = PathBuf::from(path).join("theme.mp3");
+    let metadata = tokio::fs::symlink_metadata(&path).await.map_err(|_| missing())?;
+    if !metadata.is_file() || metadata.len() == 0 {
+        return Err(missing());
+    }
+
+    let Ok(res) = ServeFile::new(&path).oneshot(req).await;
+    let mut res = res.map(Body::new);
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(res)
+}
+
 /// The file as it is, in whatever range was asked for.
 pub(super) async fn original_file(who: &str, path: &FsPath, q: FileQuery, req: Request) -> ApiResult<Response> {
     let download = q.download.is_some();
