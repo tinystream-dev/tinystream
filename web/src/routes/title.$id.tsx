@@ -24,7 +24,7 @@ import { type Download, type Episode, type Item, type Provider, type SeriesEpiso
 import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { remember } from '../lib/recents'
-import { themeSongsEnabled } from '../lib/themeSongs'
+import { useThemeSongs } from '../lib/themeSongs'
 import { preload, useFetching } from '../lib/refreshing'
 import { awaitTint, tintPending, titleTint } from '../lib/tint'
 import { useTitle } from '../lib/title'
@@ -150,6 +150,7 @@ function TitlePage() {
   const [backdropBroken, setBackdropBroken] = useState(false)
   useEffect(() => setBackdropBroken(false), [item?.backdrop])
   const features = useFeatures()
+  const themeSongs = useThemeSongs()
   const { data: series } = useItemSeries(Number(id), !!features && item?.kind === 'SHOW', !!me?.permissions.manageShows)
   const [searchEpisode, setSearchEpisode] = useState<SeriesEpisode | null>(null)
   const lookAgain = useLookForAgain()
@@ -393,7 +394,7 @@ function TitlePage() {
               <Users className="size-4.5" /> Watch together
             </Button>
           )}
-          {themeSongsEnabled() && <TitleTheme key={item.id} id={item.id} />}
+          {themeSongs && <TitleTheme key={item.id} id={item.id} />}
           <TitleMenu
             item={item}
             watched={allWatched}
