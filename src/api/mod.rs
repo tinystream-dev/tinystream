@@ -62,6 +62,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sign-in/{key}/avatar", get(auth::profile_avatar))
         .route("/media/{id}/stream", get(media::stream))
         .route("/media/{id}/file", get(media::file))
+        .route("/titles/{id}/theme", get(media::theme))
         .route("/media/{id}/subtitles/{track}", get(media::subtitles))
         .route("/media/{id}/subtitles/{track}/{picture}", get(media::subtitle_picture))
         .route("/media/{id}/fonts/{index}", get(media::font))
