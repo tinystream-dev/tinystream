@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What the video and book libraries share, so that one page can show either
-// and switching between them changes only what's in it.
+// What the video and book libraries share, so that the page can keep one of
+// either mounted for each library that's been looked at.
 
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { type FlatListProps, Text, View } from 'react-native'
+import { GUTTER } from '../theme/layout'
 
 export const GAP = 12
 
-/** What a library gives the page: its chips, and the grid of what's in it. */
+/** What a library gives the page: its filters, and the grid of what's in it. */
 export type LibraryView = {
   /** Its titles have arrived. */
   ready: boolean
@@ -21,7 +22,7 @@ export type GridList = Omit<FlatListProps<never>, 'data' | 'onScroll' | 'ListHea
 
 const grid = {
   numColumns: 3,
-  columnWrapperStyle: { gap: GAP, paddingHorizontal: 20 },
+  columnWrapperStyle: { gap: GAP, paddingHorizontal: GUTTER },
   contentContainerStyle: { rowGap: 20 },
   initialNumToRender: 6,
   maxToRenderPerBatch: 4,
@@ -33,22 +34,9 @@ export function coverGrid<T>(list: Omit<FlatListProps<T>, 'data' | 'numColumns' 
   return { ...grid, ...list } as unknown as GridList
 }
 
-const FIRST = 18
-
-/**
- * `items` cut to the first screenful until the list has settled on `scope`
- * (a library): a list's rendered range is kept across new data, so one
- * switched to would otherwise mount as many covers as the last had scrolled
- * through before its first frame.
- */
-export function useStaged<T>(items: T[], scope: string | null) {
-  const [settled, setSettled] = useState<string | null>(null)
-  useEffect(() => {
-    if (settled === scope) return
-    const t = setTimeout(() => setSettled(scope), 100)
-    return () => clearTimeout(t)
-  }, [settled, scope])
-  return useMemo(() => (settled === scope ? items : items.slice(0, FIRST)), [items, settled, scope])
+/** web's row of filters and sort: side by side where they fit, the sort under the filters where they don't. */
+export function ControlRow({ children }: { children: ReactNode }) {
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: GAP }}>{children}</View>
 }
 
 /** How many there are, in a line that keeps its height while they're not known. */

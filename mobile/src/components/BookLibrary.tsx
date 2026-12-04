@@ -6,13 +6,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { type Shelf, shelve } from '@tinystream/shared/books'
 import { useCallback, useDeferredValue, useMemo, useState } from 'react'
-import { ScrollView, View } from 'react-native'
 import { type BookCard, booksQuery } from '../books'
 import { useApi } from '../session'
+import { GUTTER } from '../theme/layout'
 import { BookTile, SeriesTile } from './BookTile'
-import { Count, GAP, type LibraryView, coverGrid } from './LibraryGrid'
+import { ControlRow, Count, GAP, type LibraryView, coverGrid } from './LibraryGrid'
 import { PosterGridSkeleton, useColumnWidth } from './Skeleton'
-import { Chip, Empty } from './ui'
+import { Empty, Segmented } from './ui'
 
 type Filter = 'all' | 'reading' | 'unread' | 'read'
 type Sort = 'title' | 'author' | 'added'
@@ -22,6 +22,12 @@ const filters: { value: Filter; label: string }[] = [
   { value: 'reading', label: 'Reading' },
   { value: 'unread', label: 'Not started' },
   { value: 'read', label: 'Read' },
+]
+
+const sorts: { value: Sort; label: string }[] = [
+  { value: 'title', label: 'A–Z' },
+  { value: 'author', label: 'Author' },
+  { value: 'added', label: 'Newest' },
 ]
 
 function matches(b: BookCard, f: Filter) {
@@ -36,13 +42,13 @@ const surname = (b: BookCard) => (b.authors[0] ?? '').split(' ').pop()?.toLowerC
 
 const keyExtractor = (s: Shelf<BookCard>) => (s.kind === 'book' ? String(s.book.id) : `series:${s.series}`)
 
-/** The library `name`, or nothing while it isn't the one shown: its filters are kept for when it is. */
-export function useBookLibrary(name: string | null): LibraryView {
+/** The library `name`, with its own filters for as long as it stays mounted. */
+export function useBookLibrary(name: string): LibraryView {
   const api = useApi()
-  const width = useColumnWidth(3, 20, GAP)
+  const width = useColumnWidth(3, GUTTER, GAP)
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('title')
-  const { data, refetch } = useQuery({ ...booksQuery(api, name ?? ''), enabled: !!name })
+  const { data, refetch } = useQuery(booksQuery(api, name))
 
   const shownFilter = useDeferredValue(filter)
   const shownSort = useDeferredValue(sort)
@@ -55,31 +61,18 @@ export function useBookLibrary(name: string | null): LibraryView {
   const shelves = useMemo(() => shelve(books), [books])
   const renderItem = useCallback(
     ({ item }: { item: Shelf<BookCard> }) =>
-      item.kind === 'book' ? <BookTile book={item.book} width={width} /> : <SeriesTile library={name ?? ''} shelf={item} width={width} />,
+      item.kind === 'book' ? <BookTile book={item.book} width={width} /> : <SeriesTile library={name} shelf={item} width={width} />,
     [width, name],
   )
 
   const controls = (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 6 }}>
-        {filters.map((f) => (
-          <Chip key={f.value} on={filter === f.value} onPress={() => setFilter(f.value)}>
-            {f.label}
-          </Chip>
-        ))}
-        <View className="w-3" />
-        <Chip on={sort === 'title'} onPress={() => setSort('title')}>
-          A–Z
-        </Chip>
-        <Chip on={sort === 'author'} onPress={() => setSort('author')}>
-          Author
-        </Chip>
-        <Chip on={sort === 'added'} onPress={() => setSort('added')}>
-          Newest
-        </Chip>
-      </ScrollView>
+      <ControlRow>
+        <Segmented value={filter} onChange={setFilter} options={filters} />
+        <Segmented value={sort} onChange={setSort} options={sorts} />
+      </ControlRow>
       <Count shown={books.length} total={data?.length} noun="book" />
-      {!data && name && <PosterGridSkeleton />}
+      {!data && <PosterGridSkeleton />}
       {data && books.length === 0 && <Empty title={data.length ? 'Nothing matches this filter' : 'This library is empty'} />}
     </>
   )

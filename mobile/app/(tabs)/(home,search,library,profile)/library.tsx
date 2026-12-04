@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The video and book libraries (web/src/routes/library.$name.tsx), one at a
 // time: a switcher across them, filters, and every title or book as a
-// cover. Music libraries are in the Music tab.
+// cover. Each library looked at stays mounted under the one shown, so going
+// back to it is a change of opacity: its covers are already on screen, and
+// it's where it was scrolled to. Music libraries are in the Music tab.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocalSearchParams } from 'expo-router'
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { type ReactNode, memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { booksQuery } from '../../../src/books'
 import { useBookLibrary } from '../../../src/components/BookLibrary'
-import { Count, GAP, type LibraryView, coverGrid, useStaged } from '../../../src/components/LibraryGrid'
+import { ControlRow, Count, GAP, type LibraryView, coverGrid } from '../../../src/components/LibraryGrid'
 import { Page } from '../../../src/components/Page'
 import { Poster } from '../../../src/components/Poster'
 import { PosterGridSkeleton, useArrived, useColumnWidth } from '../../../src/components/Skeleton'
-import { Chip, Empty, Segmented } from '../../../src/components/ui'
-import { type Card, libraryQuery, useLibraries } from '../../../src/queries'
+import { Empty, Segmented } from '../../../src/components/ui'
+import { type Card, type Library as LibraryInfo, libraryQuery, useLibraries } from '../../../src/queries'
 import { useApi } from '../../../src/session'
 import { stored } from '../../../src/storage'
+import { GUTTER } from '../../../src/theme/layout'
 
 type Filter = 'all' | 'unwatched' | 'watching' | 'watched'
 type Sort = 'title' | 'year'
@@ -26,6 +29,11 @@ const filters: { value: Filter; label: string }[] = [
   { value: 'watching', label: 'Watching' },
   { value: 'unwatched', label: 'Not started' },
   { value: 'watched', label: 'Watched' },
+]
+
+const sorts: { value: Sort; label: string }[] = [
+  { value: 'title', label: 'A–Z' },
+  { value: 'year', label: 'Newest' },
 ]
 
 function matches(c: Card, f: Filter) {
@@ -44,8 +52,6 @@ const keyExtractor = (c: Card) => String(c.id)
 
 export default function Library() {
   const params = useLocalSearchParams<{ name?: string }>()
-  const api = useApi()
-  const qc = useQueryClient()
   const { data: libraries } = useLibraries()
   const shown = useMemo(() => (libraries ?? []).filter((l) => l.kind !== 'MUSIC'), [libraries])
   const [picked, setPicked] = useState<string | null>(params.name ?? null)
@@ -54,14 +60,65 @@ export default function Library() {
   }, [params.name])
   const lib = shown.find((l) => l.name === picked) ?? shown.find((l) => l.name === lastLibrary.get()) ?? shown[0] ?? null
 
-  const books = lib?.kind === 'BOOKS'
-  const video = useVideoLibrary(lib && !books ? lib.name : null)
-  const book = useBookLibrary(lib && books ? lib.name : null)
-  const view = books ? book : video
+  const [visited, setVisited] = useState<string[]>([])
+  if (lib && !visited.includes(lib.name)) setVisited([...visited, lib.name])
+
+  const options = useMemo(() => shown.map((l) => ({ value: l.name, label: l.name })), [shown])
+  const choose = useCallback((n: string) => {
+    setPicked(n)
+    setTimeout(() => lastLibrary.set(n), 300)
+  }, [])
+
+  const switcher = shown.length > 1 && <Segmented value={lib?.name ?? ''} options={options} onChange={choose} optimistic={false} />
+
+  if (!lib) {
+    return <Page title="Library">{!!libraries && <Empty title="No libraries yet">Ask an admin for access.</Empty>}</Page>
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      {visited.map((name) => {
+        const l = shown.find((s) => s.name === name)
+        if (!l) return null
+        const Kind = l.kind === 'BOOKS' ? BookLayer : VideoLayer
+        return <Kind key={name} name={name} active={name === lib.name} switcher={switcher} shown={shown} />
+      })}
+    </View>
+  )
+}
+
+type LayerProps = {
+  name: string
+  active: boolean
+  switcher: ReactNode
+  shown: LibraryInfo[]
+}
+
+/** A hidden layer keeps what it shows as it is: its switcher catches up when it's brought back. */
+const same = (a: LayerProps, b: LayerProps) => a.name === b.name && a.active === b.active && a.shown === b.shown && (!b.active || a.switcher === b.switcher)
+
+const VideoLayer = memo(function VideoLayer({ name, active, switcher, shown }: LayerProps) {
+  const view = useVideoLibrary(name)
+  return <Layer name={name} active={active} switcher={switcher} shown={shown} view={view} />
+}, same)
+
+const BookLayer = memo(function BookLayer({ name, active, switcher, shown }: LayerProps) {
+  const view = useBookLibrary(name)
+  return <Layer name={name} active={active} switcher={switcher} shown={shown} view={view} />
+}, same)
+
+/**
+ * A library's page, over the others': they're all as big as the screen, and
+ * the one that isn't `active` is see-through and out of reach, not removed,
+ * so its list and the pictures in it stay as they were.
+ */
+function Layer({ name, active, switcher, shown, view }: LayerProps & { view: LibraryView }) {
+  const api = useApi()
+  const qc = useQueryClient()
   useArrived(view.ready)
 
   // Once what's shown is in, the other libraries are fetched too, so switching to one is instant.
-  const { ready } = view
+  const ready = active && view.ready
   useEffect(() => {
     if (!ready) return
     const t = setTimeout(() => {
@@ -73,33 +130,33 @@ export default function Library() {
     return () => clearTimeout(t)
   }, [ready, shown, api, qc])
 
-  const options = useMemo(() => shown.map((l) => ({ value: l.name, label: l.name })), [shown])
-  const choose = (n: string) => {
-    setPicked(n)
-    setTimeout(() => lastLibrary.set(n), 300)
-  }
-
-  const data = useStaged(view.list.data, lib?.name ?? null)
-
   const header = (
     <View className="gap-3 pb-5">
-      {shown.length > 1 && <Segmented value={lib?.name ?? ''} options={options} onChange={choose} optimistic={false} />}
+      {switcher}
       {view.controls}
-      {!!libraries && !lib && <Empty title="No libraries yet">Ask an admin for access.</Empty>}
     </View>
   )
 
-  return <Page<never> title={lib?.name ?? 'Library'} header={header} onRefresh={view.refetch} list={{ ...view.list, data }} />
+  return (
+    <View
+      pointerEvents={active ? 'auto' : 'none'}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      style={[StyleSheet.absoluteFill, { opacity: active ? 1 : 0, zIndex: active ? 1 : 0 }]}
+    >
+      <Page<never> title={name} header={header} onRefresh={view.refetch} list={view.list} />
+    </View>
+  )
 }
 
-/** The video library `name`, or nothing while it isn't the one shown: its filters are kept for when it is. */
-function useVideoLibrary(name: string | null): LibraryView {
+/** The video library `name`, with its own filters for as long as it stays mounted. */
+function useVideoLibrary(name: string): LibraryView {
   const api = useApi()
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('title')
-  const width = useColumnWidth(3, 20, GAP)
+  const width = useColumnWidth(3, GUTTER, GAP)
 
-  const { data, refetch } = useQuery({ ...libraryQuery(api, name ?? ''), enabled: !!name })
+  const { data, refetch } = useQuery(libraryQuery(api, name))
 
   // The chips change straight away; the grid follows, after.
   const shownFilter = useDeferredValue(filter)
@@ -113,22 +170,12 @@ function useVideoLibrary(name: string | null): LibraryView {
 
   const controls = (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 6 }}>
-        {filters.map((f) => (
-          <Chip key={f.value} on={filter === f.value} onPress={() => setFilter(f.value)}>
-            {f.label}
-          </Chip>
-        ))}
-        <View className="w-3" />
-        <Chip on={sort === 'title'} onPress={() => setSort('title')}>
-          A–Z
-        </Chip>
-        <Chip on={sort === 'year'} onPress={() => setSort('year')}>
-          Newest
-        </Chip>
-      </ScrollView>
+      <ControlRow>
+        <Segmented value={filter} onChange={setFilter} options={filters} />
+        <Segmented value={sort} onChange={setSort} options={sorts} />
+      </ControlRow>
       <Count shown={cards.length} total={data?.length} noun="title" />
-      {!data && name && <PosterGridSkeleton />}
+      {!data && <PosterGridSkeleton />}
       {data && cards.length === 0 && <Empty title={data.length ? 'Nothing matches this filter' : 'This library is empty'} />}
     </>
   )
