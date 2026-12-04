@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type CSSProperties, type ComponentPropsWithoutRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ComponentPropsWithRef, type ComponentPropsWithoutRef, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createLink } from '@tanstack/react-router'
 import { Check, ChevronDown } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useCorners } from '../lib/theme'
+import { Anchor } from './Link'
 import { Squircle } from './Squircle'
 
-type ButtonProps = ComponentPropsWithoutRef<'button'> & {
+type Look = {
   variant?: 'primary' | 'quiet' | 'plain' | 'danger'
   size?: 'sm' | 'md' | 'lg' | 'square'
   radius?: number
 }
+
+type ButtonProps = ComponentPropsWithoutRef<'button'> & Look
 
 const variants = {
   primary: 'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent/85',
@@ -26,17 +30,37 @@ const sizes = {
   square: 'size-11',
 }
 
+const look = (variant: NonNullable<Look['variant']>, size: NonNullable<Look['size']>, className: string) =>
+  `inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors duration-100 select-none disabled:pointer-events-none disabled:opacity-40 ${variants[variant]} ${sizes[size]} ${className}`
+
 export function Button({ variant = 'quiet', size = 'md', radius, className = '', ...rest }: ButtonProps) {
   return (
     <Squircle
       as="button"
       radius={radius ?? (size === 'lg' || size === 'square' ? 14 : 9)}
       edge={variant === 'quiet'}
-      className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors duration-100 select-none disabled:pointer-events-none disabled:opacity-40 ${variants[variant]} ${sizes[size]} ${className}`}
+      className={look(variant, size, className)}
       {...rest}
     />
   )
 }
+
+/** A button that only takes you somewhere, so it's a link: it opens in a new tab and shows where it goes. */
+export function ButtonAnchor({ variant = 'quiet', size = 'md', radius, className = '', ref: _, ...rest }: ComponentPropsWithRef<'a'> & Look) {
+  return (
+    <Squircle
+      as={Anchor}
+      radius={radius ?? (size === 'lg' || size === 'square' ? 14 : 9)}
+      edge={variant === 'quiet'}
+      className={look(variant, size, className)}
+      {...rest}
+    />
+  )
+}
+
+export const ButtonLink = createLink(ButtonAnchor)
+
+const icon = 'inline-flex size-8 shrink-0 items-center justify-center text-ink-2 transition-colors hover:bg-hover hover:text-ink active:bg-press'
 
 export function IconButton({
   label,
@@ -46,19 +70,29 @@ export function IconButton({
 }: ComponentPropsWithoutRef<'button'> & { label: string }) {
   const { props, tip } = useTip(label)
   return (
-    <Squircle
-      as="button"
-      radius={8}
-      aria-label={label}
-      className={`inline-flex size-8 shrink-0 items-center justify-center text-ink-2 transition-colors hover:bg-hover hover:text-ink active:bg-press ${className}`}
-      {...props}
-      {...rest}
-    >
+    <Squircle as="button" radius={8} aria-label={label} className={`${icon} ${className}`} {...props} {...rest}>
       {children}
       {tip}
     </Squircle>
   )
 }
+
+/** An icon button that only takes you somewhere. */
+export const IconLink = createLink(function IconAnchor({
+  label,
+  className = '',
+  children,
+  ref: _,
+  ...rest
+}: ComponentPropsWithRef<'a'> & { label: string }) {
+  const { props, tip } = useTip(label)
+  return (
+    <Squircle as={Anchor} radius={8} aria-label={label} className={`${icon} select-none ${className}`} {...props} {...rest}>
+      {children}
+      {tip}
+    </Squircle>
+  )
+})
 
 export function Spinner({ className = 'size-5' }: { className?: string }) {
   return (
@@ -80,8 +114,11 @@ export function Panel({ className = '', children, radius = 14 }: { className?: s
   )
 }
 
+const focusable = 'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
 /**
- * Click-to-open menu anchored to a trigger. Closes on outside click or Escape.
+ * Click-to-open menu anchored to a trigger. Closes on outside click or Escape,
+ * and the arrow keys go through what's in it.
  * `portal` renders it into the body, pinned to the page, for triggers inside a
  * masked box (like a Squircle) that would otherwise clip it.
  */
@@ -123,6 +160,7 @@ export function Popover({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
+        if (menu.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>(focusable)?.focus()
         setOpen(false)
       }
     }
@@ -145,12 +183,23 @@ export function Popover({
     }
   }, [open, portal])
   const close = () => setOpen(false)
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (!open || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>(focusable) ?? [])]
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const last = items.length - 1
+    const next = ({ ArrowDown: at < last ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : last, Home: 0, End: last } as Record<string, number>)[e.key]
+    if (next === undefined || last < 0) return
+    e.preventDefault()
+    items[next].focus()
+  }
   const anim = 'animate-[pop_120ms_ease-out]'
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative" onKeyDown={onKeyDown}>
       {trigger({ open, toggle: () => setOpen(!open) })}
       {open && !portal && (
         <div
+          ref={menu}
           className={`absolute z-50 ${align === 'end' ? 'right-0' : 'left-0'} ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} ${anim}`}
         >
           {children(close)}
@@ -252,16 +301,23 @@ function Floating({ anchor, children }: { anchor: DOMRect; children: ReactNode }
   )
 }
 
+/** When the last tip went away: moving on to the next thing soon after shows its tip at once, as desktops do. */
+let tipGone = 0
+
 /**
  * A short label under (or over) something once the pointer rests on it, in
  * place of the browser's `title` tooltip. Spread `props` onto the element and
- * render `tip` anywhere inside it. Mouse only, like `HoverCard`.
+ * render `tip` anywhere inside it. Mouse and keyboard focus only: touch has
+ * the tap.
  */
 export function useTip(label: ReactNode | undefined) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [rect, setRect] = useState<DOMRect | null>(null)
+  const shown = useRef(false)
+  shown.current = !!rect
   const hide = useCallback(() => {
     clearTimeout(timer.current)
+    if (shown.current) tipGone = Date.now()
     setRect(null)
   }, [])
   useEffect(() => {
@@ -282,9 +338,11 @@ export function useTip(label: ReactNode | undefined) {
           if (e.pointerType !== 'mouse') return
           const el = e.currentTarget
           clearTimeout(timer.current)
-          timer.current = setTimeout(() => el.isConnected && setRect(el.getBoundingClientRect()), 500)
+          timer.current = setTimeout(() => el.isConnected && setRect(el.getBoundingClientRect()), Date.now() - tipGone < 400 ? 0 : 500)
         },
         onPointerLeave: hide,
+        onFocus: (e: ReactFocusEvent<HTMLElement>) => e.currentTarget.matches(':focus-visible') && setRect(e.currentTarget.getBoundingClientRect()),
+        onBlur: hide,
       }
     : {}
   const tip = label && rect ? createPortal(<TipBubble anchor={rect}>{label}</TipBubble>, document.body) : null
@@ -470,7 +528,7 @@ export function Select<T extends string>({
   const room = Math.max(120, (up ? above : below) - 6)
   return (
     <div ref={field} className="min-w-0">
-      <Squircle radius={9} edge className="bg-raised">
+      <Squircle radius={9} edge ring className="bg-raised">
         <button
           ref={button}
           type="button"
@@ -518,7 +576,7 @@ export function Select<T extends string>({
                     onPointerMove={() => i !== active && setActive(i)}
                     onPointerDown={(e: ReactPointerEvent) => e.preventDefault()}
                     onClick={() => pick(i)}
-                    className={`flex cursor-default items-center gap-2.5 py-1.5 pr-3 pl-2 text-[13px] ${i === active ? 'bg-hover text-ink' : 'text-ink-2'}`}
+                    className={`flex items-center gap-2.5 py-1.5 pr-3 pl-2 text-[13px] ${i === active ? 'bg-hover text-ink' : 'text-ink-2'}`}
                   >
                     <Check className={`size-3.5 shrink-0 ${i === chosen ? 'text-ink' : 'invisible'}`} />
                     <span className="min-w-0 flex-1 truncate">{o.label}</span>
@@ -564,17 +622,35 @@ export function Checkbox({ className = '', ...rest }: Omit<ComponentPropsWithout
 /** Open dialogs, newest last; only the one on top answers Escape. */
 const dialogs: symbol[] = []
 
-/** A centered floating panel over a dimmed page. Escape or a click outside closes it. */
+/**
+ * A centered floating panel over a dimmed page. Escape or a click outside
+ * closes it. Focus goes into it, Tab stays in it, and focus goes back to where
+ * it was once it closes. Screen readers name it after its first line, which is
+ * its title, unless it has a `label`.
+ */
 export function Dialog({
   children,
   onClose,
   width = 'max-w-lg',
+  label,
 }: {
   children: ReactNode
   onClose: () => void
   width?: string
+  /** What it's called, for dialogs whose first line isn't a title. */
+  label?: string
 }) {
   const [id] = useState(() => Symbol())
+  const panel = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el || label) return
+    const title = el.querySelector<HTMLElement>('h1, h2, h3, p')
+    if (!title) return void el.removeAttribute('aria-labelledby')
+    title.id ||= titleId
+    el.setAttribute('aria-labelledby', title.id)
+  })
   useEffect(() => {
     dialogs.push(id)
     return () => void dialogs.splice(dialogs.indexOf(id), 1)
@@ -584,13 +660,32 @@ export function Dialog({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [id, onClose])
+  // Taken while rendering, before anything in it can autofocus, so focus can go back where it was.
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
+  useEffect(() => {
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true })
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [opener])
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'Tab' || !panel.current) return
+    const items = [...panel.current.querySelectorAll<HTMLElement>(focusable)].filter((el) => el.offsetParent !== null)
+    // Nothing to go to yet, as while it loads: focus stays on the dialog.
+    if (!items.length) return void (e.preventDefault(), panel.current.focus())
+    const first = items[0]
+    const last = items.at(-1)
+    const at = document.activeElement
+    if (e.shiftKey && (at === first || at === panel.current)) (e.preventDefault(), last?.focus())
+    else if (!e.shiftKey && at === last) (e.preventDefault(), first?.focus())
+  }
   // Portaled, so no masked or blurred ancestor can clip it.
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-shade/50 px-4 py-[8vh] animate-[fade_120ms_ease-out]"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className={`w-full animate-[pop_140ms_ease-out] ${width}`}>
+      <div ref={panel} tabIndex={-1} role="dialog" aria-modal aria-label={label} onKeyDown={onKeyDown} className={`w-full outline-none animate-[pop_140ms_ease-out] ${width}`}>
         <Panel radius={20} className="p-5">
           {children}
         </Panel>

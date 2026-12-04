@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Check, CheckCheck, CircleCheck, Ellipsis, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Users, Wand2 } from 'lucide-react'
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react'
 import { remaining, runtime } from '@tinystream/shared/format'
@@ -18,7 +18,7 @@ import { Row } from '../components/Row'
 import { TitleTheme } from '../components/TitleTheme'
 import { TitleSkeleton } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
-import { Button, IconButton, Input, MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
+import { Button, ButtonLink, IconButton, Input, MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { graphql } from '../gql'
 import { type Download, type Episode, type Item, type Provider, type SeriesEpisode, request } from '../lib/api'
 import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
@@ -29,6 +29,7 @@ import { preload, useFetching } from '../lib/refreshing'
 import { awaitTint, tintPending, titleTint } from '../lib/tint'
 import { useTitle } from '../lib/title'
 import { queryClient } from '../router'
+import { Link } from '../components/Link'
 
 const TitleQuery = graphql(`
   query Title($id: Int!) {
@@ -378,16 +379,14 @@ function TitlePage() {
         </div>
         <div className="mt-7 flex flex-wrap items-center gap-2">
           {next && (
-            <Link to="/watch/$id" params={{ id: String(next.video.id) }}>
-              <Button variant="primary" size="lg">
-                <Play className="size-4.5 fill-current" />
-                {next.resuming ? 'Resume' : allWatched ? 'Watch again' : 'Play'}
-                {item.kind === 'SHOW' && next.video.label && <span className="font-normal opacity-60">{next.video.label}</span>}
-                {next.resuming && (
-                  <span className="font-normal opacity-60">{remaining(next.video.position, next.video.duration)}</span>
-                )}
-              </Button>
-            </Link>
+            <ButtonLink to="/watch/$id" params={{ id: String(next.video.id) }} variant="primary" size="lg">
+              <Play className="size-4.5 fill-current" />
+              {next.resuming ? 'Resume' : allWatched ? 'Watch again' : 'Play'}
+              {item.kind === 'SHOW' && next.video.label && <span className="font-normal opacity-60">{next.video.label}</span>}
+              {next.resuming && (
+                <span className="font-normal opacity-60">{remaining(next.video.position, next.video.duration)}</span>
+              )}
+            </ButtonLink>
           )}
           {can?.watchTogether && togetherVideo !== undefined && (
             <Button size="lg" onClick={() => together.mutate(togetherVideo)} disabled={together.isPending}>

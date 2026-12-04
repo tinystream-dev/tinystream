@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { BookOpen, Check, Download, ExternalLink, Highlighter, RefreshCw, Star, Undo2 } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { percent } from '@tinystream/shared/books'
@@ -12,7 +12,7 @@ import { useQuotes } from '../books/quotes'
 import { Empty, Page, Section } from '../components/Page'
 import { TitleSkeleton } from '../components/Skeleton'
 import { toast, toastError } from '../components/feedback'
-import { Button, Progress } from '../components/ui'
+import { Button, ButtonAnchor, ButtonLink, Progress } from '../components/ui'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
@@ -119,21 +119,17 @@ function BookPage() {
               </div>
             )}
             <div className="mt-6 flex flex-wrap items-center gap-2">
-              <Link to="/read/$id" params={{ id: String(book.id) }} onPointerEnter={prefetch} onFocus={prefetch}>
-                <Button variant="primary" size="lg">
-                  <BookOpen className="size-4.5" />
-                  {started ? 'Continue reading' : r?.finished ? 'Read again' : 'Read'}
-                </Button>
-              </Link>
+              <ButtonLink to="/read/$id" params={{ id: String(book.id) }} onPointerEnter={prefetch} onFocus={prefetch} variant="primary" size="lg">
+                <BookOpen className="size-4.5" />
+                {started ? 'Continue reading' : r?.finished ? 'Read again' : 'Read'}
+              </ButtonLink>
               <Button size="lg" onClick={() => finish.mutate(!r?.finished)} disabled={finish.isPending}>
                 {r?.finished ? <Undo2 className="size-4.5" /> : <Check className="size-4.5" />}
                 {r?.finished ? 'Mark not started' : 'Mark read'}
               </Button>
-              <a href={book.file} download>
-                <Button size="lg" variant="plain">
-                  <Download className="size-4.5" /> Download
-                </Button>
-              </a>
+              <ButtonAnchor href={book.file} download size="lg" variant="plain">
+                <Download className="size-4.5" /> Download
+              </ButtonAnchor>
               {me?.permissions.editMetadata && (
                 <Button size="lg" variant="plain" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
                   <RefreshCw className="size-4.5" /> Refresh details
@@ -206,10 +202,8 @@ function QuotesLink({ book }: { book: number }) {
   const mine = useQuotes(book).filter((m) => m.quote.mine).length
   if (mine === 0) return null
   return (
-    <Link to="/clips" search={{ tab: 'mine', book }}>
-      <Button size="lg" variant="plain" tabIndex={-1}>
-        <Highlighter className="size-4.5" /> {mine === 1 ? '1 quote' : `${mine} quotes`}
-      </Button>
-    </Link>
+    <ButtonLink to="/clips" search={{ tab: 'mine', book }} size="lg" variant="plain">
+      <Highlighter className="size-4.5" /> {mine === 1 ? '1 quote' : `${mine} quotes`}
+    </ButtonLink>
   )
 }

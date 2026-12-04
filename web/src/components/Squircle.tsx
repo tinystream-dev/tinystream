@@ -57,6 +57,8 @@ type Props<T extends ElementType> = {
   edge?: boolean
   /** Draw a dashed hairline along the curve, for placeholders; a CSS border would be cut off at the corners. */
   dashed?: boolean
+  /** Draw the focus ring when something inside has keyboard focus. Anything pressable draws its own. */
+  ring?: boolean
 } & ComponentPropsWithoutRef<T>
 
 /**
@@ -69,6 +71,7 @@ export function Squircle<T extends ElementType = 'div'>({
   smoothing: baseSmoothing,
   edge = false,
   dashed = false,
+  ring,
   style,
   children,
   ...rest
@@ -107,11 +110,13 @@ export function Squircle<T extends ElementType = 'div'>({
       ? `${svgUrl(`viewBox="0 0 ${size[0]} ${size[1]}"`, path)} 0 0 / 100% 100% no-repeat`
       : tile.mask
   const clip: CSSProperties = { mask, WebkitMask: mask }
+  // The mask cuts off outlines, so focus is a ring along the curve instead.
+  const focus = ring ?? (Tag !== 'div' && Tag !== 'span')
 
   return (
-    <Tag ref={ref} style={{ ...clip, position: 'relative', ...style }} {...rest}>
+    <Tag ref={ref} data-squircle={focus ? '' : undefined} style={{ ...clip, position: 'relative', ...style }} {...rest}>
       {children}
-      {(edge || dashed) && size && (
+      {(edge || dashed || focus) && size && (
         <svg
           aria-hidden
           width={size[0]}
@@ -129,8 +134,9 @@ export function Squircle<T extends ElementType = 'div'>({
           {dashed ? (
             <path d={path} fill="none" stroke="var(--color-line-strong)" strokeWidth={2} strokeDasharray="4 4" />
           ) : (
-            <path d={path} fill="none" stroke={`url(#${id})`} strokeWidth={2} />
+            edge && <path d={path} fill="none" stroke={`url(#${id})`} strokeWidth={2} />
           )}
+          {focus && <path className="squircle-ring" d={path} fill="none" stroke="var(--color-focus)" strokeWidth={4} />}
         </svg>
       )}
     </Tag>

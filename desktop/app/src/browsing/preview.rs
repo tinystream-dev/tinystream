@@ -89,7 +89,11 @@ pub fn prepare(app: &mut App, scene: &str, style: crate::ui::Style, custom: bool
     let wave = |base: f32, swing: f32| (0..60).map(|i| base + swing * (i as f32 / 6.0).sin()).collect::<Vec<_>>();
     b.rates.insert("download".into(), wave(3_600_000.0, 900_000.0));
     b.rates.insert("upload".into(), wave(120_000.0, 40_000.0));
-    b.put(Key::Inbox,json!({"notifications":{"unread":1,"items":[{"id":1,"title":"The quiet orbit is ready","body":"Episode 4 is ready to watch.","image":"poster","kind":"READY","createdAt":now()-120,"link":"/watch/10"}]}}));
+    b.put(Key::Inbox,json!({"notifications":{"unread":1,"items":[
+        {"id":1,"title":"The quiet orbit is ready","body":"Episode 4 is ready to watch.","image":"poster","kind":"READY","createdAt":now()-120,"link":"/watch/10"},
+        {"id":2,"title":"Mira requested Paper skies","body":"Dubbed if there is one, please","image":"poster","kind":"REQUEST","actor":{"id":2,"username":"Mira"},"createdAt":now()-86400*7,"readAt":now()-86400*6,"link":"/requests"},
+        {"id":3,"title":"Mira invited you to watch The quiet orbit","body":"Join them and you'll be in sync.","kind":"INVITE","actor":{"id":2,"username":"Mira"},"createdAt":now()-86400*8,"expiresAt":now()-86400*7,"readAt":now()-86400*8}
+    ]}}));
     b.put(Key::Discover(String::new(),String::new()),json!({"discover":{"library":"Shows","results":[{"id":"20","provider":"TMDB","category":"EPISODES","library":"Shows","name":"Paper skies","year":2026,"poster":"poster","overview":"Two strangers travel north."}]}}));
     b.put(Key::ForYou(String::new()), json!({"forYou":{"shelves":[]}}));
     b.put(Key::Books("Books".into()),json!({"books":[{"id":21,"library":"Books","title":"Northbound","authors":["Mira Vale"],"series":"The northern road","seriesIndex":1,"cover":"poster","reading":{"position":200,"progress":0.4,"finished":false,"updatedAt":now()}},{"id":22,"library":"Books","title":"The last station","authors":["Mira Vale"],"series":"The northern road","seriesIndex":2,"cover":"poster"}]}));

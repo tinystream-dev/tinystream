@@ -4,7 +4,6 @@
 // whole words, and the server cuts the text itself.
 
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { Copy, Highlighter, Link2, Send, Trash2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -19,6 +18,7 @@ import { copyLink } from '../lib/clips'
 import { relative } from '../lib/downloads'
 import { useCanClip, useClipsOn, useOrigin } from '../lib/hooks'
 import { SendTo, allowanceQuery } from '../player/ClipEditor'
+import { Link } from '../components/Link'
 
 export type Quote = QuoteMarkFragment
 

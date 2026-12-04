@@ -290,9 +290,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
     ) -> mouse::Interaction {
         let (child, tree) = layout.iter(&tree.children).next().expect("content");
         let inner = self.content.mouse_interaction(tree, child, cursor, viewport, renderer);
-        // The web leaves buttons with the arrow (`cursor: default`).
         if inner == mouse::Interaction::None && cursor.is_over(layout.bounds()) {
-            mouse::Interaction::Idle
+            if self.on_press.is_some() { mouse::Interaction::Pointer } else { mouse::Interaction::Idle }
         } else {
             inner
         }

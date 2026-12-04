@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import {
   ArrowDownToLine,
   Blocks,
@@ -44,6 +44,7 @@ import { ExtensionSections, NotificationChannels } from '../components/Extension
 import { ExtensionPage, InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
+import { Link } from '../components/Link'
 import { Squircle } from '../components/Squircle'
 import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
 import { graphql } from '../gql'
@@ -226,7 +227,6 @@ function SettingsPage() {
   useTitle('Settings')
   const me = useMe()
   const { tab, extension } = Route.useSearch()
-  const navigate = useNavigate()
   const admin = !!me?.isAdmin
   const current: Tab = tab ?? 'account'
   const { data: settings } = useSettings()
@@ -304,16 +304,21 @@ function SettingsPage() {
               {section.tabs.map((t) => {
                 const on = current === t.id && t.extension === (t.id === 'extension' ? extension : undefined)
                 return (
-                  <Squircle
+                  <Link
                     key={t.extension ?? t.id}
-                    as="button"
-                    radius={8}
-                    onClick={() => navigate({ to: '/settings', search: { tab: t.id, extension: t.extension }, replace: true })}
-                    className={`flex h-8 shrink-0 items-center gap-2.5 px-2.5 text-left text-sm transition-colors ${on ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
+                    to="/settings"
+                    search={{ tab: t.id, extension: t.extension }}
+                    replace
+                    className="shrink-0 rounded-[9px] outline-none focus-visible:outline-2 focus-visible:outline-glow/70"
                   >
-                    <t.icon className={`size-4 shrink-0 ${on ? 'text-ink' : 'text-ink-3'}`} />
-                    {t.label}
-                  </Squircle>
+                    <Squircle
+                      radius={8}
+                      className={`flex h-8 items-center gap-2.5 px-2.5 text-sm transition-colors ${on ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
+                    >
+                      <t.icon className={`size-4 shrink-0 ${on ? 'text-ink' : 'text-ink-3'}`} />
+                      {t.label}
+                    </Squircle>
+                  </Link>
                 )
               })}
             </div>

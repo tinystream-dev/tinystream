@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { Disc3, Ellipsis, ListEnd, ListPlus, ListStart, Music2, Pause, Play, Plus, Star, User, X } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useState } from 'react'
 import { morphFrom } from '../components/Poster'
@@ -14,6 +14,7 @@ import { request } from '../lib/api'
 import { useTilt } from '../lib/tilt'
 import { AlbumTracks, type AlbumCard, type ArtistCard, type MusicTrack, Star as StarMutation, cover, duration, hiRes, quality } from './api'
 import { current, music, usePlayer } from './player'
+import { Link } from '../components/Link'
 
 /** Artwork, or a quiet note when there's none. */
 export function Cover({ src, size, className = '', round = false, morph }: { src: string | null | undefined; size: number; className?: string; round?: boolean; morph?: boolean }) {
@@ -210,7 +211,6 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
   const [making, setMaking] = useState(false)
   const [lists, setLists] = useState(false)
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const { data } = useQuery({ queryKey: ['music', 'playlist-names'], queryFn: () => request(PlaylistsQuery), enabled: lists })
   const one = tracks.length === 1 ? tracks[0] : null
   const add = async (id: number, name: string) => {
@@ -268,14 +268,14 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
                   <ListPlus /> Add to playlist
                 </button>
                 {one && album && one.albumId != null && (
-                  <button className={row} onClick={() => (close(), void navigate({ to: '/album/$id', params: { id: String(one.albumId) } }))}>
+                  <Link to="/album/$id" params={{ id: String(one.albumId) }} className={row} onClick={() => close()}>
                     <Disc3 /> Go to album
-                  </button>
+                  </Link>
                 )}
                 {one?.artists.slice(0, 3).map((a) => (
-                  <button key={a.id} className={row} onClick={() => (close(), void navigate({ to: '/artist/$id', params: { id: String(a.id) } }))}>
+                  <Link key={a.id} to="/artist/$id" params={{ id: String(a.id) }} className={row} onClick={() => close()}>
                     <User /> <span className="truncate">{a.name}</span>
-                  </button>
+                  </Link>
                 ))}
               </>
             )}
@@ -346,7 +346,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
             <div
               role="listitem"
               onClick={() => (here ? music.toggle() : music.play(tracks, i))}
-              className={`group flex h-12 cursor-default items-center gap-3 rounded-[10px] px-2 transition-colors hover:bg-hover ${here ? 'text-ink' : ''}`}
+              className={`group flex h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2 transition-colors hover:bg-hover ${here ? 'text-ink' : ''}`}
             >
               <span className="grid w-8 shrink-0 place-items-center text-[13px] text-ink-3 tabular">
                 {numbers ? (

@@ -220,7 +220,7 @@ pub fn notifications<'a>(app: &'a App, look: &Look) -> View<'a> {
     let b = &app.browsing;
     let inbox = b.data(&Key::Inbox).and_then(|d| d.notifications.as_ref());
     let unread = inbox.map_or(0, |i| i.unread);
-    let mut items = Column::<View<'a>>::new().spacing(2);
+    let mut items = Column::<View<'a>>::new();
     for clip in &app.clips.rendering {
         let title = if clip.name.is_empty() { &clip.source.name } else { &clip.name };
         let label = if clip.state == "RENDERING" {
@@ -236,39 +236,17 @@ pub fn notifications<'a>(app: &'a App, look: &Look) -> View<'a> {
         );
     }
     if let Some(i) = inbox {
+        let headed = i.items.iter().any(|n| n.read_at.is_none()) && i.items.iter().any(|n| n.read_at.is_some());
         for fresh in [true, false] {
-            if i.items.iter().any(|n| n.read_at.is_none()) && i.items.iter().any(|n| n.read_at.is_some()) {
+            if headed {
                 items = items.push(
-                    (container(text(if fresh { "New" } else { "Earlier" }, ty::XS, look.ink_3)).padding([6, 10]))
+                    container(text(if fresh { "NEW" } else { "EARLIER" }, ty::XS2, look.ink_3).font(MEDIUM))
+                        .padding(Padding { top: 10.0, right: 10.0, bottom: 4.0, left: 10.0 })
                         .boxed(),
                 );
             }
             for n in i.items.iter().filter(|n| n.read_at.is_none() == fresh) {
-                let mut details =
-                    column![text(&n.title, ty::S13, if fresh { look.ink } else { look.ink_2 }).font(if fresh {
-                        MEDIUM
-                    } else {
-                        ty::REGULAR
-                    })]
-                    .spacing(4)
-                    .width(Fill);
-                if let Some(body) = &n.body {
-                    details = details.push((text(body, ty::XS, look.ink_3)).boxed());
-                }
-                details = details.push((text(relative(n.created_at), ty::XS2, look.ink_3)).boxed());
-                items = items.push(
-                    (row![
-                        card_button(look)
-                            .plain()
-                            .content(row![notice_thumb(b, n, look), details].spacing(12))
-                            .on_press(msg(b, Message::Follow(n.clone())))
-                            .boxed(),
-                        icon_button(Icon::X, "Remove", Some(act(b, Action::DeleteNotice(Some(n.id)))), look)
-                    ]
-                    .align_y(Alignment::Start)
-                    .padding(10))
-                    .boxed(),
-                );
+                items = items.push(notice_row(b, n, look));
             }
         }
         if i.items.is_empty() && app.clips.rendering.is_empty() {
@@ -796,31 +774,108 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
     Some(crate::ui::overlay::dialog(content, 640.0, close, look))
 }
 
-fn notice_thumb<'a>(b: &'a Browsing, n: &'a Notice, look: &Look) -> View<'a> {
-    if let Some(image) = &n.image {
-        return picture(
-            b,
-            Some(image),
-            36.0,
-            if matches!(n.kind.as_str(), "CLIP" | "CLIP_READY") { 36.0 } else { 54.0 },
-            8.0,
-            look,
-        );
-    }
-    if let Some(actor) = &n.actor {
-        return watch_image(
-            b,
-            actor.avatar.as_deref(),
-            media::avatar(&actor.username, actor.avatar.as_deref().and_then(|p| b.images.get(p)), 36.0, None, look),
-        );
-    }
-    let (glyph, color) = match n.kind.as_str() {
-        "READY" => (Icon::Play, look.info),
+/// What a notice is about, as the icon and colour beside its time (`KINDS` in `Notifications.tsx`).
+fn notice_kind(n: &Notice, look: &Look) -> (Icon, Color) {
+    match n.kind.as_str() {
+        "AIRED" => (Icon::Radio, look.warn_soft),
+        "READY" => (Icon::CirclePlay, look.info),
         "INVITE" => (Icon::Users, look.social),
         "REQUEST_APPROVED" => (Icon::CircleCheck, look.ok),
-        "REQUEST_DECLINED" => (Icon::CircleAlert, look.danger),
-        "CLIP" | "CLIP_READY" => (Icon::Scissors, look.highlight),
+        "REQUEST_DECLINED" => (Icon::CircleX, look.danger),
+        "CLIP" => (Icon::Send, look.highlight),
+        "CLIP_READY" => (Icon::Scissors, look.highlight),
         _ => (Icon::Inbox, look.ink_2),
+    }
+}
+
+/// A notice in the inbox: the whole row follows it, and under the pointer its dot gives way to a
+/// button that removes it.
+fn notice_row<'a>(b: &'a Browsing, n: &'a Notice, look: &Look) -> View<'a> {
+    use crate::ui::pressable::{Appearance, Status, pressable};
+    use crate::ui::squircle::Paint;
+    let unread = n.read_at.is_none();
+    let expired = n.kind == "INVITE" && n.expires_at.is_some_and(|at| at < super::now());
+    let body = |trailing: View<'a>| {
+        let (glyph, tint) = notice_kind(n, look);
+        let mut when =
+            row![crate::ui::icon::icon(glyph, 12.0).color(tint), text(relative(n.created_at), ty::XS2, look.ink_3)]
+                .spacing(6)
+                .align_y(Alignment::Center);
+        if expired {
+            when = when.push(text("· expired", ty::XS2, look.ink_3).boxed());
+        }
+        let mut details =
+            column![text(&n.title, ty::S13, if unread { look.ink } else { look.ink_2 }).font(if unread {
+                MEDIUM
+            } else {
+                ty::REGULAR
+            })]
+            .spacing(2)
+            .width(Fill);
+        if let Some(body) = &n.body {
+            details = details.push(text(body, ty::XS, look.ink_3).boxed());
+        }
+        details = details.push(container(when).padding(Padding { top: 2.0, ..Padding::ZERO }).boxed());
+        // A badge hanging past the artwork's corner takes 6px of the gap, as it would over it.
+        let badged = n.image.is_some() && n.actor.is_some();
+        row![notice_thumb(b, n, look), details, container(trailing).width(20).align_right(20)]
+            .spacing(if badged { 6 } else { 12 })
+            .padding(10)
+            .width(Fill)
     };
+    let dot = if unread {
+        container(squircle(space().width(6).height(6), 3.0, look).fill(look.ink))
+            .padding(Padding { top: 4.0, right: 2.0, ..Padding::ZERO })
+            .boxed()
+    } else {
+        space().boxed()
+    };
+    let l = *look;
+    let remove =
+        pressable(container(crate::ui::icon::icon(Icon::X, 14.0)).center(20), 6.0, look, move |status| Appearance {
+            paint: if matches!(status, Status::Hovered | Status::Pressed) { Paint::fill(l.press) } else { Paint::NONE },
+            ink: if matches!(status, Status::Hovered | Status::Pressed) { l.ink } else { l.ink_3 },
+        })
+        .on_press(act(b, Action::DeleteNotice(Some(n.id))));
+    let hovered = pressable(body(tip(remove, "Remove", look)), 10.0, look, move |status| Appearance {
+        paint: Paint::fill(if status == Status::Pressed { l.press } else { l.hover }),
+        ink: l.ink,
+    })
+    .width(Fill)
+    .on_press(msg(b, Message::Follow(n.clone())));
+    crate::ui::reveal::reveal(body(dot), hovered)
+}
+
+/// Artwork when there is some, with whoever caused it tucked in the corner; or their picture; or
+/// what kind of notice it is.
+fn notice_thumb<'a>(b: &'a Browsing, n: &'a Notice, look: &Look) -> View<'a> {
+    let avatar = |actor: &'a Person, size: f32| {
+        watch_image(
+            b,
+            actor.avatar.as_deref(),
+            media::avatar(&actor.username, actor.avatar.as_deref().and_then(|p| b.images.get(p)), size, None, look),
+        )
+    };
+    if let Some(image) = &n.image {
+        let height = if matches!(n.kind.as_str(), "CLIP" | "CLIP_READY") { 36.0 } else { 54.0 };
+        let art = picture(b, Some(image), 36.0, height, 7.0, look);
+        let Some(actor) = &n.actor else { return art };
+        // The badge hangs 6px past the corner, as `-right-1.5 -bottom-1.5` does.
+        let float = look.float;
+        let badge = container(avatar(actor, 18.0)).padding(2).style(move |_| container::Style {
+            background: Some(float.into()),
+            border: iced_core::Border { radius: 11.0.into(), ..Default::default() },
+            ..Default::default()
+        });
+        return iced_widget::Stack::with_children([
+            container(art).width(42).height(height + 6.0).boxed(),
+            container(badge).width(42).height(height + 6.0).align_right(42).align_bottom(height + 6.0).boxed(),
+        ])
+        .boxed();
+    }
+    if let Some(actor) = &n.actor {
+        return avatar(actor, 36.0);
+    }
+    let (glyph, color) = notice_kind(n, look);
     squircle(container(crate::ui::icon::icon(glyph, 16.0).color(color)).center(36), 9.0, look).fill(look.panel).boxed()
 }

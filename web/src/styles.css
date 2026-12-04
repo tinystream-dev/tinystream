@@ -161,8 +161,23 @@
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
-  button {
-    cursor: default;
+  /* Masks cut outlines off, so squircles draw a ring along their curve instead (components/Squircle.tsx). */
+  [data-squircle]:focus-visible {
+    outline: none;
+  }
+  .squircle-ring {
+    opacity: 0;
+  }
+  :is([data-squircle]:focus-visible, [data-squircle]:has(:focus-visible)) > svg > .squircle-ring {
+    opacity: 1;
+  }
+  :is(button, [role='button'], [role='option'], [role='switch'], [role='slider'], select, summary, label:has(> input)):not(:disabled, [aria-disabled='true']),
+  input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):not(:disabled) {
+    cursor: pointer;
+  }
+  /* Chromium starts no selection in a link unless it's asked to (see components/Link.tsx). */
+  a[draggable='false'] {
+    user-select: text;
   }
   * {
     scrollbar-width: none;
@@ -179,6 +194,11 @@
 /* A soft, deep shadow for things that float above the page. */
 @utility lift {
   filter: var(--lift);
+}
+
+/* The player and the reader hide the pointer while idle, even over their buttons. */
+.cursor-none * {
+  cursor: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -777,23 +797,6 @@
 }
 .draw :is(path, circle):nth-child(2) {
   animation-delay: 250ms;
-}
-
-/* A band of light crosses something once, to say it just finished. */
-@keyframes glint {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
-.glint {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--color-ok) 20%, transparent) 50%, transparent 70%);
-  animation: glint 1400ms cubic-bezier(0.45, 0, 0.2, 1) both;
 }
 
 /* A ring that closed gives off one soft pulse. */

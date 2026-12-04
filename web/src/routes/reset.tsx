@@ -5,7 +5,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Frame } from '../components/Login'
-import { Button, Field, Input, Panel } from '../components/ui'
+import { Button, ButtonLink, Field, Input, Panel } from '../components/ui'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
 
@@ -47,12 +47,11 @@ function ResetPage() {
 }
 
 function Back() {
-  const navigate = useNavigate()
   return (
     <div className="mt-5 flex justify-center">
-      <Button variant="plain" onClick={() => void navigate({ to: '/' })}>
+      <ButtonLink to="/" variant="plain">
         <ArrowLeft className="size-3.5" /> Back to sign in
-      </Button>
+      </ButtonLink>
     </div>
   )
 }

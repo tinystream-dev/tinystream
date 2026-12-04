@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { EllipsisVertical, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { DeleteItems, ReleaseDialog, useDeleteDownloaded } from '../components/downloads'
@@ -40,6 +40,7 @@ type WantedEntry = WantedQuery['wanted'][number]
 import { airs, duration, episodeCode, relative, useNow } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/wanted')({ component: WantedPage })
 

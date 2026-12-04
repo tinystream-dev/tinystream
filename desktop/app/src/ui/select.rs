@@ -305,10 +305,13 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         _: &Rectangle,
         _: &Renderer,
     ) -> mouse::Interaction {
-        if cursor.is_over(layout.bounds()) {
-            if self.menu_width.is_some() { mouse::Interaction::Pointer } else { mouse::Interaction::Idle }
-        } else {
+        if !cursor.is_over(layout.bounds()) {
             mouse::Interaction::None
+        } else if self.options.is_empty() {
+            // Nothing to choose from, so it doesn't open.
+            mouse::Interaction::Idle
+        } else {
+            mouse::Interaction::Pointer
         }
     }
 

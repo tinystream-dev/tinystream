@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookOpen, Camera, Check, Copy, Download, Link2, Pencil, Play, Quote, RotateCw, Scissors, Trash2, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BookCover } from '../books/components'
@@ -10,7 +10,7 @@ import { ask, toast, toastError } from '../components/feedback'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { Bone, useArrived } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
-import { Badge, Button, Dialog, IconButton, Input, Progress, Segmented, Spinner, Swap, Toggle } from '../components/ui'
+import { Badge, Button, ButtonAnchor, ButtonLink, Dialog, IconButton, IconLink, Input, Progress, Segmented, Spinner, Swap, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import type { ClipKind, ClipScope } from '../gql/graphql'
 import { type Clip, type Person, request } from '../lib/api'
@@ -79,6 +79,7 @@ import { bytes, relative } from '../lib/downloads'
 import { useCanClip, useOrigin } from '../lib/hooks'
 import { useTitle } from '../lib/title'
 import { SendTo } from '../player/ClipEditor'
+import { Link } from '../components/Link'
 
 type Scope = 'mine' | 'received' | 'sent'
 const ORDER: Scope[] = ['mine', 'received', 'sent']
@@ -119,6 +120,7 @@ function ClipsPage() {
   })
   const arrived = useArrived(!!data)
   const go = (search: Search) => void navigate({ to: '/clips', search: { tab, kind, book, ...search }, replace: true })
+  const at = (clip: number): Search => ({ tab, kind, book, clip })
   const quotes = book !== undefined || kind === 'quotes'
 
   return (
@@ -174,11 +176,11 @@ function ClipsPage() {
               <Empty title={data.kind === 'all' ? EMPTY[data.scope].title : 'Nothing here yet'} />
             )
           ) : quotes ? (
-            <QuotesByBook clips={data.clips} scope={data.scope} onOpen={(id) => go({ clip: id })} />
+            <QuotesByBook clips={data.clips} scope={data.scope} at={at} />
           ) : (
             <Grid>
               {data.clips.map((c) => (
-                <ClipCard key={c.id} clip={c} scope={data.scope} onOpen={() => go({ clip: c.id })} />
+                <ClipCard key={c.id} clip={c} scope={data.scope} search={at(c.id)} />
               ))}
             </Grid>
           )}
@@ -194,7 +196,7 @@ function Grid({ children }: { children: ReactNode }) {
 }
 
 /** Quotes under the books they're from, in the order they're in each. */
-function QuotesByBook({ clips, scope, onOpen }: { clips: Clip[]; scope: Scope; onOpen: (id: number) => void }) {
+function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (clip: number) => Search }) {
   const books = new Map<string, Clip[]>()
   for (const c of clips) {
     const key = c.source.book ? `b${c.source.book.id}` : `n${c.source.name}`
@@ -224,18 +226,16 @@ function QuotesByBook({ clips, scope, onOpen }: { clips: Clip[]; scope: Scope; o
                 </p>
               </div>
               {b && (
-                <Link to="/read/$id" params={{ id: String(b.id) }}>
-                  <Button size="sm" tabIndex={-1}>
-                    Read
-                  </Button>
-                </Link>
+                <ButtonLink to="/read/$id" params={{ id: String(b.id) }} size="sm">
+                  Read
+                </ButtonLink>
               )}
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               {[...list]
                 .sort((x, y) => x.start - y.start)
                 .map((c) => (
-                  <button key={c.id} onClick={() => onOpen(c.id)} className="group min-w-0 text-left outline-none">
+                  <Link key={c.id} to="/clips" search={at(c.id)} replace className="group min-w-0 outline-none">
                     <Squircle radius={14} edge className="h-full bg-panel px-4 py-3.5 transition-colors group-hover:bg-hover">
                       <p className="line-clamp-6 text-[15px] leading-relaxed whitespace-pre-line text-ink">{c.quote?.text}</p>
                       {c.name && <p className="mt-2 text-[13px] text-ink-2">{c.name}</p>}
@@ -245,7 +245,7 @@ function QuotesByBook({ clips, scope, onOpen }: { clips: Clip[]; scope: Scope; o
                         {c.public && c.linkLive && <Link2 className="size-3" />}
                       </p>
                     </Squircle>
-                  </button>
+                  </Link>
                 ))}
             </div>
           </section>
@@ -269,9 +269,9 @@ function Space({ you }: { you: ClipList['you'] }) {
     </div>
   )
 }
-function ClipCard({ clip: c, scope, onOpen }: { clip: Clip; scope: Scope; onOpen: () => void }) {
+function ClipCard({ clip: c, scope, search }: { clip: Clip; scope: Scope; search: Search }) {
   return (
-    <button onClick={onOpen} className="group min-w-0 text-left outline-none">
+    <Link to="/clips" search={search} replace className="group min-w-0 outline-none">
       <Squircle radius={14} edge className="relative aspect-video w-full overflow-hidden bg-raised">
         <Cover clip={c} />
         <span className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-media-shade/65 px-1.5 py-0.5 text-2xs font-medium text-media-ink tabular backdrop-blur-md">
@@ -311,7 +311,7 @@ function ClipCard({ clip: c, scope, onOpen }: { clip: Clip; scope: Scope; onOpen
           </div>
         )}
       </div>
-    </button>
+    </Link>
   )
 }
 
@@ -344,7 +344,6 @@ function Cover({ clip: c }: { clip: Clip }) {
 }
 function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const canClip = useCanClip()
   const { data: c, error } = useQuery({ queryKey: ['clip', id], queryFn: () => fetchClip(id), retry: false })
   const refresh = (next?: Clip) => {
@@ -491,26 +490,24 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
             </Button>
           )}
           {c.source.book && (
-            <IconButton label="Read from here" onClick={() => void navigate({ to: '/read/$id', params: { id: String(c.source.book?.id) }, search: { quote: c.id } })}>
+            <IconLink label="Read from here" to="/read/$id" params={{ id: String(c.source.book.id) }} search={{ quote: c.id }}>
               <BookOpen className="size-4" />
-            </IconButton>
+            </IconLink>
           )}
           {ready && !c.quote && (
-            <a href={`${c.file}?download=1`} download>
-              <Button variant="primary" tabIndex={-1}>
-                <Download className="size-4" /> Download
-              </Button>
-            </a>
+            <ButtonAnchor href={`${c.file}?download=1`} download variant="primary">
+              <Download className="size-4" /> Download
+            </ButtonAnchor>
           )}
           {c.source.video && (
-            <IconButton label="Watch from here" onClick={() => void navigate({ to: '/watch/$id', params: { id: String(c.source.video?.id) }, search: { t: c.start } })}>
+            <IconLink label="Watch from here" to="/watch/$id" params={{ id: String(c.source.video.id) }} search={{ t: c.start }}>
               <Play className="size-4" />
-            </IconButton>
+            </IconLink>
           )}
           {editable && (
-            <IconButton label="Change the range, tracks or quality" onClick={() => void navigate({ to: '/watch/$id', params: { id: String(c.source.video?.id) }, search: { clip: c.id } })}>
+            <IconLink label="Change the range, tracks or quality" to="/watch/$id" params={{ id: String(c.source.video?.id) }} search={{ clip: c.id }}>
               <Pencil className="size-4" />
-            </IconButton>
+            </IconLink>
           )}
           {c.canManage ? (
             <IconButton

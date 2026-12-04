@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from '../components/Link'
 import { Login } from '../components/Login'
 import { Spinner } from '../components/ui'
 import { ApiError, request } from '../lib/api'
@@ -68,19 +69,18 @@ function Arriving({ backdrop, title }: { backdrop?: string; title?: string }) {
 }
 
 function Gone({ message, signedIn }: { message: string; signedIn: boolean }) {
-  const navigate = useNavigate()
   return (
     <div className="fixed inset-0 grid place-items-center bg-media-shade p-6">
       <div className="max-w-sm text-center">
         <p className="text-[22px] font-semibold tracking-tight text-media-ink">Nothing playing here</p>
         <p className="mt-2 text-[15px] leading-relaxed text-media-ink/60">{message}</p>
         {signedIn && (
-          <button
-            onClick={() => void navigate({ to: '/' })}
-            className="mt-6 inline-flex h-11 items-center rounded-[14px] bg-media-ink px-5 text-[15px] font-medium text-media-shade hover:bg-media-ink/90"
+          <Link
+            to="/"
+            className="mt-6 inline-flex h-11 items-center rounded-[14px] bg-media-ink px-5 text-[15px] font-medium text-media-shade select-none hover:bg-media-ink/90"
           >
             Go home
-          </button>
+          </Link>
         )}
       </div>
     </div>

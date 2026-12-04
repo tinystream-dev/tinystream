@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Link } from '@tanstack/react-router'
 import { BookOpen } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
 import { type Shelf, percent } from '@tinystream/shared/books'
@@ -9,6 +8,7 @@ import { morphFrom } from '../components/Poster'
 import { Squircle } from '../components/Squircle'
 import { useTilt } from '../lib/tilt'
 import { type BookCard, bookCover, byline, volume } from './api'
+import { Link } from '../components/Link'
 
 /** A book's cover, or its title on a quiet surface when it has none. */
 export function BookCover({ book, size, className = '', morph }: { book: Pick<BookCard, 'cover' | 'title' | 'authors'>; size: number; className?: string; morph?: boolean }) {

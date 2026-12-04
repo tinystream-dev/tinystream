@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, KeyRound, UserRound } from 'lucide-react'
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -11,7 +10,7 @@ import { useEmailOn } from '../lib/hooks'
 import { getCredential } from '../lib/webauthn'
 import { Avatar } from './Avatar'
 import { Logo } from './Logo'
-import { Button, Field, Input, Panel, Spinner } from './ui'
+import { Button, ButtonLink, Field, Input, Panel, Spinner } from './ui'
 
 const LAST_USER = 'tinystream.lastUsername'
 const LAST_PROFILE = 'tinystream.lastProfile'
@@ -317,12 +316,11 @@ function Unlock({ profile, onBack, onDone }: { profile: Profile; onBack: () => v
 }
 
 function Forgot() {
-  const navigate = useNavigate()
   if (!useEmailOn()) return null
   return (
-    <Button type="button" variant="plain" size="sm" className="w-full" onClick={() => void navigate({ to: '/reset' })}>
+    <ButtonLink to="/reset" variant="plain" size="sm" className="w-full">
       Forgot your password?
-    </Button>
+    </ButtonLink>
   )
 }
 

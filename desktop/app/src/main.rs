@@ -258,8 +258,9 @@ impl Flags {
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
             ]);
         }
-        if let Some(key) = &self.key {
-            let named = match key.as_str() {
+        // Several keys, one after another, are separated by commas (`Tab,Tab`).
+        for key in self.key.iter().flat_map(|keys| keys.split(',')) {
+            let named = match key {
                 "Escape" => keyboard::key::Named::Escape,
                 "Tab" => keyboard::key::Named::Tab,
                 "ArrowDown" => keyboard::key::Named::ArrowDown,

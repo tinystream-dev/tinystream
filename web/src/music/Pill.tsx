@@ -2,7 +2,6 @@
 // The music player, out of the way: a pill at the bottom that opens into a
 // card with everything you'd reach for, and into Now Playing from there.
 
-import { Link } from '@tanstack/react-router'
 import { Captions, ListMusic, Maximize2, SkipForward, X } from 'lucide-react'
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -11,6 +10,7 @@ import { Artists, Cover, QualityBadge, StarButton } from './components'
 import { Elsewhere, PlayButton, Scrubber, Transport, Volume } from './controls'
 import { ART, NowPlaying, type Tab } from './NowPlaying'
 import { current, music, usePlayer, usePosition } from './player'
+import { Link } from '../components/Link'
 
 type View = { open: 'pill' | 'card' | 'full'; tab: Tab }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { BookOpen } from 'lucide-react'
 import { type CSSProperties, useMemo } from 'react'
 import { currentOf, inOrder, percent } from '@tinystream/shared/books'
@@ -9,9 +9,10 @@ import { BooksQuery, bookQuery, byline, contentQuery, volume } from '../books/ap
 import { BookCover, BookGrid, BookTile, progress } from '../books/components'
 import { Empty, Page, Section } from '../components/Page'
 import { TitleSkeleton } from '../components/Skeleton'
-import { Button, Progress } from '../components/ui'
+import { ButtonLink, Progress } from '../components/ui'
 import { request } from '../lib/api'
 import { useTitle } from '../lib/title'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/library_/$name/series/$series')({ component: SeriesPage })
 
@@ -58,12 +59,10 @@ function SeriesPage() {
             </div>
           )}
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            <Link to="/read/$id" params={{ id: String(current.id) }} onPointerEnter={prefetch} onFocus={prefetch}>
-              <Button variant="primary" size="lg">
-                <BookOpen className="size-4.5" />
-                {[started ? 'Continue' : read === books.length ? 'Read again' : 'Read', which].filter(Boolean).join(' ')}
-              </Button>
-            </Link>
+            <ButtonLink to="/read/$id" params={{ id: String(current.id) }} onPointerEnter={prefetch} onFocus={prefetch} variant="primary" size="lg">
+              <BookOpen className="size-4.5" />
+              {[started ? 'Continue' : read === books.length ? 'Read again' : 'Read', which].filter(Boolean).join(' ')}
+            </ButtonLink>
           </div>
         </div>
       </div>

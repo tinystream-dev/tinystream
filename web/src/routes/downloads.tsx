@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import {
   ArrowDown,
   ArrowUp,
@@ -19,7 +19,7 @@ import {
   Turtle,
   Users,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { DeleteItems, useDeleteDownloaded } from '../components/downloads'
 import { ask, toast, toastError } from '../components/feedback'
 import { Empty, Page, PageTitle, Section } from '../components/Page'
@@ -98,6 +98,7 @@ import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib
 import { useMe } from '../lib/hooks'
 import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
 import { useTitle } from '../lib/title'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/downloads')({ component: DownloadsPage })
 
@@ -480,13 +481,6 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
     return before !== undefined && before !== where
   })
   lastSeen.set(d.id, where)
-  // A light crosses the row once when it finishes, or lands in the library.
-  const [glint, setGlint] = useState(arrived && (where === 'seeding' || where === 'finished') ? 1 : 0)
-  const imported = useRef(d.importState === 'DONE')
-  useEffect(() => {
-    if (d.importState === 'DONE' && !imported.current) setGlint((g) => g + 1)
-    imported.current = d.importState === 'DONE'
-  }, [d.importState])
   const [broken, setBroken] = useState(false)
   const act = useMutation({
     mutationFn: (action: Action) => run(action, [d.id]),
@@ -522,7 +516,6 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
 
   return (
     <div className={`group relative flex gap-3.5 overflow-hidden px-4 py-3.5 ${arrived ? 'animate-[arrive_2.4s_ease-out]' : ''}`}>
-      {glint > 0 && <span key={glint} className="glint" />}
       {!nested && (
         <Squircle radius={7} className="aspect-[2/3] w-10 shrink-0 self-start bg-panel">
           {d.poster && !broken && <img src={d.poster} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />}
