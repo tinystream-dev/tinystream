@@ -10,7 +10,7 @@ import { ask, toast, toastError } from '../components/feedback'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { Bone, useArrived } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
-import { Badge, Button, ButtonLink, Dialog, IconButton, Input, Progress, Segmented, Spinner, Swap, Toggle } from '../components/ui'
+import { Badge, Button, ButtonAnchor, ButtonLink, Dialog, IconButton, IconLink, Input, Progress, Segmented, Spinner, Swap, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import type { ClipKind, ClipScope } from '../gql/graphql'
 import { type Clip, type Person, request } from '../lib/api'
@@ -343,7 +343,6 @@ function Cover({ clip: c }: { clip: Clip }) {
 }
 function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const canClip = useCanClip()
   const { data: c, error } = useQuery({ queryKey: ['clip', id], queryFn: () => fetchClip(id), retry: false })
   const refresh = (next?: Clip) => {
@@ -490,26 +489,24 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
             </Button>
           )}
           {c.source.book && (
-            <IconButton label="Read from here" onClick={() => void navigate({ to: '/read/$id', params: { id: String(c.source.book?.id) }, search: { quote: c.id } })}>
+            <IconLink label="Read from here" to="/read/$id" params={{ id: String(c.source.book.id) }} search={{ quote: c.id }}>
               <BookOpen className="size-4" />
-            </IconButton>
+            </IconLink>
           )}
           {ready && !c.quote && (
-            <a href={`${c.file}?download=1`} download>
-              <Button variant="primary" tabIndex={-1}>
-                <Download className="size-4" /> Download
-              </Button>
-            </a>
+            <ButtonAnchor href={`${c.file}?download=1`} download variant="primary">
+              <Download className="size-4" /> Download
+            </ButtonAnchor>
           )}
           {c.source.video && (
-            <IconButton label="Watch from here" onClick={() => void navigate({ to: '/watch/$id', params: { id: String(c.source.video?.id) }, search: { t: c.start } })}>
+            <IconLink label="Watch from here" to="/watch/$id" params={{ id: String(c.source.video.id) }} search={{ t: c.start }}>
               <Play className="size-4" />
-            </IconButton>
+            </IconLink>
           )}
           {editable && (
-            <IconButton label="Change the range, tracks or quality" onClick={() => void navigate({ to: '/watch/$id', params: { id: String(c.source.video?.id) }, search: { clip: c.id } })}>
+            <IconLink label="Change the range, tracks or quality" to="/watch/$id" params={{ id: String(c.source.video?.id) }} search={{ clip: c.id }}>
               <Pencil className="size-4" />
-            </IconButton>
+            </IconLink>
           )}
           {c.canManage ? (
             <IconButton
