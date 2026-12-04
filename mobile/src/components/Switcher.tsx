@@ -110,7 +110,7 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
   const confirmRemove = () =>
     Alert.alert(`Remove ${server.name}?`, 'You’ll have to connect and sign in again to use it.', [
       { text: 'Cancel', style: 'cancel', onPress: () => swipe.current?.close() },
-      { text: 'Remove', style: 'destructive', onPress: () => void remove(server.id) },
+      { text: 'Remove', style: 'destructive', onPress: () => remove(server.id) },
     ])
 
   const actions = (progress: SharedValue<number>) => (
@@ -121,7 +121,7 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
           icon={<LogOut size={18} color={tokens.ink} />}
           onPress={() => {
             swipe.current?.close()
-            void signOut(server.id)
+            signOut(server.id)
           }}
         />
       )}
