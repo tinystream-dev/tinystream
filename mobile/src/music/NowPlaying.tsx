@@ -10,7 +10,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { useTabBarSpace } from '../components/TabBar'
 import { Squircle } from '../effects/Squircle'
-import { IconButton, Segmented, ErrorText } from '../components/ui'
+import { IconButton, Press, Segmented, ErrorText } from '../components/ui'
 import { SwipeRow } from '../components/SwipeRow'
 import { useApi } from '../session'
 import { rgba } from '../lib/tint'
@@ -231,22 +231,12 @@ function Full({ from, close, leave }: { from: Point | null; close: () => void; l
               <IconButton label="Previous" onPress={music.previous}>
                 <SkipBack size={28} color={tokens.ink} />
               </IconButton>
-              <Pressable
-                accessibilityRole="button"
+              <Press
                 accessibilityLabel={s.playing ? 'Pause' : 'Play'}
-                onPress={() => {
-                  haptic('press')
-                  void music.toggle()
-                }}
-                style={({ pressed }) => ({
-                  width: 64,
-                  height: 64,
-                  borderRadius: 32,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: tokens.ink,
-                  transform: [{ scale: pressed ? 0.95 : 1 }],
-                })}
+                radius={32}
+                tint="hover"
+                contentStyle={{ width: 64, height: 64, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.ink }}
+                onPress={() => void music.toggle()}
               >
                 {s.playing ? (
                   <Pause size={28} color={tokens.canvas} fill={tokens.canvas} />
@@ -255,7 +245,7 @@ function Full({ from, close, leave }: { from: Point | null; close: () => void; l
                     <Play size={28} color={tokens.canvas} fill={tokens.canvas} />
                   </View>
                 )}
-              </Pressable>
+              </Press>
               <IconButton label="Next" onPress={music.next}>
                 <SkipForward size={28} color={tokens.ink} />
               </IconButton>
