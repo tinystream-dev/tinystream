@@ -468,7 +468,6 @@ function DownloadsNav({ user, transfers }: { user: User; transfers: Transfers })
 }
 
 function AccountMenu({ user, onShortcuts, onSignOut }: { user: User; onShortcuts: () => void; onSignOut: () => void }) {
-  const navigate = useNavigate()
   return (
     <Popover
       side="top"
@@ -488,7 +487,7 @@ function AccountMenu({ user, onShortcuts, onSignOut }: { user: User; onShortcuts
     >
       {(close) => (
         <Panel className="w-56 p-1.5">
-          <MenuRow icon={<Settings />} onClick={() => (close(), void navigate({ to: '/settings' }))} hint="G S">
+          <MenuRow icon={<Settings />} to="/settings" onClick={close} hint="G S">
             Settings
           </MenuRow>
           <MenuRow icon={<Keyboard />} onClick={() => (close(), onShortcuts())} hint="?">
@@ -504,10 +503,11 @@ function AccountMenu({ user, onShortcuts, onSignOut }: { user: User; onShortcuts
   )
 }
 
-function MenuRow({ icon, children, hint, onClick }: { icon: ReactNode; children: ReactNode; hint?: string; onClick: () => void }) {
+function MenuRow({ icon, children, hint, to, onClick }: { icon: ReactNode; children: ReactNode; hint?: string; to?: string; onClick: () => void }) {
   return (
     <Squircle
-      as="button"
+      as={to ? Link : 'button'}
+      to={to}
       radius={8}
       onClick={onClick}
       className="flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
