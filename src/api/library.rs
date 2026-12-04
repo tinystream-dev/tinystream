@@ -63,26 +63,7 @@ fn season_name(number: i64, count: usize) -> String {
 
 pub use crate::library::TitleKind;
 
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MatchState {
-    Pending,
-    Matched,
-
-    Unmatched,
-
-    Manual,
-}
-
-impl MatchState {
-    fn parse(s: &str) -> Self {
-        match s {
-            "matched" => MatchState::Matched,
-            "unmatched" => MatchState::Unmatched,
-            "manual" => MatchState::Manual,
-            _ => MatchState::Pending,
-        }
-    }
-}
+pub use crate::states::MatchState;
 
 pub(super) fn parse_provider(s: Option<&str>) -> Option<Provider> {
     s?.parse().ok()
@@ -92,7 +73,7 @@ struct Details {
     overview: Option<String>,
     genres: Vec<String>,
     rating: Option<f64>,
-    match_state: String,
+    match_state: MatchState,
     provider: Option<String>,
     provider_id: Option<String>,
 }
@@ -154,7 +135,7 @@ impl Title {
                     Option<String>,
                     String,
                     Option<f64>,
-                    String,
+                    MatchState,
                     Option<String>,
                     Option<String>,
                 ) = sqlx::query_as(
@@ -314,7 +295,7 @@ impl Title {
     }
 
     async fn match_state(&self, ctx: &Context<'_>) -> ApiResult<MatchState> {
-        Ok(MatchState::parse(&self.details(ctx.state()).await?.match_state))
+        Ok(self.details(ctx.state()).await?.match_state)
     }
 
     async fn provider(&self, ctx: &Context<'_>) -> ApiResult<Option<Provider>> {
@@ -1136,7 +1117,7 @@ impl LibraryMutation {
         let title = Title::load(state, &access, id).await?.ok_or_else(|| ApiError::not_found("title"))?;
         title.editor(ctx)?;
 
-        let (match_state, provider, provider_id): (String, Option<String>, Option<String>) =
+        let (match_state, provider, provider_id): (MatchState, Option<String>, Option<String>) =
             sqlx::query_as("SELECT match_state, provider, provider_id FROM items WHERE id = ?")
                 .bind(id)
                 .fetch_one(&state.db)
@@ -1145,7 +1126,7 @@ impl LibraryMutation {
         match (parse_provider(provider.as_deref()), provider_id) {
             (Some(p), Some(pid)) => state
                 .metadata
-                .apply(state, id, p, &pid, match_state == "manual")
+                .apply(state, id, p, &pid, match_state == MatchState::Manual)
                 .await
                 .map_err(|e| ApiError::bad_request(format!("{e:#}")))?,
             _ => {

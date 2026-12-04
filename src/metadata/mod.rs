@@ -653,7 +653,7 @@ struct PendingItem {
     kind: TitleKind,
     folder_title: String,
     folder_year: Option<i64>,
-    match_state: String,
+    match_state: crate::states::MatchState,
     provider: Option<String>,
 }
 
@@ -701,7 +701,7 @@ async fn run_once(state: &Arc<AppState>) -> anyhow::Result<()> {
             continue;
         };
 
-        if item.match_state == "unmatched" && item.provider.as_deref() == Some(provider.as_str()) {
+        if item.match_state == crate::states::MatchState::Unmatched && item.provider.as_deref() == Some(provider.as_str()) {
             continue;
         }
 

@@ -29,49 +29,7 @@ fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
 }
 
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DownloadState {
-    Downloading,
-    Seeding,
-    Paused,
-    Done,
-    Failed,
-    Removed,
-}
-
-impl DownloadState {
-    fn parse(s: &str) -> Self {
-        match s {
-            "seeding" => Self::Seeding,
-            "paused" => Self::Paused,
-            "done" => Self::Done,
-            "failed" => Self::Failed,
-            "removed" => Self::Removed,
-            _ => Self::Downloading,
-        }
-    }
-}
-
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImportState {
-    Partial,
-    Pending,
-    Done,
-    Failed,
-    Skipped,
-}
-
-impl ImportState {
-    fn parse(s: &str) -> Self {
-        match s {
-            "partial" => Self::Partial,
-            "done" => Self::Done,
-            "failed" => Self::Failed,
-            "skipped" => Self::Skipped,
-            _ => Self::Pending,
-        }
-    }
-}
+pub use crate::states::{DownloadState, EpisodeState, ImportState};
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TorrentStage {
@@ -185,8 +143,8 @@ struct DownloadRow {
     source: Option<String>,
     size: Option<i64>,
     save_path: String,
-    state: String,
-    import_state: String,
+    state: DownloadState,
+    import_state: ImportState,
     import_error: Option<String>,
     import_mode: Option<String>,
     error: Option<String>,
@@ -266,8 +224,8 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
             source: r.source,
             size: live.as_ref().map(|s| s.total_wanted).filter(|s| *s > 0).or(r.size),
             save_path: r.save_path,
-            state: DownloadState::parse(&r.state),
-            import_state: ImportState::parse(&r.import_state),
+            state: r.state,
+            import_state: r.import_state,
             import_error: r.import_error,
             import_mode: r.import_mode,
             error: r.error.or_else(|| live.as_ref().map(|s| s.error.clone()).filter(|e| !e.is_empty())),
@@ -321,32 +279,6 @@ async fn download_hash(state: &AppState, id: i64) -> ApiResult<(Option<String>, 
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| ApiError::not_found("download"))
-}
-
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EpisodeState {
-    Idle,
-
-    Wanted,
-    Grabbed,
-
-    Missing,
-
-    Done,
-    Skipped,
-}
-
-impl EpisodeState {
-    fn parse(s: &str) -> Self {
-        match s {
-            "wanted" => Self::Wanted,
-            "grabbed" => Self::Grabbed,
-            "missing" => Self::Missing,
-            "done" => Self::Done,
-            "skipped" => Self::Skipped,
-            _ => Self::Idle,
-        }
-    }
 }
 
 #[derive(SimpleObject)]
@@ -453,7 +385,7 @@ impl SeriesEpisode {
     }
 
     async fn state(&self) -> EpisodeState {
-        EpisodeState::parse(&self.0.state)
+        self.0.state
     }
 
     async fn attempts(&self) -> i64 {
@@ -851,7 +783,7 @@ async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>>
         Option<String>,
         Option<String>,
         Option<String>,
-        String,
+        RequestState,
         Option<i64>,
         Option<String>,
         i64,
@@ -931,7 +863,7 @@ async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>>
             poster,
             overview,
             library,
-            state: RequestState::parse(&st),
+            state: st,
             series_id,
             title: title_obj,
             note,
@@ -1072,15 +1004,15 @@ fn library_provider(state: &AppState, library: &str) -> ApiResult<Provider> {
 
 async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Option<String>) -> ApiResult<()> {
     let (provider, provider_id, title, year, poster, overview, req_library, kind, status): (
-        String,
+        Provider,
         String,
         String,
         Option<i64>,
         Option<String>,
         Option<String>,
         Option<String>,
-        String,
-        String,
+        TitleKind,
+        RequestState,
     ) = sqlx::query_as(
         "SELECT provider, provider_id, title, year, poster, overview, library, kind, state FROM requests WHERE id = ?",
     )
@@ -1088,15 +1020,14 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| ApiError::not_found("request"))?;
-    if status != "pending" {
+    if status != RequestState::Pending {
         return Err(ApiError::conflict("this request has already been decided"));
     }
 
     let library = library.or(req_library).ok_or_else(|| ApiError::bad_request("pick a library for it"))?;
-    let provider = provider.parse().unwrap_or(Provider::Tmdb);
     let config = state.config.current();
 
-    if kind == "movie" {
+    if kind == TitleKind::Movie {
         let movie = movies::NewMovie::prepare(state, &library, provider, &provider_id).await.map_err(bad)?;
         let mut tx = state.db.begin().await?;
         decide_approval(&mut tx, id, admin, None, Some(&library)).await?;
@@ -1203,7 +1134,7 @@ pub(crate) async fn decide(state: &Arc<AppState>, user: &User, id: i64, approved
 }
 
 async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Result<(), Option<String>>) {
-    let row: Option<(i64, String, Option<String>, String)> =
+    let row: Option<(i64, String, Option<String>, TitleKind)> =
         sqlx::query_as("SELECT user_id, title, poster, kind FROM requests WHERE id = ?")
             .bind(id)
             .fetch_optional(&state.db)
@@ -1229,7 +1160,7 @@ async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Resul
                 format!("{} declined {title}", admin.username)
             },
             body: match decision {
-                Ok(()) if kind == "movie" => Some("It'll show up once the movie is in the library.".into()),
+                Ok(()) if kind == TitleKind::Movie => Some("It'll show up once the movie is in the library.".into()),
                 Ok(()) => Some("It'll show up once the first episodes are in.".into()),
                 Err(reason) => reason.filter(|r| !r.trim().is_empty()),
             },
@@ -1283,7 +1214,7 @@ impl AutomationQuery {
         let libraries = user.libraries(state).await?;
 
         type Row =
-            (i64, String, String, String, Option<String>, String, i64, i64, Option<String>, i64, String, Option<i64>);
+            (i64, String, String, String, Option<String>, String, i64, i64, Option<String>, i64, EpisodeState, Option<i64>);
 
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT s.id, s.library, s.title, s.path, s.poster, s.monitor, e.season, e.episode, e.title, e.air_at, e.state, e.absolute
@@ -1352,7 +1283,7 @@ impl AutomationQuery {
                 absolute,
                 name,
                 air_at,
-                state: EpisodeState::parse(&ep_state),
+                state: ep_state,
                 video,
                 download: active
                     .iter()
@@ -1385,7 +1316,7 @@ impl AutomationQuery {
             i64,
             Option<String>,
             Option<i64>,
-            String,
+            EpisodeState,
             i64,
             Option<i64>,
             Option<i64>,
@@ -1426,7 +1357,7 @@ impl AutomationQuery {
                 name,
                 air_at,
                 aired,
-                state: EpisodeState::parse(&st),
+                state: st,
                 attempts,
                 searched_at,
                 next_search,
@@ -1993,14 +1924,14 @@ impl AutomationMutation {
     async fn delete_request(&self, ctx: &Context<'_>, id: i64) -> ApiResult<i64> {
         let (state, user) = (ctx.state(), ctx.user()?);
 
-        let owner: Option<(i64, String)> = sqlx::query_as("SELECT user_id, state FROM requests WHERE id = ?")
+        let owner: Option<(i64, RequestState)> = sqlx::query_as("SELECT user_id, state FROM requests WHERE id = ?")
             .bind(id)
             .fetch_optional(&state.db)
             .await?;
 
         let (owner, st) = owner.ok_or_else(|| ApiError::not_found("request"))?;
 
-        if !user.permissions.manage_requests && (owner != user.id || st != "pending") {
+        if !user.permissions.manage_requests && (owner != user.id || st != RequestState::Pending) {
             return Err(ApiError::forbidden());
         }
 
