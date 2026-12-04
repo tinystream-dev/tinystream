@@ -13,6 +13,7 @@ import type { Monitor, Numbering, SeedingInput } from '../gql/graphql'
 import { useGo } from '../nav'
 import { type Item, type Seeding, type Series, useMe, useNow, useSettings } from '../queries'
 import { useApi } from '../session'
+import { uncsv } from '../settings/kit'
 import { useTheme } from '../theme/ThemeProvider'
 import { ReleaseSheet, deleteItems, useDeleteDownloaded, useLookForAgain } from './downloads'
 import { ask, toastError } from './Feedback'
@@ -295,11 +296,6 @@ function presetOf(s: Seeding | null) {
   return 'default'
 }
 
-const list = (s: string) =>
-  s
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean)
 
 function SeriesSettings({ series, onClose }: { series: Series; onClose: () => void }) {
   const api = useApi()
@@ -332,8 +328,8 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         patch: {
           profile: profile || null,
           sources,
-          groups: list(groups),
-          aliases: list(aliases),
+          groups: uncsv(groups),
+          aliases: uncsv(aliases),
           numbering,
           naming: naming.trim() === series.style.file && !series.naming ? null : naming.trim() || null,
           seeding: seedingPresets.find((p) => p.value === seeding)?.rules ?? null,
