@@ -803,16 +803,12 @@ export function ListRow({
 const rowStyle: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, minHeight: 48 }
 
 /**
- * A hairline between rows in a Group. It takes no room of its own, lying over
+ * A hairline between rows in a Group. It takes no room of its own, lying under
  * the top pixel of the row below, so the fill of a pressed row meets its
  * neighbours with nothing in between.
  */
 export function Divider({ inset = 16 }: { inset?: number }) {
-  return (
-    <View pointerEvents="none" style={{ height: 0 }}>
-      <View className="h-px bg-line" style={{ marginLeft: inset }} />
-    </View>
-  )
+  return <View pointerEvents="none" className="h-px bg-line" style={{ marginLeft: inset, marginBottom: -1 }} />
 }
 
 /** A hairline across a sheet or menu (web's `my-2 h-px bg-line`). */
