@@ -138,23 +138,24 @@ export function MusicDetail({ kind }: { kind: 'album' | 'artist' | 'playlist' })
       onRefresh={() => (kind === 'album' ? album.refetch() : kind === 'artist' ? artist.refetch() : playlist.refetch())}
       list={{
         data: tracks,
-        contentContainerStyle: { paddingHorizontal: 20 },
         keyExtractor: (t, i) => `${t.id}:${i}`,
         renderItem: ({ item, index }) => (
-          <TrackRow
-            track={item}
-            onPress={() => void music.play(tracks, index)}
-            onMoveUp={playlist.data?.mine && index > 0 ? () => move(index, index - 1) : undefined}
-            onMoveDown={playlist.data?.mine && index < tracks.length - 1 ? () => move(index, index + 1) : undefined}
-            onRemove={
-              playlist.data?.mine
-                ? () =>
-                    void update({
-                      tracks: tracks.filter((_, i) => i !== index).map((t) => t.id),
-                    })
-                : undefined
-            }
-          />
+          <View className="px-5">
+            <TrackRow
+              track={item}
+              onPress={() => void music.play(tracks, index)}
+              onMoveUp={playlist.data?.mine && index > 0 ? () => move(index, index - 1) : undefined}
+              onMoveDown={playlist.data?.mine && index < tracks.length - 1 ? () => move(index, index + 1) : undefined}
+              onRemove={
+                playlist.data?.mine
+                  ? () =>
+                      void update({
+                        tracks: tracks.filter((_, i) => i !== index).map((t) => t.id),
+                      })
+                  : undefined
+              }
+            />
+          </View>
         ),
       }}
     />
