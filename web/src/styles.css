@@ -165,6 +165,10 @@
   input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):not(:disabled) {
     cursor: pointer;
   }
+  /* Chromium starts no selection in a link unless it's asked to (see components/Link.tsx). */
+  a[draggable='false'] {
+    user-select: text;
+  }
   * {
     scrollbar-width: none;
   }
