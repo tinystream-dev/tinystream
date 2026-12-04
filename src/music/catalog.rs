@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use super::gain_for;
-use crate::db::now;
+use crate::db::{list, now};
 
 pub const TRACK_COLUMNS: &str = "t.id, t.library, t.album_id, t.path, t.size, t.mtime, t.title, t.artist, t.artists,
     t.album, a.artist AS album_artist, t.disc, t.number, t.year, t.genres, t.mbid, t.bpm, t.comment,
@@ -64,10 +64,6 @@ pub struct Gains {
     pub track_peak: Option<f64>,
     pub album_gain: Option<f64>,
     pub album_peak: Option<f64>,
-}
-
-pub fn list(json: &str) -> Vec<String> {
-    serde_json::from_str(json).unwrap_or_default()
 }
 
 impl Track {

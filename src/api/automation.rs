@@ -1844,7 +1844,7 @@ impl AutomationMutation {
 
             for (id, json) in rows {
                 let list: Vec<String> =
-                    series::list(&json).into_iter().map(|n| if n == name { input.name.clone() } else { n }).collect();
+                    crate::db::list(&json).into_iter().map(|n| if n == name { input.name.clone() } else { n }).collect();
 
                 sqlx::query("UPDATE series SET sources = ? WHERE id = ?")
                     .bind(serde_json::to_string(&list).unwrap())

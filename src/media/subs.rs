@@ -127,12 +127,7 @@ pub fn is_cached(video: &Path, index: usize, cache_dir: &Path) -> bool {
 fn cache_path(video: &Path, index: usize, cache_dir: &Path) -> PathBuf {
     use sha2::{Digest, Sha256};
 
-    let mtime = std::fs::metadata(video)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let mtime = crate::paths::mtime(video);
 
     let key = hex::encode(&Sha256::digest(format!("{}\0{mtime}", video.display()))[..12]);
     cache_dir.join("subtitles").join(format!("{key}-{index}"))

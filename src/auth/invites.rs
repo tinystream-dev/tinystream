@@ -207,7 +207,7 @@ mod tests {
     }
 
     async fn database() -> SqlitePool {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let db = crate::db::memory().await;
         initialize(db).await
     }
 

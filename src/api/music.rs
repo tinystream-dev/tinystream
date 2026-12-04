@@ -306,11 +306,11 @@ impl AlbumView {
     }
 
     async fn release_types(&self) -> Vec<String> {
-        catalog::list(&self.a.release_types)
+        crate::db::list(&self.a.release_types)
     }
 
     async fn labels(&self) -> Vec<String> {
-        catalog::list(&self.a.labels)
+        crate::db::list(&self.a.labels)
     }
 
     async fn compilation(&self) -> bool {

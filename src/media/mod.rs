@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 pub use probe::MediaInfo;
 use tokio::sync::OnceCell;
 
+use crate::paths::mtime;
 use crate::sync::Locked;
 
 /// Work someone's waiting on right now, like a transcode or a clip being
@@ -74,15 +75,6 @@ pub struct MediaService {
 
     thumbs: tokio::sync::Semaphore,
     previews: tokio::sync::Semaphore,
-}
-
-fn mtime(path: &Path) -> i64 {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 fn with_sidecars(info: &MediaInfo, path: &Path) -> Arc<MediaInfo> {

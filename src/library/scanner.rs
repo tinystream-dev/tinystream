@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use notify::{RecursiveMode, Watcher};
 use tokio::sync::mpsc;
@@ -100,12 +100,7 @@ fn is_hidden(entry: &std::fs::DirEntry) -> bool {
 }
 
 pub(super) fn file_info(path: &Path) -> (i64, i64) {
-    std::fs::metadata(path)
-        .map(|m| {
-            let mtime = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            (m.len() as i64, mtime.map(|d| d.as_secs() as i64).unwrap_or(0))
-        })
-        .unwrap_or((0, 0))
+    std::fs::metadata(path).map(|m| (m.len() as i64, crate::paths::modified(&m))).unwrap_or((0, 0))
 }
 
 #[cfg(feature = "torrent")]

@@ -673,10 +673,6 @@ impl Together {
     }
 }
 
-fn json<T: Serialize>(v: &T) -> String {
-    serde_json::to_string(v).unwrap_or_else(|_| "null".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

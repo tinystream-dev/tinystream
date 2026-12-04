@@ -531,7 +531,7 @@ mod tests {
 
     #[tokio::test]
     async fn rooms_only_hand_out_their_own_title() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let db = crate::db::memory().await;
         sqlx::raw_sql(
             "CREATE TABLE media (id INTEGER PRIMARY KEY, item_id INTEGER, path TEXT);
              INSERT INTO media VALUES (1, 10, '/shows/a/1.mkv'), (2, 10, '/shows/a/2.mkv'), (3, 20, '/shows/b/1.mkv');",

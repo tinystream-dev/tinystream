@@ -25,7 +25,7 @@ use sources::{Release, Sources, Torrent};
 use tokio::sync::Notify;
 
 use crate::config::{Config, Seeding};
-use crate::db::now;
+use crate::db::{list, now};
 use crate::events::Event;
 use crate::state::AppState;
 
@@ -94,8 +94,8 @@ pub async fn show_search(state: &AppState, series_id: i64) -> anyhow::Result<Sho
         .cloned()
         .unwrap_or_default();
 
-    let rules = Rules::new(&profile, &series::list(&row.groups));
-    let pinned = series::list(&row.sources);
+    let rules = Rules::new(&profile, &list(&row.groups));
+    let pinned = list(&row.sources);
 
     let sources: Vec<_> = if pinned.is_empty() {
         config.sources.iter().filter(|s| s.enabled).cloned().collect()

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::books::{Book, Format};
-use crate::db::now;
+use crate::db::{json, now};
 use crate::events::Event;
 use crate::state::AppState;
 
@@ -72,10 +72,6 @@ fn read_all(files: Vec<Found>) -> Vec<(Found, anyhow::Result<Book>)> {
 
         handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     })
-}
-
-fn json(v: &[String]) -> String {
-    serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
 pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
