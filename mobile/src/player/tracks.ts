@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Picking and naming tracks, and the chapters worth skipping, as web's
+// Picking tracks, and the chapters worth skipping, as web's
 // Player.tsx does.
 
-import { language } from '@tinystream/shared/format'
 import type { Playback } from './plan'
 
 export const SKIPPABLE = /^(op|opening|intro|ed|ending|credits|preview|next episode|recap)\b/i
@@ -33,8 +32,3 @@ export function defaultSubtitle(pb: Playback, off: boolean, lang: string | null)
   )
 }
 
-export function trackName(t: { title: string | null; language: string | null }, fallback: string) {
-  const lang = language(t.language)
-  if (t.title && lang && !t.title.toLowerCase().includes(lang.toLowerCase())) return `${lang} · ${t.title}`
-  return t.title || lang || fallback
-}

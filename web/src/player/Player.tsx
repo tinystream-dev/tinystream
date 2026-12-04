@@ -23,7 +23,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { clock, language } from '@tinystream/shared/format'
+import { clock, trackName } from '@tinystream/shared/format'
 import { Shortcuts } from '../components/Shell'
 import { Squircle } from '../components/Squircle'
 import { MenuItem, Panel, Popover, Segmented, Spinner, useTip } from '../components/ui'
@@ -112,12 +112,6 @@ function defaultSubtitle(pb: Playback): string | null {
     usable.find((s) => !s.forced)?.id ||
     usable[0].id
   )
-}
-
-function trackName(t: { title: string | null; language: string | null; codec: string }, fallback: string) {
-  const lang = language(t.language)
-  if (t.title && lang && !t.title.toLowerCase().includes(lang.toLowerCase())) return `${lang} · ${t.title}`
-  return t.title || lang || fallback
 }
 
 /**
