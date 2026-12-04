@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type CSSProperties, type ComponentPropsWithRef, type ComponentPropsWithoutRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ComponentPropsWithRef, type ComponentPropsWithoutRef, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createLink } from '@tanstack/react-router'
 import { Check, ChevronDown } from 'lucide-react'
 import { createPortal } from 'react-dom'
@@ -286,16 +286,23 @@ function Floating({ anchor, children }: { anchor: DOMRect; children: ReactNode }
   )
 }
 
+/** When the last tip went away: moving on to the next thing soon after shows its tip at once, as desktops do. */
+let tipGone = 0
+
 /**
  * A short label under (or over) something once the pointer rests on it, in
  * place of the browser's `title` tooltip. Spread `props` onto the element and
- * render `tip` anywhere inside it. Mouse only, like `HoverCard`.
+ * render `tip` anywhere inside it. Mouse and keyboard focus only: touch has
+ * the tap.
  */
 export function useTip(label: ReactNode | undefined) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [rect, setRect] = useState<DOMRect | null>(null)
+  const shown = useRef(false)
+  shown.current = !!rect
   const hide = useCallback(() => {
     clearTimeout(timer.current)
+    if (shown.current) tipGone = Date.now()
     setRect(null)
   }, [])
   useEffect(() => {
@@ -316,9 +323,11 @@ export function useTip(label: ReactNode | undefined) {
           if (e.pointerType !== 'mouse') return
           const el = e.currentTarget
           clearTimeout(timer.current)
-          timer.current = setTimeout(() => el.isConnected && setRect(el.getBoundingClientRect()), 500)
+          timer.current = setTimeout(() => el.isConnected && setRect(el.getBoundingClientRect()), Date.now() - tipGone < 400 ? 0 : 500)
         },
         onPointerLeave: hide,
+        onFocus: (e: ReactFocusEvent<HTMLElement>) => e.currentTarget.matches(':focus-visible') && setRect(e.currentTarget.getBoundingClientRect()),
+        onBlur: hide,
       }
     : {}
   const tip = label && rect ? createPortal(<TipBubble anchor={rect}>{label}</TipBubble>, document.body) : null
