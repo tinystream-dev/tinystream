@@ -18,6 +18,7 @@ use crate::db::now;
 use crate::events::Event;
 use crate::library::parse::{self, FileKind};
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Suggestion {
@@ -56,14 +57,14 @@ impl Split {
 async fn split_of(state: &AppState, library: &str, provider_id: &str) -> anyhow::Result<Option<Split>> {
     let key = (library.to_string(), provider_id.to_string());
 
-    if let Some((at, split)) = SPLITS.lock().unwrap().get(&key)
+    if let Some((at, split)) = SPLITS.locked().get(&key)
         && at.elapsed() < SPLITS_FOR
     {
         return Ok(split.clone());
     }
 
     let split = find_split(state, library, provider_id).await?;
-    SPLITS.lock().unwrap().insert(key, (Instant::now(), split.clone()));
+    SPLITS.locked().insert(key, (Instant::now(), split.clone()));
     Ok(split)
 }
 

@@ -11,6 +11,7 @@ use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
 use crate::db::now;
+use crate::sync::Locked;
 use crate::together::{Clock, Control, EXPIRY_SECS, MAX_INVITED, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms};
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
@@ -218,7 +219,7 @@ pub struct Room {
 
 impl Room {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.st.lock().unwrap_or_else(|e| e.into_inner())
+        self.st.locked()
     }
 
     pub fn info(&self) -> Info {
@@ -537,7 +538,7 @@ async fn durations(db: &SqlitePool, ids: &[i64]) -> sqlx::Result<HashMap<i64, f6
 
 impl Rooms {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Room>>> {
-        self.rooms.lock().unwrap_or_else(|e| e.into_inner())
+        self.rooms.locked()
     }
 
     fn room(

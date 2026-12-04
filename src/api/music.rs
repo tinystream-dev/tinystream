@@ -26,6 +26,7 @@ use crate::music::catalog::{self, Album, AlbumFilter, AlbumOrder, Artist, Kind, 
 use crate::music::queue::{self, Playing, Repeat};
 use crate::music::{art, copies, lyrics};
 use crate::state::AppState;
+use crate::sync::Locked;
 use crate::tint::Source;
 
 /// Where a track's files and pictures come from: the music API, or a room's.
@@ -1276,7 +1277,7 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
     use sha2::{Digest, Sha256};
     let key = hex::encode(&Sha256::digest(format!("{}\0{}\0{}", track.path, track.size, track.mtime))[..12]);
     let file = copies::dir(state).join(format!("{key}.flac"));
-    let cell = state.music.copies.lock().unwrap().entry(file.clone()).or_default().clone();
+    let cell = state.music.copies.locked().entry(file.clone()).or_default().clone();
 
     let made = cell
         .get_or_init(|| async {
@@ -1316,7 +1317,7 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
         .await
         .clone();
 
-    state.music.copies.lock().unwrap().remove(&file);
+    state.music.copies.locked().remove(&file);
     made.map_err(|e| ApiError::from(anyhow::anyhow!("can't convert {}: {e}", track.path)))?;
     let size = tokio::fs::metadata(&file).await.map(|m| m.len() as i64).unwrap_or(0);
     Ok(Track { path: file.to_string_lossy().to_string(), size, suffix: "flac".into(), ..track.clone() })

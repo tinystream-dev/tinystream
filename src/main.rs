@@ -42,6 +42,7 @@ mod paths;
 mod random;
 mod secrets;
 mod state;
+mod sync;
 mod tailscale;
 mod tint;
 mod together;

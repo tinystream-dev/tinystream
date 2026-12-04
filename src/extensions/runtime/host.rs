@@ -31,6 +31,7 @@ use crate::extensions::links::{self, Identity};
 use crate::extensions::logs::{Level, Logs};
 use crate::extensions::manifest::{Capabilities, host_matches};
 use crate::extensions::store as kv;
+use crate::sync::Locked;
 
 const MOST_TIMERS: usize = 256;
 const SHORTEST_TIMER: u64 = 10;
@@ -143,7 +144,7 @@ impl Context {
     }
 
     fn shutdown(&self) {
-        for (_, socket) in self.sockets.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+        for (_, socket) in self.sockets.locked().drain() {
             socket.abort();
         }
     }

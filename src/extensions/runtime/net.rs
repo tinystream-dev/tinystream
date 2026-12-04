@@ -20,6 +20,8 @@ use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::websocket::Message;
 use super::host::{Context, allowed};
 
+use crate::sync::Locked;
+
 const LARGEST_RESPONSE: usize = 16 << 20;
 const LARGEST_MESSAGE: usize = 16 << 20;
 const MOST_SOCKETS: usize = 16;
@@ -122,7 +124,7 @@ fn tls() -> tokio_tungstenite::Connector {
 pub async fn connect(host: &Arc<Context>, url: &str, headers: Vec<(String, String)>) -> Result<u64, Error> {
     let url = target(url, ["wss", "ws"], &host.websocket_hosts)?;
 
-    if host.sockets.lock().unwrap_or_else(|e| e.into_inner()).len() >= MOST_SOCKETS {
+    if host.sockets.locked().len() >= MOST_SOCKETS {
         return Err(Error::Refused(format!("an extension can have at most {MOST_SOCKETS} connections open")));
     }
 
@@ -192,15 +194,14 @@ pub async fn connect(host: &Arc<Context>, url: &str, headers: Vec<(String, Strin
     });
 
     let socket = Socket { outgoing, tasks: [writer.abort_handle(), reader.abort_handle()] };
-    host.sockets.lock().unwrap_or_else(|e| e.into_inner()).insert(id, socket);
+    host.sockets.locked().insert(id, socket);
     Ok(id)
 }
 
 pub async fn send_message(host: &Context, socket: u64, message: Outgoing) -> Result<(), Error> {
     let outgoing = host
         .sockets
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .locked()
         .get(&socket)
         .map(|s| s.outgoing.clone())
         .ok_or_else(|| Error::NotFound(format!("connection {socket} isn't open")))?;
@@ -213,7 +214,7 @@ pub async fn send_message(host: &Context, socket: u64, message: Outgoing) -> Res
 
 /// Forgets a connection once the extension has heard it closed.
 pub fn forget(host: &Context, socket: u64) {
-    if let Some(socket) = host.sockets.lock().unwrap_or_else(|e| e.into_inner()).remove(&socket) {
+    if let Some(socket) = host.sockets.locked().remove(&socket) {
         socket.abort();
     }
 }

@@ -34,6 +34,7 @@ use self::manifest::{Approval, Manifest};
 use self::signing::Signers;
 use self::ui::{Node, Reply};
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[cfg(not(feature = "extensions"))]
 const OFF: &str = "this tinystream was built without extensions";
@@ -174,7 +175,7 @@ impl Extensions {
             let inspection = self.runtime()?.inspect(&wasm).await.map_err(|e| format!("{e:#}"))?;
             let token = crate::random::hex::<16>();
 
-            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            let mut pending = self.pending.locked();
             pending.retain(|_, p| p.at.elapsed() < PENDING_FOR);
             while pending.len() >= PENDING_AT_MOST {
                 let Some(oldest) = pending.iter().min_by_key(|(_, p)| p.at).map(|(t, _)| t.clone()) else { break };
@@ -196,7 +197,7 @@ impl Extensions {
         #[cfg(feature = "extensions")]
         {
             let (wasm, approved) = {
-                let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                let pending = self.pending.locked();
                 match pending.get(token).filter(|p| p.at.elapsed() < PENDING_FOR) {
                     Some(p) => (p.wasm.clone(), p.inspection.manifest.approval()),
                     None => return Err("that upload expired; upload the extension again".into()),
@@ -205,7 +206,7 @@ impl Extensions {
 
             let manifest =
                 self.runtime()?.install(wasm.to_vec(), &approved, trust).await.map_err(|e| format!("{e:#}"))?;
-            self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(token);
+            self.pending.locked().remove(token);
             Ok(manifest)
         }
 

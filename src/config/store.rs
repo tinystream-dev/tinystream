@@ -16,6 +16,7 @@ use super::{
     Smtp, TEMPLATE, Tailscale, Transcode,
 };
 use crate::events::{Event, Events};
+use crate::sync::Locked;
 
 pub struct ConfigStore {
     path: PathBuf,
@@ -125,7 +126,7 @@ impl ConfigStore {
     }
 
     pub fn last_error(&self) -> Option<String> {
-        self.last_error.lock().unwrap().clone()
+        self.last_error.locked().clone()
     }
 
     pub fn raw(&self) -> std::io::Result<String> {
@@ -147,14 +148,14 @@ impl ConfigStore {
     fn write(&self, text: String) -> Result<Arc<Config>, String> {
         let config = Arc::new(Config::parse(&text)?);
 
-        *self.applied_hash.lock().unwrap() = hash(&text);
+        *self.applied_hash.locked() = hash(&text);
         let tmp = self.path.with_extension("toml.tmp");
 
         std::fs::write(&tmp, &text)
             .and_then(|_| std::fs::rename(&tmp, &self.path))
             .map_err(|e| format!("can't write config.toml: {e}"))?;
 
-        *self.last_error.lock().unwrap() = None;
+        *self.last_error.locked() = None;
         self.tx.send_replace(config.clone());
         self.events.send(Event::ConfigChanged);
         tracing::info!("saved {}", self.path.display());
@@ -330,7 +331,7 @@ impl ConfigStore {
         let h = hash(&text);
 
         {
-            let mut applied = self.applied_hash.lock().unwrap();
+            let mut applied = self.applied_hash.locked();
 
             if *applied == h {
                 return;
@@ -341,7 +342,7 @@ impl ConfigStore {
 
         match Config::parse(&text) {
             Ok(config) => {
-                *self.last_error.lock().unwrap() = None;
+                *self.last_error.locked() = None;
 
                 if *self.current() != config {
                     tracing::info!("config.toml changed on disk; applied");
@@ -352,7 +353,7 @@ impl ConfigStore {
             },
             Err(e) => {
                 tracing::error!("config.toml changed but is invalid, keeping the previous settings:\n{e}");
-                *self.last_error.lock().unwrap() = Some(e.clone());
+                *self.last_error.locked() = Some(e.clone());
                 self.events.send(Event::ConfigError { message: e });
             },
         }

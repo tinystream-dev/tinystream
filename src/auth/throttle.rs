@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use axum::extract::{ConnectInfo, Request};
 
 use crate::config::Network;
+use crate::sync::Locked;
 
 /// Wrong passwords an address gets before it has to wait.
 const BURST: f64 = 10.0;
@@ -25,7 +26,7 @@ impl Throttle {
     /// are given back with [`Throttle::right`].
     pub fn guess(&self, ip: Option<IpAddr>) -> Result<(), String> {
         let Some(ip) = ip.map(key) else { return Ok(()) };
-        let mut map = self.0.lock().unwrap();
+        let mut map = self.0.locked();
 
         if map.len() > 10_000 {
             map.retain(|_, (left, at)| refill(*left, *at) < BURST);
@@ -51,7 +52,7 @@ impl Throttle {
     pub fn right(&self, ip: Option<IpAddr>) {
         let Some(ip) = ip.map(key) else { return };
 
-        if let Some((left, at)) = self.0.lock().unwrap().get_mut(&ip) {
+        if let Some((left, at)) = self.0.locked().get_mut(&ip) {
             (*left, *at) = ((refill(*left, *at) + 1.0).min(BURST), Instant::now());
         }
     }

@@ -9,6 +9,7 @@ use sqlx::SqlitePool;
 use crate::db::now;
 use crate::events::Event;
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, async_graphql::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -113,7 +114,7 @@ pub struct NowPlaying(Mutex<HashMap<i64, Playing>>);
 
 impl NowPlaying {
     pub fn set(&self, user_id: i64, playing: Option<Playing>) {
-        let mut map = self.0.lock().unwrap();
+        let mut map = self.0.locked();
 
         match playing {
             Some(p) => map.insert(user_id, p),
@@ -123,7 +124,7 @@ impl NowPlaying {
 
     /// Who's playing what, leaving out what's surely over by now.
     pub fn all(&self) -> Vec<(i64, Playing)> {
-        let mut map = self.0.lock().unwrap();
+        let mut map = self.0.locked();
         let t = now();
         map.retain(|_, p| t - p.since < (p.duration - p.position).max(0.0) as i64 + 600);
         map.iter().map(|(u, p)| (*u, p.clone())).collect()

@@ -9,6 +9,7 @@ use tracing_subscriber::prelude::*;
 use tracing_subscriber::{EnvFilter, reload};
 
 use crate::paths::Paths;
+use crate::sync::Locked;
 
 #[derive(Clone)]
 pub struct LogHandle {
@@ -43,7 +44,7 @@ impl<'a> MakeWriter<'a> for SharedFile {
     type Writer = SharedFileGuard<'a>;
 
     fn make_writer(&'a self) -> Self::Writer {
-        SharedFileGuard(self.0.lock().unwrap_or_else(|e| e.into_inner()))
+        SharedFileGuard(self.0.locked())
     }
 }
 

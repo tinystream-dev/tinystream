@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::release::parse_size;
 use crate::config::{Source, SourceKind};
+use crate::sync::Locked;
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize, async_graphql::SimpleObject, async_graphql::InputObject)]
 #[graphql(input_name = "ReleaseInput")]
@@ -78,7 +79,7 @@ impl Sources {
         let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
 
         let wait = {
-            let mut last = self.last_request.lock().unwrap();
+            let mut last = self.last_request.locked();
             let now = Instant::now();
             let next = last.get(&host).map(|t| *t + SPACING).filter(|t| *t > now).unwrap_or(now);
             last.insert(host, next);

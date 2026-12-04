@@ -10,6 +10,7 @@ use tokio::sync::OnceCell;
 use super::catalog::Track;
 use crate::db::now;
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
@@ -184,7 +185,7 @@ pub async fn get(state: &AppState, track: &Track) -> anyhow::Result<Option<Lyric
         return Ok(local);
     }
 
-    let cell = state.music.lyrics.0.lock().unwrap().entry(track.path.clone()).or_default().clone();
+    let cell = state.music.lyrics.0.locked().entry(track.path.clone()).or_default().clone();
 
     cell.get_or_init(|| async {
         let cached: Option<i64> = sqlx::query_scalar("SELECT fetched_at FROM lyrics WHERE track_path = ?")
@@ -216,7 +217,7 @@ pub async fn get(state: &AppState, track: &Track) -> anyhow::Result<Option<Lyric
     })
     .await;
 
-    state.music.lyrics.0.lock().unwrap().remove(&track.path);
+    state.music.lyrics.0.locked().remove(&track.path);
 
     let online: Option<(Option<String>, Option<String>)> =
         sqlx::query_as("SELECT synced, plain FROM lyrics WHERE track_path = ?")

@@ -10,7 +10,8 @@ use serde_json::json;
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
-use crate::db::now;
+use crate::db::{json, now};
+use crate::sync::Locked;
 
 pub(crate) const STALL_LIMIT: Duration = Duration::from_secs(12);
 pub(crate) const START_LEAD_MS: f64 = 150.0;
@@ -244,7 +245,7 @@ impl Room {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.st.lock().unwrap_or_else(|e| e.into_inner())
+        self.st.locked()
     }
 
     pub fn info(&self) -> Info {
@@ -501,7 +502,7 @@ pub struct NewRoom {
 
 impl Together {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Room>>> {
-        self.rooms.lock().unwrap_or_else(|e| e.into_inner())
+        self.rooms.locked()
     }
 
     pub async fn open(&self, db: &SqlitePool, code: &str) -> sqlx::Result<Option<Arc<Room>>> {

@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex};
 pub use probe::MediaInfo;
 use tokio::sync::OnceCell;
 
+use crate::sync::Locked;
+
 /// Work someone's waiting on right now, like a transcode or a clip being
 /// rendered. Background jobs hold off while there's any.
 #[derive(Default)]
@@ -107,14 +109,14 @@ impl MediaService {
     pub async fn probe(&self, path: &Path) -> anyhow::Result<Arc<MediaInfo>> {
         let key = (path.to_path_buf(), mtime(path));
 
-        let cached = self.probes.lock().unwrap().get(&key).cloned();
+        let cached = self.probes.locked().get(&key).cloned();
         if let Some(info) = cached {
             return Ok(with_sidecars(&info, path));
         }
 
         let p = path.to_path_buf();
         let info = Arc::new(tokio::task::spawn_blocking(move || probe::embedded(&p)).await??);
-        let mut probes = self.probes.lock().unwrap();
+        let mut probes = self.probes.locked();
 
         if probes.len() > 512 {
             probes.clear();
@@ -212,7 +214,7 @@ impl MediaService {
             return Ok(());
         }
 
-        let cell = self.extractions.lock().unwrap().entry(path.to_path_buf()).or_default().clone();
+        let cell = self.extractions.locked().entry(path.to_path_buf()).or_default().clone();
 
         let result = cell
             .get_or_init(|| {
@@ -230,7 +232,7 @@ impl MediaService {
             .await
             .clone();
 
-        self.extractions.lock().unwrap().remove(path);
+        self.extractions.locked().remove(path);
         result.map_err(anyhow::Error::msg)
     }
 }
@@ -245,7 +247,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("Movie.mkv");
         let service = MediaService::new(dir.clone());
-        service.probes.lock().unwrap().insert(
+        service.probes.locked().insert(
             (video.clone(), mtime(&video)),
             Arc::new(MediaInfo {
                 duration: None,

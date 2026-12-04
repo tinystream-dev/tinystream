@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio::sync::{Notify, OnceCell};
 
 use crate::state::AppState;
+use crate::sync::Locked;
 
 /// Measures tracks whose tags carry no ReplayGain: in the background while
 /// nothing else is going on, or straight away for whatever's about to play.
@@ -37,7 +38,7 @@ pub async fn ensure(state: &Arc<AppState>, track_id: i64) -> bool {
 }
 
 async fn analyze(state: &Arc<AppState>, track_id: i64, urgent: bool) -> bool {
-    let job = state.music.loudness.running.lock().unwrap().entry(track_id).or_default().clone();
+    let job = state.music.loudness.running.locked().entry(track_id).or_default().clone();
 
     if urgent {
         job.urgent.store(true, Ordering::Relaxed);
@@ -62,7 +63,7 @@ async fn analyze(state: &Arc<AppState>, track_id: i64, urgent: bool) -> bool {
         })
         .await;
 
-    state.music.loudness.running.lock().unwrap().remove(&track_id);
+    state.music.loudness.running.locked().remove(&track_id);
     *done
 }
 

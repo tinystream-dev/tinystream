@@ -18,6 +18,8 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
+use crate::sync::Shared;
+
 const NONCE: usize = 24;
 
 #[derive(Clone)]
@@ -142,7 +144,7 @@ impl Secrets {
     }
 
     fn current(&self) -> Key {
-        self.key.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.key.reading().clone()
     }
 
     pub fn seal_setting(&self, extension: &str, name: &str, plain: &[u8]) -> Sealed {
@@ -157,7 +159,7 @@ impl Secrets {
         if key.id != key_id {
             // `rotate-secret-key` may have replaced the file while the server was running.
             key = Key::read(&self.path).ok().flatten().filter(|k| k.id == key_id)?;
-            *self.key.write().unwrap_or_else(|e| e.into_inner()) = key.clone();
+            *self.key.writing() = key.clone();
         }
 
         key.open(&aad(extension, name), sealed)
@@ -195,7 +197,7 @@ impl Secrets {
         tx.commit().await?;
         std::fs::rename(&pending, &self.path)
             .with_context(|| format!("can't move {} to {}", pending.display(), self.path.display()))?;
-        *self.key.write().unwrap_or_else(|e| e.into_inner()) = new;
+        *self.key.writing() = new;
         Ok(rows.len())
     }
 }

@@ -29,6 +29,7 @@ use crate::media::clip::HEIGHTS;
 use crate::media::{burn, thumb};
 use crate::notifications::{self, New};
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -1948,7 +1949,7 @@ fn buckets() -> &'static Mutex<HashMap<IpAddr, (f64, Instant)>> {
 
 pub async fn rate_limit(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     if let Some(ip) = auth::throttle::client(&req, &state.config.current().network).map(auth::throttle::key) {
-        let mut b = buckets().lock().unwrap();
+        let mut b = buckets().locked();
 
         if b.len() > 50_000 {
             b.retain(|_, (tokens, at)| *tokens + at.elapsed().as_secs_f64() * PER_SECOND < BURST);

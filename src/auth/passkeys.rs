@@ -14,6 +14,7 @@ use webauthn_rs::DEFAULT_AUTHENTICATOR_TIMEOUT;
 use webauthn_rs::prelude::*;
 
 use crate::error::{ApiError, ApiResult};
+use crate::sync::Locked;
 
 enum Pending {
     Register { user_id: i64, name: String, state: SecurityKeyRegistration },
@@ -43,7 +44,7 @@ const LOGIN_FAILED: &str = "that passkey didn't work";
 impl Challenges {
     fn put(&self, pending: Pending) -> String {
         let id = crate::random::hex::<16>();
-        let mut map = self.pending.lock().unwrap();
+        let mut map = self.pending.locked();
         map.retain(|_, (t, _)| t.elapsed() < TTL);
 
         while map.len() >= MAX_PENDING {
@@ -56,7 +57,7 @@ impl Challenges {
     }
 
     fn take(&self, id: &str) -> Option<Pending> {
-        let (t, p) = self.pending.lock().unwrap().remove(id)?;
+        let (t, p) = self.pending.locked().remove(id)?;
         (t.elapsed() < TTL).then_some(p)
     }
 
@@ -216,7 +217,7 @@ mod tests {
             challenges.put(Pending::Decoy);
         }
 
-        assert_eq!(challenges.pending.lock().unwrap().len(), MAX_PENDING);
+        assert_eq!(challenges.pending.locked().len(), MAX_PENDING);
         assert!(challenges.take(&first).is_none());
     }
 }

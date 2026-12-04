@@ -22,6 +22,7 @@ use sha2::Sha256;
 use crate::auth::{self, User};
 use crate::db::now;
 use crate::state::AppState;
+use crate::sync::Locked;
 
 pub const API_VERSION: &str = "1.16.1";
 
@@ -153,12 +154,12 @@ pub fn router(state: Arc<AppState>) -> Router {
 /// Checking a password with argon2 takes a while and apps send one with
 /// every request, so ones that worked are remembered for a bit.
 fn remembered(state: &AppState, key: [u8; 32]) -> Option<i64> {
-    let map = state.music.logins.lock().unwrap();
+    let map = state.music.logins.locked();
     map.get(&key).filter(|(_, at)| at.elapsed() < Duration::from_secs(600)).map(|(id, _)| *id)
 }
 
 fn remember(state: &AppState, key: [u8; 32], user_id: i64) {
-    let mut map = state.music.logins.lock().unwrap();
+    let mut map = state.music.logins.locked();
 
     if map.len() > 1024 {
         map.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(600));

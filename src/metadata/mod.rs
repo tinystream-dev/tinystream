@@ -21,6 +21,7 @@ use crate::db::now;
 use crate::events::Event;
 use crate::library::parse::sort_title;
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, async_graphql::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -452,7 +453,7 @@ impl MetadataService {
         let mut missing = Vec::new();
 
         {
-            let cache = self.recommended.lock().unwrap();
+            let cache = self.recommended.locked();
 
             for id in ids {
                 match cache.get(&(provider, kind, id.clone())) {
@@ -469,7 +470,7 @@ impl MetadataService {
         }
 
         let fetched = self.fetch_recommendations(state, provider, kind, &missing).await?;
-        let mut cache = self.recommended.lock().unwrap();
+        let mut cache = self.recommended.locked();
         cache.retain(|_, (at, _)| at.elapsed() < RECOMMENDED_FOR);
 
         for id in missing {
@@ -735,7 +736,7 @@ async fn run_once(state: &Arc<AppState>) -> anyhow::Result<()> {
         }
 
         {
-            let mut backoff = state.metadata.backoff.lock().unwrap();
+            let mut backoff = state.metadata.backoff.locked();
 
             if backoff.get(&id).is_some_and(|t| t.elapsed() < Duration::from_secs(12 * 3600)) {
                 continue;
