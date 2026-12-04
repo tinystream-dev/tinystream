@@ -8,7 +8,7 @@ import { toast, toastError } from '../components/feedback'
 import { Empty, Page, PageTitle, Section } from '../components/Page'
 import { ListSkeleton, useArrived } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
-import { Badge, Button, Progress } from '../components/ui'
+import { Badge, Button, ButtonLink, Progress } from '../components/ui'
 import { graphql } from '../gql'
 import type { RequestsQuery } from '../gql/graphql'
 import { request } from '../lib/api'
@@ -81,11 +81,9 @@ function RequestsPage() {
       <PageTitle
         aside={
           (me?.permissions.manageShows || me?.permissions.request) && (
-            <Link to="/discover" className="pb-0.5">
-              <Button variant="primary">
-                <Plus className="size-4" /> {me?.permissions.manageShows ? 'Browse titles' : 'Request a title'}
-              </Button>
-            </Link>
+            <ButtonLink to="/discover" variant="primary" className="mb-0.5">
+              <Plus className="size-4" /> {me?.permissions.manageShows ? 'Browse titles' : 'Request a title'}
+            </ButtonLink>
           )
         }
       >
