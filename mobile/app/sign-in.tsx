@@ -132,7 +132,7 @@ function SignInTo({ origin, again }: { origin: Origin; again: boolean }) {
   if (failed)
     return (
       <Frame title="Sign in" subtitle={host(origin)} back>
-        <Panel className="gap-4 p-5">
+        <Panel radius={20} className="gap-4 p-5">
           <ErrorText>{failed}</ErrorText>
           <Button size="lg" onPress={load}>
             Try again
@@ -192,7 +192,7 @@ function Picker({ api, origin, profiles, onDone }: { api: Api; origin: Origin; p
 
   return (
     <>
-      <View className="flex-row flex-wrap justify-center gap-6 py-2">
+      <View className="flex-row flex-wrap justify-center gap-7 py-2">
         {profiles.map((p, i) => (
           <Animated.View key={p.key} style={motion.developIn(i)}>
             <Pressable
@@ -265,7 +265,7 @@ function Unlock({
   return (
     <View className="items-center pt-2">
       <Face profile={profile} size={112} />
-      <Button variant="plain" size="sm" className="mb-4 mt-2" icon={<ArrowLeft size={14} color={tokens['ink-2']} />} onPress={onBack}>
+      <Button variant="plain" size="sm" className="mb-6 mt-3" icon={<ArrowLeft size={14} color={tokens['ink-2']} />} onPress={onBack}>
         Not you?
       </Button>
       <View className="w-full gap-4">
@@ -328,7 +328,7 @@ function UsernameForm({
 
   return (
     <>
-      <Panel className="gap-4 p-5">
+      <Panel radius={20} className="gap-4 p-5">
         {!encrypted(origin) && <Unencrypted />}
         <Field label="Username">
           <Input
