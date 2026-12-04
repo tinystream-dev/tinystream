@@ -98,17 +98,6 @@ export const uncsv = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean)
 
-/** A field's label over it, in a group's padding. */
-export function Labeled({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <View className="gap-1.5 px-4 py-3">
-      <Text className="font-sans text-[13px] text-ink-2">{label}</Text>
-      {children}
-      {hint ? typeof hint === 'string' ? <Text className="font-sans text-xs leading-4 text-ink-3">{hint}</Text> : hint : null}
-    </View>
-  )
-}
-
 /** A padded card for a form that isn't a list of rows (web's Card). */
 export function Card({ title, description, children, aside }: { title: string; description?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (

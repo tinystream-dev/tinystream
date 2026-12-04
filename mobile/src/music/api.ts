@@ -204,8 +204,6 @@ export function quality(t: Pick<MusicTrack, 'codec' | 'lossless' | 'bitDepth' | 
   return t.bitrate ? `${name} ${t.bitrate}` : name
 }
 
-export const hiRes = (t: Pick<MusicTrack, 'lossless' | 'bitDepth' | 'sampleRate'>) => t.lossless && ((t.bitDepth ?? 16) > 16 || (t.sampleRate ?? 44100) > 48000)
-
 export function duration(secs: number): string {
   const s = Math.max(0, Math.round(secs))
   const h = Math.floor(s / 3600)
