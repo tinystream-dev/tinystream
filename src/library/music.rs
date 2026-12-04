@@ -10,9 +10,10 @@ use lofty::probe::Probe;
 use regex::Regex;
 use serde::Serialize;
 
+use sqlx::{SqliteConnection, SqlitePool};
+
+use super::files::{self, Counts, Files, Found, Stored};
 use super::parse;
-use crate::db::now;
-use crate::events::Event;
 use crate::state::AppState;
 
 pub const AUDIO_EXTENSIONS: &[&str] =
@@ -254,127 +255,39 @@ pub fn embedded_cover(path: &Path) -> Option<(Vec<u8>, String)> {
     Some((pic.data().to_vec(), mime))
 }
 
-#[derive(Debug)]
-struct Found {
-    path: PathBuf,
-    size: i64,
-    mtime: i64,
-}
-
-fn walk(root: &Path, download_dirs: &[PathBuf], out: &mut Vec<Found>) -> std::io::Result<()> {
-    let mut entries = std::fs::read_dir(root)?.collect::<std::io::Result<Vec<_>>>()?;
-    entries.sort_by_key(|e| e.file_name());
-
-    for entry in entries {
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-
-        let path = entry.path();
-        let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            std::fs::metadata(&path)?;
-        }
-
-        if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
-
-            if !download_dirs.iter().any(|d| d == &canonical) {
-                walk(&path, download_dirs, out)?;
-            }
-        } else if is_audio(&path) {
-            let (size, mtime) = super::scanner::file_info(&path);
-            out.push(Found { path, size, mtime });
-        }
-    }
-    Ok(())
-}
-
-fn read_all(files: Vec<Found>) -> Vec<(Found, anyhow::Result<Tags>)> {
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
-    let chunk = files.len().div_ceil(threads).max(1);
-    let mut files = files;
-    let mut chunks = Vec::new();
-
-    while !files.is_empty() {
-        let rest = files.split_off(chunk.min(files.len()));
-        chunks.push(std::mem::replace(&mut files, rest));
-    }
-
-    std::thread::scope(|s| {
-        let handles: Vec<_> = chunks
-            .into_iter()
-            .map(|c| {
-                s.spawn(move || {
-                    c.into_iter()
-                        .map(|f| {
-                            let tags = read(&f.path);
-                            (f, tags)
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    })
-}
-
 fn json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
-pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
-    let started = std::time::Instant::now();
+struct Music;
 
-    let found = {
-        let root = root.to_path_buf();
+impl Files for Music {
+    type Read = anyhow::Result<Tags>;
 
-        tokio::task::spawn_blocking(move || {
-            let mut out = Vec::new();
-            walk(&root, &download_dirs, &mut out)?;
-            Ok::<_, std::io::Error>(out)
-        })
-        .await??
-    };
+    const WHAT: &'static str = "music";
+    const ROWS: &'static str = "tracks";
+    const KNOWN: &'static str = "SELECT id, path, size, mtime FROM tracks WHERE library = ?";
+    const DELETE: &'static str = "DELETE FROM tracks WHERE id IN (SELECT value FROM json_each(?))";
+    const UNSKIP: &'static str = "DELETE FROM skipped WHERE library = ? AND path NOT IN (SELECT path FROM tracks)";
 
-    let db = &state.db;
-
-    let known: Vec<(i64, String, i64, i64)> =
-        sqlx::query_as("SELECT id, path, size, mtime FROM tracks WHERE library = ?").bind(name).fetch_all(db).await?;
-
-    if found.is_empty() && !known.is_empty() {
-        tracing::warn!(
-            "library {name:?}: {} has no music; if it's a drive that isn't mounted, that's why. \
-             Keeping the {} tracks already scanned",
-            root.display(),
-            known.len()
-        );
-
-        return Ok(());
+    fn wanted(path: &Path) -> bool {
+        is_audio(path)
     }
 
-    let unchanged: HashMap<&str, (i64, i64)> = known.iter().map(|(_, p, s, m)| (p.as_str(), (*s, *m))).collect();
-    let present: HashSet<String> = found.iter().map(|f| f.path.to_string_lossy().to_string()).collect();
+    fn read(path: &Path) -> Self::Read {
+        read(path)
+    }
 
-    let (same, changed): (Vec<Found>, Vec<Found>) =
-        found.into_iter().partition(|f| unchanged.get(f.path.to_string_lossy().as_ref()) == Some(&(f.size, f.mtime)));
-
-    let read = tokio::task::spawn_blocking(move || read_all(changed)).await?;
-    let gone: Vec<i64> = known.iter().filter(|(_, p, ..)| !present.contains(p)).map(|(id, ..)| *id).collect();
-
-    let ts = now();
-    let mut tx = db.begin().await?;
-    let mut skipped = Vec::new();
-    let mut new_tracks = 0usize;
-
-    for (f, tags) in &read {
+    async fn store(
+        tx: &mut SqliteConnection,
+        name: &str,
+        f: &Found,
+        tags: &Self::Read,
+        ts: i64,
+    ) -> anyhow::Result<Stored> {
         let t = match tags {
             Ok(t) => t,
-            Err(e) => {
-                skipped.push((f.path.clone(), format!("can't read its tags: {e}")));
-                continue;
-            },
+            Err(e) => return Ok(Stored::Skipped(format!("can't read its tags: {e}"))),
         };
 
         let inserted: bool = sqlx::query_scalar(
@@ -454,70 +367,34 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         .fetch_one(&mut *tx)
         .await?;
 
-        if inserted {
-            new_tracks += 1;
-        }
+        Ok(if inserted { Stored::New } else { Stored::Updated })
     }
 
-    for chunk in gone.chunks(500) {
-        let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM tracks WHERE id IN ({ids})"))).execute(&mut *tx).await?;
+    async fn changed(tx: &mut SqliteConnection, library: &str, ts: i64) -> anyhow::Result<()> {
+        derive(tx, library, ts).await
     }
 
-    let changed = !read.is_empty() || !gone.is_empty();
-
-    if changed {
-        derive(&mut tx, name, ts).await?;
-    }
-
-    sqlx::query("DELETE FROM skipped WHERE library = ? AND path NOT IN (SELECT path FROM tracks)")
-        .bind(name)
-        .execute(&mut *tx)
+    async fn count(db: &SqlitePool, library: &str) -> anyhow::Result<Counts> {
+        let (tracks, albums): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM tracks WHERE library = ?1), (SELECT COUNT(*) FROM albums WHERE library = ?1)",
+        )
+        .bind(library)
+        .fetch_one(db)
         .await?;
-
-    for (path, reason) in &skipped {
-        tracing::warn!("skipped {}: {reason}", path.display());
-
-        sqlx::query("INSERT OR REPLACE INTO skipped (path, library, reason, seen_at) VALUES (?, ?, ?, ?)")
-            .bind(path.to_string_lossy().to_string())
-            .bind(name)
-            .bind(reason)
-            .bind(ts)
-            .execute(&mut *tx)
-            .await?;
+        Ok(Counts {
+            items: albums as usize,
+            media: tracks as usize,
+            described: format!("{albums} albums, {tracks} tracks"),
+        })
     }
 
-    tx.commit().await?;
-
-    let (tracks, albums): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM tracks WHERE library = ?1), (SELECT COUNT(*) FROM albums WHERE library = ?1)",
-    )
-    .bind(name)
-    .fetch_one(db)
-    .await?;
-
-    tracing::info!(
-        "scanned {name:?} in {:.1?}: {albums} albums, {tracks} tracks ({} read, {new_tracks} new, {} removed, {} unchanged), {} skipped",
-        started.elapsed(),
-        read.len(),
-        gone.len(),
-        same.len(),
-        skipped.len(),
-    );
-
-    state.events.send(Event::ScanFinished {
-        library: name.to_string(),
-        items: albums as usize,
-        media: tracks as usize,
-        skipped: skipped.len(),
-    });
-
-    if changed {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+    fn wake(state: &AppState) {
+        crate::music::loudness::wake(state);
     }
+}
 
-    crate::music::loudness::wake(state);
-    Ok(())
+pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
+    files::scan::<Music>(state, name, root, download_dirs).await
 }
 
 #[derive(sqlx::FromRow)]

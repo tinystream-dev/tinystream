@@ -1,138 +1,47 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use sqlx::{SqliteConnection, SqlitePool};
+
+use super::files::{self, Counts, Files, Found, Stored};
 use crate::books::{Book, Format};
-use crate::db::now;
-use crate::events::Event;
 use crate::state::AppState;
-
-struct Found {
-    path: PathBuf,
-    size: i64,
-    mtime: i64,
-}
-
-fn walk(root: &Path, download_dirs: &[PathBuf], out: &mut Vec<Found>) -> std::io::Result<()> {
-    let mut entries = std::fs::read_dir(root)?.collect::<std::io::Result<Vec<_>>>()?;
-    entries.sort_by_key(|e| e.file_name());
-
-    for entry in entries {
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-
-        let path = entry.path();
-        let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            std::fs::metadata(&path)?;
-        }
-
-        if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
-
-            if !download_dirs.iter().any(|d| d == &canonical) {
-                walk(&path, download_dirs, out)?;
-            }
-        } else if Format::of(&path).is_some() {
-            let (size, mtime) = super::scanner::file_info(&path);
-            out.push(Found { path, size, mtime });
-        }
-    }
-    Ok(())
-}
-
-fn read_all(files: Vec<Found>) -> Vec<(Found, anyhow::Result<Book>)> {
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
-    let chunk = files.len().div_ceil(threads).max(1);
-    let mut files = files;
-    let mut chunks = Vec::new();
-
-    while !files.is_empty() {
-        let rest = files.split_off(chunk.min(files.len()));
-        chunks.push(std::mem::replace(&mut files, rest));
-    }
-
-    std::thread::scope(|s| {
-        let handles: Vec<_> = chunks
-            .into_iter()
-            .map(|chunk| {
-                s.spawn(move || {
-                    chunk
-                        .into_iter()
-                        .map(|f| {
-                            let book = Book::read(&f.path);
-                            (f, book)
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    })
-}
 
 fn json(v: &[String]) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
-pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
-    let started = std::time::Instant::now();
+struct Books;
 
-    let found = {
-        let root = root.to_path_buf();
+impl Files for Books {
+    type Read = anyhow::Result<Book>;
 
-        tokio::task::spawn_blocking(move || {
-            let mut out = Vec::new();
-            walk(&root, &download_dirs, &mut out)?;
-            Ok::<_, std::io::Error>(out)
-        })
-        .await??
-    };
+    const WHAT: &'static str = "books";
+    const ROWS: &'static str = "books";
+    const KNOWN: &'static str = "SELECT id, path, size, mtime FROM books WHERE library = ?";
+    const DELETE: &'static str = "DELETE FROM books WHERE id IN (SELECT value FROM json_each(?))";
+    const UNSKIP: &'static str = "DELETE FROM skipped WHERE library = ? AND path NOT IN (SELECT path FROM books)";
 
-    let db = &state.db;
-
-    let known: Vec<(i64, String, i64, i64)> =
-        sqlx::query_as("SELECT id, path, size, mtime FROM books WHERE library = ?").bind(name).fetch_all(db).await?;
-
-    if found.is_empty() && !known.is_empty() {
-        tracing::warn!(
-            "library {name:?}: {} has no books; if it's a drive that isn't mounted, that's why. \
-             Keeping the {} books already scanned",
-            root.display(),
-            known.len()
-        );
-
-        return Ok(());
+    fn wanted(path: &Path) -> bool {
+        Format::of(path).is_some()
     }
 
-    let unchanged: HashMap<&str, (i64, i64)> = known.iter().map(|(_, p, s, m)| (p.as_str(), (*s, *m))).collect();
-    let present: HashSet<String> = found.iter().map(|f| f.path.to_string_lossy().to_string()).collect();
+    fn read(path: &Path) -> Self::Read {
+        Book::read(path)
+    }
 
-    let (same, changed): (Vec<Found>, Vec<Found>) =
-        found.into_iter().partition(|f| unchanged.get(f.path.to_string_lossy().as_ref()) == Some(&(f.size, f.mtime)));
-
-    let read = tokio::task::spawn_blocking(move || read_all(changed)).await?;
-    let gone: Vec<i64> = known.iter().filter(|(_, p, ..)| !present.contains(p)).map(|(id, ..)| *id).collect();
-
-    let ts = now();
-    let mut tx = db.begin().await?;
-    let mut skipped = Vec::new();
-    let mut new_books = 0usize;
-
-    for (f, book) in &read {
+    async fn store(
+        tx: &mut SqliteConnection,
+        name: &str,
+        f: &Found,
+        book: &Self::Read,
+        ts: i64,
+    ) -> anyhow::Result<Stored> {
         let book = match book {
             Ok(b) if b.document.length > 0 => b,
-            Ok(_) => {
-                skipped.push((f.path.clone(), "there's no text in it".to_string()));
-                continue;
-            },
-            Err(e) => {
-                skipped.push((f.path.clone(), format!("can't read it: {e:#}")));
-                continue;
-            },
+            Ok(_) => return Ok(Stored::Skipped("there's no text in it".into())),
+            Err(e) => return Ok(Stored::Skipped(format!("can't read it: {e:#}"))),
         };
 
         let m = &book.meta;
@@ -177,58 +86,20 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         .fetch_one(&mut *tx)
         .await?;
 
-        if inserted {
-            new_books += 1;
-        }
+        Ok(if inserted { Stored::New } else { Stored::Updated })
     }
 
-    for chunk in gone.chunks(500) {
-        let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM books WHERE id IN ({ids})"))).execute(&mut *tx).await?;
+    async fn count(db: &SqlitePool, library: &str) -> anyhow::Result<Counts> {
+        let books: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM books WHERE library = ?").bind(library).fetch_one(db).await?;
+        Ok(Counts { items: books as usize, media: books as usize, described: format!("{books} books") })
     }
 
-    sqlx::query("DELETE FROM skipped WHERE library = ? AND path NOT IN (SELECT path FROM books)")
-        .bind(name)
-        .execute(&mut *tx)
-        .await?;
-
-    for (path, reason) in &skipped {
-        tracing::warn!("skipped {}: {reason}", path.display());
-
-        sqlx::query("INSERT OR REPLACE INTO skipped (path, library, reason, seen_at) VALUES (?, ?, ?, ?)")
-            .bind(path.to_string_lossy().to_string())
-            .bind(name)
-            .bind(reason)
-            .bind(ts)
-            .execute(&mut *tx)
-            .await?;
+    fn wake(state: &AppState) {
+        crate::books::online::wake(state);
     }
+}
 
-    tx.commit().await?;
-
-    let books: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM books WHERE library = ?").bind(name).fetch_one(db).await?;
-
-    tracing::info!(
-        "scanned {name:?} in {:.1?}: {books} books ({} read, {new_books} new, {} removed, {} unchanged), {} skipped",
-        started.elapsed(),
-        read.len(),
-        gone.len(),
-        same.len(),
-        skipped.len(),
-    );
-
-    state.events.send(Event::ScanFinished {
-        library: name.to_string(),
-        items: books as usize,
-        media: books as usize,
-        skipped: skipped.len(),
-    });
-
-    if !read.is_empty() || !gone.is_empty() {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
-    }
-
-    crate::books::online::wake(state);
-    Ok(())
+pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
+    files::scan::<Books>(state, name, root, download_dirs).await
 }
