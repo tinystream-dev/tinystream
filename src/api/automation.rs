@@ -1093,7 +1093,7 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
     }
 
     let library = library.or(req_library).ok_or_else(|| ApiError::bad_request("pick a library for it"))?;
-    let provider = if provider == "anilist" { Provider::Anilist } else { Provider::Tmdb };
+    let provider = provider.parse().unwrap_or(Provider::Tmdb);
     let config = state.config.current();
 
     if kind == "movie" {

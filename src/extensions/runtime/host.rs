@@ -448,14 +448,6 @@ macro_rules! items {
     };
 }
 
-fn provider(name: &str) -> Option<library::Provider> {
-    match name {
-        "anilist" => Some(library::Provider::Anilist),
-        "tmdb" => Some(library::Provider::Tmdb),
-        _ => None,
-    }
-}
-
 fn item((id, library, kind, title, year, overview, poster, provider_name, provider_id): ItemRow) -> library::Item {
     library::Item {
         id,
@@ -465,7 +457,7 @@ fn item((id, library, kind, title, year, overview, poster, provider_name, provid
         year: year.and_then(|y| i32::try_from(y).ok()),
         overview,
         poster: poster.filter(|p| p.starts_with("http")),
-        provider: provider_name.as_deref().and_then(provider),
+        provider: provider_name.and_then(|p| p.parse::<crate::config::Provider>().ok()).map(Into::into),
         provider_id,
     }
 }

@@ -95,11 +95,7 @@ impl MatchState {
 }
 
 pub(super) fn parse_provider(s: Option<&str>) -> Option<Provider> {
-    match s? {
-        "anilist" => Some(Provider::Anilist),
-        "tmdb" => Some(Provider::Tmdb),
-        _ => None,
-    }
+    s?.parse().ok()
 }
 
 struct Details {
