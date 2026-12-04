@@ -4,7 +4,7 @@ import '../global.css'
 import '../src/background'
 import '../src/music/background'
 import { QueryClientProvider, focusManager } from '@tanstack/react-query'
-import { Stack, useRouter } from 'expo-router'
+import { Stack, useNavigationContainerRef } from 'expo-router'
 import { useEffect, useRef } from 'react'
 import { AppState } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -49,24 +49,24 @@ export default function Root() {
 function App() {
   const { active, signedIn } = useServers()
   const token = active && signedIn.has(active.id) ? tokenOf(active.id) : null
-  const router = useRouter()
+  const navigation = useNavigationContainerRef()
   const bar = useTabBarSpace()
   const { tokens } = useTheme()
 
-  // A new stack starts where the URL was (say, signing in to the server just added), and losing the
-  // token leaves whatever unguarded screens were under it: go where the app should be instead.
   useEffect(() => {
     if (token) void startBackgroundChecks().catch((e) => console.warn('background checks:', e))
   }, [token])
 
+  // A new stack keeps the navigation state it finds, so every tab would still hold the screens of the account left
+  // behind; and a link to `/` lands in whichever tab is showing (it prefers the group it's in), turning Profile
+  // into Home. The state is reset instead: the tabs on their own first screens, or signing in without a token.
   const at = `${active?.id}:${!!token}`
   const shown = useRef(at)
   useEffect(() => {
     if (shown.current === at) return
     shown.current = at
-    if (router.canDismiss()) router.dismissAll()
-    router.replace(token ? '/' : '/sign-in')
-  }, [at, token, router])
+    navigation.resetRoot({ index: 0, routes: [{ name: token ? '(tabs)' : 'sign-in' }] })
+  }, [at, token, navigation])
 
   const stack = (
     <Stack
