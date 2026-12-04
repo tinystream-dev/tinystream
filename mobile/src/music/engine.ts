@@ -19,12 +19,14 @@ export class Engine implements AudioEngine {
     return Audio.rate()
   }
   on<K extends keyof EngineEvents>(event: K, fn: EngineEvents[K]): () => void {
-    const sub = Audio.addListener(event, (e) => {
-      if (event === 'track') (fn as EngineEvents['track'])(e.key)
-      if (event === 'ended') (fn as EngineEvents['ended'])()
-      if (event === 'error') (fn as EngineEvents['error'])(e.key, e.message)
-      if (event === 'starved') (fn as EngineEvents['starved'])(e.waiting)
-    })
+    const sub =
+      event === 'track'
+        ? Audio.addListener('track', (e) => (fn as EngineEvents['track'])(e.key))
+        : event === 'ended'
+          ? Audio.addListener('ended', () => (fn as EngineEvents['ended'])())
+          : event === 'error'
+            ? Audio.addListener('error', (e) => (fn as EngineEvents['error'])(e.key, e.message))
+            : Audio.addListener('starved', (e) => (fn as EngineEvents['starved'])(e.waiting))
     this.listeners.push(sub)
     return () => sub.remove()
   }

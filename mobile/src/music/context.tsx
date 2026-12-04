@@ -97,9 +97,6 @@ function controller(id: string, api: Api, connection: Connection): MusicPlayer {
       case 'pause':
         m.pause()
         break
-      case 'focusPause':
-        m.pause()
-        break
       case 'next':
         m.next()
         break
