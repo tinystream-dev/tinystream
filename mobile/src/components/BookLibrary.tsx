@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A book library (web/src/books/Library.tsx): filters by how far they've
-// been read, and every book as a cover, a series' books stacked as one.
+// A book library (web/src/books/Library.tsx), for the library page: filters
+// by how far they've been read, and every book as a cover, a series' books
+// stacked as one.
 
 import { useQuery } from '@tanstack/react-query'
 import { type Shelf, shelve } from '@tinystream/shared/books'
-import { type ReactNode, useCallback, useDeferredValue, useMemo, useState } from 'react'
-import { ScrollView, Text, View } from 'react-native'
-import { type BookCard, BooksQuery } from '../books'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { ScrollView, View } from 'react-native'
+import { type BookCard, booksQuery } from '../books'
 import { useApi } from '../session'
 import { BookTile, SeriesTile } from './BookTile'
-import { Page } from './Page'
-import { PosterGridSkeleton, useArrived, useColumnWidth } from './Skeleton'
+import { Count, GAP, type LibraryView, coverGrid } from './LibraryGrid'
+import { PosterGridSkeleton, useColumnWidth } from './Skeleton'
 import { Chip, Empty } from './ui'
 
 type Filter = 'all' | 'reading' | 'unread' | 'read'
@@ -33,18 +34,15 @@ function matches(b: BookCard, f: Filter) {
 
 const surname = (b: BookCard) => (b.authors[0] ?? '').split(' ').pop()?.toLowerCase() ?? ''
 
-const GAP = 12
+const keyExtractor = (s: Shelf<BookCard>) => (s.kind === 'book' ? String(s.book.id) : `series:${s.series}`)
 
-export function BookLibrary({ name, switcher }: { name: string; switcher: ReactNode }) {
+/** The library `name`, or nothing while it isn't the one shown: its filters are kept for when it is. */
+export function useBookLibrary(name: string | null): LibraryView {
   const api = useApi()
   const width = useColumnWidth(3, 20, GAP)
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('title')
-  const { data, refetch } = useQuery({
-    queryKey: ['books', 'library', name],
-    queryFn: async () => (await api.request(BooksQuery, { library: name })).books,
-  })
-  useArrived(!!data)
+  const { data, refetch } = useQuery({ ...booksQuery(api, name ?? ''), enabled: !!name })
 
   const shownFilter = useDeferredValue(filter)
   const shownSort = useDeferredValue(sort)
@@ -57,13 +55,12 @@ export function BookLibrary({ name, switcher }: { name: string; switcher: ReactN
   const shelves = useMemo(() => shelve(books), [books])
   const renderItem = useCallback(
     ({ item }: { item: Shelf<BookCard> }) =>
-      item.kind === 'book' ? <BookTile book={item.book} width={width} /> : <SeriesTile library={name} shelf={item} width={width} />,
+      item.kind === 'book' ? <BookTile book={item.book} width={width} /> : <SeriesTile library={name ?? ''} shelf={item} width={width} />,
     [width, name],
   )
 
-  const header = (
-    <View className="gap-3 pb-5">
-      {switcher}
+  const controls = (
+    <>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 6 }}>
         {filters.map((f) => (
           <Chip key={f.value} on={filter === f.value} onPress={() => setFilter(f.value)}>
@@ -81,31 +78,16 @@ export function BookLibrary({ name, switcher }: { name: string; switcher: ReactN
           Newest
         </Chip>
       </ScrollView>
-      {data && (
-        <Text className="font-sans text-xs text-ink-3">
-          {books.length === data.length ? `${data.length} book${data.length === 1 ? '' : 's'}` : `${books.length} of ${data.length}`}
-        </Text>
-      )}
-      {!data && <PosterGridSkeleton />}
+      <Count shown={books.length} total={data?.length} noun="book" />
+      {!data && name && <PosterGridSkeleton />}
       {data && books.length === 0 && <Empty title={data.length ? 'Nothing matches this filter' : 'This library is empty'} />}
-    </View>
+    </>
   )
 
-  return (
-    <Page<Shelf<BookCard>>
-      title={name}
-      header={header}
-      onRefresh={() => refetch()}
-      list={{
-        data: shelves,
-        numColumns: 3,
-        keyExtractor: (s) => (s.kind === 'book' ? String(s.book.id) : `series:${s.series}`),
-        renderItem,
-        columnWrapperStyle: { gap: GAP, paddingHorizontal: 20 },
-        contentContainerStyle: { rowGap: 20 },
-        initialNumToRender: 12,
-        windowSize: 7,
-      }}
-    />
-  )
+  return {
+    ready: !!data,
+    controls,
+    list: coverGrid({ data: shelves, keyExtractor, renderItem }),
+    refetch,
+  }
 }
