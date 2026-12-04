@@ -11,9 +11,8 @@ use crate::auth::User;
 use crate::config::{Monitor, Provider};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
-use crate::metadata::{Candidate, TitleKind, MediaCategory};
+use crate::metadata::{Candidate, MediaCategory, TitleKind};
 use crate::state::AppState;
-
 pub use crate::states::RequestState;
 
 pub(super) fn parse_monitor(s: &str) -> Monitor {

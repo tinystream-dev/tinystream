@@ -701,7 +701,9 @@ async fn run_once(state: &Arc<AppState>) -> anyhow::Result<()> {
             continue;
         };
 
-        if item.match_state == crate::states::MatchState::Unmatched && item.provider.as_deref() == Some(provider.as_str()) {
+        if item.match_state == crate::states::MatchState::Unmatched
+            && item.provider.as_deref() == Some(provider.as_str())
+        {
             continue;
         }
 

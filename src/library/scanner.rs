@@ -30,7 +30,6 @@ impl Scanner {
     }
 }
 
-
 #[derive(Debug)]
 struct FoundItem {
     path: PathBuf,

@@ -6,8 +6,8 @@ use anyhow::{Context, bail};
 use serde::Deserialize;
 
 use super::{
-    Candidate, Details, EpisodeDetails, TitleKind, MediaCategory, ScheduledEpisode, SeasonDetails, SeasonSchedule,
-    ShowSchedule,
+    Candidate, Details, EpisodeDetails, MediaCategory, ScheduledEpisode, SeasonDetails, SeasonSchedule, ShowSchedule,
+    TitleKind,
 };
 use crate::config::{Metadata, Provider};
 

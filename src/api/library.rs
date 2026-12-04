@@ -62,7 +62,6 @@ fn season_name(number: i64, count: usize) -> String {
 }
 
 pub use crate::library::TitleKind;
-
 pub use crate::states::MatchState;
 
 pub(super) fn parse_provider(s: Option<&str>) -> Option<Provider> {

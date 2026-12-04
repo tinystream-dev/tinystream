@@ -11,8 +11,8 @@ use serde_json::json;
 use tokio::sync::Mutex;
 
 use super::{
-    Candidate, Details, EpisodeDetails, TitleKind, MediaCategory, PartSchedule, ScheduledEpisode, SeasonDetails,
-    SeasonSchedule, ShowSchedule, strip_html,
+    Candidate, Details, EpisodeDetails, MediaCategory, PartSchedule, ScheduledEpisode, SeasonDetails, SeasonSchedule,
+    ShowSchedule, TitleKind, strip_html,
 };
 use crate::config::Provider;
 
@@ -543,7 +543,11 @@ impl Client {
         Ok(out)
     }
 
-    async fn recommendations_of(&self, kind: TitleKind, ids: &[i64]) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
+    async fn recommendations_of(
+        &self,
+        kind: TitleKind,
+        ids: &[i64],
+    ) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
         #[derive(Deserialize)]
         struct Entry {
             recommendations: Option<Page>,
