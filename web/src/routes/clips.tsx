@@ -10,7 +10,7 @@ import { ask, toast, toastError } from '../components/feedback'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { Bone, useArrived } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
-import { Badge, Button, Dialog, IconButton, Input, Progress, Segmented, Spinner, Swap, Toggle } from '../components/ui'
+import { Badge, Button, ButtonLink, Dialog, IconButton, Input, Progress, Segmented, Spinner, Swap, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import type { ClipKind, ClipScope } from '../gql/graphql'
 import { type Clip, type Person, request } from '../lib/api'
@@ -225,11 +225,9 @@ function QuotesByBook({ clips, scope, onOpen }: { clips: Clip[]; scope: Scope; o
                 </p>
               </div>
               {b && (
-                <Link to="/read/$id" params={{ id: String(b.id) }}>
-                  <Button size="sm" tabIndex={-1}>
-                    Read
-                  </Button>
-                </Link>
+                <ButtonLink to="/read/$id" params={{ id: String(b.id) }} size="sm">
+                  Read
+                </ButtonLink>
               )}
             </div>
             <div className="grid gap-3 md:grid-cols-2">

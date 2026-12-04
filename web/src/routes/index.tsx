@@ -11,7 +11,7 @@ import { Row } from '../components/Row'
 import { HomeSkeleton, useArrived } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
 import { Ticker } from '../components/Ticker'
-import { Button } from '../components/ui'
+import { ButtonLink } from '../components/ui'
 import { ReadingNowQuery } from '../books/api'
 import { BookTile } from '../books/components'
 import { graphql } from '../gql'
@@ -99,9 +99,9 @@ function HomePage() {
       {nothing && (
         <Empty title={data.recentlyAdded.length ? 'Your libraries are empty so far' : 'No libraries yet'}>
           {me?.isAdmin ? (
-            <Link to="/settings" search={{ tab: 'libraries' }} className="mt-2 inline-block">
-              <Button variant="primary">Add a library</Button>
-            </Link>
+            <ButtonLink to="/settings" search={{ tab: 'libraries' }} variant="primary" className="mt-2">
+              Add a library
+            </ButtonLink>
           ) : (
             <p>Ask an admin for access.</p>
           )}

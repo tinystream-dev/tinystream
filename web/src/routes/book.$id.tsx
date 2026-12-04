@@ -12,11 +12,10 @@ import { useQuotes } from '../books/quotes'
 import { Empty, Page, Section } from '../components/Page'
 import { TitleSkeleton } from '../components/Skeleton'
 import { toast, toastError } from '../components/feedback'
-import { Button, Progress } from '../components/ui'
+import { Button, ButtonLink, Progress } from '../components/ui'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
-import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/book/$id')({ component: BookPage })
 
@@ -120,12 +119,10 @@ function BookPage() {
               </div>
             )}
             <div className="mt-6 flex flex-wrap items-center gap-2">
-              <Link to="/read/$id" params={{ id: String(book.id) }} onPointerEnter={prefetch} onFocus={prefetch}>
-                <Button variant="primary" size="lg">
-                  <BookOpen className="size-4.5" />
-                  {started ? 'Continue reading' : r?.finished ? 'Read again' : 'Read'}
-                </Button>
-              </Link>
+              <ButtonLink to="/read/$id" params={{ id: String(book.id) }} onPointerEnter={prefetch} onFocus={prefetch} variant="primary" size="lg">
+                <BookOpen className="size-4.5" />
+                {started ? 'Continue reading' : r?.finished ? 'Read again' : 'Read'}
+              </ButtonLink>
               <Button size="lg" onClick={() => finish.mutate(!r?.finished)} disabled={finish.isPending}>
                 {r?.finished ? <Undo2 className="size-4.5" /> : <Check className="size-4.5" />}
                 {r?.finished ? 'Mark not started' : 'Mark read'}
@@ -207,10 +204,8 @@ function QuotesLink({ book }: { book: number }) {
   const mine = useQuotes(book).filter((m) => m.quote.mine).length
   if (mine === 0) return null
   return (
-    <Link to="/clips" search={{ tab: 'mine', book }}>
-      <Button size="lg" variant="plain" tabIndex={-1}>
-        <Highlighter className="size-4.5" /> {mine === 1 ? '1 quote' : `${mine} quotes`}
-      </Button>
-    </Link>
+    <ButtonLink to="/clips" search={{ tab: 'mine', book }} size="lg" variant="plain">
+      <Highlighter className="size-4.5" /> {mine === 1 ? '1 quote' : `${mine} quotes`}
+    </ButtonLink>
   )
 }
