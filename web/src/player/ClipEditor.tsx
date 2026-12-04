@@ -6,13 +6,12 @@
 // room keeps going (the player shrinks it into a corner meanwhile).
 
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { Check, Copy, Download, Link2, Pause, Play, Scissors, Send, TriangleAlert, X } from 'lucide-react'
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import { toast, toastError } from '../components/feedback'
 import { Squircle } from '../components/Squircle'
-import { Button, Checkbox, IconButton, Input, Panel, Popover, Progress, Select, Spinner, Toggle } from '../components/ui'
+import { Button, ButtonAnchor, ButtonLink, Checkbox, IconButton, Input, Panel, Popover, Progress, Select, Spinner, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import { type Clip, type ClipAllowance, type Person, type Playback, request } from '../lib/api'
 import { useOrigin, usePeople } from '../lib/hooks'
@@ -686,7 +685,6 @@ export function SendTo({ value, onChange }: { value: Person[]; onChange: (p: Per
 }
 /** Follows the render once the clip is made; there's no need to stay. */
 function Rendering({ id, onClose }: { id: number; onClose: () => void }) {
-  const navigate = useNavigate()
   const { mutate: markRead } = useMarkRead()
   const { data: clip } = useQuery({ queryKey: ['clip', id], queryFn: () => fetchClip(id) })
   // Watching it finish here is news enough; no need for a notification too.
@@ -729,11 +727,9 @@ function Rendering({ id, onClose }: { id: number; onClose: () => void }) {
         )}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {done && (
-            <a href={`${clip.file}?download=1`} download>
-              <Button variant="primary" size="lg" tabIndex={-1}>
-                <Download className="size-4" /> Download
-              </Button>
-            </a>
+            <ButtonAnchor href={`${clip.file}?download=1`} download variant="primary" size="lg">
+              <Download className="size-4" /> Download
+            </ButtonAnchor>
           )}
           {done && clip.link && clip.linkLive && (
             <Button
@@ -749,9 +745,9 @@ function Rendering({ id, onClose }: { id: number; onClose: () => void }) {
               {copied ? <Check className="size-4" /> : <Copy className="size-4" />} Copy link
             </Button>
           )}
-          <Button variant="quiet" size="lg" onClick={() => void navigate({ to: '/clips', search: { clip: id } })}>
+          <ButtonLink to="/clips" search={{ clip: id }} variant="quiet" size="lg">
             Your clips
-          </Button>
+          </ButtonLink>
           <Button variant="plain" size="lg" onClick={onClose}>
             {done || clip.state === 'FAILED' ? 'Back to the video' : 'Keep watching'}
           </Button>
