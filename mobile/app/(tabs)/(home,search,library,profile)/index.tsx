@@ -4,9 +4,9 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { remaining } from '@tinystream/shared/format'
-import { airs, countdown, episodeCode } from '@tinystream/shared/downloads'
+import { airs, countdown, duration, episodeCode } from '@tinystream/shared/downloads'
 import { type Href, useRouter } from 'expo-router'
-import { Play, Radio, RotateCcw } from 'lucide-react-native'
+import { Music2, Play, Radio, RotateCcw } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
@@ -104,6 +104,7 @@ const MusicHomeQuery = graphql(`
 type ContinueEntry = HomeQuery['home']['continueWatching'][number]
 
 const POSTER = 124
+const HERO = 280
 
 export default function Home() {
   const api = useApi()
@@ -121,7 +122,7 @@ export default function Home() {
     return (
       <Page title="Home" right={<Bell />}>
         <MismatchBanner />
-        <Bone radius={22} style={{ height: 260 }} />
+        <Bone radius={22} style={{ height: HERO }} />
         <RowSkeleton wide />
         <RowSkeleton />
       </Page>
@@ -146,7 +147,7 @@ export default function Home() {
       {nothing && (
         <Empty title={data.recentlyAdded.length ? 'Your libraries are empty so far' : 'No libraries yet'}>
           {me?.isAdmin ? (
-            <Button variant="primary" className="mt-3" onPress={() => go('settings/libraries', '(profile)')}>
+            <Button variant="primary" fit className="mt-4" onPress={() => go('settings/libraries', '(profile)')}>
               Add a library
             </Button>
           ) : (
@@ -223,6 +224,7 @@ const BOOK = 108
 function MusicShelves() {
   const api = useApi()
   const router = useRouter()
+  const { tokens } = useTheme()
   const { data } = useQuery({ queryKey: ['music', 'home'], queryFn: async () => (await api.request(MusicHomeQuery)).musicHome })
   if (!data) return null
   const shelf = (title: string, albums: typeof data.recentlyAdded) =>
@@ -234,8 +236,10 @@ function MusicShelves() {
           keyOf={(a) => a.id}
           render={(a) => (
             <View style={{ width: 112 }}>
-              <Tilt radius={12} style={{ width: 112, aspectRatio: 1 }} onPress={() => router.navigate('/(tabs)/(music)/music' as Href)}>
-                <View className="flex-1 bg-panel">{a.cover && <Img src={`${a.cover}?size=256`} style={{ flex: 1 }} />}</View>
+              <Tilt radius={8} style={{ width: 112, aspectRatio: 1 }} onPress={() => router.navigate('/(tabs)/(music)/music' as Href)}>
+                <View className="flex-1 items-center justify-center bg-panel">
+                  {a.cover ? <Img src={`${a.cover}?size=256`} style={{ position: 'absolute', inset: 0 }} /> : <Music2 size={28} color={tokens['ink-3']} />}
+                </View>
               </Tilt>
               <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>
                 {a.name}
@@ -267,38 +271,37 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
   const progress = resuming && v.duration ? e.position / v.duration : 0
   const left = remaining(e.position, v.duration)
   const label = e.newEpisode ? 'New episode' : resuming ? 'Continue watching' : 'Up next'
+  const runtime = !resuming && v.duration && v.duration >= 60 ? duration(v.duration) : null
   return (
-    <Tilt gyro max={4} radius={22} style={{ minHeight: 280 }} onPress={() => watch(v.id)}>
+    <Tilt gyro max={4} radius={22} style={{ minHeight: HERO }} onPress={() => watch(v.id)}>
       <View className="flex-1 bg-raised">
         {image && !broken && <Img src={image} style={[{ position: 'absolute', inset: 0, opacity: 0.6 }]} onError={() => setBroken(true)} />}
         <Ambient tint={titleTint(v.title)} />
         <Shade to="top" stops={[0.95, 0.55, 0]} />
-        <View className="flex-1 justify-end p-5" style={{ minHeight: 280 }}>
+        <View className="flex-1 justify-end p-6" style={{ minHeight: HERO }}>
           <View className="flex-row items-center gap-2">
             {e.newEpisode ? <Radio size={14} color={tokens.warn} /> : <RotateCcw size={14} color={tokens['ink-2']} />}
-            <Text className="font-sans text-xs font-medium uppercase tracking-wider text-ink-2">{label}</Text>
+            <Text className="font-sans text-[13px] font-medium text-ink-2">{label}</Text>
           </View>
           <Text className="font-sans mt-2 text-[28px] font-semibold leading-tight tracking-tight text-ink" numberOfLines={2}>
             {v.title.name}
           </Text>
           <Text className="font-sans mt-1 text-sm text-ink-2" numberOfLines={1}>
-            {[v.label, v.name].filter(Boolean).join(' · ')}
+            {[v.label, v.name, runtime].filter(Boolean).join(' · ')}
           </Text>
-          <View className="mt-4 flex-row items-end justify-between gap-4">
-            <View className="flex-1">
-              {resuming && left ? (
-                <Ticker value={left} className="font-sans text-[30px] font-semibold tracking-tight text-ink" />
-              ) : (
-                <Text className="font-sans text-[30px] font-semibold tracking-tight text-ink">{v.label ?? 'Play'}</Text>
-              )}
-              {progress > 0 && (
-                <View className="mt-3 h-1 w-40 overflow-hidden rounded-full bg-ink/15">
-                  <View className="h-full rounded-full bg-ink" style={{ width: `${progress * 100}%` }} />
-                </View>
-              )}
-            </View>
-            <Squircle radius={14} className="flex-row items-center gap-2 bg-accent" style={{ height: 44, paddingHorizontal: 18 }}>
-              <Play size={17} color={tokens['on-accent']} fill={tokens['on-accent']} />
+          <View className="mt-5 flex-row flex-wrap items-end gap-x-6 gap-y-4">
+            {resuming && left && (
+              <View>
+                <Ticker value={left} className="font-sans text-[32px] font-semibold tracking-tight text-ink" style={{ lineHeight: 32 }} />
+                {progress > 0 && (
+                  <View className="mt-3 h-1 w-56 overflow-hidden rounded-full bg-media-ink/15">
+                    <View className="h-full rounded-full bg-media-ink" style={{ width: `${progress * 100}%` }} />
+                  </View>
+                )}
+              </View>
+            )}
+            <Squircle radius={14} className="h-11 flex-row items-center gap-2.5 bg-accent px-5">
+              <Play size={18} color={tokens['on-accent']} fill={tokens['on-accent']} />
               <Text className="font-sans text-[15px] font-medium text-on-accent">{resuming ? 'Resume' : 'Play'}</Text>
             </Squircle>
           </View>
@@ -320,7 +323,7 @@ function ContinueCard({ entry }: { entry: ContinueEntry }) {
       <View className="flex-1 bg-panel">{image && !broken && <Img src={image} style={{ flex: 1 }} onError={() => setBroken(true)} />}</View>
       <Shade to="top" media stops={[0.75, 0.1, 0]} />
       {entry.newEpisode && (
-        <Tag dot={tokens.warn} style={{ position: 'absolute', top: 10, left: 10 }}>
+        <Tag dot={tokens.warn} style={{ position: 'absolute', top: 12, left: 12 }}>
           New episode
         </Tag>
       )}
@@ -380,7 +383,7 @@ function ComingCard({ e, now }: { e: CalendarEntry; now: number }) {
     <Tilt max={4} radius={16} style={{ width: 260, aspectRatio: 16 / 9 }} onPress={e.title ? () => go(`title/${e.title!.id}`) : undefined}>
       <View className="flex-1 bg-panel">{image && !broken && <Img src={image} style={{ flex: 1, opacity: 0.8 }} onError={() => setBroken(true)} />}</View>
       <Shade to="top" media stops={[0.85, 0.2, 0]} />
-      <Tag color={dl ? tokens.info : undefined} style={{ position: 'absolute', top: 10, left: 10 }}>
+      <Tag color={dl ? tokens.info : undefined} style={{ position: 'absolute', top: 12, left: 12 }}>
         {badge}
       </Tag>
       <View className="absolute bottom-3 left-3.5 right-3.5">

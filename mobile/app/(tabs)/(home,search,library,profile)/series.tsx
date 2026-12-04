@@ -10,12 +10,13 @@ import { useCallback, useMemo } from 'react'
 import { Text, View } from 'react-native'
 import { type BookCard, BooksQuery, byline, volume } from '../../../src/books'
 import { BigCover, BookTile, progress } from '../../../src/components/BookTile'
-import { Page } from '../../../src/components/Page'
+import { Page, Section } from '../../../src/components/Page'
 import { useArrived, useColumnWidth } from '../../../src/components/Skeleton'
 import { Button, Empty, Progress, Spinner } from '../../../src/components/ui'
 import { Tilt } from '../../../src/effects/Tilt'
 import { useGo, useRead } from '../../../src/nav'
 import { useApi } from '../../../src/session'
+import { GUTTER, STACK } from '../../../src/theme/layout'
 import { useTheme } from '../../../src/theme/ThemeProvider'
 
 const GAP = 12
@@ -26,7 +27,7 @@ export default function SeriesScreen() {
   const go = useGo()
   const read = useRead()
   const { tokens } = useTheme()
-  const width = useColumnWidth(3, 20, GAP)
+  const width = useColumnWidth(3, GUTTER, GAP)
   const { data, refetch } = useQuery({
     queryKey: ['books', 'library', library],
     queryFn: async () => (await api.request(BooksQuery, { library })).books,
@@ -58,32 +59,45 @@ export default function SeriesScreen() {
   const started = !!r && !r.finished && r.position > 0
   const done = books.filter((b) => b.reading?.finished).length
   const authors = [...new Set(books.flatMap((b) => b.authors))]
-  const facts = [`${books.length} books`, done > 0 && (done === books.length ? 'All read' : `${done} read`)].filter(Boolean)
+  const facts = [`${books.length} books`, done > 0 && (done === books.length ? 'All read' : `${done} read`)].filter((f): f is string => !!f)
 
   const header = (
-    <View className="gap-6 pb-6 pt-2">
-      <View className="items-center">
-        <Tilt gyro radius={12} style={{ width: 160, aspectRatio: 2 / 3 }} onPress={() => go(`book/${current.id}`)}>
-          <BigCover book={current} width={160} />
+    <View className="pt-2" style={{ gap: STACK }}>
+      <View style={{ gap: STACK }}>
+        <Tilt gyro radius={12} style={{ width: 144, aspectRatio: 2 / 3 }} onPress={() => go(`book/${current.id}`)}>
+          <BigCover book={current} width={144} />
         </Tilt>
-      </View>
-      <View className="items-center gap-1.5">
-        <Text className="font-sans text-xs font-medium uppercase tracking-wide text-ink-3">Series</Text>
-        <Text className="font-sans text-center text-[26px] font-semibold leading-8 tracking-tight text-ink">{books[0].series}</Text>
-        {authors.length > 0 && <Text className="font-sans text-[15px] font-medium text-ink-2">{byline(authors)}</Text>}
-        <Text className="font-sans text-[13px] text-ink-3">{facts.join(' · ')}</Text>
-      </View>
-      {done > 0 && done < books.length && (
-        <View className="flex-row items-center gap-3">
-          <View className="flex-1">
-            <Progress value={done / books.length} tone="ink" />
+        <View>
+          <Text className="font-sans text-xs font-medium uppercase tracking-wide text-ink-3">Series</Text>
+          <Text className="font-sans mt-1.5 text-[34px] font-semibold text-ink" style={{ lineHeight: 37, letterSpacing: -0.85 }}>
+            {books[0].series}
+          </Text>
+          <View className="mt-2.5 flex-row flex-wrap items-center gap-x-3 gap-y-1">
+            {authors.length > 0 && <Text className="font-sans text-sm font-medium text-ink">{byline(authors)}</Text>}
+            {facts.map((f) => (
+              <Text key={f} className="font-sans text-sm text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
+                {f}
+              </Text>
+            ))}
           </View>
-          <Text className="font-sans text-xs text-ink-2">{percent(done, books.length)}%</Text>
+          {done > 0 && done < books.length && (
+            <View className="mt-5 max-w-sm flex-row items-center gap-3">
+              <View className="flex-1">
+                <Progress value={done / books.length} tone="ink" />
+              </View>
+              <Text className="font-sans text-xs text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
+                {percent(done, books.length)}%
+              </Text>
+            </View>
+          )}
+          <View className="mt-6">
+            <Button variant="primary" size="lg" fit onPress={() => read(current.id)} icon={<BookOpen size={18} color={tokens['on-accent']} />}>
+              {[started ? 'Continue' : done === books.length ? 'Read again' : 'Read', volume(current.seriesIndex)].filter(Boolean).join(' ')}
+            </Button>
+          </View>
         </View>
-      )}
-      <Button variant="primary" size="lg" onPress={() => read(current.id)} icon={<BookOpen size={18} color={tokens['on-accent']} />}>
-        {[started ? 'Continue' : done === books.length ? 'Read again' : 'Read', volume(current.seriesIndex)].filter(Boolean).join(' ')}
-      </Button>
+      </View>
+      <Section title="Books">{null}</Section>
     </View>
   )
 
@@ -98,7 +112,7 @@ export default function SeriesScreen() {
         numColumns: 3,
         keyExtractor: (b) => String(b.id),
         renderItem,
-        columnWrapperStyle: { gap: GAP, paddingHorizontal: 20 },
+        columnWrapperStyle: { gap: GAP, paddingHorizontal: GUTTER },
         contentContainerStyle: { rowGap: 20 },
         initialNumToRender: 12,
         windowSize: 7,
