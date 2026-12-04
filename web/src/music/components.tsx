@@ -346,7 +346,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
             <div
               role="listitem"
               onClick={() => (here ? music.toggle() : music.play(tracks, i))}
-              className={`group flex h-12 cursor-default items-center gap-3 rounded-[10px] px-2 transition-colors hover:bg-hover ${here ? 'text-ink' : ''}`}
+              className={`group flex h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2 transition-colors hover:bg-hover ${here ? 'text-ink' : ''}`}
             >
               <span className="grid w-8 shrink-0 place-items-center text-[13px] text-ink-3 tabular">
                 {numbers ? (
