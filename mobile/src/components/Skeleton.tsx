@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { View, useWindowDimensions } from 'react-native'
 import { haptic } from '../../modules/haptics'
 import { Bone } from '../effects/Shimmer'
+import { GUTTER } from '../theme/layout'
 
 /**
  * Whether content has just replaced a skeleton (it wasn't ready when this
@@ -21,7 +22,7 @@ export function useArrived(ready: boolean) {
 }
 
 /** The width of a poster in a grid of `columns` across the screen. */
-export function useColumnWidth(columns = 3, inset = 20, gap = 12) {
+export function useColumnWidth(columns = 3, inset = GUTTER, gap = 12) {
   const { width } = useWindowDimensions()
   return Math.floor((width - inset * 2 - gap * (columns - 1)) / columns)
 }
@@ -33,8 +34,8 @@ export function PosterGridSkeleton({ count = 12 }: { count?: number }) {
       {Array.from({ length: count }, (_, i) => (
         <View key={i} style={{ width: w }}>
           <Bone radius={14} style={{ aspectRatio: 2 / 3 }} />
-          <Bone radius={5} style={{ marginTop: 8, height: 11, width: '75%' }} />
-          <Bone radius={5} style={{ marginTop: 6, height: 9, width: '40%' }} />
+          <Bone radius={6} style={{ marginTop: 8, height: 12, width: '75%' }} />
+          <Bone radius={6} style={{ marginTop: 6, height: 10, width: '33%' }} />
         </View>
       ))}
     </View>
@@ -44,7 +45,7 @@ export function PosterGridSkeleton({ count = 12 }: { count?: number }) {
 export function RowSkeleton({ wide = false }: { wide?: boolean }) {
   return (
     <View>
-      <Bone radius={6} style={{ height: 16, width: 150, marginBottom: 14 }} />
+      <Bone radius={6} style={{ height: 16, width: 160, marginBottom: 14 }} />
       <View className="flex-row gap-3 overflow-hidden">
         {Array.from({ length: 4 }, (_, i) =>
           wide ? (
@@ -58,7 +59,7 @@ export function RowSkeleton({ wide = false }: { wide?: boolean }) {
   )
 }
 
-export function ListSkeleton({ rows = 4, height = 88 }: { rows?: number; height?: number }) {
+export function ListSkeleton({ rows = 4, height = 96 }: { rows?: number; height?: number }) {
   return (
     <View className="gap-2">
       {Array.from({ length: rows }, (_, i) => (

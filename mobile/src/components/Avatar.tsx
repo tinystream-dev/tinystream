@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { type ReactNode, useEffect, useState } from 'react'
-import { Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { useTheme } from '../theme/ThemeProvider'
+import { withAlpha } from '../theme/materials'
 import { Img } from './Img'
 
 type Who = { username: string; avatar?: string | null }
@@ -33,6 +35,7 @@ function oklch(l: number, c: number, h: number) {
 }
 
 export function Avatar({ user, size = 32, fallback }: { user: Who; size?: number; fallback?: ReactNode }) {
+  const { tokens } = useTheme()
   const [broken, setBroken] = useState(false)
   const url = user.avatar ?? null
   useEffect(() => setBroken(false), [url])
@@ -58,6 +61,7 @@ export function Avatar({ user, size = 32, fallback }: { user: Who; size?: number
           </Text>
         ))
       )}
+      <View pointerEvents="none" style={{ ...StyleSheet.absoluteFill, borderRadius: size / 2, borderWidth: 1, borderColor: withAlpha(tokens.glow, 0.08) }} />
     </View>
   )
 }

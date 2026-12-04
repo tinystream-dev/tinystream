@@ -2,6 +2,7 @@
 
 import type { ReactElement } from 'react'
 import { FlatList } from 'react-native-gesture-handler'
+import { GUTTER } from '../theme/layout'
 
 /**
  * A horizontal shelf (web's Row) that snaps to its cards. It's the gesture
@@ -13,7 +14,7 @@ export function Row<T>({
   render,
   keyOf,
   gap = 12,
-  inset = 20,
+  inset = GUTTER,
 }: {
   data: readonly T[]
   /** Each card's width, which the snapping steps by. */
@@ -21,6 +22,7 @@ export function Row<T>({
   render: (item: T, index: number) => ReactElement
   keyOf: (item: T) => string | number
   gap?: number
+  /** The page's gutter, which the shelf runs out through to the screen's edges. */
   inset?: number
 }) {
   return (
@@ -32,7 +34,7 @@ export function Row<T>({
       showsHorizontalScrollIndicator={false}
       snapToInterval={width + gap}
       decelerationRate="fast"
-      contentContainerStyle={{ paddingHorizontal: inset, gap, paddingVertical: 4 }}
+      contentContainerStyle={{ paddingHorizontal: inset, gap, paddingTop: 4, paddingBottom: 12 }}
       style={{ marginHorizontal: -inset }}
       initialNumToRender={4}
       windowSize={5}

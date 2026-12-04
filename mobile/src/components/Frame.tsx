@@ -8,6 +8,7 @@ import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { haptic } from '../../modules/haptics'
 import { useMotion } from '../effects/motion'
+import { GUTTER } from '../theme/layout'
 import { useTheme } from '../theme/ThemeProvider'
 import { Logo } from './Logo'
 
@@ -21,14 +22,14 @@ export function Frame({ title, subtitle, back, children }: { title?: string; sub
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: insets.top + 56, paddingBottom: insets.bottom + 24, paddingHorizontal: 20 }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: insets.top + 56, paddingBottom: insets.bottom + 24, paddingHorizontal: GUTTER }}
       >
         <Animated.View style={motion.rise}>
           {title && (
             <View className="mb-7 flex-row items-center gap-3">
-              <Logo size={36} />
+              <Logo size={32} />
               <View className="flex-1">
-                <Text className="font-sans text-xl font-semibold tracking-tight text-ink">{title}</Text>
+                <Text className="font-sans text-lg font-semibold tracking-tight text-ink">{title}</Text>
                 {subtitle && <Text className="font-sans text-sm text-ink-2">{subtitle}</Text>}
               </View>
             </View>
@@ -44,7 +45,7 @@ export function Frame({ title, subtitle, back, children }: { title?: string; sub
             haptic('tick')
             router.back()
           }}
-          style={{ position: 'absolute', top: insets.top + 12, left: 16, padding: 6 }}
+          style={{ position: 'absolute', top: insets.top + 12, left: GUTTER - 6, padding: 6 }}
         >
           <ArrowLeft size={22} color={tokens.ink} />
         </Pressable>
