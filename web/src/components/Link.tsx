@@ -12,14 +12,15 @@ export function selecting(el: Element) {
 /**
  * A link whose text can be selected like any other on the page. Browsers
  * drag links rather than select them, so it can't be dragged out; a click
- * that ends a selection stays on the page.
+ * that ends a selection stays on the page, and goes no further than the link,
+ * so a row the link sits in doesn't take it either.
  */
 export function Anchor({ onClick, ...rest }: ComponentPropsWithRef<'a'>) {
   return (
     <a
       draggable={false}
       onClick={(e: MouseEvent<HTMLAnchorElement>) => {
-        if (selecting(e.currentTarget)) e.preventDefault()
+        if (selecting(e.currentTarget)) (e.preventDefault(), e.stopPropagation())
         else onClick?.(e)
       }}
       {...rest}
