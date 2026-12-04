@@ -16,7 +16,6 @@ use crate::app::{Effect, Message as AppMessage};
 use crate::images::{self, Images};
 use crate::route::Route;
 
-#[allow(dead_code)]
 pub mod model;
 #[cfg(debug_assertions)]
 pub mod preview;
