@@ -37,3 +37,11 @@ export function lift(style: StyleName, tokens: Tokens) {
   if (style === 'glass') return `0px 18px 48px -10px ${shade(0.45)}`
   return `0px 1px 1px ${shade(0.35)}, 0px 12px 32px ${shade(0.45)}`
 }
+
+/** The small shadow under a chosen segment or chip (web's `--shadow-chip`), as a `boxShadow`. */
+export function chip(style: StyleName, tokens: Tokens) {
+  const shade = (amount: number) => withAlpha(tokens.shade, amount)
+  if (style === 'flat') return `0px 0px 0px 1px ${tokens['line-strong']}`
+  if (style === 'glass') return `0px 1px 3px ${shade(0.3)}`
+  return `0px 1px 2px ${shade(0.4)}`
+}
