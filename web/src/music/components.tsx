@@ -211,7 +211,6 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
   const [making, setMaking] = useState(false)
   const [lists, setLists] = useState(false)
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const { data } = useQuery({ queryKey: ['music', 'playlist-names'], queryFn: () => request(PlaylistsQuery), enabled: lists })
   const one = tracks.length === 1 ? tracks[0] : null
   const add = async (id: number, name: string) => {
@@ -269,14 +268,14 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
                   <ListPlus /> Add to playlist
                 </button>
                 {one && album && one.albumId != null && (
-                  <button className={row} onClick={() => (close(), void navigate({ to: '/album/$id', params: { id: String(one.albumId) } }))}>
+                  <Link to="/album/$id" params={{ id: String(one.albumId) }} className={row} onClick={() => close()}>
                     <Disc3 /> Go to album
-                  </button>
+                  </Link>
                 )}
                 {one?.artists.slice(0, 3).map((a) => (
-                  <button key={a.id} className={row} onClick={() => (close(), void navigate({ to: '/artist/$id', params: { id: String(a.id) } }))}>
+                  <Link key={a.id} to="/artist/$id" params={{ id: String(a.id) }} className={row} onClick={() => close()}>
                     <User /> <span className="truncate">{a.name}</span>
-                  </button>
+                  </Link>
                 ))}
               </>
             )}
