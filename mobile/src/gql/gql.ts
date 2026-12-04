@@ -26,7 +26,6 @@ type Documents = {
     "\n  query Home {\n    home {\n      continueWatching {\n        position\n        upNext\n        newEpisode\n        watchedAt\n        video {\n          id\n          label\n          name\n          still\n          duration\n          title {\n            id\n            name\n            poster\n            backdrop\n            posterTint\n            backdropTint\n          }\n        }\n      }\n      recentlyAdded {\n        library\n        titles {\n          ...Card\n        }\n      }\n      popularHere {\n        people\n        title {\n          ...Card\n        }\n      }\n    }\n  }\n": typeof types.HomeDocument,
     "\n  query ComingUp($from: Int!, $to: Int!) {\n    calendar(from: $from, to: $to) {\n      ...CalendarEntryFields\n    }\n  }\n": typeof types.ComingUpDocument,
     "\n  query MusicHome {\n    musicHome {\n      recentlyPlayed {\n        id\n        name\n        artist\n        cover\n      }\n      recentlyAdded {\n        id\n        name\n        artist\n        cover\n      }\n    }\n  }\n": typeof types.MusicHomeDocument,
-    "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": typeof types.LibraryDocument,
     "\n  query Transfers {\n    downloadEngine {\n      downloadRate\n      killSwitch\n    }\n    downloads {\n      id\n      state\n      importState\n    }\n  }\n": typeof types.TransfersDocument,
     "\n  query RequestCount {\n    requests {\n      id\n      state\n    }\n  }\n": typeof types.RequestCountDocument,
     "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n": typeof types.RequestsDocument,
@@ -114,6 +113,7 @@ type Documents = {
     "\n  query Status {\n    server {\n      version\n      setupRequired\n      clips\n      downloads\n      sources\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n": typeof types.StatusDocument,
     "\n  query Appearance {\n    appearance {\n      mode\n      style\n      mediaTint\n      light {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n      dark {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n    }\n  }\n": typeof types.AppearanceDocument,
     "\n  query Libraries {\n    libraries {\n      name\n      kind\n      showCount\n      movieCount\n      albumCount\n      trackCount\n      bookCount\n    }\n  }\n": typeof types.LibrariesDocument,
+    "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": typeof types.LibraryDocument,
     "\n  query Settings {\n    settings {\n      ...SettingsFields\n    }\n    server {\n      transcoding {\n        ...TranscodingFields\n      }\n    }\n  }\n": typeof types.SettingsDocument,
     "\n  query Title($id: Int!) {\n    title(id: $id) {\n      ...TitleDetail\n    }\n  }\n": typeof types.TitleDocument,
     "\n  query People {\n    users {\n      ...Person\n    }\n  }\n": typeof types.PeopleDocument,
@@ -203,7 +203,6 @@ const documents: Documents = {
     "\n  query Home {\n    home {\n      continueWatching {\n        position\n        upNext\n        newEpisode\n        watchedAt\n        video {\n          id\n          label\n          name\n          still\n          duration\n          title {\n            id\n            name\n            poster\n            backdrop\n            posterTint\n            backdropTint\n          }\n        }\n      }\n      recentlyAdded {\n        library\n        titles {\n          ...Card\n        }\n      }\n      popularHere {\n        people\n        title {\n          ...Card\n        }\n      }\n    }\n  }\n": types.HomeDocument,
     "\n  query ComingUp($from: Int!, $to: Int!) {\n    calendar(from: $from, to: $to) {\n      ...CalendarEntryFields\n    }\n  }\n": types.ComingUpDocument,
     "\n  query MusicHome {\n    musicHome {\n      recentlyPlayed {\n        id\n        name\n        artist\n        cover\n      }\n      recentlyAdded {\n        id\n        name\n        artist\n        cover\n      }\n    }\n  }\n": types.MusicHomeDocument,
-    "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": types.LibraryDocument,
     "\n  query Transfers {\n    downloadEngine {\n      downloadRate\n      killSwitch\n    }\n    downloads {\n      id\n      state\n      importState\n    }\n  }\n": types.TransfersDocument,
     "\n  query RequestCount {\n    requests {\n      id\n      state\n    }\n  }\n": types.RequestCountDocument,
     "\n  query Requests {\n    requests {\n      id\n      user {\n        ...Person\n      }\n      name\n      year\n      poster\n      library\n      state\n      title {\n        id\n      }\n      note\n      createdAt\n      have\n      aired\n    }\n  }\n": types.RequestsDocument,
@@ -291,6 +290,7 @@ const documents: Documents = {
     "\n  query Status {\n    server {\n      version\n      setupRequired\n      clips\n      downloads\n      sources\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n": types.StatusDocument,
     "\n  query Appearance {\n    appearance {\n      mode\n      style\n      mediaTint\n      light {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n      dark {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n    }\n  }\n": types.AppearanceDocument,
     "\n  query Libraries {\n    libraries {\n      name\n      kind\n      showCount\n      movieCount\n      albumCount\n      trackCount\n      bookCount\n    }\n  }\n": types.LibrariesDocument,
+    "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n": types.LibraryDocument,
     "\n  query Settings {\n    settings {\n      ...SettingsFields\n    }\n    server {\n      transcoding {\n        ...TranscodingFields\n      }\n    }\n  }\n": types.SettingsDocument,
     "\n  query Title($id: Int!) {\n    title(id: $id) {\n      ...TitleDetail\n    }\n  }\n": types.TitleDocument,
     "\n  query People {\n    users {\n      ...Person\n    }\n  }\n": types.PeopleDocument,
@@ -413,10 +413,6 @@ export function graphql(source: "\n  query ComingUp($from: Int!, $to: Int!) {\n 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query MusicHome {\n    musicHome {\n      recentlyPlayed {\n        id\n        name\n        artist\n        cover\n      }\n      recentlyAdded {\n        id\n        name\n        artist\n        cover\n      }\n    }\n  }\n"): typeof import('./graphql').MusicHomeDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n"): typeof import('./graphql').LibraryDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -765,6 +761,10 @@ export function graphql(source: "\n  query Appearance {\n    appearance {\n     
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query Libraries {\n    libraries {\n      name\n      kind\n      showCount\n      movieCount\n      albumCount\n      trackCount\n      bookCount\n    }\n  }\n"): typeof import('./graphql').LibrariesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query Library($name: String!) {\n    library(name: $name) {\n      titles {\n        ...Card\n      }\n    }\n  }\n"): typeof import('./graphql').LibraryDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
