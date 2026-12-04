@@ -6,7 +6,7 @@
 
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{Operation, Tree, tree};
-use iced_core::{Event, Length, Rectangle, Size, Theme, Vector, Widget, mouse, overlay, renderer};
+use iced_core::{Event, Length, Rectangle, Size, Theme, Vector, Widget, mouse, overlay, renderer, touch};
 use iced_widget::{Element, Renderer, Widget as _};
 
 /// `rest`, or `hovered` while the pointer's over it or a menu it opened is open. `hovered` is laid
@@ -86,10 +86,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Reveal<'_, Message> {
         }
         let shown = over || state.open;
         let moved = matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft));
+        // A press that leaves the row still ends, so what it pressed doesn't stay held down; the
+        // pointer isn't over it, so nothing's pressed for real.
+        let released = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonReleased(_))
+                | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
+        );
         let mut children = self.children.iter_mut().zip(layout.iter_mut(&mut tree.children));
         let (rest, (rest_layout, rest_tree)) = children.next().expect("resting content");
         let (hovered, (hovered_layout, hovered_tree)) = children.next().expect("hovered content");
-        if shown || moved {
+        if shown || moved || released {
             hovered.update(hovered_tree, event, hovered_layout, cursor, renderer, shell, viewport);
         }
         if (!shown || moved) && !shell.is_event_captured() {
