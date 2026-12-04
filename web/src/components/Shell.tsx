@@ -28,6 +28,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { shortcut } from '@tinystream/shared/format'
+import { sized } from '@tinystream/shared/media'
 import { graphql } from '../gql'
 import { type Library, type User, librariesQuery, request } from '../lib/api'
 import { disconnect } from '../lib/graphql'
@@ -767,7 +768,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
           group: 'Artists',
           title: a.name,
           meta: `${a.albumCount} album${a.albumCount === 1 ? '' : 's'}`,
-          image: a.cover ? `${a.cover}?size=48` : null,
+          image: a.cover ? sized(a.cover, 48) : null,
           go: () => void navigate({ to: '/artist/$id', params: { id: String(a.id) } }),
         })),
         ...(data?.music.albums ?? []).map((a) => ({
@@ -775,7 +776,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
           group: 'Albums',
           title: a.name,
           meta: `${a.artist}${a.year ? ` · ${a.year}` : ''}`,
-          image: a.cover ? `${a.cover}?size=48` : null,
+          image: a.cover ? sized(a.cover, 48) : null,
           square: true,
           go: () => void navigate({ to: '/album/$id', params: { id: String(a.id) } }),
         })),
@@ -784,7 +785,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
           group: 'Songs',
           title: t.title,
           meta: `${t.artist} · ${t.album}`,
-          image: t.cover ? `${t.cover}?size=48` : null,
+          image: t.cover ? sized(t.cover, 48) : null,
           square: true,
           go: () => {
             onClose()

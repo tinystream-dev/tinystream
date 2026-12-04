@@ -4,7 +4,7 @@
 // typed, Discover (web/src/routes/discover.tsx): shows to add or request.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { mediaOptions, ofMediaType } from '@tinystream/shared/media'
+import { mediaOptions, ofMediaType, sized } from '@tinystream/shared/media'
 import { useScrollToTop } from 'expo-router/react-navigation'
 import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import {
@@ -312,7 +312,7 @@ function Results({ q, onDiscover }: { q: string; onDiscover: () => void }) {
       group: 'Artists',
       title: a.name,
       meta: `${a.albumCount} album${a.albumCount === 1 ? '' : 's'}`,
-      image: a.cover ? `${a.cover}?size=96` : null,
+      image: a.cover ? sized(a.cover, 96) : null,
       square: true,
       icon: Mic2,
       go: music,
@@ -322,7 +322,7 @@ function Results({ q, onDiscover }: { q: string; onDiscover: () => void }) {
       group: 'Albums',
       title: a.name,
       meta: `${a.artist}${a.year ? ` · ${a.year}` : ''}`,
-      image: a.cover ? `${a.cover}?size=96` : null,
+      image: a.cover ? sized(a.cover, 96) : null,
       square: true,
       icon: Disc3,
       go: music,
@@ -332,7 +332,7 @@ function Results({ q, onDiscover }: { q: string; onDiscover: () => void }) {
       group: 'Songs',
       title: t.title,
       meta: `${t.artist} · ${t.album}`,
-      image: t.cover ? `${t.cover}?size=96` : null,
+      image: t.cover ? sized(t.cover, 96) : null,
       square: true,
       icon: Music,
       go: music,

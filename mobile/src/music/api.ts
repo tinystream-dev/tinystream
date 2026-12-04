@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { sized } from '@tinystream/shared/media'
 import { graphql } from '../gql'
 import type { AlbumCardFragment, ArtistCardFragment, MusicTrackFragment, PlaylistCardFragment, Repeat } from '../gql/graphql'
 
@@ -191,8 +192,7 @@ export const AlbumTracks = graphql(`
 
 export function cover(url: string | null | undefined, size: number): string | undefined {
   if (!url) return undefined
-  const px = Math.round(size * 2)
-  return `${url}${url.includes('?') ? '&' : '?'}size=${px}`
+  return sized(url, size * 2)
 }
 
 export function quality(t: Pick<MusicTrack, 'codec' | 'lossless' | 'bitDepth' | 'sampleRate' | 'bitrate'>): string {

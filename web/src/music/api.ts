@@ -2,6 +2,7 @@
 // The music side of the API: what tracks, albums and artists look like to
 // the UI, and the queries the player itself needs.
 
+import { sized } from '@tinystream/shared/media'
 import { graphql } from '../gql'
 import type { AlbumCardFragment, ArtistCardFragment, MusicTrackFragment, PlaylistCardFragment, Repeat } from '../gql/graphql'
 
@@ -105,7 +106,7 @@ export const AlbumTracks = graphql(`
 export function cover(url: string | null | undefined, size: number): string | undefined {
   if (!url) return undefined
   const px = Math.round(size * (typeof devicePixelRatio === 'number' ? Math.min(devicePixelRatio, 2) : 1))
-  return `${url}${url.includes('?') ? '&' : '?'}size=${px}`
+  return sized(url, px)
 }
 
 export { duration, hiRes, length, quality } from '@tinystream/shared/music'

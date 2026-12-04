@@ -14,6 +14,11 @@ export const mediaOptions = [
   ...Object.entries(mediaLabels).map(([value, label]) => ({ value, label })),
 ]
 
+/** An image's URL asking the server for it `px` pixels wide, so lists don't load full-size pictures. */
+export function sized(url: string, px: number) {
+  return `${url}${url.includes('?') ? '&' : '?'}size=${Math.round(px)}`
+}
+
 export function ofMediaType<T extends { category: MediaCategory }>(items: T[], category: string): T[] {
   return category ? items.filter((item) => item.category === category) : items
 }

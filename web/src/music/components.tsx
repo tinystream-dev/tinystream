@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { sized } from '@tinystream/shared/media'
 import { Disc3, Ellipsis, ListEnd, ListPlus, ListStart, Music2, Pause, Play, Plus, Star, User, X } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useState } from 'react'
 import { morphFrom } from '../components/Poster'
@@ -419,7 +420,7 @@ export function Mosaic({ covers, size }: { covers: string[]; size: number }) {
   return (
     <Squircle radius={Math.round(size / 14)} edge className="grid aspect-square w-full grid-cols-2 bg-raised">
       {covers.slice(0, 4).map((c) => (
-        <img key={c} src={`${c}?size=${Math.round(size)}`} alt="" className="size-full object-cover" />
+        <img key={c} src={sized(c, size)} alt="" className="size-full object-cover" />
       ))}
     </Squircle>
   )

@@ -4,6 +4,7 @@
 
 import type { QueryClient } from '@tanstack/react-query'
 import type { BookDocument } from '@tinystream/shared/books'
+import { sized } from '@tinystream/shared/media'
 import { graphql } from '../gql'
 import type { BookCardFragment, BookDetailFragment } from '../gql/graphql'
 import { request } from '../lib/api'
@@ -105,7 +106,7 @@ export function patchReading(qc: QueryClient, id: number, reading: Reading | nul
 export function bookCover(url: string | null | undefined, size: number): string | undefined {
   if (!url) return undefined
   const px = Math.round(size * (typeof devicePixelRatio === 'number' ? Math.min(devicePixelRatio, 2) : 1))
-  return `${url}${url.includes('?') ? '&' : '?'}size=${px}`
+  return sized(url, px)
 }
 
 export function byline(authors: string[]): string {
