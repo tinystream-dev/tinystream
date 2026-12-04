@@ -19,7 +19,7 @@ export function Bell() {
   return (
     <IconButton label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onPress={() => go('notifications')}>
       <View>
-        <BellIcon size={21} color={tokens.ink} />
+        <BellIcon size={20} color={tokens.ink} />
         {unread > 0 && (
           <Animated.View key={unread} style={motion.pop} className="absolute -right-1.5 -top-1 h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1">
             <Text className="font-sans text-[10px] font-semibold text-canvas" style={{ lineHeight: 12 }}>

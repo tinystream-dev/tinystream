@@ -150,11 +150,11 @@ function RequestRow({ r }: { r: MediaRequest }) {
       left={deciding ? { label: 'Approve', icon: <Check size={20} color={tokens.canvas} />, color: tokens.ok, text: tokens.canvas, run: () => approve.mutate() } : undefined}
       right={deciding ? { label: 'Decline', icon: <X size={20} color={tokens.canvas} />, color: tokens.danger, text: tokens.canvas, run: () => decline.mutate() } : undefined}
     >
-      <Squircle radius={16} edge className="flex-row gap-3 bg-raised p-3">
-        <Squircle radius={10} className="bg-panel" style={{ width: 52, aspectRatio: 2 / 3 }}>
+      <Squircle radius={16} edge className="flex-row gap-4 bg-raised p-3">
+        <Squircle radius={10} className="bg-panel" style={{ width: 56, aspectRatio: 2 / 3 }}>
           {r.poster && <Img src={r.poster} style={{ flex: 1 }} />}
         </Squircle>
-        <View className="min-w-0 flex-1 gap-1">
+        <View className="min-w-0 flex-1 py-0.5">
           <View className="flex-row flex-wrap items-center gap-2">
             <Text
               className="font-sans flex-shrink text-sm font-medium text-ink"
@@ -168,7 +168,7 @@ function RequestRow({ r }: { r: MediaRequest }) {
               {r.state === 'APPROVED' ? 'Approved' : r.state === 'DECLINED' ? 'Declined' : 'Pending'}
             </Badge>
           </View>
-          <View className="flex-row items-center gap-1.5">
+          <View className="mt-0.5 flex-row items-center gap-1.5">
             {r.user && r.user.id !== me?.id && <Avatar user={r.user} size={16} />}
             <Text className="font-sans flex-1 text-xs text-ink-3" numberOfLines={1}>
               {r.user?.id !== me?.id ? `${r.user?.username ?? 'Someone'} asked ` : 'You asked '}
@@ -176,9 +176,9 @@ function RequestRow({ r }: { r: MediaRequest }) {
               {r.library && ` · for ${r.library}`}
             </Text>
           </View>
-          {r.note && <Text className="font-sans text-[13px] text-ink-2">“{r.note}”</Text>}
+          {r.note && <Text className="font-sans mt-1.5 text-[13px] text-ink-2">“{r.note}”</Text>}
           {r.state === 'APPROVED' && progress !== null && (
-            <View className="mt-1 flex-row items-center gap-3">
+            <View className="mt-2.5 flex-row items-center gap-3">
               <View className="flex-1">
                 <Progress value={progress} tone={progress >= 1 ? 'ok' : 'live'} />
               </View>
@@ -187,9 +187,13 @@ function RequestRow({ r }: { r: MediaRequest }) {
               </Text>
             </View>
           )}
-          {error && <ErrorText>{error.message}</ErrorText>}
+          {error && (
+            <View className="mt-2">
+              <ErrorText>{error.message}</ErrorText>
+            </View>
+          )}
           {r.state === 'PENDING' && !manage && r.user?.id === me?.id && (
-            <View className="flex-row">
+            <View className="mt-2 flex-row">
               <Button size="sm" variant="plain" onPress={() => cancel.mutate()}>
                 Cancel request
               </Button>
