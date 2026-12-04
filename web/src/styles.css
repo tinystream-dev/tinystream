@@ -161,6 +161,16 @@
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
+  /* Masks cut outlines off, so squircles draw a ring along their curve instead (components/Squircle.tsx). */
+  [data-squircle]:focus-visible {
+    outline: none;
+  }
+  .squircle-ring {
+    opacity: 0;
+  }
+  :is([data-squircle]:focus-visible, [data-squircle]:has(:focus-visible)) > svg > .squircle-ring {
+    opacity: 1;
+  }
   :is(button, [role='button'], [role='option'], [role='switch'], [role='slider'], select, summary, label:has(> input)):not(:disabled, [aria-disabled='true']),
   input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):not(:disabled) {
     cursor: pointer;
