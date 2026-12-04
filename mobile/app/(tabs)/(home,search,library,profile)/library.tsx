@@ -83,7 +83,7 @@ export default function Library() {
 
   const header = (
     <View className="gap-3 pb-5">
-      {shown.length > 1 && <Segmented value={lib?.name ?? ''} options={options} onChange={choose} />}
+      {shown.length > 1 && <Segmented value={lib?.name ?? ''} options={options} onChange={choose} optimistic={false} />}
       {view.controls}
       {!!libraries && !lib && <Empty title="No libraries yet">Ask an admin for access.</Empty>}
     </View>
