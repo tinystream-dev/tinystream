@@ -625,19 +625,32 @@ const dialogs: symbol[] = []
 /**
  * A centered floating panel over a dimmed page. Escape or a click outside
  * closes it. Focus goes into it, Tab stays in it, and focus goes back to where
- * it was once it closes.
+ * it was once it closes. Screen readers name it after its first line, which is
+ * its title, unless it has a `label`.
  */
 export function Dialog({
   children,
   onClose,
   width = 'max-w-lg',
+  label,
 }: {
   children: ReactNode
   onClose: () => void
   width?: string
+  /** What it's called, for dialogs whose first line isn't a title. */
+  label?: string
 }) {
   const [id] = useState(() => Symbol())
   const panel = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el || label) return
+    const title = el.querySelector<HTMLElement>('h1, h2, h3, p')
+    if (!title) return void el.removeAttribute('aria-labelledby')
+    title.id ||= titleId
+    el.setAttribute('aria-labelledby', title.id)
+  })
   useEffect(() => {
     dialogs.push(id)
     return () => void dialogs.splice(dialogs.indexOf(id), 1)
@@ -672,7 +685,7 @@ export function Dialog({
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-shade/50 px-4 py-[8vh] animate-[fade_120ms_ease-out]"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div ref={panel} tabIndex={-1} role="dialog" aria-modal onKeyDown={onKeyDown} className={`w-full outline-none animate-[pop_140ms_ease-out] ${width}`}>
+      <div ref={panel} tabIndex={-1} role="dialog" aria-modal aria-label={label} onKeyDown={onKeyDown} className={`w-full outline-none animate-[pop_140ms_ease-out] ${width}`}>
         <Panel radius={20} className="p-5">
           {children}
         </Panel>
