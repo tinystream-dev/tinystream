@@ -123,6 +123,11 @@ export function Scrollbars() {
       document.removeEventListener('scroll', onScroll, { capture: true })
       document.removeEventListener('pointermove', onMove)
       window.removeEventListener('resize', onResize)
+      bar.removeEventListener('pointerdown', onDown)
+      bar.removeEventListener('pointermove', onDrag)
+      bar.removeEventListener('pointerup', onUp)
+      bar.removeEventListener('pointercancel', onUp)
+      bar.removeEventListener('pointerleave', hide)
     }
   }, [])
 
