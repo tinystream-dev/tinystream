@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Play, Radio, RotateCcw, Tv } from 'lucide-react'
-import { type CSSProperties, useState } from 'react'
+import { type CSSProperties, type MouseEvent, useRef, useState } from 'react'
 import { remaining } from '@tinystream/shared/format'
 import { Empty, Page, PageTitle, Section } from '../components/Page'
 import { Poster, morphFrom } from '../components/Poster'
@@ -25,7 +25,7 @@ import { useTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
 import { titleTint } from '../lib/tint'
 import { Img } from '../components/Img'
-import { Link } from '../components/Link'
+import { Link, selecting } from '../components/Link'
 
 export const Route = createFileRoute('/')({ component: HomePage })
 
@@ -253,6 +253,14 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
   const left = remaining(e.position, v.duration)
   const label = e.newEpisode ? 'New episode' : resuming ? 'Continue watching' : 'Up next'
   const runtime = !resuming && v.duration && v.duration >= 60 ? duration(v.duration) : null
+  const cover = useRef<HTMLAnchorElement>(null)
+  // The words lie over the link so they can be selected, and pass its clicks on to it.
+  const through = (event: MouseEvent<HTMLDivElement>) => {
+    const link = cover.current
+    if (!link || (event.target as Element).closest('a') || selecting(event.currentTarget)) return
+    if (event.type === 'click') link.dispatchEvent(new globalThis.MouseEvent('click', event.nativeEvent))
+    else if (event.button === 1) window.open(link.href)
+  }
   return (
     <div className="group relative mb-11 rounded-[23px] outline-offset-3 has-[.cover:focus-visible]:outline-2 has-[.cover:focus-visible]:outline-glow/70">
       <Squircle radius={22} edge className="relative overflow-hidden bg-raised">
@@ -271,8 +279,8 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
           } as CSSProperties}
         />
         <div className="absolute inset-0 bg-linear-to-r from-canvas via-canvas/65 to-transparent" />
-        <Link to="/watch/$id" params={{ id: String(v.id) }} aria-label={`${resuming ? 'Resume' : 'Play'} ${v.title.name}`} className="cover absolute inset-0 outline-none" />
-        <div className="pointer-events-none relative p-6 md:p-9">
+        <Link to="/watch/$id" params={{ id: String(v.id) }} aria-label={`${resuming ? 'Resume' : 'Play'} ${v.title.name}`} ref={cover} className="cover absolute inset-0 outline-none" />
+        <div onClick={through} onAuxClick={through} className="relative cursor-pointer p-6 md:p-9">
           <p className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
             {e.newEpisode ? <Radio className="size-3.5 text-warn" /> : <RotateCcw className="size-3.5" />}
             {label}
@@ -305,7 +313,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
               <Link
                 to="/title/$id"
                 params={{ id: String(v.title.id) }}
-                className="pointer-events-auto rounded-[15px] outline-none focus-visible:outline-2 focus-visible:outline-glow/70"
+                className="rounded-[15px] outline-none focus-visible:outline-2 focus-visible:outline-glow/70"
               >
                 <Squircle radius={14} edge className="inline-flex h-11 items-center gap-2.5 bg-panel px-5 text-[15px] font-medium text-ink transition-colors hover:bg-float">
                   <Tv className="size-4.5" /> {v.label ? 'Go to show' : 'Go to movie'}
