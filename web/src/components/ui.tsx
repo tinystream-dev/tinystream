@@ -647,13 +647,14 @@ export function Dialog({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [id, onClose])
+  // Taken while rendering, before anything in it can autofocus, so focus can go back where it was.
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
   useEffect(() => {
-    const before = document.activeElement
-    if (!panel.current?.contains(before)) panel.current?.focus({ preventScroll: true })
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true })
     return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [opener])
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'Tab' || !panel.current) return
     const items = [...panel.current.querySelectorAll<HTMLElement>(focusable)].filter((el) => el.offsetParent !== null)
