@@ -3,21 +3,21 @@
 // hold, and adding or changing one, with a browser of the server's folders.
 
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { BookOpen, CornerLeftUp, Folder, Music, Plus, RefreshCw, Trash2 } from 'lucide-react-native'
+import { BookOpen, ChevronRight, CornerLeftUp, Folder, Music, Plus, RefreshCw, Trash2 } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import { haptic } from '../../modules/haptics'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, Divider, ErrorText, Field, Group, IconButton, Input, ListRow, Segmented, Select, Toggle } from '../components/ui'
+import { Badge, Button, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Toggle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { LibraryKind, Provider } from '../gql/graphql'
 import { type ConfigLibrary, useSettings } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
-import { useSaved } from './kit'
+import { Card, FormRow, useSaved } from './kit'
 
 const Scan = graphql(`
   mutation Scan($library: String) {
@@ -82,56 +82,57 @@ export function Libraries() {
   if (!data) return <ListSkeleton rows={3} height={64} />
   return (
     <>
-      <View className="flex-row gap-2">
-        {data.libraries.length > 0 && (
-          <Button className="flex-1" onPress={() => scan.mutate()} icon={<RefreshCw size={15} color={tokens.ink} />}>
-            Rescan all
-          </Button>
-        )}
-        <Button className="flex-1" variant="primary" onPress={() => setEditing('new')} icon={<Plus size={17} color={tokens['on-accent']} />}>
-          Add
-        </Button>
-      </View>
-      {data.libraries.length === 0 ? (
-        <Text className="font-sans py-6 text-center text-sm text-ink-3">No libraries yet.</Text>
-      ) : (
-        <Group>
-          {data.libraries.map((l, i) => (
-            <View key={l.name}>
-              {i > 0 && <Divider inset={52} />}
-              <ListRow
-                icon={
-                  l.kind === 'MUSIC' ? (
-                    <Music size={20} color={tokens['ink-3']} />
-                  ) : l.kind === 'BOOKS' ? (
-                    <BookOpen size={20} color={tokens['ink-3']} />
-                  ) : (
-                    <Folder size={20} color={tokens['ink-3']} />
-                  )
-                }
-                label={
-                  <View className="flex-row items-center gap-2">
-                    <Text className="font-sans text-[15px] text-ink">{l.name}</Text>
-                    {l.managed && <Badge>Managed</Badge>}
-                  </View>
-                }
-                hint={
-                  <View>
-                    <Text className={`font-sans text-xs ${l.exists ? 'text-ink-3' : 'text-danger'}`} numberOfLines={2}>
-                      {l.error ?? (l.exists ? l.resolvedPath : `${l.resolvedPath} can't be found`)}
-                    </Text>
-                    <Text className="font-sans text-xs text-ink-3">
-                      {l.titleCount} {l.kind === 'MUSIC' ? 'albums' : l.kind === 'BOOKS' ? 'books' : 'titles'}
-                      {l.skippedCount > 0 && `, ${l.skippedCount} skipped`}
-                    </Text>
-                  </View>
-                }
-                onPress={() => setEditing(l)}
-              />
-            </View>
+      <Card
+        title="Libraries"
+        aside={
+          <View className="flex-row gap-2">
+            {data.libraries.length > 0 && (
+              <Button onPress={() => scan.mutate()} icon={<RefreshCw size={14} color={tokens.ink} />}>
+                Rescan all
+              </Button>
+            )}
+            <Button variant="primary" onPress={() => setEditing('new')} icon={<Plus size={16} color={tokens['on-accent']} />}>
+              Add
+            </Button>
+          </View>
+        }
+      >
+        {data.libraries.length === 0 && <Text className="font-sans py-6 text-center text-sm text-ink-3">No libraries yet.</Text>}
+        <View className="-mx-2 gap-0.5">
+          {data.libraries.map((l) => (
+            <Press
+              key={l.name}
+              radius={12}
+              onPress={() => setEditing(l)}
+              contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 }}
+            >
+              {l.kind === 'MUSIC' ? (
+                <Music size={18} color={tokens['ink-3']} />
+              ) : l.kind === 'BOOKS' ? (
+                <BookOpen size={18} color={tokens['ink-3']} />
+              ) : (
+                <Folder size={18} color={tokens['ink-3']} />
+              )}
+              <View className="min-w-0 flex-1">
+                <View className="flex-row items-center gap-2">
+                  <Text className="font-sans shrink text-sm font-medium text-ink" numberOfLines={1}>
+                    {l.name}
+                  </Text>
+                  {l.managed && <Badge>Managed</Badge>}
+                </View>
+                <Text className={`font-sans text-xs ${l.exists ? 'text-ink-3' : 'text-danger'}`} numberOfLines={2}>
+                  {l.error ?? (l.exists ? l.resolvedPath : `${l.resolvedPath} can't be found`)}
+                </Text>
+                <Text className="font-sans text-xs text-ink-3">
+                  {l.titleCount} {l.kind === 'MUSIC' ? 'albums' : l.kind === 'BOOKS' ? 'books' : 'titles'}
+                  {l.skippedCount > 0 && `, ${l.skippedCount} skipped`}
+                </Text>
+              </View>
+              <ChevronRight size={16} color={tokens['ink-3']} />
+            </Press>
           ))}
-        </Group>
-      )}
+        </View>
+      </Card>
       <Sheet open={!!editing} onClose={() => setEditing(null)}>
         {editing && <LibraryForm key={editing === 'new' ? 'new' : editing.name} library={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
       </Sheet>
@@ -223,13 +224,9 @@ function LibraryForm({ library, onDone }: { library: ConfigLibrary | null; onDon
         )}
         {settings?.downloads && video && (
           <>
-            <View className="flex-row items-center gap-3">
-              <View className="flex-1">
-                <Text className="font-sans text-[15px] text-ink">Managed</Text>
-                <Text className="font-sans text-xs text-ink-3">Off = read-only</Text>
-              </View>
+            <FormRow label="Managed" hint="Off = read-only">
               <Toggle label="Managed" value={managed} onChange={setManaged} />
-            </View>
+            </FormRow>
             {managed && (
               <>
                 <Field label="Quality profile">
@@ -293,7 +290,7 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
   return (
     <Squircle radius={12} edge className="bg-canvas">
       <View className="flex-row items-center gap-1 border-b border-line px-2 py-1">
-        <IconButton label="Up a folder" size={34} disabled={loading || !!error || !data?.parent} onPress={() => data?.parent && pick(data.parent)}>
+        <IconButton label="Up a folder" disabled={loading || !!error || !data?.parent} onPress={() => data?.parent && pick(data.parent)}>
           <CornerLeftUp size={16} color={tokens['ink-2']} />
         </IconButton>
         <Text className="font-sans flex-1 text-xs text-ink-2" numberOfLines={1}>
@@ -307,16 +304,12 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
         {!loading &&
           !error &&
           data?.folders.map((e) => (
-            <Pressable key={e.path} onPress={() => pick(e.path)}>
-              {({ pressed }) => (
-                <View className={`flex-row items-center gap-2.5 px-3 py-2.5 ${pressed ? 'bg-press' : ''}`}>
-                  <Folder size={15} color={tokens['ink-3']} />
-                  <Text className="font-sans flex-1 text-[13px] text-ink-2" numberOfLines={1}>
-                    {e.name}
-                  </Text>
-                </View>
-              )}
-            </Pressable>
+            <Press key={e.path} feel={null} onPress={() => pick(e.path)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
+              <Folder size={15} color={tokens['ink-3']} />
+              <Text className="font-sans flex-1 text-[13px] text-ink-2" numberOfLines={1}>
+                {e.name}
+              </Text>
+            </Press>
           ))}
       </ScrollView>
     </Squircle>
