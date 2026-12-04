@@ -197,13 +197,7 @@ pub async fn request_title(user: i64, r: NewRequest) -> Result<Requested, HostEr
         overview: r.overview,
         note: r.note,
     };
-    let made = wit::users::request_title(user, request).await.map_err(error)?;
-    let state = match made.state {
-        wit::users::RequestState::Pending => RequestState::Pending,
-        wit::users::RequestState::Approved => RequestState::Approved,
-        wit::users::RequestState::Declined => RequestState::Declined,
-    };
-    Ok(Requested { id: made.id, state })
+    Ok(requested(wit::users::request_title(user, request).await.map_err(error)?))
 }
 
 fn requested(r: wit::users::Request) -> Requested {
