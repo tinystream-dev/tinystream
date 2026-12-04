@@ -528,7 +528,7 @@ export function Select<T extends string>({
   const room = Math.max(120, (up ? above : below) - 6)
   return (
     <div ref={field} className="min-w-0">
-      <Squircle radius={9} edge className="bg-raised">
+      <Squircle radius={9} edge ring className="bg-raised">
         <button
           ref={button}
           type="button"
