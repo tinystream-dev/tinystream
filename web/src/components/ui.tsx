@@ -658,6 +658,8 @@ export function Dialog({
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'Tab' || !panel.current) return
     const items = [...panel.current.querySelectorAll<HTMLElement>(focusable)].filter((el) => el.offsetParent !== null)
+    // Nothing to go to yet, as while it loads: focus stays on the dialog.
+    if (!items.length) return void (e.preventDefault(), panel.current.focus())
     const first = items[0]
     const last = items.at(-1)
     const at = document.activeElement
