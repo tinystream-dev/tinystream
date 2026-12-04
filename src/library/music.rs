@@ -627,15 +627,11 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
         }
     }
 
-    let ids = keep_albums.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM albums WHERE library = ? AND id NOT IN ({})",
-        if ids.is_empty() { "-1".to_string() } else { ids }
-    )))
-    .bind(library)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("DELETE FROM albums WHERE library = ? AND id NOT IN (SELECT value FROM json_each(?))")
+        .bind(library)
+        .bind(serde_json::to_string(&keep_albums)?)
+        .execute(&mut *tx)
+        .await?;
 
     let mut artist_ids: HashMap<String, i64> = HashMap::new();
 
@@ -658,15 +654,11 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
         artist_ids.insert(key.clone(), id);
     }
 
-    let ids = artist_ids.values().map(i64::to_string).collect::<Vec<_>>().join(",");
-
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM artists WHERE library = ? AND id NOT IN ({})",
-        if ids.is_empty() { "-1".to_string() } else { ids }
-    )))
-    .bind(library)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("DELETE FROM artists WHERE library = ? AND id NOT IN (SELECT value FROM json_each(?))")
+        .bind(library)
+        .bind(serde_json::to_string(&artist_ids.values().collect::<Vec<_>>())?)
+        .execute(&mut *tx)
+        .await?;
 
     sqlx::query("DELETE FROM album_artists WHERE album_id IN (SELECT id FROM albums WHERE library = ?)")
         .bind(library)
