@@ -34,7 +34,17 @@ import { graphql } from '../../../../src/gql'
 import type { Provider } from '../../../../src/gql/graphql'
 import { awaitTint, tintPending, titleTint } from '../../../../src/lib/tint'
 import { useWatch } from '../../../../src/nav'
-import { type Download, type Episode, type Item, type SeriesEpisode, titleQuery, useFeatures, useMe } from '../../../../src/queries'
+import {
+  type Download,
+  type Episode,
+  type Item,
+  RefreshTitle,
+  type SeriesEpisode,
+  SetTitleWatched,
+  titleQuery,
+  useFeatures,
+  useMe,
+} from '../../../../src/queries'
 import { remember } from '../../../../src/recents'
 import { useApi, useSession } from '../../../../src/session'
 import { useTitleTheme } from '../../../../src/themeSongs'
@@ -85,22 +95,6 @@ const DownloadsQuery = graphql(`
 const SetWatched = graphql(`
   mutation SetWatched($videoIds: [Int!]!, $watched: Boolean!) {
     setWatched(videoIds: $videoIds, watched: $watched) {
-      id
-    }
-  }
-`)
-
-const SetTitleWatched = graphql(`
-  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {
-    setTitleWatched(id: $id, watched: $watched) {
-      id
-    }
-  }
-`)
-
-const RefreshTitle = graphql(`
-  mutation RefreshTitle($id: Int!) {
-    refreshTitle(id: $id) {
       id
     }
   }

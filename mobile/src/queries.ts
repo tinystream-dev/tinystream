@@ -218,6 +218,22 @@ export const titleQuery = (api: Api, id: number) => ({
   queryFn: async (): Promise<Item | null> => (await api.request(TitleQuery, { id })).title,
 })
 
+export const SetTitleWatched = graphql(`
+  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {
+    setTitleWatched(id: $id, watched: $watched) {
+      id
+    }
+  }
+`)
+
+export const RefreshTitle = graphql(`
+  mutation RefreshTitle($id: Int!) {
+    refreshTitle(id: $id) {
+      id
+    }
+  }
+`)
+
 /** config.toml and what came of it (admins only), and what transcoding can use. */
 export function useSettings() {
   const api = useApi()

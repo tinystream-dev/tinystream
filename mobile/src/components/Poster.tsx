@@ -6,29 +6,12 @@ import { memo, useEffect, useState } from 'react'
 import { Text, View } from 'react-native'
 import { Squircle } from '../effects/Squircle'
 import { Tilt } from '../effects/Tilt'
-import { graphql } from '../gql'
 import { useGo } from '../nav'
-import { type Card, titleQuery, useMe } from '../queries'
+import { type Card, RefreshTitle, SetTitleWatched, titleQuery, useMe } from '../queries'
 import { useApi } from '../session'
 import { toast, toastError } from './Feedback'
 import { Img } from './Img'
 import { Menu } from './Menu'
-
-const SetTitleWatched = graphql(`
-  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {
-    setTitleWatched(id: $id, watched: $watched) {
-      id
-    }
-  }
-`)
-
-const RefreshTitle = graphql(`
-  mutation RefreshTitle($id: Int!) {
-    refreshTitle(id: $id) {
-      id
-    }
-  }
-`)
 
 /** Initials on a quiet surface, for titles without artwork. */
 function Fallback({ title }: { title: string }) {
