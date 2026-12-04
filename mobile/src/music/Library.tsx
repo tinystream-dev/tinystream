@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The music library: albums, artists, songs and playlists, a tab each.
+
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import { useDeferredValue, useState } from 'react'

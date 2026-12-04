@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The mini player over the tabs, and Now Playing when it's opened: the cover,
+// the controls and what's queued.
+
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, GripVertical, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Trash2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'

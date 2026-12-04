@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The shared player's AudioEngine (packages/shared/src/music.ts) over the
+// native one in modules/audio, with requests kept to the connected server.
+
 import type { AudioEngine, EngineEvents, Item } from '@tinystream/shared/music'
 import { Audio, type Metadata } from '../../modules/audio'
 import { resolve } from '../lib/address'

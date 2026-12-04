@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The music player for the connected server, in a context: it follows the
+// system's media controls, saves where it is, and stops with the connection.
+
 import { createPlayer, DECODES, type Player, type State } from '@tinystream/shared/music'
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AppState } from 'react-native'

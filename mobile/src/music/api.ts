@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The music side of the API (web/src/music/api.ts): what tracks, albums and
+// artists look like to the UI, the queries the player needs, and naming
+// covers and quality.
 
 import { sized } from '@tinystream/shared/media'
 import { graphql } from '../gql'
