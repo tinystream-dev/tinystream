@@ -46,14 +46,7 @@ export function Button({ variant = 'quiet', size = 'md', radius, className = '',
 }
 
 /** A button that only takes you somewhere, so it's a link: it opens in a new tab and shows where it goes. */
-export const ButtonLink = createLink(function ButtonAnchor({
-  variant = 'quiet',
-  size = 'md',
-  radius,
-  className = '',
-  ref: _,
-  ...rest
-}: ComponentPropsWithRef<'a'> & Look) {
+export function ButtonAnchor({ variant = 'quiet', size = 'md', radius, className = '', ref: _, ...rest }: ComponentPropsWithRef<'a'> & Look) {
   return (
     <Squircle
       as={Anchor}
@@ -63,7 +56,11 @@ export const ButtonLink = createLink(function ButtonAnchor({
       {...rest}
     />
   )
-})
+}
+
+export const ButtonLink = createLink(ButtonAnchor)
+
+const icon = 'inline-flex size-8 shrink-0 items-center justify-center text-ink-2 transition-colors hover:bg-hover hover:text-ink active:bg-press'
 
 export function IconButton({
   label,
@@ -73,19 +70,29 @@ export function IconButton({
 }: ComponentPropsWithoutRef<'button'> & { label: string }) {
   const { props, tip } = useTip(label)
   return (
-    <Squircle
-      as="button"
-      radius={8}
-      aria-label={label}
-      className={`inline-flex size-8 shrink-0 items-center justify-center text-ink-2 transition-colors hover:bg-hover hover:text-ink active:bg-press ${className}`}
-      {...props}
-      {...rest}
-    >
+    <Squircle as="button" radius={8} aria-label={label} className={`${icon} ${className}`} {...props} {...rest}>
       {children}
       {tip}
     </Squircle>
   )
 }
+
+/** An icon button that only takes you somewhere. */
+export const IconLink = createLink(function IconAnchor({
+  label,
+  className = '',
+  children,
+  ref: _,
+  ...rest
+}: ComponentPropsWithRef<'a'> & { label: string }) {
+  const { props, tip } = useTip(label)
+  return (
+    <Squircle as={Anchor} radius={8} aria-label={label} className={`${icon} select-none ${className}`} {...props} {...rest}>
+      {children}
+      {tip}
+    </Squircle>
+  )
+})
 
 export function Spinner({ className = 'size-5' }: { className?: string }) {
   return (
