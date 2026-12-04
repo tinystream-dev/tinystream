@@ -796,31 +796,50 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
     Some(crate::ui::overlay::dialog(content, 640.0, close, look))
 }
 
-fn notice_thumb<'a>(b: &'a Browsing, n: &'a Notice, look: &Look) -> View<'a> {
-    if let Some(image) = &n.image {
-        return picture(
-            b,
-            Some(image),
-            36.0,
-            if matches!(n.kind.as_str(), "CLIP" | "CLIP_READY") { 36.0 } else { 54.0 },
-            8.0,
-            look,
-        );
-    }
-    if let Some(actor) = &n.actor {
-        return watch_image(
-            b,
-            actor.avatar.as_deref(),
-            media::avatar(&actor.username, actor.avatar.as_deref().and_then(|p| b.images.get(p)), 36.0, None, look),
-        );
-    }
-    let (glyph, color) = match n.kind.as_str() {
-        "READY" => (Icon::Play, look.info),
+/// What a notice is about, as the icon and colour beside its time (`KINDS` in `Notifications.tsx`).
+fn notice_kind(n: &Notice, look: &Look) -> (Icon, Color) {
+    match n.kind.as_str() {
+        "AIRED" => (Icon::Radio, look.warn_soft),
+        "READY" => (Icon::CirclePlay, look.info),
         "INVITE" => (Icon::Users, look.social),
         "REQUEST_APPROVED" => (Icon::CircleCheck, look.ok),
-        "REQUEST_DECLINED" => (Icon::CircleAlert, look.danger),
-        "CLIP" | "CLIP_READY" => (Icon::Scissors, look.highlight),
+        "REQUEST_DECLINED" => (Icon::CircleX, look.danger),
+        "CLIP" => (Icon::Send, look.highlight),
+        "CLIP_READY" => (Icon::Scissors, look.highlight),
         _ => (Icon::Inbox, look.ink_2),
+    }
+}
+
+/// Artwork when there is some, with whoever caused it tucked in the corner; or their picture; or
+/// what kind of notice it is.
+fn notice_thumb<'a>(b: &'a Browsing, n: &'a Notice, look: &Look) -> View<'a> {
+    let avatar = |actor: &'a Person, size: f32| {
+        watch_image(
+            b,
+            actor.avatar.as_deref(),
+            media::avatar(&actor.username, actor.avatar.as_deref().and_then(|p| b.images.get(p)), size, None, look),
+        )
     };
+    if let Some(image) = &n.image {
+        let height = if matches!(n.kind.as_str(), "CLIP" | "CLIP_READY") { 36.0 } else { 54.0 };
+        let art = picture(b, Some(image), 36.0, height, 7.0, look);
+        let Some(actor) = &n.actor else { return art };
+        // The badge hangs 6px past the corner, as `-right-1.5 -bottom-1.5` does.
+        let float = look.float;
+        let badge = container(avatar(actor, 18.0)).padding(2).style(move |_| container::Style {
+            background: Some(float.into()),
+            border: iced_core::Border { radius: 11.0.into(), ..Default::default() },
+            ..Default::default()
+        });
+        return iced_widget::Stack::with_children([
+            container(art).width(42).height(height + 6.0).boxed(),
+            container(badge).width(42).height(height + 6.0).align_right(42).align_bottom(height + 6.0).boxed(),
+        ])
+        .boxed();
+    }
+    if let Some(actor) = &n.actor {
+        return avatar(actor, 36.0);
+    }
+    let (glyph, color) = notice_kind(n, look);
     squircle(container(crate::ui::icon::icon(glyph, 16.0).color(color)).center(36), 9.0, look).fill(look.panel).boxed()
 }
