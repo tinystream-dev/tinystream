@@ -277,7 +277,7 @@ export function ReleaseDialog({
         )}
         {error && (
           <p className="flex items-center gap-2 py-8 text-sm text-danger">
-            <CircleAlert className="size-4" /> {(error as Error).message}
+            <CircleAlert className="size-4" /> {error.message}
           </p>
         )}
         {data && data.length === 0 && <p className="py-10 text-center text-sm text-ink-3">No results</p>}
@@ -300,7 +300,7 @@ export function ReleaseDialog({
               }
             }} />
           ))}
-        {grab.error && <p className="pt-2 text-sm text-danger">{(grab.error as Error).message}</p>}
+        {grab.error && <p className="pt-2 text-sm text-danger">{grab.error.message}</p>}
       </div>
     </Dialog>
   )

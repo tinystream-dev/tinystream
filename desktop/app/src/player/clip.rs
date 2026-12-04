@@ -19,9 +19,10 @@ use super::{Player, Quality};
 use crate::api;
 use crate::app::Effect;
 use crate::clips::{
-    Allowance, BITMAP_SUBTITLES, CJK, Clip, Out, Person, Preset, bytes, call, clip_of, length, presets, space as gb,
-    stamp, worst_size,
+    Allowance, BITMAP_SUBTITLES, CJK, Clip, Out, Person, Preset, call, clip_of, length, presets, space as gb, stamp,
+    worst_size,
 };
+use crate::format::bytes;
 use crate::route::Route;
 use crate::ui::Look;
 use crate::ui::controls::{button, checkbox, icon_button, owned_input, panel, progress, spinner, toggle};

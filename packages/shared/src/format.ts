@@ -36,6 +36,13 @@ export function language(code: string | null | undefined) {
   return LANGUAGES[code.toLowerCase()] ?? code
 }
 
+/** An audio or subtitle track's name: its language and title, or `fallback` without either. */
+export function trackName(t: { title: string | null; language: string | null }, fallback: string) {
+  const lang = language(t.language)
+  if (t.title && lang && !t.title.toLowerCase().includes(lang.toLowerCase())) return `${lang} · ${t.title}`
+  return t.title || lang || fallback
+}
+
 const MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform)
 const MAC_MODIFIERS: Record<string, string> = { Ctrl: '⌘', Alt: '⌥', Shift: '⇧' }
 

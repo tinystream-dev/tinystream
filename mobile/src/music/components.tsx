@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Pieces the music screens share: artwork, the star button, a track's row and
+// picking a playlist to add to.
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import { MoreHorizontal, Star as StarIcon } from 'lucide-react-native'

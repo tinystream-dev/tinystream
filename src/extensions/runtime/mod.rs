@@ -43,6 +43,7 @@ use super::{Inspection, Registry, SaveError, Status, keys};
 use crate::db::now;
 use crate::events::Event;
 use crate::secrets::Secrets;
+use crate::sync::Locked;
 
 const TICK: Duration = Duration::from_millis(10);
 
@@ -145,13 +146,13 @@ impl Receipt {
     }
 
     fn send(&self, answer: Result<(), String>) {
-        if let Some(tx) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(tx) = self.0.locked().take() {
             let _ = tx.send(answer);
         }
     }
 
     fn answered(&self) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_none()
+        self.0.locked().is_none()
     }
 }
 

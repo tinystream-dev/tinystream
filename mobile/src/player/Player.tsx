@@ -6,7 +6,7 @@
 // for brightness and on the right for volume; pinch to fill the screen.
 
 import { useMusic } from '../music/context'
-import { clock } from '@tinystream/shared/format'
+import { clock, trackName } from '@tinystream/shared/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import {
@@ -58,7 +58,7 @@ import { type Playback, type Quality, plan, supportFor } from './plan'
 import { pref } from './prefs'
 import { OverviewQuery, PlaybackQuery, SaveProgress, ScheduleQuery, TakeScreenshot } from './queries'
 import { Timeline } from './Timeline'
-import { SKIPPABLE, defaultAudio, defaultSubtitle, skipLabel, trackName } from './tracks'
+import { SKIPPABLE, defaultAudio, defaultSubtitle, skipLabel } from './tracks'
 
 export type Rotation = 'auto' | 'locked' | 'portrait'
 

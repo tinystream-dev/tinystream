@@ -5,6 +5,14 @@ import { Copy, Link2Off, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
 import { type ClipsConfig, request } from '../lib/api'
+import { clipName, clipSource, copyLink, length, space } from '../lib/clips'
+import { bytes } from '../lib/downloads'
+import { useOrigin } from '../lib/hooks'
+import { Avatar } from './Avatar'
+import { ask, toast, toastError } from './feedback'
+import { Card, Row, useSave, useSettings } from './SettingsKit'
+import { Squircle } from './Squircle'
+import { Button, Field, IconButton, Input, Progress, Toggle } from './ui'
 
 const ClipStorageQuery = graphql(`
   query ClipStorage {
@@ -57,14 +65,6 @@ const DeleteClip = graphql(`
     deleteClip(id: $id)
   }
 `)
-import { clipName, clipSource, copyLink, length, space } from '../lib/clips'
-import { bytes } from '../lib/downloads'
-import { useOrigin } from '../lib/hooks'
-import { Avatar } from './Avatar'
-import { ask, toast, toastError } from './feedback'
-import { Card, Row, useSave, useSettings } from './SettingsKit'
-import { Squircle } from './Squircle'
-import { Button, Field, IconButton, Input, Progress, Toggle } from './ui'
 
 /** Settings → Clips: whether clipping is on, and what it takes up. */
 export function ClipSettings() {

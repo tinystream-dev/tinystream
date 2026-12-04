@@ -13,6 +13,7 @@ import type {
   DiscoverResultFieldsFragment,
   DownloadFieldsFragment,
   EngineFieldsFragment,
+  LibrariesQuery as LibrariesData,
   NotificationFieldsFragment,
   PermissionsFieldsFragment,
   PlaybackFragment,
@@ -90,15 +91,7 @@ const LibrariesQuery = graphql(`
   }
 `)
 
-export type Library = {
-  name: string
-  kind: 'VIDEO' | 'MUSIC' | 'BOOKS'
-  showCount: number
-  movieCount: number
-  albumCount: number
-  trackCount: number
-  bookCount: number
-}
+export type Library = LibrariesData['libraries'][number]
 
 /** The libraries you can see; cached under ['libraries']. */
 export const librariesQuery = {

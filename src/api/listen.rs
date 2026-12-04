@@ -8,8 +8,6 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures::{SinkExt, StreamExt};
-use rand::seq::IndexedRandom;
-use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -17,6 +15,7 @@ use super::music::{
     Base, CoverQuery, StreamQuery, TrackView, flac_copy, image, serve_track, track_cover_file, track_views, transcoded,
 };
 use super::schema::Ctx;
+use super::together::{JoinQuery, error};
 use super::users;
 use crate::auth::{self, User};
 use crate::error::{ApiError, ApiResult};
@@ -204,11 +203,6 @@ impl ListenMutation {
     }
 }
 
-#[derive(Deserialize)]
-pub struct JoinQuery {
-    name: Option<String>,
-}
-
 const GUEST_NAMES: &[&str] = &[
     "Starling", "Nightjar", "Warbler", "Lark", "Thrush", "Oriole", "Bunting", "Linnet", "Siskin", "Bulbul", "Tanager",
     "Vireo", "Wagtail", "Dipper", "Pipit", "Robin",
@@ -223,14 +217,7 @@ pub async fn socket(
 ) -> ApiResult<Response> {
     let (room, user) = enter(&state, &code, &headers).await?;
 
-    let name = match &user {
-        Some(u) => u.username.clone(),
-        None => q
-            .name
-            .map(|n| n.trim().chars().take(40).collect::<String>())
-            .filter(|n| !n.is_empty() && !n.chars().any(char::is_control))
-            .unwrap_or_else(|| format!("Guest {}", GUEST_NAMES.choose(&mut rand::rng()).unwrap_or(&"Guest"))),
-    };
+    let name = q.name(user.as_ref(), GUEST_NAMES);
 
     Ok(ws.on_upgrade(move |socket| connection(state, room, user, name, socket)))
 }
@@ -274,10 +261,6 @@ async fn connection(state: Arc<AppState>, room: Arc<Room>, user: Option<User>, n
     {
         tracing::warn!("can't save the room: {e}");
     }
-}
-
-fn error(message: &str) -> String {
-    json!({ "type": "error", "message": message }).to_string()
 }
 
 async fn handle(state: &AppState, room: &Arc<Room>, me: u64, user: Option<&User>, text: &str) -> Option<String> {

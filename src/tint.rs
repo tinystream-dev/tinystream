@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use crate::library::local_version;
 use crate::media::thumb;
 use crate::state::AppState;
+use crate::sync::Locked;
 
 const SIZE: i32 = 24;
 
@@ -85,7 +86,7 @@ impl Tints {
             },
         }
 
-        if !self.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+        if !self.pending.locked().insert(key.clone()) {
             return None;
         }
 
@@ -94,7 +95,7 @@ impl Tints {
 
             async move {
                 let tint = work(&state, &source, &key).await;
-                state.tints.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+                state.tints.pending.locked().remove(&key);
                 tint.map_err(|e| tracing::debug!("tint {key}: {e:#}")).ok()
             }
         });

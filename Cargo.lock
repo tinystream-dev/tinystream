@@ -4519,6 +4519,7 @@ dependencies = [
  "time",
  "tinystream-theme",
  "tokio",
+ "tokio-stream",
  "tokio-tungstenite",
  "tokio-util",
  "toml",

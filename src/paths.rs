@@ -112,3 +112,13 @@ pub fn resolve_config_path(raw: &str, config_dir: &Path) -> anyhow::Result<PathB
     let p = expand_tilde(Path::new(raw))?;
     Ok(if p.is_absolute() { p } else { config_dir.join(p) })
 }
+
+/// When a file last changed, in seconds since the epoch, or 0 when that can't be read.
+pub fn mtime(path: &Path) -> i64 {
+    std::fs::metadata(path).map(|m| modified(&m)).unwrap_or(0)
+}
+
+/// [`mtime`] for metadata already in hand.
+pub fn modified(m: &std::fs::Metadata) -> i64 {
+    m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
+}

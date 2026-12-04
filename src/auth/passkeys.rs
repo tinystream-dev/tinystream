@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use axum::http::{HeaderMap, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rand::RngCore;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use url::Url;
@@ -15,6 +14,7 @@ use webauthn_rs::DEFAULT_AUTHENTICATOR_TIMEOUT;
 use webauthn_rs::prelude::*;
 
 use crate::error::{ApiError, ApiResult};
+use crate::sync::Locked;
 
 enum Pending {
     Register { user_id: i64, name: String, state: SecurityKeyRegistration },
@@ -30,9 +30,7 @@ pub struct Challenges {
 
 impl Default for Challenges {
     fn default() -> Self {
-        let mut decoy = [0u8; 32];
-        rand::rng().fill_bytes(&mut decoy);
-        Self { pending: Mutex::default(), decoy }
+        Self { pending: Mutex::default(), decoy: crate::random::bytes() }
     }
 }
 
@@ -45,10 +43,8 @@ const LOGIN_FAILED: &str = "that passkey didn't work";
 
 impl Challenges {
     fn put(&self, pending: Pending) -> String {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill_bytes(&mut bytes);
-        let id = hex::encode(bytes);
-        let mut map = self.pending.lock().unwrap();
+        let id = crate::random::hex::<16>();
+        let mut map = self.pending.locked();
         map.retain(|_, (t, _)| t.elapsed() < TTL);
 
         while map.len() >= MAX_PENDING {
@@ -61,7 +57,7 @@ impl Challenges {
     }
 
     fn take(&self, id: &str) -> Option<Pending> {
-        let (t, p) = self.pending.lock().unwrap().remove(id)?;
+        let (t, p) = self.pending.locked().remove(id)?;
         (t.elapsed() < TTL).then_some(p)
     }
 
@@ -149,8 +145,7 @@ pub fn start_decoy_login(
     account: &str,
 ) -> ApiResult<(String, RequestChallengeResponse)> {
     let (rp_id, _) = origin(headers)?;
-    let mut challenge = [0u8; 32];
-    rand::rng().fill_bytes(&mut challenge);
+    let challenge = crate::random::bytes::<32>();
 
     let rcr = serde_json::from_value(json!({
         "publicKey": {
@@ -222,7 +217,7 @@ mod tests {
             challenges.put(Pending::Decoy);
         }
 
-        assert_eq!(challenges.pending.lock().unwrap().len(), MAX_PENDING);
+        assert_eq!(challenges.pending.locked().len(), MAX_PENDING);
         assert!(challenges.take(&first).is_none());
     }
 }

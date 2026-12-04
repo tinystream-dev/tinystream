@@ -20,6 +20,7 @@ use document::Document;
 use crate::auth::User;
 use crate::library::served_type;
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -216,7 +217,7 @@ pub struct Books {
 impl Books {
     pub async fn get(&self, path: &Path, mtime: i64) -> anyhow::Result<Arc<Book>> {
         {
-            let mut open = self.open.lock().unwrap();
+            let mut open = self.open.locked();
 
             if let Some(i) = open.iter().position(|(p, m, _)| p == path && *m == mtime) {
                 let entry = open.remove(i);
@@ -228,7 +229,7 @@ impl Books {
 
         let p = path.to_path_buf();
         let book = Arc::new(tokio::task::spawn_blocking(move || Book::read(&p)).await??);
-        let mut open = self.open.lock().unwrap();
+        let mut open = self.open.locked();
         open.retain(|(p, ..)| p != path);
         open.push((path.to_path_buf(), mtime, book.clone()));
 

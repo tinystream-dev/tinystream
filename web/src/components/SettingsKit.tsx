@@ -15,7 +15,6 @@ export function useSave() {
   return () => {
     void qc.invalidateQueries({ queryKey: ['settings'] })
     void qc.invalidateQueries({ queryKey: ['libraries'] })
-    void qc.invalidateQueries({ queryKey: ['features'] })
   }
 }
 

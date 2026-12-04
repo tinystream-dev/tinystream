@@ -241,47 +241,6 @@ pub fn space(mb: i64) -> String {
     format!("{} GB", crate::player::number(gb))
 }
 
-/// Byte counts as the shared `bytes()` writes them.
-pub fn bytes(n: i64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let (mut value, mut unit) = (n as f64, 0);
-    while value >= 1000.0 && unit < UNITS.len() - 1 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    if value >= 100.0 || unit == 0 {
-        format!("{} {}", value.round(), UNITS[unit])
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
-/// "3 h 12 min", "45 s" (the shared `duration()`).
-fn duration(seconds: f64) -> String {
-    let s = seconds.round().max(0.0) as i64;
-    let (d, h, m) = (s / 86400, s % 86400 / 3600, s % 3600 / 60);
-    match (d, h, m) {
-        (0, 0, 0) => format!("{s} s"),
-        (0, 0, m) => format!("{m} min"),
-        (0, h, 0) => format!("{h} h"),
-        (0, h, m) => format!("{h} h {m} min"),
-        (d, 0, _) => format!("{d} d"),
-        (d, h, _) => format!("{d} d {h} h"),
-    }
-}
-
-/// "5 min ago", "in 2 d 4 h", "now" (the shared `relative()`).
-pub fn relative(at: i64) -> String {
-    let diff = (at - crate::browsing::now()) as f64;
-    if diff.abs() < 45.0 {
-        "now".into()
-    } else if diff > 0.0 {
-        format!("in {}", duration(diff))
-    } else {
-        format!("{} ago", duration(-diff))
-    }
-}
-
 /// A public link made absolute against `origin`.
 pub fn absolute(path: &str, origin: &str) -> String {
     format!("{}/{}", origin.trim_end_matches('/'), path.trim_start_matches('/'))
@@ -320,9 +279,6 @@ mod tests {
         assert_eq!(length(65.0), "1:05");
         assert_eq!(space(2048), "2 GB");
         assert_eq!(space(1536), "1.5 GB");
-        assert_eq!(bytes(1536), "1.5 KB");
-        assert_eq!(bytes(250_000_000), "250 MB");
-        assert_eq!(bytes(999), "999 B");
         assert_eq!(absolute("/c/abc", "https://example.com/"), "https://example.com/c/abc");
     }
 

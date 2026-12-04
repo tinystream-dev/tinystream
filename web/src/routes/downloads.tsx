@@ -30,6 +30,11 @@ import { Ticker } from '../components/Ticker'
 import { Badge, Button, IconButton, MenuItem, Panel, Popover, Select, Tip } from '../components/ui'
 import { graphql } from '../gql'
 import { type Download, type EngineOverview, request } from '../lib/api'
+import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
+import { useMe } from '../lib/hooks'
+import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
+import { useTitle } from '../lib/title'
+import { Link } from '../components/Link'
 
 const DownloadsQuery = graphql(`
   query Downloads {
@@ -94,11 +99,6 @@ function run(action: Action, ids: number[]): Promise<unknown> {
   if (action === 'resume') return request(ResumeDoc, { ids })
   return request(RecheckDoc, { ids })
 }
-import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
-import { useMe } from '../lib/hooks'
-import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
-import { useTitle } from '../lib/title'
-import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/downloads')({ component: DownloadsPage })
 

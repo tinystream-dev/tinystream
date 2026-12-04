@@ -9,9 +9,9 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use super::profile::Rules;
 use super::sources::{Release, Sources};
-use super::{Grab, grab, naming, release, series};
+use super::{Grab, grab, naming, release};
 use crate::config::Provider;
-use crate::db::now;
+use crate::db::{list, now};
 use crate::metadata::{Details, ItemKind};
 use crate::state::AppState;
 
@@ -140,7 +140,7 @@ async fn find_release(state: &Arc<AppState>, movie: &Movie) -> anyhow::Result<()
         .unwrap_or_default();
     let rules = Rules::new(&profile, &[]);
     let mut titles = vec![movie.title.clone()];
-    for alias in series::list(&movie.aliases) {
+    for alias in list(&movie.aliases) {
         if !titles.iter().any(|t| t.eq_ignore_ascii_case(&alias)) && !alias.trim().is_empty() {
             titles.push(alias);
         }

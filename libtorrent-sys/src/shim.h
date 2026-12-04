@@ -16,6 +16,7 @@ namespace tinystream {
 
 struct Settings;
 struct AddParams;
+struct Added;
 struct Status;
 struct FileEntry;
 struct Event;
@@ -27,7 +28,7 @@ public:
 
   void apply_settings(const Settings &settings) const;
   void set_paused(bool paused) const;
-  rust::String add(const AddParams &params) const;
+  Added add(const AddParams &params) const;
   void remove(rust::Str hash, bool delete_files) const;
   void pause_torrent(rust::Str hash) const;
   void resume_torrent(rust::Str hash) const;

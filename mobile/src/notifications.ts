@@ -83,15 +83,6 @@ export function useRemove() {
   })
 }
 
-type Listener = (n: Notice) => void
-const listeners = new Set<Listener>()
-
-/** Hears about each notification the moment it arrives. */
-export function onArrival(l: Listener) {
-  listeners.add(l)
-  return () => void listeners.delete(l)
-}
-
 /** A notification from the server: into the inbox, and to whoever's listening. */
 export function receive(qc: QueryClient, n: Notice) {
   qc.setQueryData<Inbox>(KEY, (inbox) => {
@@ -102,7 +93,6 @@ export function receive(qc: QueryClient, n: Notice) {
     return { items: [n, ...inbox.items.filter((x) => !replaced(x))], unread: inbox.unread + 1 - gone }
   })
   if (!qc.getQueryData(KEY)) refresh(qc)
-  listeners.forEach((l) => l(n))
 }
 
 export function refresh(qc: QueryClient) {

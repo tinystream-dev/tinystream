@@ -117,7 +117,7 @@ function DiscoverPage() {
       {me && !canDiscover && (
         <Empty title="You can't request titles" />
       )}
-      {error && <p className="text-sm text-danger">{(error as Error).message}</p>}
+      {error && <p className="text-sm text-danger">{error.message}</p>}
       {!query && canDiscover && (forYou.data ? forYou.data.shelves.filter((row) => ofMediaType(row.results, category).length > 0).map((row) => <DiscoverShelf key={row.key} title={row.name} results={ofMediaType(row.results, category)} />) : forYou.isPending && <RowSkeleton />)}
       {!query && data && ofMediaType(data.results, category).length > 0 && (
         <h2 className="mb-4 text-[15px] font-semibold tracking-tight">Popular right now</h2>

@@ -151,7 +151,7 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
         ("About", &[(Tab::Credits, "Credits")][..]),
     ] {
         if title == "Desktop" && manager {
-            nav = nav.push((container(text("Extensions", type_::XS, look.ink_3)).padding([12, 10])).boxed());
+            nav = nav.push(container(text("Extensions", type_::XS, look.ink_3)).padding([12, 10]).boxed());
             nav = nav.push(crate::ui::controls::menu_item(
                 Some(Tab::Extensions.icon()),
                 text("Installed", type_::SM, look.ink_2),
@@ -176,7 +176,7 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
         if visible.is_empty() {
             continue;
         }
-        nav = nav.push((container(text(title, type_::XS, look.ink_3)).padding([12, 10])).boxed());
+        nav = nav.push(container(text(title, type_::XS, look.ink_3)).padding([12, 10]).boxed());
         for (tab, title) in visible {
             nav = nav.push(crate::ui::controls::menu_item(
                 Some(tab.icon()),
@@ -190,10 +190,10 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
     }
     let mut body = Column::new().spacing(20).width(Length::Fill);
     if let Some(error) = &state.error {
-        body = body.push((text(error.clone(), type_::SM, look.danger)).boxed());
+        body = body.push(text(error.clone(), type_::SM, look.danger).boxed());
     }
     if let Some(notice) = &state.notice {
-        body = body.push((text(notice.clone(), type_::SM, look.ok)).boxed());
+        body = body.push(text(notice.clone(), type_::SM, look.ok).boxed());
     }
     for (query, entry) in &state.cache {
         if !state.tab.queries().contains(query)
@@ -247,13 +247,13 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
             body = body.push(folder_picker(state, editor, look));
         }
     } else {
-        body = body.push((content(app, look)).boxed());
+        body = body.push(content(app, look).boxed());
     }
     if state.busy {
-        body = body.push((text("Saving…", type_::SM, look.ink_3)).boxed());
+        body = body.push(text("Saving…", type_::SM, look.ink_3).boxed());
     }
     if let Some(result) = &state.result {
-        body = body.push((result_view(result, look)).boxed());
+        body = body.push(result_view(result, look).boxed());
     }
     let layout: Element<'a, AppMessage> = if compact {
         const PERSONAL: &[Tab] = &[Tab::Account, Tab::Appearance, Tab::Desktop, Tab::Credits];
@@ -377,9 +377,8 @@ fn result_view<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
             );
         }
         if let Some(secret) = v.get("secret").and_then(Value::as_str) {
-            lines = lines
-                .push((text("This is the only time this password is shown.", type_::SM, look.ink_2)).boxed())
-                .push(
+            lines =
+                lines.push(text("This is the only time this password is shown.", type_::SM, look.ink_2).boxed()).push(
                     (row![
                         text(secret.to_owned(), type_::SM, look.ink),
                         button("Copy password", look).on_press(msg(Message::Copy(secret.into()))).boxed()
@@ -390,13 +389,13 @@ fn result_view<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
         }
         if let Some(problems) = v.get("problems").and_then(Value::as_array) {
             for p in problems {
-                lines = lines.push((text(scalar(p), type_::SM, look.danger)).boxed());
+                lines = lines.push(text(scalar(p), type_::SM, look.danger).boxed());
             }
         }
         if key == "detectSource" {
             lines = lines
-                .push((text(format!("{} · {}", name(v), scalar(&v["kind"])), type_::SM, look.ink)).boxed())
-                .push((text(scalar(&v["url"]), type_::SM, look.ink_2)).boxed());
+                .push(text(format!("{} · {}", name(v), scalar(&v["kind"])), type_::SM, look.ink).boxed())
+                .push(text(scalar(&v["url"]), type_::SM, look.ink_2).boxed());
         }
     }
     lines.boxed()
@@ -461,16 +460,16 @@ fn form<'a>(
         if nullable {
             let reset = if v.is_null() { fields::default_value(ty) } else { Value::Null };
             let title = if v.is_null() { "Use a custom value" } else { "Use default" };
-            line = line
-                .push((button(title, look).small().on_press(msg(Message::Set(path.clone(), reset))).boxed()).boxed());
+            line =
+                line.push(button(title, look).small().on_press(msg(Message::Set(path.clone(), reset))).boxed().boxed());
         }
         if !v.is_null() {
-            line = line.push((field(editor, v, ty, &path, key, look)).boxed());
+            line = line.push(field(editor, v, ty, &path, key, look).boxed());
         }
         if let Some(error) = editor.invalid.get(&path) {
-            line = line.push((text(error.clone(), type_::XS, look.danger)).boxed());
+            line = line.push(text(error.clone(), type_::XS, look.danger).boxed());
         }
-        content = content.push((line).boxed());
+        content = content.push(line.boxed());
     }
     content.boxed()
 }
@@ -503,7 +502,7 @@ fn field<'a>(
             );
         }
         return list
-            .push((button("Add", look).small().on_press(msg(Message::Add(path.into(), inner))).boxed()).boxed())
+            .push(button("Add", look).small().on_press(msg(Message::Add(path.into(), inner))).boxed().boxed())
             .boxed();
     }
     if !fields::fields(base).is_empty() {
@@ -588,7 +587,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             };
             let mut list = Column::new().spacing(16);
             if array(settings, key).is_empty() {
-                list = list.push((text("None yet. Add one to get started.", type_::SM, look.ink_3)).boxed());
+                list = list.push(text("None yet. Add one to get started.", type_::SM, look.ink_3).boxed());
             }
             for v in array(settings, key) {
                 let n = name(v);
@@ -610,10 +609,10 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 ]
                 .spacing(6);
                 if let Some(path) = v.get("path").or_else(|| v.get("url")) {
-                    item = item.push((text(scalar(path), type_::XS, look.ink_2)).boxed());
+                    item = item.push(text(scalar(path), type_::XS, look.ink_2).boxed());
                 }
                 if let Some(error) = v.get("error").filter(|v| !v.is_null()) {
-                    item = item.push((text(scalar(error), type_::XS, look.danger)).boxed());
+                    item = item.push(text(scalar(error), type_::XS, look.danger).boxed());
                 }
                 if s.tab == Tab::Libraries {
                     item = item.push(
@@ -630,9 +629,9 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     );
                 }
                 if s.tab == Tab::Sources {
-                    item = item.push((action(if v["enabled"] == true {"Disable"} else {"Enable"},Action::new("UpdateSource",json!({"name":n,"input":({ let mut p=project(v,kind); p["enabled"]=json!(v["enabled"]!=true); p })})),s.busy,look)).boxed());
+                    item = item.push(action(if v["enabled"] == true {"Disable"} else {"Enable"},Action::new("UpdateSource",json!({"name":n,"input":({ let mut p=project(v,kind); p["enabled"]=json!(v["enabled"]!=true); p })})),s.busy,look).boxed());
                 }
-                list = list.push((item).boxed());
+                list = list.push(item.boxed());
             }
             let mut blank = fields::default_value(kind);
             if kind == "SourceInput" {
@@ -757,7 +756,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             };
             let mut rows = Column::new().spacing(16);
             if array(data, "skippedFiles").is_empty() {
-                rows = rows.push((text("No skipped files.", type_::SM, look.ink_3)).boxed());
+                rows = rows.push(text("No skipped files.", type_::SM, look.ink_3).boxed());
             }
             for v in array(data, "skippedFiles") {
                 rows = rows.push(
@@ -912,7 +911,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     if let Some(data) = s.data("Passkeys") {
         let list = array(&data["viewer"], "passkeys");
         if list.is_empty() {
-            keys = keys.push((text("No passkeys yet.", type_::SM, look.ink_3)).boxed());
+            keys = keys.push(text("No passkeys yet.", type_::SM, look.ink_3).boxed());
         }
         for k in list {
             let date = |v: &Value| v.as_i64().map(crate::browsing::medium_date);
@@ -959,7 +958,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         .align_y(Alignment::Center))
         .boxed(),
     );
-    cards = cards.push((card("Passkeys", keys, look)).boxed());
+    cards = cards.push(card("Passkeys", keys, look).boxed());
     let mut passwords = Column::new().spacing(12);
     if let Some(data) = s.data("AppPasswords") {
         for p in array(data, "appPasswords") {
@@ -996,7 +995,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         ))
         .boxed(),
     );
-    cards = cards.push((card("Music apps", passwords, look)).boxed());
+    cards = cards.push(card("Music apps", passwords, look).boxed());
     if app.browsing.can().invite && !app.browsing.viewer().is_some_and(|u| u.is_admin) {
         cards = cards.push(invites_card(s, look));
     }
@@ -1066,8 +1065,8 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             );
         }
     }
-    list=list.push((edit("Add person",Editor::new("Add person","CreateUser","NewUser","/input",json!({"input":{"username":"","password":"","isAdmin":false,"permissions":fields::default_value("PermissionOverridesInput")}})),s.busy,look)).boxed());
-    cards = cards.push((card("People", list, look)).boxed());
+    list=list.push(edit("Add person",Editor::new("Add person","CreateUser","NewUser","/input",json!({"input":{"username":"","password":"","isAdmin":false,"permissions":fields::default_value("PermissionOverridesInput")}})),s.busy,look).boxed());
+    cards = cards.push(card("People", list, look).boxed());
     if let Some(data) = s.data("PermissionDefaults") {
         cards = cards.push(
             (card(
@@ -1200,7 +1199,7 @@ fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             ))
             .boxed(),
         );
-        cards = cards.push((card("Storage", usage, look)).boxed());
+        cards = cards.push(card("Storage", usage, look).boxed());
         let mut public = Column::new().spacing(12);
         for c in array(data, "publicClips") {
             let mut controls = row![
@@ -1222,8 +1221,8 @@ fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     .and_then(|api| api.origin.join(link).ok())
                     .map(|u| u.to_string())
                     .unwrap_or_else(|| link.into());
-                controls = controls
-                    .push((button("Copy link", look).small().on_press(msg(Message::Copy(link))).boxed()).boxed());
+                controls =
+                    controls.push(button("Copy link", look).small().on_press(msg(Message::Copy(link))).boxed().boxed());
             }
             public = public.push(
                 (column![text(format!("{} · {}", name(c), name(&c["owner"])), type_::SM, look.ink), controls]
@@ -1231,7 +1230,7 @@ fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 .boxed(),
             );
         }
-        cards = cards.push((card("Public links", public, look)).boxed());
+        cards = cards.push(card("Public links", public, look).boxed());
     }
     cards.boxed()
 }
@@ -1320,7 +1319,7 @@ fn renames<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     .boxed(),
                 );
             }
-            history = history.push((item).boxed());
+            history = history.push(item.boxed());
         }
     }
     column![card("Rename suggestions", list, look), card("File history", history, look)].spacing(20).boxed()
@@ -1426,7 +1425,7 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     );
             }
             schemes =
-                schemes.push((column![text(name(scheme), type_::SM, look.ink), controls.wrap()].spacing(8)).boxed());
+                schemes.push(column![text(name(scheme), type_::SM, look.ink), controls.wrap()].spacing(8).boxed());
         }
     }
     let builtin = tinystream_theme::find_builtin("grey").expect("built-in Grey");
@@ -1459,7 +1458,7 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         .spacing(8))
         .boxed(),
     );
-    cards.push((card("Color schemes", schemes, look)).boxed()).boxed()
+    cards.push(card("Color schemes", schemes, look).boxed()).boxed()
 }
 fn scheme_preview<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
     let mut scheme = tinystream_theme::find_builtin("grey").expect("built-in Grey").scheme;
@@ -1511,7 +1510,7 @@ fn scheme_preview<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
         );
     }
     for error in errors {
-        body = body.push((text(error, type_::XS, preview.danger)).boxed());
+        body = body.push(text(error, type_::XS, preview.danger).boxed());
     }
     card("Preview", body, &preview)
 }

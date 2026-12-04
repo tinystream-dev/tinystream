@@ -6,6 +6,17 @@ import { Check, Clock, Plus, Send } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { graphql } from '../gql'
 import { type DiscoverResult, type Monitor, request, settingsQuery } from '../lib/api'
+import { mediaLabels } from '@tinystream/shared/media'
+import { useMe } from '../lib/hooks'
+import { MonitorPicker } from './downloads'
+import { toast } from './feedback'
+import { Section } from './Page'
+import { Row } from './Row'
+import { Squircle } from './Squircle'
+import { Button, Dialog, Field, HoverCard, Input, Select } from './ui'
+import { Img } from './Img'
+import { useTilt } from '../lib/tilt'
+import { Link } from './Link'
 
 const AddSeries = graphql(`
   mutation AddSeries($input: NewSeries!) {
@@ -28,17 +39,6 @@ const CreateRequest = graphql(`
     }
   }
 `)
-import { mediaLabels } from '@tinystream/shared/media'
-import { useMe } from '../lib/hooks'
-import { MonitorPicker } from './downloads'
-import { toast } from './feedback'
-import { Section } from './Page'
-import { Row } from './Row'
-import { Squircle } from './Squircle'
-import { Button, Dialog, Field, HoverCard, Input, Select } from './ui'
-import { Img } from './Img'
-import { useTilt } from '../lib/tilt'
-import { Link } from './Link'
 
 /** What someone can do with a title outside the library. */
 export type Action = 'add' | 'request' | null
@@ -275,7 +275,7 @@ export function AddDialog({ r, onClose }: { r: DiscoverResult; onClose: () => vo
             />
           </Field>
         )}
-        {add.error && <p className="text-sm text-danger">{(add.error as Error).message}</p>}
+        {add.error && <p className="text-sm text-danger">{add.error.message}</p>}
       </div>
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="plain" onClick={onClose}>
@@ -320,7 +320,7 @@ export function RequestDialog({ r, onClose }: { r: DiscoverResult; onClose: () =
         <Field label="A note for the admin (optional)">
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Dubbed if there is one, please" />
         </Field>
-        {send.error && <p className="mt-3 text-sm text-danger">{(send.error as Error).message}</p>}
+        {send.error && <p className="mt-3 text-sm text-danger">{send.error.message}</p>}
       </div>
       <div className="mt-6 flex items-center justify-end gap-2">
         <Button variant="plain" onClick={onClose}>

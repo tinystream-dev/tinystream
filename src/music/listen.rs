@@ -5,14 +5,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use base64::Engine;
-use rand::RngCore;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
 use crate::db::now;
+use crate::sync::Locked;
 use crate::together::{Clock, Control, EXPIRY_SECS, MAX_INVITED, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms};
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
@@ -220,7 +219,7 @@ pub struct Room {
 
 impl Room {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.st.lock().unwrap_or_else(|e| e.into_inner())
+        self.st.locked()
     }
 
     pub fn info(&self) -> Info {
@@ -539,7 +538,7 @@ async fn durations(db: &SqlitePool, ids: &[i64]) -> sqlx::Result<HashMap<i64, f6
 
 impl Rooms {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Room>>> {
-        self.rooms.lock().unwrap_or_else(|e| e.into_inner())
+        self.rooms.locked()
     }
 
     fn room(
@@ -612,9 +611,7 @@ impl Rooms {
     }
 
     pub async fn create(&self, db: &SqlitePool, new: NewRoom) -> sqlx::Result<Arc<Room>> {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill_bytes(&mut bytes);
-        let code = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let code = crate::random::base64::<16>();
 
         let info = Info {
             host_id: new.host_id,

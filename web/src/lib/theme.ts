@@ -14,7 +14,9 @@ export type Painted = {
   metas: [string, string | null][]
 }
 
-const KEY = 'tinystream:theme'
+const KEY = 'tinystream.theme'
+/** Where it was kept before every key used `tinystream.`; read until the next visit rewrites it. */
+const OLD_KEY = 'tinystream:theme'
 
 /**
  * Puts a theme on the page. Runs on its own before the app (see `bootstrap`),
@@ -46,7 +48,7 @@ function paint(t: Painted | null) {
 }
 
 /** For <head>: the last theme this browser saw, before anything else is drawn. */
-export const bootstrap = `try{(${paint.toString()})(JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})))}catch(e){}`
+export const bootstrap = `try{(${paint.toString()})(JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})??localStorage.getItem(${JSON.stringify(OLD_KEY)})))}catch(e){}`
 
 export type Look = {
   mode: SchemeMode
@@ -76,6 +78,7 @@ export function apply(look: Look) {
   paint(t)
   try {
     localStorage.setItem(KEY, JSON.stringify(t))
+    localStorage.removeItem(OLD_KEY)
   } catch {
     // Private browsing and the like: it's only a head start.
   }

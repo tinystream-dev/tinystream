@@ -250,10 +250,10 @@ pub fn notifications<'a>(app: &'a App, look: &Look) -> View<'a> {
             }
         }
         if i.items.is_empty() && app.clips.rendering.is_empty() {
-            items = items.push((layout::empty("Nothing yet", None, look)).boxed());
+            items = items.push(layout::empty("Nothing yet", None, look).boxed());
         }
     } else {
-        items = items.push((pending(b, &Key::Inbox, look)).boxed());
+        items = items.push(pending(b, &Key::Inbox, look).boxed());
     }
     panel(
         column![
@@ -315,7 +315,7 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
             if b.can().manage_shows {
                 let options = b.data(&Key::Options).and_then(|d| d.settings.as_ref());
                 if let Some(options) = options {
-                    content = content.push((text("Library", ty::S13, look.ink_2)).boxed()).push(
+                    content = content.push(text("Library", ty::S13, look.ink_2).boxed()).push(
                         (line(
                             options
                                 .libraries
@@ -343,7 +343,7 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                             .boxed(),
                         );
                     }
-                    content = content.push((text("Quality", ty::S13, look.ink_2)).boxed()).push(
+                    content = content.push(text("Quality", ty::S13, look.ink_2).boxed()).push(
                         (line(
                             std::iter::once(chip(
                                 "Library default",
@@ -359,9 +359,9 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                         .boxed(),
                     );
                 } else {
-                    content = content.push((pending(b, &Key::Options, look)).boxed());
+                    content = content.push(pending(b, &Key::Options, look).boxed());
                 }
-                content = content.push((text("Download", ty::S13, look.ink_2)).boxed()).push(
+                content = content.push(text("Download", ty::S13, look.ink_2).boxed()).push(
                     (line(
                         [("NONE", "Off"), ("FUTURE", "New episodes"), ("MISSING", "Everything")]
                             .into_iter()
@@ -376,7 +376,7 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                         .and_then(|d| d.aired_episodes)
                         .filter(|n| *n >= 100)
                 {
-                    content=content.push((text(format!("{} has {aired} aired episodes, and all of them will be downloaded. Pick Future to only get new ones.",r.name),ty::XS,look.warn)).boxed());
+                    content=content.push(text(format!("{} has {aired} aired episodes, and all of them will be downloaded. Pick Future to only get new ones.",r.name),ty::XS,look.warn).boxed());
                 }
                 footer.push(
                     (button("Add show", look)
@@ -712,7 +712,7 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
         },
         Dialog::Match(id) => {
             content = content
-                .push((text("Fix match", ty::S15, look.ink).font(SEMIBOLD)).boxed())
+                .push(text("Fix match", ty::S15, look.ink).font(SEMIBOLD).boxed())
                 .push(
                     (input(
                         "match-query",
@@ -755,17 +755,17 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                         .boxed(),
                     );
                 }
-                content = content.push((scrollable(list).height(iced_core::Length::Shrink.max(420))).boxed());
+                content = content.push(scrollable(list).height(iced_core::Length::Shrink.max(420)).boxed());
             } else {
-                content = content.push((pending(b, &key, look)).boxed());
+                content = content.push(pending(b, &key, look).boxed());
             }
         },
     }
     if let Some(error) = &b.error {
-        content = content.push((text(error, ty::SM, look.danger)).boxed());
+        content = content.push(text(error, ty::SM, look.danger).boxed());
     }
     if b.busy {
-        content = content.push((spinner(20.0, look)).boxed());
+        content = content.push(spinner(20.0, look).boxed());
     }
     let cancel = if footer.is_empty() { "Close" } else { "Cancel" };
     footer.insert(0, button(cancel, look).plain().on_press(close.clone()).boxed());

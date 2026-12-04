@@ -4,6 +4,7 @@
 //! log, and doing it again whenever its files change.
 
 use std::io::{BufRead, Write};
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -118,7 +119,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let dir = std::env::current_dir().map_err(|e| e.to_string())?;
 
     let mut id = None;
-    let mut stamp = build::sources_changed(&dir);
+    let mut stamp = sources_changed(&dir);
     match build_and_install(&server) {
         Ok(installed) => id = Some(installed),
         Err(e) => eprintln!("error: {e}"),
@@ -135,7 +136,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             eprintln!("error: {e}");
         }
 
-        let now = build::sources_changed(&dir);
+        let now = sources_changed(&dir);
         if now != stamp {
             stamp = now;
             println!("Its files changed; building it again.");
@@ -149,7 +150,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
 /// Builds the extension and installs it, approving what it asks for, and gives its ID.
 fn build_and_install(server: &Server) -> Result<String, String> {
-    let built = build::build(true)?;
+    let built = build::build(build::Profile::Release)?;
     install(server, &built)?;
     Ok(built.id().to_string())
 }
@@ -215,4 +216,25 @@ fn follow(server: &Server, id: &str, last_line: &mut i64, last_status: &mut Stri
         }
     }
     Ok(())
+}
+
+/// When the extension's sources last changed, and how many there are.
+pub fn sources_changed(dir: &Path) -> (std::time::SystemTime, usize) {
+    fn walk(path: &Path, out: &mut (std::time::SystemTime, usize)) {
+        let Ok(meta) = path.metadata() else { return };
+        if meta.is_dir() {
+            let Ok(entries) = std::fs::read_dir(path) else { return };
+            for entry in entries.flatten() {
+                walk(&entry.path(), out);
+            }
+        } else if let Ok(modified) = meta.modified() {
+            out.0 = out.0.max(modified);
+            out.1 += 1;
+        }
+    }
+
+    let mut out = (std::time::SystemTime::UNIX_EPOCH, 0);
+    walk(&dir.join("src"), &mut out);
+    walk(&dir.join("Cargo.toml"), &mut out);
+    out
 }

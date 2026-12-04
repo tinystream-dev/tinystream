@@ -17,7 +17,7 @@ import { useAppearance } from '../lib/appearance'
 import { useFavicon } from '../lib/logo'
 import { bootstrap } from '../lib/theme'
 import { followRemote, music, refreshFromServer, restore } from '../music/player'
-import { queryClient } from '../router'
+import { queryClient } from '../lib/queryClient'
 import { refreshLibrary } from '../lib/live'
 import appCss from '../styles.css?url'
 

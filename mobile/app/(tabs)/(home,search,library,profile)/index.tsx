@@ -4,6 +4,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { remaining } from '@tinystream/shared/format'
+import { sized } from '@tinystream/shared/media'
 import { airs, countdown, duration, episodeCode } from '@tinystream/shared/downloads'
 import { type Href, useRouter } from 'expo-router'
 import { Music2, Play, Radio, RotateCcw } from 'lucide-react-native'
@@ -238,7 +239,7 @@ function MusicShelves() {
             <View style={{ width: 112 }}>
               <Tilt radius={8} style={{ width: 112, aspectRatio: 1 }} onPress={() => router.navigate('/(tabs)/(music)/music' as Href)}>
                 <View className="flex-1 items-center justify-center bg-panel">
-                  {a.cover ? <Img src={`${a.cover}?size=256`} style={{ position: 'absolute', inset: 0 }} /> : <Music2 size={28} color={tokens['ink-3']} />}
+                  {a.cover ? <Img src={sized(a.cover, 256)} style={{ position: 'absolute', inset: 0 }} /> : <Music2 size={28} color={tokens['ink-3']} />}
                 </View>
               </Tilt>
               <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>

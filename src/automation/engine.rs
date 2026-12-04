@@ -14,6 +14,7 @@ use crate::config::{Config, SeedAction, Seeding, parse_clock};
 use crate::db::now;
 use crate::events::Event;
 use crate::state::AppState;
+use crate::sync::{Locked, Shared};
 
 pub struct Engine {
     session: lt::UniquePtr<lt::Session>,
@@ -25,6 +26,15 @@ pub struct Engine {
     listen_error: Mutex<Option<String>>,
 
     turn: tokio::sync::Mutex<bool>,
+}
+
+/// Why the engine didn't take a torrent.
+#[derive(Debug, thiserror::Error)]
+pub enum AddError {
+    #[error("that torrent is already in the engine")]
+    Duplicate,
+    #[error("{0}")]
+    Failed(String),
 }
 
 #[derive(Debug, Serialize)]
@@ -187,8 +197,9 @@ impl Engine {
         })
     }
 
-    pub fn add(&self, params: &lt::AddParams) -> anyhow::Result<String> {
-        self.session.add(params).map_err(|e| anyhow::anyhow!("{}", e.what()))
+    pub fn add(&self, params: &lt::AddParams) -> Result<String, AddError> {
+        let added = self.session.add(params).map_err(|e| AddError::Failed(e.what().to_string()))?;
+        if added.duplicate { Err(AddError::Duplicate) } else { Ok(added.hash) }
     }
 
     pub(super) async fn download_turn(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, bool>> {
@@ -201,7 +212,7 @@ impl Engine {
 
     pub fn remove(&self, hash: &str, delete_files: bool) {
         self.session.remove(hash, delete_files);
-        self.statuses.write().unwrap().remove(hash);
+        self.statuses.writing().remove(hash);
     }
 
     pub fn pause(&self, hash: &str) {
@@ -221,12 +232,12 @@ impl Engine {
     }
 
     pub fn status(&self, hash: &str) -> Option<lt::Status> {
-        self.statuses.read().unwrap().get(hash).cloned()
+        self.statuses.reading().get(hash).cloned()
     }
 
     pub fn overview(&self, state: &AppState) -> Overview {
         let config = state.config.current();
-        let statuses = self.statuses.read().unwrap();
+        let statuses = self.statuses.reading();
 
         Overview {
             version: lt::version(),
@@ -237,8 +248,8 @@ impl Engine {
                 .killed
                 .load(Ordering::Relaxed)
                 .then(|| config.downloads.bind_interface.clone().unwrap_or_default()),
-            listening: self.listen.lock().unwrap().clone(),
-            listen_error: self.listen_error.lock().unwrap().clone(),
+            listening: self.listen.locked().clone(),
+            listen_error: self.listen_error.locked().clone(),
             slow_hours: in_slow_hours(&config),
             download_path: download_root(state, &config),
         }
@@ -249,7 +260,7 @@ impl Engine {
         let iface = config.downloads.bind_interface.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let down = iface.is_some_and(|i| !interface_up(i));
         let was_killed = self.killed.swap(down, Ordering::Relaxed);
-        let mut applied = self.applied.lock().unwrap();
+        let mut applied = self.applied.locked();
 
         if down && !was_killed {
             tracing::warn!("{} is down; pausing every torrent until it's back", iface.unwrap_or_default());
@@ -464,11 +475,11 @@ async fn handle_events(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result
             },
             6 => {
                 tracing::warn!("torrent engine: {}", e.message);
-                *engine.listen_error.lock().unwrap() = Some(e.message.clone());
+                *engine.listen_error.locked() = Some(e.message.clone());
             },
             7 => {
-                *engine.listen.lock().unwrap() = Some(e.message.clone());
-                *engine.listen_error.lock().unwrap() = None;
+                *engine.listen.locked() = Some(e.message.clone());
+                *engine.listen_error.locked() = None;
             },
             _ => {},
         }
@@ -499,7 +510,7 @@ pub fn spawn(state: Arc<AppState>) {
             let statuses = engine.session.statuses();
 
             {
-                let mut map = engine.statuses.write().unwrap();
+                let mut map = engine.statuses.writing();
                 map.clear();
 
                 for s in statuses.iter() {

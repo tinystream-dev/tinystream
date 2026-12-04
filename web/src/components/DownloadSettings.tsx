@@ -6,6 +6,12 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { graphql } from '../gql'
 import type { DetectSourceQuery } from '../gql/graphql'
 import { type ProfileConfig, type Seeding, type Settings, type SourceConfig, request } from '../lib/api'
+import { bytes, relative } from '../lib/downloads'
+import { ask } from './feedback'
+import { MonitorPicker } from './downloads'
+import { Card, Row, useSave, useSettings } from './SettingsKit'
+import { Squircle } from './Squircle'
+import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle } from './ui'
 
 const SaveSection = graphql(`
   mutation SaveSection($patch: ConfigPatch!) {
@@ -156,12 +162,6 @@ const Undo = graphql(`
 type Detected = DetectSourceQuery['detectSource']
 /** The sections of config.toml edited here as a whole. */
 type Section = 'downloads' | 'automation' | 'requests'
-import { bytes, relative } from '../lib/downloads'
-import { ask } from './feedback'
-import { MonitorPicker } from './downloads'
-import { Card, Row, useSave, useSettings } from './SettingsKit'
-import { Squircle } from './Squircle'
-import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle } from './ui'
 
 /** A draft of one config section with save/discard, like the Server tab. */
 function useDraft<K extends Section>(key: K) {
@@ -181,7 +181,7 @@ function useDraft<K extends Section>(key: K) {
       setTimeout(() => setSaved(false), 1600)
       refresh()
     },
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
   const set = (fn: (d: Settings[K]) => void) => {
     const d = structuredClone(draft!)
@@ -488,7 +488,7 @@ function SourceDialog({ source, onClose }: { source: SourceConfig | null; onClos
         </Field>
         {detect.error && (
           <p className="flex items-start gap-2 text-sm text-danger">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" /> {(detect.error as Error).message}
+            <CircleAlert className="mt-0.5 size-4 shrink-0" /> {detect.error.message}
           </p>
         )}
         {detected && (
@@ -561,7 +561,7 @@ function SourceDialog({ source, onClose }: { source: SourceConfig | null; onClos
             </div>
           </>
         )}
-        {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
       </div>
       <div className="mt-6 flex items-center gap-2">
         {source !== null && (
@@ -735,8 +735,8 @@ function ProfileDialog({ existing, initial, onClose }: { existing: boolean; init
             <Toggle label="Season packs" checked={p.batches} onChange={(v) => set({ batches: v })} />
           </Row>
         </div>
-        {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
-        {remove.error && <p className="text-sm text-danger">{(remove.error as Error).message}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
+        {remove.error && <p className="text-sm text-danger">{remove.error.message}</p>}
       </div>
       <div className="mt-6 flex items-center gap-2">
         {existing && (

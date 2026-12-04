@@ -7,16 +7,8 @@ use sha2::{Digest, Sha256};
 use super::catalog::Album;
 use crate::library::local_art;
 use crate::library::music::{COVER_NAMES, embedded_cover};
+use crate::paths::mtime;
 use crate::state::AppState;
-
-fn mtime(path: &Path) -> i64 {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
 
 fn key(path: &Path) -> String {
     hex::encode(&Sha256::digest(format!("{}\0{}", path.display(), mtime(path)))[..12])

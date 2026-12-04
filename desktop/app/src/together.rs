@@ -25,11 +25,7 @@ pub enum Message {
     Changed,
 }
 
-impl std::fmt::Debug for Message {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("TogetherMessage")
-    }
-}
+debug_as!(Message, "TogetherMessage");
 
 pub struct Together {
     pub serial: u64,

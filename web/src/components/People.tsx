@@ -6,6 +6,15 @@ import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
 import type { UserPatch } from '../gql/graphql'
 import { type Permissions, type User, request } from '../lib/api'
+import { relative } from '../lib/downloads'
+import { useMe, useStatus } from '../lib/hooks'
+import { Avatar, AvatarPicker } from './Avatar'
+import { ask, toast, toastError } from './feedback'
+import { Invites } from './Invites'
+import { type Key, type Overrides, PermissionEditor, override, setOnly, usePermissionDefaults, without } from './PermissionEditor'
+import { Card, useSettings } from './SettingsKit'
+import { Squircle } from './Squircle'
+import { Badge, Button, Dialog, Field, Input, Segmented } from './ui'
 
 const UsersQuery = graphql(`
   query Users {
@@ -68,16 +77,6 @@ const CreateUser = graphql(`
     }
   }
 `)
-
-import { relative } from '../lib/downloads'
-import { useMe, useStatus } from '../lib/hooks'
-import { Avatar, AvatarPicker } from './Avatar'
-import { ask, toast, toastError } from './feedback'
-import { Invites } from './Invites'
-import { type Key, type Overrides, PermissionEditor, override, setOnly, usePermissionDefaults, without } from './PermissionEditor'
-import { Card, useSettings } from './SettingsKit'
-import { Squircle } from './Squircle'
-import { Badge, Button, Dialog, Field, Input, Segmented } from './ui'
 
 type ManagedUser = User & { createdAt: number; lastSeen: number | null; overrides: Overrides }
 
@@ -463,7 +462,7 @@ function AddPerson({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
             ]}
           />
         </div>
-        {create.error && <p className="text-sm text-danger">{(create.error as Error).message}</p>}
+        {create.error && <p className="text-sm text-danger">{create.error.message}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="plain" onClick={onClose}>
             Cancel
@@ -474,15 +473,5 @@ function AddPerson({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
         </div>
       </form>
     </Dialog>
-  )
-}
-/** Your own picture, in Settings → Account. */
-export function Profile() {
-  const me = useMe()
-  if (!me) return null
-  return (
-    <Card title="Profile">
-      <AvatarPicker user={me} />
-    </Card>
   )
 }

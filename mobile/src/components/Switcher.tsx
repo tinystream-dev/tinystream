@@ -6,7 +6,7 @@
 import { useRouter } from 'expo-router'
 import { Check, LogOut, Plus, Trash2 } from 'lucide-react-native'
 import { type ReactNode, createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
-import { Alert, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
 import Animated, { type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -16,6 +16,7 @@ import { ConnectionProvider } from '../session'
 import { withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Avatar } from './Avatar'
+import { ask } from './Feedback'
 import { Sheet } from './Sheet'
 import { Button, Press } from './ui'
 
@@ -109,11 +110,11 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
   const { tokens } = useTheme()
   const swipe = useRef<SwipeableMethods>(null)
 
-  const confirmRemove = () =>
-    Alert.alert(`Remove ${server.name}?`, 'You’ll have to connect and sign in again to use it.', [
-      { text: 'Cancel', style: 'cancel', onPress: () => swipe.current?.close() },
-      { text: 'Remove', style: 'destructive', onPress: () => remove(server.id) },
-    ])
+  const confirmRemove = async () => {
+    const ok = await ask({ title: `Remove ${server.name}?`, body: 'You’ll have to connect and sign in again to use it.', confirm: 'Remove', danger: true })
+    if (ok) remove(server.id)
+    else swipe.current?.close()
+  }
 
   const actions = (progress: SharedValue<number>) => (
     <Actions progress={progress}>

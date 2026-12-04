@@ -5,14 +5,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use base64::Engine;
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
-use crate::db::now;
+use crate::db::{json, now};
+use crate::sync::Locked;
 
 pub(crate) const STALL_LIMIT: Duration = Duration::from_secs(12);
 pub(crate) const START_LEAD_MS: f64 = 150.0;
@@ -246,7 +245,7 @@ impl Room {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.st.lock().unwrap_or_else(|e| e.into_inner())
+        self.st.locked()
     }
 
     pub fn info(&self) -> Info {
@@ -503,7 +502,7 @@ pub struct NewRoom {
 
 impl Together {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Room>>> {
-        self.rooms.lock().unwrap_or_else(|e| e.into_inner())
+        self.rooms.locked()
     }
 
     pub async fn open(&self, db: &SqlitePool, code: &str) -> sqlx::Result<Option<Arc<Room>>> {
@@ -564,9 +563,7 @@ impl Together {
     }
 
     pub async fn create(&self, db: &SqlitePool, new: NewRoom) -> sqlx::Result<Arc<Room>> {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill_bytes(&mut bytes);
-        let code = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let code = crate::random::base64::<16>();
 
         let info = Info {
             host_id: new.host_id,
@@ -674,10 +671,6 @@ impl Together {
             }
         });
     }
-}
-
-fn json<T: Serialize>(v: &T) -> String {
-    serde_json::to_string(v).unwrap_or_else(|_| "null".into())
 }
 
 #[cfg(test)]

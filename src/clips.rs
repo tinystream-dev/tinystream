@@ -16,6 +16,7 @@ use crate::media::subs::Subtitles;
 use crate::media::{burn, screenshot};
 use crate::notifications::{self, New};
 use crate::state::AppState;
+use crate::sync::Locked;
 
 const DEFAULT_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
 
@@ -96,7 +97,7 @@ impl Clips {
 
     pub fn enqueue(self: &Arc<Self>, state: &Arc<AppState>, clip: i64, owner: i64) {
         {
-            let mut q = self.queue.lock().unwrap();
+            let mut q = self.queue.locked();
 
             if q.running.contains_key(&clip) || q.waiting.iter().any(|(c, _)| *c == clip) {
                 return;
@@ -115,7 +116,7 @@ impl Clips {
             return;
         }
 
-        let mut q = self.queue.lock().unwrap();
+        let mut q = self.queue.locked();
 
         while q.running.len() < config.clips.concurrency as usize {
             let busy: Vec<i64> = q.running.values().map(|r| r.owner).collect();
@@ -157,7 +158,7 @@ impl Clips {
                     }
                 }
 
-                this.queue.lock().unwrap().running.remove(&clip);
+                this.queue.locked().running.remove(&clip);
                 changed(&state, clip).await;
                 this.kick(&state);
             });
@@ -165,7 +166,7 @@ impl Clips {
     }
 
     pub fn cancel(&self, clip: i64) -> bool {
-        let mut q = self.queue.lock().unwrap();
+        let mut q = self.queue.locked();
         let before = q.waiting.len();
         q.waiting.retain(|(c, _)| *c != clip);
 
@@ -178,7 +179,7 @@ impl Clips {
     }
 
     pub fn pause_all(&self) {
-        let mut q = self.queue.lock().unwrap();
+        let mut q = self.queue.locked();
         q.waiting.clear();
 
         for r in q.running.values() {
@@ -187,7 +188,7 @@ impl Clips {
     }
 
     pub fn progress(&self, clip: i64) -> Option<f32> {
-        self.queue.lock().unwrap().running.get(&clip).map(|r| r.progress)
+        self.queue.locked().running.get(&clip).map(|r| r.progress)
     }
 
     async fn render(self: &Arc<Self>, state: &Arc<AppState>, id: i64, cancel: &Arc<AtomicBool>) -> anyhow::Result<()> {
@@ -369,7 +370,7 @@ impl Clips {
             let mut last = Instant::now();
 
             let mut progress = |p: f32| {
-                if let Some(r) = this.queue.lock().unwrap().running.get_mut(&id) {
+                if let Some(r) = this.queue.locked().running.get_mut(&id) {
                     r.progress = p;
                 }
                 if last.elapsed().as_millis() >= 250 {

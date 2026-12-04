@@ -5,7 +5,6 @@
 extern crate self as tinysdk;
 
 #[doc(hidden)]
-#[path = "private.rs"]
 pub mod __private;
 pub mod accounts;
 mod error;

@@ -12,8 +12,6 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
-use base64::Engine;
-use rand::RngCore;
 use serde::Deserialize;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -31,6 +29,7 @@ use crate::media::clip::HEIGHTS;
 use crate::media::{burn, thumb};
 use crate::notifications::{self, New};
 use crate::state::AppState;
+use crate::sync::Locked;
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -871,9 +870,7 @@ pub struct ClipPatch {
 }
 
 fn new_code() -> String {
-    let mut bytes = [0u8; 12];
-    rand::rng().fill_bytes(&mut bytes);
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+    crate::random::base64::<12>()
 }
 
 #[derive(Default)]
@@ -1952,7 +1949,7 @@ fn buckets() -> &'static Mutex<HashMap<IpAddr, (f64, Instant)>> {
 
 pub async fn rate_limit(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     if let Some(ip) = auth::throttle::client(&req, &state.config.current().network).map(auth::throttle::key) {
-        let mut b = buckets().lock().unwrap();
+        let mut b = buckets().locked();
 
         if b.len() > 50_000 {
             b.retain(|_, (tokens, at)| *tokens + at.elapsed().as_secs_f64() * PER_SECOND < BURST);

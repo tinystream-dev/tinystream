@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::config::{Config, Expose, FUNNEL_PORTS, Network};
 use crate::paths::resolve_config_path;
 use crate::state::AppState;
+use crate::sync::Locked;
 
 const SOCKETS: [&str; 2] = ["/var/run/tailscale/tailscaled.sock", "/run/tailscale/tailscaled.sock"];
 
@@ -74,17 +75,17 @@ pub struct Tailscale {
 
 impl Tailscale {
     pub fn url(&self) -> Option<String> {
-        self.status.lock().unwrap().url.clone()
+        self.status.locked().url.clone()
     }
 
     pub fn funnel(&self) -> bool {
-        self.status.lock().unwrap().funnel
+        self.status.locked().funnel
     }
 
     pub async fn refresh(&self, config: &Config, config_dir: &Path) -> Status {
         let _busy = self.busy.lock().await;
         let status = self.detect(config, config_dir).await;
-        let mut current = self.status.lock().unwrap();
+        let mut current = self.status.locked();
 
         if status.url != current.url {
             match &status.url {
@@ -111,7 +112,7 @@ impl Tailscale {
     }
 
     async fn remove_entry(&self) {
-        let Some((socket, entry)) = self.entry.lock().unwrap().take() else { return };
+        let Some((socket, entry)) = self.entry.locked().take() else { return };
 
         match remove(&socket, &entry).await {
             Ok(()) => tracing::info!("took tinystream off Tailscale Serve"),
@@ -275,7 +276,7 @@ impl Tailscale {
         }
 
         let entry = Entry { host_port: format!("{name}:{port}"), port, proxy: proxy_target(&config.network) };
-        let previous = self.entry.lock().unwrap().as_ref().map(|(_, e)| e.clone());
+        let previous = self.entry.locked().as_ref().map(|(_, e)| e.clone());
         let (mut serve, etag) = read_serve(socket).await?;
         let before = serve.clone();
 
@@ -301,7 +302,7 @@ impl Tailscale {
             }
         }
 
-        *self.entry.lock().unwrap() = Some((socket.to_path_buf(), entry));
+        *self.entry.locked() = Some((socket.to_path_buf(), entry));
         Ok(())
     }
 }

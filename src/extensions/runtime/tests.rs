@@ -22,6 +22,7 @@ use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Req
 use super::*;
 use crate::extensions::fixtures::fixture;
 use crate::extensions::{data, links, logs, queue, settings, store};
+use crate::sync::Locked;
 
 /// The probe, which every `Test` has.
 fn probe() -> &'static [u8] {
@@ -64,7 +65,7 @@ impl Backend for Fake {
     }
 
     fn view_changed(&self, extension: &str, user: Option<i64>) {
-        self.changed.lock().unwrap().push((extension.to_string(), user));
+        self.changed.locked().push((extension.to_string(), user));
     }
 }
 
@@ -783,7 +784,7 @@ async fn extensions_mark_their_views_stale() {
     t.probe("test.one", json!({})).await;
 
     assert_eq!(t.runtime.act("test.one", 7, "stale", &Map::new()).await.unwrap(), Reply::Refresh);
-    let changed = t.backend.changed.lock().unwrap().clone();
+    let changed = t.backend.changed.locked().clone();
     assert_eq!(changed, [("test.one".to_string(), Some(7)), ("test.one".to_string(), None)]);
 }
 
@@ -1046,7 +1047,7 @@ async fn runs_an_extension_built_with_the_sdk() {
     assert_eq!(reply, Reply::Toast(format!("hi ada from {alice}")));
     let reply = t.runtime.act("test.sdk", alice, "count", &object(json!({"loud": true}))).await.unwrap();
     assert_eq!(reply, Reply::Toast("loud: true".into()));
-    assert_eq!(*t.backend.changed.lock().unwrap(), [("test.sdk".to_string(), Some(alice))]);
+    assert_eq!(*t.backend.changed.locked(), [("test.sdk".to_string(), Some(alice))]);
     let e = t.runtime.act("test.sdk", alice, "explode", &Map::new()).await.unwrap_err();
     assert!(e.contains("no action called explode"), "{e}");
 

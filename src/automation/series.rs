@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::matching::Numbering;
 use super::naming::{self, Style};
 use crate::config::{Monitor, Provider, Seeding};
-use crate::db::now;
+use crate::db::{list, now};
 use crate::events::Event;
 use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_version};
 use crate::state::AppState;
@@ -40,10 +40,6 @@ pub struct Row {
     pub monitored_at: Option<i64>,
     pub schedule_at: Option<i64>,
     pub added_at: i64,
-}
-
-pub fn list(json: &str) -> Vec<String> {
-    serde_json::from_str(json).unwrap_or_default()
 }
 
 pub async fn get(state: &AppState, id: i64) -> anyhow::Result<Row> {
@@ -411,7 +407,7 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
     Ok(())
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct EpisodeView {
     pub season: i64,

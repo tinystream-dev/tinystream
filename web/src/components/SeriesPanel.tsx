@@ -13,6 +13,7 @@ import { ask, toastError } from './feedback'
 import { Squircle } from './Squircle'
 import { Button, Dialog, Field, IconButton, Input, MenuItem, Panel, Popover, Segmented, Select } from './ui'
 import { Link } from './Link'
+import { errorMessage } from '../lib/errors'
 
 const TitleSeriesQuery = graphql(`
   query TitleSeries($id: Int!) {
@@ -172,7 +173,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
         </div>
       </div>
       {unmatched && <p className="mt-3 text-xs text-ink-3">Match this show to AniList or TMDB first.</p>}
-      {manage.error && <p className="mt-3 text-xs text-danger">{(manage.error as Error).message}</p>}
+      {manage.error && <p className="mt-3 text-xs text-danger">{manage.error.message}</p>}
 
       {series && (
         <>
@@ -231,7 +232,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
               )}
             </Popover>
           </div>
-          {schedule.error && <p className="mt-2 text-xs text-danger">{(schedule.error as Error).message}</p>}
+          {schedule.error && <p className="mt-2 text-xs text-danger">{errorMessage(schedule.error)}</p>}
         </>
       )}
       {searching && series && season !== null && (
@@ -412,7 +413,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <p className="mb-1.5 text-[13px] text-ink-2">Seeding</p>
           <Segmented size="sm" value={seeding} onChange={setSeeding} options={seedingPresets.map((p) => ({ value: p.value, label: p.label }))} />
         </div>
-        {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
       </div>
 
       <div className="mt-7 flex items-center gap-2">

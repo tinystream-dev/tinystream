@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// What the music library, and an album, artist or playlist, ask the server.
+
 import { graphql } from '../gql'
 export const Albums = graphql(`
   query MusicAlbums($library: String, $sort: AlbumSort!, $offset: Int!) {

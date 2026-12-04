@@ -11,7 +11,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use super::parse;
-use crate::db::now;
+use crate::db::{json, list, now};
 use crate::events::Event;
 use crate::state::AppState;
 
@@ -320,10 +320,6 @@ fn read_all(files: Vec<Found>) -> Vec<(Found, anyhow::Result<Tags>)> {
     })
 }
 
-fn json<T: Serialize>(v: &T) -> String {
-    serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
-}
-
 pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
     let started = std::time::Instant::now();
 
@@ -548,10 +544,6 @@ struct Row {
     album_artist_mbids: String,
     embedded_art: bool,
     added_at: i64,
-}
-
-fn list(s: &str) -> Vec<String> {
-    serde_json::from_str(s).unwrap_or_default()
 }
 
 fn most_common<'a>(values: impl Iterator<Item = &'a str>) -> Option<&'a str> {

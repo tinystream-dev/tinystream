@@ -5,7 +5,9 @@ import { Camera, ImageUp, Minus, Plus, Trash2 } from 'lucide-react'
 import { type DragEvent, type PointerEvent, type ReactNode, type WheelEvent, useEffect, useRef, useState } from 'react'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
+import { useMe } from '../lib/hooks'
 import { toastError } from './feedback'
+import { Card } from './SettingsKit'
 import { Button, Dialog } from './ui'
 
 /** `avatar` is the picture's URL (people in rooms carry a version instead, and pass `src`). */
@@ -267,5 +269,16 @@ function CropDialog({ file, userId, onClose, onSaved }: { file: File; userId?: n
         </Button>
       </div>
     </Dialog>
+  )
+}
+
+/** Your own picture, in Settings → Account. */
+export function Profile() {
+  const me = useMe()
+  if (!me) return null
+  return (
+    <Card title="Profile">
+      <AvatarPicker user={me} />
+    </Card>
   )
 }

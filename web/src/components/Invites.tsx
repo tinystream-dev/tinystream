@@ -8,7 +8,7 @@ import { librariesQuery, request } from '../lib/api'
 import { relative } from '../lib/downloads'
 import { useEmailOn, useMe, useOrigin, useStatus } from '../lib/hooks'
 import { ask, toastError } from './feedback'
-import { Copyable } from './MusicSettings'
+import { Copyable } from './Copyable'
 import { type Overrides, PermissionEditor, override, setOnly, usePermissionDefaults, without } from './PermissionEditor'
 import { Card } from './SettingsKit'
 import { Squircle } from './Squircle'
@@ -235,7 +235,7 @@ function NewInvite({ onClose }: { onClose: () => void }) {
             </div>
           )}
           <p className="text-xs text-ink-3">The link will point to {origin.replace(/^https?:\/\//, '')}.</p>
-          {create.error && <p className="text-sm text-danger">{(create.error as Error).message}</p>}
+          {create.error && <p className="text-sm text-danger">{create.error.message}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="plain" onClick={onClose}>
               Cancel

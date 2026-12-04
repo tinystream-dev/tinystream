@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include <libtorrent/alert_types.hpp>
+#include <libtorrent/error_code.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session_params.hpp>
@@ -108,7 +109,7 @@ lt::torrent_handle Session::find(rust::Str hash) const {
   return it == handles_.end() ? lt::torrent_handle() : it->second;
 }
 
-rust::String Session::add(const AddParams &params) const {
+Added Session::add(const AddParams &params) const {
   lt::add_torrent_params p;
   if (!params.resume.empty()) {
     p = lt::read_resume_data(
@@ -128,13 +129,18 @@ rust::String Session::add(const AddParams &params) const {
     p.flags |= lt::torrent_flags::paused;
     p.flags &= ~lt::torrent_flags::auto_managed;
   }
-  lt::torrent_handle h = session_.add_torrent(std::move(p));
+  lt::error_code ec;
+  lt::torrent_handle h = session_.add_torrent(std::move(p), ec);
+  if (ec == lt::errors::duplicate_torrent)
+    return Added{rust::String(), true};
+  if (ec)
+    throw lt::system_error(ec);
   std::string k = key(h.info_hashes());
   {
     std::lock_guard<std::mutex> lock(mutex_);
     handles_[k] = h;
   }
-  return rust::String(k);
+  return Added{rust::String(k), false};
 }
 
 void Session::remove(rust::Str hash, bool delete_files) const {

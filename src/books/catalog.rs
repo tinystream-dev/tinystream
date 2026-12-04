@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use sqlx::SqlitePool;
 
-use crate::db::now;
+use crate::db::{list, now};
 
 pub const COLUMNS: &str = "id, library, path, size, mtime, format, title, sort_title, authors, series, series_index, \
     description, publisher, published, language, isbn, genres, length, chapters, embedded_cover, provider, \
@@ -42,10 +42,6 @@ pub struct BookRow {
     pub pages: Option<i64>,
     pub fetched_at: Option<i64>,
     pub added_at: i64,
-}
-
-pub fn list(s: &str) -> Vec<String> {
-    serde_json::from_str(s).unwrap_or_default()
 }
 
 impl BookRow {

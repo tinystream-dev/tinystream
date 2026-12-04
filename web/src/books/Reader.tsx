@@ -602,7 +602,7 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
   if (error)
     return (
       <Page>
-        <Empty title="This book can't be opened">{(error as Error).message}</Empty>
+        <Empty title="This book can't be opened">{error.message}</Empty>
       </Page>
     )
 

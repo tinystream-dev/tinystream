@@ -194,7 +194,7 @@ fn describe(a: &Action) -> Option<String> {
     Some(match a.kind.as_str() {
         "play" => format!("{} pressed play", a.by),
         "pause" => format!("{} paused", a.by),
-        "seek" => format!("{} jumped to {}", a.by, super::view::clock(a.value.unwrap_or(0.0))),
+        "seek" => format!("{} jumped to {}", a.by, crate::format::clock(a.value.unwrap_or(0.0))),
         "rate" => format!("{} set the speed to {}×", a.by, super::number(a.value.unwrap_or(1.0))),
         "media" => format!("{} changed the episode", a.by),
         "tracks" => format!("{} changed the audio or subtitles", a.by),

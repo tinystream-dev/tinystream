@@ -686,7 +686,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
         <Field label="Code" hint="Starts with ts1.">
           <Input value={code} autoFocus spellCheck={false} className="font-mono text-xs" onChange={(e) => setCode(e.target.value)} />
         </Field>
-        {error && trimmed.length > 4 && <p className="text-sm text-danger">{(error as Error).message}</p>}
+        {error && trimmed.length > 4 && <p className="text-sm text-danger">{error.message}</p>}
         {shown && (
           <>
             <Field label="Name">

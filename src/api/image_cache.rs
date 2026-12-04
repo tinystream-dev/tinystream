@@ -8,12 +8,13 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::library::IMAGE_EXTENSIONS;
+use crate::sync::Locked;
 
 static DOWNLOADS: LazyLock<Mutex<HashMap<PathBuf, Weak<AsyncMutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn download_lock(file: &Path) -> Arc<AsyncMutex<()>> {
-    let mut downloads = DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut downloads = DOWNLOADS.locked();
     downloads.retain(|_, lock| lock.strong_count() > 0);
 
     if let Some(lock) = downloads.get(file).and_then(Weak::upgrade) {

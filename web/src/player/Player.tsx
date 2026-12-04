@@ -23,7 +23,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { clock, language } from '@tinystream/shared/format'
+import { clock, trackName } from '@tinystream/shared/format'
 import { Shortcuts } from '../components/Shell'
 import { Squircle } from '../components/Squircle'
 import { MenuItem, Panel, Popover, Segmented, Spinner, useTip } from '../components/ui'
@@ -52,6 +52,7 @@ import {
   subtitleChoice,
 } from './sync'
 import { Link } from '../components/Link'
+import { errorMessage } from '../lib/errors'
 
 type Quality = 'auto' | 1080 | 720 | 480
 
@@ -114,17 +115,6 @@ function defaultSubtitle(pb: Playback): string | null {
   )
 }
 
-function trackName(t: { title: string | null; language: string | null; codec: string }, fallback: string) {
-  const lang = language(t.language)
-  if (t.title && lang && !t.title.toLowerCase().includes(lang.toLowerCase())) return `${lang} · ${t.title}`
-  return t.title || lang || fallback
-}
-
-/**
- * Plays a video on its own, or, given a room, in step with everyone in it.
- * In a room, the room decides where playback is and what the audio and
- * subtitles are (though anyone can pick their own tracks).
- */
 const PlaybackQuery = graphql(`
   query Playback($id: Int!) {
     video(id: $id) {
@@ -219,6 +209,11 @@ export const playbackQuery = (mediaId: number, room: string | null) => ({
   gcTime: 0,
 })
 
+/**
+ * Plays a video on its own, or, given a room, in step with everyone in it.
+ * In a room, the room decides where playback is and what the audio and
+ * subtitles are (though anyone can pick their own tracks).
+ */
 export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; room?: RoomContext; editClip?: number; startAt?: number }) {
   const navigate = useNavigate()
   const router = useRouter()
@@ -599,7 +594,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       setShot((s) => (s?.key === key ? { key, clip } : s))
       void qc.invalidateQueries({ queryKey: ['clips'] })
     } catch (e) {
-      setShot((s) => (s?.key === key ? { key, error: (e as Error)?.message ?? String(e) } : s))
+      setShot((s) => (s?.key === key ? { key, error: errorMessage(e) } : s))
     } finally {
       shooting.current = false
     }
@@ -922,7 +917,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
         <div className="absolute inset-0 grid place-items-center p-6">
           <Panel className="max-w-md p-5">
             <p className="text-[15px] font-medium">{failure ? FAILED[failure.kind] : "This video can't play right now"}</p>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{failure?.message ?? (infoError as Error).message}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{failure?.message ?? errorMessage(infoError)}</p>
             <div className="mt-4 flex gap-2">
               <button className="text-sm text-ink underline-offset-4 hover:underline" onClick={() => location.reload()}>
                 Try again

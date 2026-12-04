@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// The music side of the API (web/src/music/api.ts): what tracks, albums and
+// artists look like to the UI, the queries the player needs, and naming
+// covers and quality.
 
+import { sized } from '@tinystream/shared/media'
 import { graphql } from '../gql'
 import type { AlbumCardFragment, ArtistCardFragment, MusicTrackFragment, PlaylistCardFragment, Repeat } from '../gql/graphql'
 
@@ -191,8 +195,7 @@ export const AlbumTracks = graphql(`
 
 export function cover(url: string | null | undefined, size: number): string | undefined {
   if (!url) return undefined
-  const px = Math.round(size * 2)
-  return `${url}${url.includes('?') ? '&' : '?'}size=${px}`
+  return sized(url, size * 2)
 }
 
 export function quality(t: Pick<MusicTrack, 'codec' | 'lossless' | 'bitDepth' | 'sampleRate' | 'bitrate'>): string {
@@ -203,8 +206,6 @@ export function quality(t: Pick<MusicTrack, 'codec' | 'lossless' | 'bitDepth' | 
   }
   return t.bitrate ? `${name} ${t.bitrate}` : name
 }
-
-export const hiRes = (t: Pick<MusicTrack, 'lossless' | 'bitDepth' | 'sampleRate'>) => t.lossless && ((t.bitDepth ?? 16) > 16 || (t.sampleRate ?? 44100) > 48000)
 
 export function duration(secs: number): string {
   const s = Math.max(0, Math.round(secs))

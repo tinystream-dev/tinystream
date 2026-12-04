@@ -5,7 +5,7 @@
 // overflow sheet.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { airs, duration, shortDate, speed } from '@tinystream/shared/downloads'
+import { airs, duration, episodeCode, shortDate, speed } from '@tinystream/shared/downloads'
 import { remaining, runtime } from '@tinystream/shared/format'
 import { useLocalSearchParams } from 'expo-router'
 import { Check, CheckCheck, CircleCheck, EllipsisVertical, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Wand2 } from 'lucide-react-native'
@@ -34,7 +34,17 @@ import { graphql } from '../../../../src/gql'
 import type { Provider } from '../../../../src/gql/graphql'
 import { awaitTint, tintPending, titleTint } from '../../../../src/lib/tint'
 import { useWatch } from '../../../../src/nav'
-import { type Download, type Episode, type Item, type SeriesEpisode, titleQuery, useFeatures, useMe } from '../../../../src/queries'
+import {
+  type Download,
+  type Episode,
+  type Item,
+  RefreshTitle,
+  type SeriesEpisode,
+  SetTitleWatched,
+  titleQuery,
+  useFeatures,
+  useMe,
+} from '../../../../src/queries'
 import { remember } from '../../../../src/recents'
 import { useApi, useSession } from '../../../../src/session'
 import { useTitleTheme } from '../../../../src/themeSongs'
@@ -85,22 +95,6 @@ const DownloadsQuery = graphql(`
 const SetWatched = graphql(`
   mutation SetWatched($videoIds: [Int!]!, $watched: Boolean!) {
     setWatched(videoIds: $videoIds, watched: $watched) {
-      id
-    }
-  }
-`)
-
-const SetTitleWatched = graphql(`
-  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {
-    setTitleWatched(id: $id, watched: $watched) {
-      id
-    }
-  }
-`)
-
-const RefreshTitle = graphql(`
-  mutation RefreshTitle($id: Int!) {
-    refreshTitle(id: $id) {
       id
     }
   }
@@ -658,9 +652,7 @@ function GhostRow({ e, admin, download, onSearch, onLookAgain }: { e: SeriesEpis
           <Text className="font-sans text-sm text-ink-3">{e.episode}</Text>
         </Squircle>
         <View className="min-w-0 flex-1 gap-1 py-0.5">
-          <Text className="font-sans text-xs text-ink-3">
-            S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
-          </Text>
+          <Text className="font-sans text-xs text-ink-3">{episodeCode(e.season, e.episode)}</Text>
           <Text className="font-sans text-[15px] font-medium text-ink-2" numberOfLines={2}>
             {e.name ?? `Episode ${e.episode}`}
           </Text>

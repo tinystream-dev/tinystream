@@ -31,25 +31,31 @@ import {
   Users,
   Zap,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ask, toast, toastError } from '../components/feedback'
 import { Page, PageTitle } from '../components/Page'
 import { Invites } from '../components/Invites'
-import { People, Profile } from '../components/People'
+import { People } from '../components/People'
 import { AutomationSettings, DownloadsSettings, ProfilesSettings, RenamesSettings, SourcesSettings } from '../components/DownloadSettings'
 import { AppearanceSettings } from '../components/AppearanceSettings'
 import { ClipSettings } from '../components/ClipSettings'
 import { Credits } from '../components/Credits'
 import { ExtensionSections, NotificationChannels } from '../components/Extensions'
 import { ExtensionPage, InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
-import { AppPasswords, MusicSettings } from '../components/MusicSettings'
+import { AppPasswords } from '../components/AppPasswords'
+import { Profile } from '../components/Avatar'
+import { MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Link } from '../components/Link'
 import { Squircle } from '../components/Squircle'
-import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
+import { Button, Dialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import { type ConfigLibrary, type Provider, type Settings, request } from '../lib/api'
 import { setThemeSongs, useThemeSongs } from '../lib/themeSongs'
+import { useEmailOn, useMe, useStatus } from '../lib/hooks'
+import { notifyEnabled, setNotify } from '../lib/notify'
+import { useTitle } from '../lib/title'
+import { createCredential } from '../lib/webauthn'
 
 const Scan = graphql(`
   mutation Scan($library: String) {
@@ -206,10 +212,6 @@ const SkippedQuery = graphql(`
 type ServerConfig = Pick<Settings, 'network' | 'log' | 'scan' | 'metadata' | 'transcode' | 'signIn' | 'smtp' | 'tailscale'>
 const serverPart = ({ network, log, scan, metadata, transcode, signIn, smtp, tailscale }: Settings): ServerConfig => ({ network, log, scan, metadata, transcode, signIn, smtp, tailscale })
 const SMTP_PORTS = { STARTTLS: 587, TLS: 465, NONE: 25 }
-import { useEmailOn, useMe, useStatus } from '../lib/hooks'
-import { notifyEnabled, setNotify } from '../lib/notify'
-import { useTitle } from '../lib/title'
-import { createCredential } from '../lib/webauthn'
 
 type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'extensions' | 'extension' | 'credits'
 
@@ -461,7 +463,7 @@ function LibraryDialog({ library, onClose, onSaved }: { library: ConfigLibrary |
   const save = useMutation({
     mutationFn: async () => void (library ? await request(UpdateLibrary, { name: library.name, input: body }) : await request(AddLibrary, { input: body })),
     onSuccess: onSaved,
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
   const remove = useMutation({ mutationFn: () => request(RemoveLibrary, { name: library!.name }), onSuccess: onSaved })
 
@@ -559,7 +561,6 @@ function LibraryDialog({ library, onClose, onSaved }: { library: ConfigLibrary |
   )
 }
 
-
 function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) => void }) {
   const path = start.trim() || '~'
   const [at, setAt] = useState(path)
@@ -587,7 +588,7 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
       </div>
       <div className="max-h-56 overflow-y-auto p-1" aria-busy={loading}>
         {loading && <p className="p-3 text-xs text-ink-3">Loading folders…</p>}
-        {!loading && error && <p className="p-3 text-xs text-danger">{(error as Error).message}</p>}
+        {!loading && error && <p className="p-3 text-xs text-danger">{error.message}</p>}
         {!loading && !error && data?.folders.length === 0 && <p className="p-3 text-xs text-ink-3">No folders in here.</p>}
         {!loading && !error && data?.folders.map((e) => (
           <button
@@ -604,13 +605,6 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
   )
 }
 
-function Dialog({ children, onClose, wide }: { children: ReactNode; onClose: () => void; wide?: boolean }) {
-  return (
-    <SharedDialog onClose={onClose} width={wide ? 'max-w-2xl' : 'max-w-lg'}>
-      {children}
-    </SharedDialog>
-  )
-}
 function Server() {
   const { data } = useSettings()
   const smtp = !!useStatus().data?.server.smtp
@@ -629,7 +623,7 @@ function Server() {
       setTimeout(() => setSaved(false), 1600)
       refresh()
     },
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
   if (!data || !draft) return null
   const set = (fn: (c: ServerConfig) => void) => {
@@ -987,7 +981,7 @@ function Account() {
       setKeyError(null)
       void qc.invalidateQueries({ queryKey: ['passkeys'] })
     },
-    onError: (e) => setKeyError((e as Error).name === 'NotAllowedError' ? 'The passkey prompt was closed.' : (e as Error).message),
+    onError: (e) => setKeyError((e as Error).name === 'NotAllowedError' ? 'The passkey prompt was closed.' : e.message),
   })
   const removeKey = useMutation({
     mutationFn: (id: number) => request(DeletePasskey, { id }),
@@ -1053,7 +1047,7 @@ function Account() {
         </div>
         <div className="mt-4 flex items-center justify-end gap-3">
           {change.isSuccess && <p className="text-sm text-ink-2">Password changed</p>}
-          {change.error && <p className="text-sm text-danger">{(change.error as Error).message}</p>}
+          {change.error && <p className="text-sm text-danger">{change.error.message}</p>}
           <Button variant="primary" disabled={!current || !next || change.isPending} onClick={() => change.mutate()}>
             Change password
           </Button>
@@ -1133,7 +1127,7 @@ function Email() {
       </div>
       <div className="mt-4 flex items-center justify-end gap-3">
         {save.isSuccess && <p className="text-sm text-ink-2">Saved</p>}
-        {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
         {saved && (
           <Button variant="plain" disabled={!password || save.isPending} onClick={() => save.mutate(null)}>
             Remove
@@ -1190,7 +1184,7 @@ function RawConfig() {
         />
       </Squircle>
       <div className="mt-4 flex items-center justify-end gap-3">
-        {save.error && <p className="min-w-0 flex-1 text-sm whitespace-pre-wrap text-danger">{(save.error as Error).message}</p>}
+        {save.error && <p className="min-w-0 flex-1 text-sm whitespace-pre-wrap text-danger">{save.error.message}</p>}
         <Button variant="plain" disabled={text === null} onClick={() => setText(null)}>
           Discard
         </Button>

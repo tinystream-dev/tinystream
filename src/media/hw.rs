@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use super::ff::{self, BufferRef, ffi};
 use crate::config::{Hardware, Transcode};
+use crate::sync::Locked;
 
 pub const SDR_TONEMAP: &str =
     "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
@@ -86,7 +87,7 @@ impl Hw {
     }
 
     pub fn configure(&self, t: &Transcode) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.state.locked();
 
         if state.0.as_ref().is_some_and(|(config, _)| config == t) {
             return;
@@ -126,11 +127,11 @@ impl Hw {
     }
 
     pub fn device(&self) -> Option<BufferRef> {
-        self.state.lock().unwrap().0.as_ref().map(|(_, device)| device.clone())
+        self.state.locked().0.as_ref().map(|(_, device)| device.clone())
     }
 
     pub fn capabilities(&self) -> Capabilities {
-        self.state.lock().unwrap().1.clone()
+        self.state.locked().1.clone()
     }
 }
 

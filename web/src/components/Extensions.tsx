@@ -315,7 +315,7 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
   if (error)
     return (
       <Card title={name}>
-        <p className="text-sm text-danger">{(error as Error).message}</p>
+        <p className="text-sm text-danger">{error.message}</p>
       </Card>
     )
   if (!view) return null
@@ -372,13 +372,13 @@ export function ExtensionSettings({ extension }: { extension: string }) {
       setError(null)
       toast({ title: 'Saved', body: `${page.extensionName} starts again with these settings.`, tone: 'ok' })
     },
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
 
   if (failed)
     return (
       <Card title="Settings">
-        <p className="text-sm text-danger">{(failed as Error).message}</p>
+        <p className="text-sm text-danger">{failed.message}</p>
       </Card>
     )
   if (!data) return null
@@ -501,7 +501,7 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
       toast({ title: channel.on ? 'Saved' : `${channel.extensionName} is on`, tone: 'ok' })
       done()
     },
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
   const remove = useMutation({
     mutationFn: () => request(RemoveChannel, { extension: channel.extension }),

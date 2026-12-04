@@ -26,9 +26,3 @@ impl fmt::Display for HostError {
 }
 
 impl std::error::Error for HostError {}
-
-/// An error as tinystream shows it: with its causes, on one line.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn shown(error: &anyhow::Error) -> String {
-    format!("{error:#}")
-}

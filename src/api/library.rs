@@ -1297,7 +1297,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_older_position_never_replaces_a_newer_one() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let db = crate::db::memory().await;
         sqlx::raw_sql(
             "CREATE TABLE progress (user_id INTEGER, media_path TEXT, position REAL, duration REAL, finished INTEGER,
                 updated_at INTEGER, PRIMARY KEY (user_id, media_path))",

@@ -106,6 +106,17 @@ pub trait Desktop {
     fn watch_reduced_motion(_send: Box<dyn Fn(bool) + Send + Sync>) -> BoxFuture<'static, ()> {
         Box::pin(async {})
     }
+
+    /// The main window's platform settings, like the app id the desktop matches it to.
+    fn window_settings() -> iced_core::window::settings::PlatformSpecific {
+        Default::default()
+    }
+}
+
+/// An event loop tests can run off the main thread.
+#[cfg(all(test, target_os = "linux"))]
+pub fn test_event_loop<T>() -> iced_winit::winit::event_loop::EventLoop<T> {
+    linux::test_event_loop()
 }
 
 /// mpv's video, drawn into textures wgpu samples without copying them (Windows would share D3D11

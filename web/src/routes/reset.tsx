@@ -8,6 +8,7 @@ import { Frame } from '../components/Login'
 import { Button, ButtonLink, Field, Input, Panel } from '../components/ui'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
+import { errorMessage } from '../lib/errors'
 
 export const Route = createFileRoute('/reset')({ component: ResetPage })
 
@@ -70,7 +71,7 @@ function Ask() {
       await request(RequestReset, { who: who.trim() })
       setSent(true)
     } catch (err) {
-      setError((err as Error).message)
+      setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -124,7 +125,7 @@ function NewPassword({ token }: { token: string }) {
       await qc.invalidateQueries()
       void navigate({ to: '/' })
     } catch (err) {
-      setError((err as Error).message)
+      setError(errorMessage(err))
       setBusy(false)
     }
   }

@@ -9,13 +9,12 @@ use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use rand::RngCore;
 use serde::Deserialize;
+use tokio_stream::wrappers::ReceiverStream;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use super::media::FileQuery;
-use super::media::tokio_stream_shim::ReceiverStream;
 use super::schema::Ctx;
 use crate::auth::User;
 use crate::db::now;
@@ -27,6 +26,7 @@ use crate::music::catalog::{self, Album, AlbumFilter, AlbumOrder, Artist, Kind, 
 use crate::music::queue::{self, Playing, Repeat};
 use crate::music::{art, copies, lyrics};
 use crate::state::AppState;
+use crate::sync::Locked;
 use crate::tint::Source;
 
 /// Where a track's files and pictures come from: the music API, or a room's.
@@ -306,11 +306,11 @@ impl AlbumView {
     }
 
     async fn release_types(&self) -> Vec<String> {
-        catalog::list(&self.a.release_types)
+        crate::db::list(&self.a.release_types)
     }
 
     async fn labels(&self) -> Vec<String> {
-        catalog::list(&self.a.labels)
+        crate::db::list(&self.a.labels)
     }
 
     async fn compilation(&self) -> bool {
@@ -750,9 +750,7 @@ pub(super) async fn play_queue(state: &AppState, user: &User) -> ApiResult<PlayQ
 }
 
 pub fn new_secret() -> String {
-    let mut bytes = [0u8; 18];
-    rand::rng().fill_bytes(&mut bytes);
-    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes)
+    crate::random::base64::<18>()
 }
 
 #[derive(Default)]
@@ -1247,7 +1245,7 @@ pub(super) fn transcoded(
         state.media.busy.hold(),
     );
 
-    let mut res = Body::from_stream(ReceiverStream(rx)).into_response();
+    let mut res = Body::from_stream(ReceiverStream::new(rx)).into_response();
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(format.mime()));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -1279,7 +1277,7 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
     use sha2::{Digest, Sha256};
     let key = hex::encode(&Sha256::digest(format!("{}\0{}\0{}", track.path, track.size, track.mtime))[..12]);
     let file = copies::dir(state).join(format!("{key}.flac"));
-    let cell = state.music.copies.lock().unwrap().entry(file.clone()).or_default().clone();
+    let cell = state.music.copies.locked().entry(file.clone()).or_default().clone();
 
     let made = cell
         .get_or_init(|| async {
@@ -1319,7 +1317,7 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
         .await
         .clone();
 
-    state.music.copies.lock().unwrap().remove(&file);
+    state.music.copies.locked().remove(&file);
     made.map_err(|e| ApiError::from(anyhow::anyhow!("can't convert {}: {e}", track.path)))?;
     let size = tokio::fs::metadata(&file).await.map(|m| m.len() as i64).unwrap_or(0);
     Ok(Track { path: file.to_string_lossy().to_string(), size, suffix: "flac".into(), ..track.clone() })

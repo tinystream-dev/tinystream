@@ -8,6 +8,8 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
+use crate::sync::Locked;
+
 /// The fixtures read so far, by name.
 type Read = HashMap<&'static str, Option<&'static [u8]>>;
 
@@ -17,7 +19,7 @@ pub fn fixture(name: &'static str) -> Option<&'static [u8]> {
 
     let on_ci = std::env::var_os("CI").is_some();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("extensions/fixtures").join(format!("{name}.wasm"));
-    let found = *READ.lock().unwrap().entry(name).or_insert_with(|| {
+    let found = *READ.locked().entry(name).or_insert_with(|| {
         let bytes = std::fs::read(&path).ok().map(|b| &*b.leak());
         if bytes.is_none() && !on_ci {
             // Past the test harness's capture, so it shows; once for each fixture.

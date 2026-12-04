@@ -8,6 +8,7 @@ use serde_json::json;
 use super::model::*;
 use super::{Action, Browsing, Dialog, Key, Message, calendar_start, now, shift_days};
 use crate::app::{App, Message as AppMessage};
+use crate::format::{bytes, duration, relative};
 use crate::route::Route;
 use crate::ui::controls::*;
 use crate::ui::icon::Icon;
@@ -309,7 +310,7 @@ pub fn view<'a>(app: &'a App, route: &'a Route, look: &Look) -> Option<View<'a>>
     };
     let mut page = Column::<View<'a>>::new().width(Fill);
     if let Some(error) = &b.error {
-        page = page.push((banner(Icon::CircleAlert, look.danger, text(error, ty::SM, look.ink), None, look)).boxed());
+        page = page.push(banner(Icon::CircleAlert, look.danger, text(error, ty::SM, look.ink), None, look).boxed());
     }
     if let Some(notice) = &b.notice {
         page = page.push(line(vec![
@@ -321,7 +322,7 @@ pub fn view<'a>(app: &'a App, route: &'a Route, look: &Look) -> Option<View<'a>>
             },
         ]));
     }
-    page = page.push((content).boxed());
+    page = page.push(content.boxed());
     let page = layout::page(page, matches!(route, Route::Calendar));
     let loaded = match route {
         Route::Home => b.data(&Key::Home).is_some(),
@@ -540,39 +541,6 @@ fn runtime(seconds: f64) -> String {
 fn remaining(position: f64, duration: Option<f64>) -> String {
     duration.map(|d| format!("{} left", runtime((d - position).max(0.0)))).unwrap_or_default()
 }
-fn bytes(n: i64) -> String {
-    let n = n.max(0) as f64;
-    for (unit, size) in [("GB", 1e9), ("MB", 1e6), ("KB", 1e3)] {
-        if n >= size {
-            return format!("{:.1} {unit}", n / size);
-        }
-    }
-    format!("{n:.0} B")
-}
-fn relative(at: i64) -> String {
-    let s = (now() - at).max(0);
-    if s < 60 {
-        "just now".into()
-    } else if s < 3600 {
-        format!("{} min ago", s / 60)
-    } else if s < 86400 {
-        format!("{} h ago", s / 3600)
-    } else {
-        format!("{} d ago", s / 86400)
-    }
-}
-fn duration(seconds: i64) -> String {
-    let s = seconds.max(0);
-    let (d, h, m) = (s / 86400, s % 86400 / 3600, s % 3600 / 60);
-    match (d, h, m) {
-        (0, 0, 0) => format!("{s} s"),
-        (0, 0, m) => format!("{m} min"),
-        (0, h, 0) => format!("{h} h"),
-        (0, h, m) => format!("{h} h {m} min"),
-        (d, 0, _) => format!("{d} d"),
-        (d, h, _) => format!("{d} d {h} h"),
-    }
-}
 fn speed(n: i64) -> String {
     if n == 0 { "0 KB/s".into() } else { format!("{}/s", bytes(n)) }
 }
@@ -649,16 +617,6 @@ fn date(at: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn durations_read_like_the_web() {
-        assert_eq!(duration(45), "45 s");
-        assert_eq!(duration(5 * 60), "5 min");
-        assert_eq!(duration(3 * 3600), "3 h");
-        assert_eq!(duration(3 * 3600 + 12 * 60), "3 h 12 min");
-        assert_eq!(duration(2 * 86400 + 4 * 3600 + 59), "2 d 4 h");
-        assert_eq!(duration(86400 + 30 * 60), "1 d");
-    }
 
     #[test]
     fn civil_dates_cross_years_and_leap_days() {

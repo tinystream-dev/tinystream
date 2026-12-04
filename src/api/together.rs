@@ -245,6 +245,21 @@ pub struct JoinQuery {
     name: Option<String>,
 }
 
+impl JoinQuery {
+    /// Who joins: a signed-in user under their username, anyone else under the name they gave, or a
+    /// guest name.
+    pub(super) fn name(self, user: Option<&User>, guests: &[&str]) -> String {
+        match user {
+            Some(u) => u.username.clone(),
+            None => self
+                .name
+                .map(|n| n.trim().chars().take(40).collect::<String>())
+                .filter(|n| !n.is_empty() && !n.chars().any(char::is_control))
+                .unwrap_or_else(|| format!("Guest {}", guests.choose(&mut rand::rng()).unwrap_or(&"Guest"))),
+        }
+    }
+}
+
 const GUEST_NAMES: &[&str] = &[
     "Otter", "Heron", "Lynx", "Marten", "Puffin", "Ibex", "Wren", "Gecko", "Tapir", "Finch", "Axolotl", "Koala",
     "Badger", "Quokka", "Moth", "Kestrel",
@@ -259,14 +274,7 @@ pub async fn socket(
 ) -> ApiResult<Response> {
     let (room, user) = enter(&state, &code, &headers).await?;
 
-    let name = match &user {
-        Some(u) => u.username.clone(),
-        None => q
-            .name
-            .map(|n| n.trim().chars().take(40).collect::<String>())
-            .filter(|n| !n.is_empty() && !n.chars().any(char::is_control))
-            .unwrap_or_else(|| format!("Guest {}", GUEST_NAMES.choose(&mut rand::rng()).unwrap_or(&"Guest"))),
-    };
+    let name = q.name(user.as_ref(), GUEST_NAMES);
 
     Ok(ws.on_upgrade(move |socket| connection(state, room, user, name, socket)))
 }
@@ -313,7 +321,7 @@ async fn connection(state: Arc<AppState>, room: Arc<Room>, user: Option<User>, n
     }
 }
 
-fn error(message: &str) -> String {
+pub(super) fn error(message: &str) -> String {
     json!({ "type": "error", "message": message }).to_string()
 }
 
@@ -524,7 +532,7 @@ mod tests {
 
     #[tokio::test]
     async fn rooms_only_hand_out_their_own_title() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let db = crate::db::memory().await;
         sqlx::raw_sql(
             "CREATE TABLE media (id INTEGER PRIMARY KEY, item_id INTEGER, path TEXT);
              INSERT INTO media VALUES (1, 10, '/shows/a/1.mkv'), (2, 10, '/shows/a/2.mkv'), (3, 20, '/shows/b/1.mkv');",

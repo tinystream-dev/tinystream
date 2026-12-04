@@ -15,6 +15,13 @@ import { Button, ButtonAnchor, ButtonLink, Checkbox, IconButton, Input, Panel, P
 import { graphql } from '../gql'
 import { type Clip, type ClipAllowance, type Person, type Playback, request } from '../lib/api'
 import { useOrigin, usePeople } from '../lib/hooks'
+import { type Preset, burnable, copyLink, fetchClip, length, presets, space, stamp, worstSize } from '../lib/clips'
+import { bytes } from '../lib/downloads'
+import { language, trackName } from '@tinystream/shared/format'
+import { onArrival, useMarkRead } from '../lib/notifications'
+import { ClipPlayer } from './ClipPlayer'
+import { type DirectIssue, StreamEngine, plan } from './engine'
+import { SubtitleRenderer } from './subtitles'
 
 const AllowanceQuery = graphql(`
   query ClipAllowance {
@@ -53,13 +60,6 @@ export const allowanceQuery = {
   queryKey: ['clip-allowance'],
   queryFn: async () => (await request(AllowanceQuery)).clipAllowance,
 }
-import { type Preset, burnable, copyLink, fetchClip, length, presets, space, stamp, worstSize } from '../lib/clips'
-import { bytes } from '../lib/downloads'
-import { language } from '@tinystream/shared/format'
-import { onArrival, useMarkRead } from '../lib/notifications'
-import { ClipPlayer } from './ClipPlayer'
-import { type DirectIssue, StreamEngine, plan } from './engine'
-import { SubtitleRenderer } from './subtitles'
 
 /** Where the preview's first stretch starts when nothing says otherwise. */
 const DEFAULT_LENGTH = 30
@@ -373,7 +373,7 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
                 ...(pb.media.audio.length === 0 ? [{ value: '', label: 'None' }] : []),
                 ...pb.media.audio.map((a) => ({
                   value: String(a.index),
-                  label: `${trackLabel(a, `Track ${a.index}`)}${a.channels > 2 ? ` · ${a.channels} ch → stereo` : ''}`,
+                  label: `${trackName(a, `Track ${a.index}`)}${a.channels > 2 ? ` · ${a.channels} ch → stereo` : ''}`,
                 })),
               ]}
               onChange={(v) => setAudio(v === '' ? null : Number(v))}
@@ -388,7 +388,7 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
                   .filter(burnable)
                   .map((s) => ({
                     value: s.id,
-                    label: `${trackLabel(s, s.id.startsWith('x') ? 'External' : `Track ${s.id.slice(1)}`)}${s.supported ? (s.forced ? ' · forced' : '') : ' · image'}`,
+                    label: `${trackName(s, s.id.startsWith('x') ? 'External' : `Track ${s.id.slice(1)}`)}${s.supported ? (s.forced ? ' · forced' : '') : ' · image'}`,
                   })),
               ]}
               onChange={(v) => setSubtitle(v || null)}
@@ -431,12 +431,6 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
       </div>
     </>
   )
-}
-
-function trackLabel(t: { title: string | null; language: string | null }, fallback: string) {
-  const lang = language(t.language)
-  if (t.title && lang && !t.title.toLowerCase().includes(lang.toLowerCase())) return `${lang} · ${t.title}`
-  return t.title || lang || fallback
 }
 
 function Labeled({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {

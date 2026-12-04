@@ -14,6 +14,7 @@ use iced_widget::{
 };
 
 use super::{Hover, HudKind, Menu, Message, Player, QUALITIES, Quality, RATES, number, skip_label, timeline};
+use crate::format::clock;
 use crate::ui::controls::{divider, menu_item, panel, spinner, tip};
 use crate::ui::effects::{Entrance, enter};
 use crate::ui::icon::{Icon, icon};
@@ -1129,25 +1130,12 @@ fn lowercase_day(airs: &str) -> String {
     airs.to_owned()
 }
 
-/// `1:02:03` or `2:03` (`clock` in `format.ts`).
-pub fn clock(seconds: f64) -> String {
-    if !seconds.is_finite() {
-        return "0:00".into();
-    }
-    let s = seconds.max(0.0).floor() as u64;
-    let (h, m, sec) = (s / 3600, (s % 3600) / 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{sec:02}") } else { format!("{m}:{sec:02}") }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn clocks_and_codes_like_the_web() {
-        assert_eq!(clock(0.0), "0:00");
-        assert_eq!(clock(65.9), "1:05");
-        assert_eq!(clock(3723.0), "1:02:03");
         assert_eq!(episode_code(1, 2), "S01E02");
         assert_eq!(episode_code(0, 3), "Special 3");
         assert_eq!(lowercase_day("Tomorrow at 17:30"), "tomorrow at 17:30");

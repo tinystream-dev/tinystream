@@ -164,11 +164,7 @@ pub enum Message {
     Go(Route),
     StartRoom,
 }
-impl std::fmt::Debug for Message {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("MusicMessage")
-    }
-}
+debug_as!(Message, "MusicMessage");
 
 pub struct Music {
     pub images: crate::images::Images,

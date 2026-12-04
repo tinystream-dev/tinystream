@@ -7,12 +7,24 @@
 
 #![recursion_limit = "256"]
 
+/// `Debug` that only names the type, for messages carrying passwords, tokens or whole responses.
+macro_rules! debug_as {
+    ($type:ty, $name:literal) => {
+        impl std::fmt::Debug for $type {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str($name)
+            }
+        }
+    };
+}
+
 mod api;
 mod app;
 mod books;
 mod browsing;
 mod chrome;
 mod clips;
+mod format;
 mod images;
 mod keys;
 mod music;
@@ -49,9 +61,6 @@ use crate::route::Route;
 use crate::runner::{Runner, UserEvent};
 use crate::window_state::{MIN_SIZE, WindowState};
 
-/// The Wayland app id and X11 class, matching the desktop entry (#96).
-const APP_ID: &str = "dev.tinystream.app";
-
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -83,10 +92,7 @@ fn main() -> ExitCode {
         maximized: state.maximized,
         min_size: Some(MIN_SIZE),
         decorations: false,
-        platform_specific: window::settings::PlatformSpecific {
-            application_id: APP_ID.to_owned(),
-            ..Default::default()
-        },
+        platform_specific: platform::Current::window_settings(),
         ..window::Settings::default()
     };
 

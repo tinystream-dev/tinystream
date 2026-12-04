@@ -3,7 +3,7 @@
 //! Building an extension into one `.wasm`, with the manifest its `#[export]`s embedded.
 
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use serde_json::{Map, Value};
@@ -31,7 +31,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err("`build` takes no paths; run it in the extension's directory".into());
     }
 
-    let built = build(crate::option(&given, "debug").is_none())?;
+    let built = build(if crate::option(&given, "debug").is_some() { Profile::Debug } else { Profile::Release })?;
     let size = std::fs::metadata(&built.path).map(|m| m.len()).unwrap_or(0);
     println!("Built {} {} ({} KB): {}", built.id(), built.version(), size.div_ceil(1024), built.path.display());
     for line in describe(&built.manifest) {
@@ -44,8 +44,22 @@ fn cargo() -> Command {
     Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
 }
 
-/// The extension's package: its `Cargo.toml`, name and target directory.
-fn package() -> Result<(PathBuf, String, PathBuf), String> {
+/// How `cargo build` builds the extension.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    Debug,
+    Release,
+}
+
+/// The extension's package, as cargo sees it.
+struct Package {
+    manifest_path: PathBuf,
+    name: String,
+    target_dir: PathBuf,
+}
+
+/// The extension's package in this directory.
+fn package() -> Result<Package, String> {
     let output = cargo()
         .args(["locate-project", "--message-format", "plain"])
         .output()
@@ -71,7 +85,7 @@ fn package() -> Result<(PathBuf, String, PathBuf), String> {
         .and_then(|p| p["name"].as_str())
         .ok_or_else(|| format!("{} isn't a package's", manifest.display()))?;
 
-    Ok((manifest, name.to_string(), target))
+    Ok(Package { manifest_path: manifest, name: name.to_string(), target_dir: target })
 }
 
 fn check_target() -> Result<(), String> {
@@ -84,14 +98,14 @@ fn check_target() -> Result<(), String> {
 
 /// Builds the extension in this directory, and copies it to
 /// `target/tinystream/<id>-<version>.wasm`.
-pub fn build(release: bool) -> Result<Built, String> {
+pub fn build(profile: Profile) -> Result<Built, String> {
     check_target()?;
-    let (manifest_path, name, target) = package()?;
+    let Package { manifest_path, name, target_dir: target } = package()?;
 
     let mut command = cargo();
     command.args(["build", "--target", TARGET, "--message-format", "json-render-diagnostics", "--manifest-path"]);
     command.arg(&manifest_path).args(["-p", &name]);
-    if release {
+    if profile == Profile::Release {
         command.arg("--release");
     }
     let mut child = command.stdout(Stdio::piped()).spawn().map_err(|e| format!("can't run cargo: {e}"))?;
@@ -180,8 +194,7 @@ pub fn describe(manifest: &Value) -> Vec<String> {
 
 /// The newest `.wasm` `build` made for the extension in this directory.
 pub fn last_built() -> Result<PathBuf, String> {
-    let (_, _, target) = package()?;
-    let dir = target.join("tinystream");
+    let dir = package()?.target_dir.join("tinystream");
     let newest = std::fs::read_dir(&dir)
         .map_err(|_| "nothing was built yet; run `cargo tinystream build` first".to_string())?
         .filter_map(Result::ok)
@@ -189,25 +202,4 @@ pub fn last_built() -> Result<PathBuf, String> {
         .filter(|p| p.extension().is_some_and(|e| e == "wasm"))
         .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
     newest.ok_or_else(|| format!("there's no .wasm in {}; run `cargo tinystream build` first", dir.display()))
-}
-
-/// When the extension's sources last changed, and how many there are.
-pub fn sources_changed(dir: &Path) -> (std::time::SystemTime, usize) {
-    fn walk(path: &Path, out: &mut (std::time::SystemTime, usize)) {
-        let Ok(meta) = path.metadata() else { return };
-        if meta.is_dir() {
-            let Ok(entries) = std::fs::read_dir(path) else { return };
-            for entry in entries.flatten() {
-                walk(&entry.path(), out);
-            }
-        } else if let Ok(modified) = meta.modified() {
-            out.0 = out.0.max(modified);
-            out.1 += 1;
-        }
-    }
-
-    let mut out = (std::time::SystemTime::UNIX_EPOCH, 0);
-    walk(&dir.join("src"), &mut out);
-    walk(&dir.join("Cargo.toml"), &mut out);
-    out
 }

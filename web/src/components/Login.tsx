@@ -11,6 +11,7 @@ import { getCredential } from '../lib/webauthn'
 import { Avatar } from './Avatar'
 import { Logo } from './Logo'
 import { Button, ButtonLink, Field, Input, Panel, Spinner } from './ui'
+import { errorMessage } from '../lib/errors'
 
 const LAST_USER = 'tinystream.lastUsername'
 const LAST_PROFILE = 'tinystream.lastProfile'
@@ -239,7 +240,7 @@ function Unlock({ profile, onBack, onDone }: { profile: Profile; onBack: () => v
       await onDone()
     } catch (err) {
       if (ctl.signal.aborted) return
-      if (!dismissed(err)) setError((err as Error).message)
+      if (!dismissed(err)) setError(errorMessage(err))
       setWaiting(false)
     }
   }
@@ -262,7 +263,7 @@ function Unlock({ profile, onBack, onDone }: { profile: Profile; onBack: () => v
       await request(SignIn, { profile: profile.key, password })
       await onDone()
     } catch (err) {
-      setError((err as Error).message)
+      setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -344,7 +345,7 @@ function UsernameForm({ setup, onDone, onBack }: { setup: boolean; onDone: () =>
       else await request(SignIn, { username, password })
       await done()
     } catch (err) {
-      setError((err as Error).message)
+      setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -361,7 +362,7 @@ function UsernameForm({ setup, onDone, onBack }: { setup: boolean; onDone: () =>
       await signInWithPasskey({ username })
       await done()
     } catch (err) {
-      setError(dismissed(err) ? 'The passkey prompt was closed.' : (err as Error).message)
+      setError(dismissed(err) ? 'The passkey prompt was closed.' : errorMessage(err))
     } finally {
       setBusy(false)
     }

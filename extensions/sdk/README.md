@@ -49,6 +49,12 @@ impl Notifier for Ntfy {
         if let Some(token) = &self.config.token {
             req = req.bearer(token.reveal());
         }
+        if let Some(link) = &n.link {
+            req = req.header("Click", link);
+        }
+        if n.priority {
+            req = req.header("Priority", "high");
+        }
         req.send().await?.error_for_status()?;
         Ok(())
     }
@@ -117,7 +123,7 @@ use tinysdk::testing::TestHost;
 #[tinysdk::test]
 async fn sends_to_the_topic() -> Result<()> {
     let host = TestHost::<Ntfy>::new();
-    host.on("POST", "https://ntfy.sh/ada").status(200);
+    host.on("POST", "https://ntfy.sh/ada");
     host.start(Config { server: "https://ntfy.sh".parse()?, token: None }).await?;
 
     let ada = host.add_user("ada", false);

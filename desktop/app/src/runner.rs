@@ -1210,9 +1210,6 @@ fn window_view(app: &App, pip: bool) -> iced_widget::Element<'_, Message> {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use winit::event_loop::EventLoop;
-    use winit::platform::wayland::EventLoopBuilderExtWayland;
-
     use super::*;
     use crate::player::Message as PlayerMessage;
     use crate::route::Route;
@@ -1257,9 +1254,7 @@ mod tests {
                 self.runner.user_event(event_loop, event);
             }
         }
-        let mut builder = EventLoop::<UserEvent>::with_user_event();
-        EventLoopBuilderExtWayland::with_any_thread(&mut builder, true);
-        let event_loop = builder.build().unwrap();
+        let event_loop = crate::platform::test_event_loop::<UserEvent>();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let app = App::new(Route::Home, crate::window_state::WindowState::default());
         let runner = Runner::new(app, window::Settings::default(), event_loop.create_proxy(), runtime.handle().clone());
@@ -1378,9 +1373,7 @@ mod tests {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(self.until));
             }
         }
-        let mut builder = EventLoop::<UserEvent>::with_user_event();
-        EventLoopBuilderExtWayland::with_any_thread(&mut builder, true);
-        let event_loop = builder.build().unwrap();
+        let event_loop = crate::platform::test_event_loop::<UserEvent>();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let mut app = App::new(Route::Watch(1, None), crate::window_state::WindowState::default());
         app.session.screen = crate::session::Screen::Ready;

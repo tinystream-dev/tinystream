@@ -42,6 +42,12 @@ pub mod ffi {
     }
 
     #[derive(Debug, Clone, Default)]
+    pub struct Added {
+        pub hash: String,
+        pub duplicate: bool,
+    }
+
+    #[derive(Debug, Clone, Default)]
     pub struct Status {
         pub hash: String,
         pub name: String,
@@ -93,7 +99,7 @@ pub mod ffi {
         fn apply_settings(self: &Session, settings: &Settings);
 
         fn set_paused(self: &Session, paused: bool);
-        fn add(self: &Session, params: &AddParams) -> Result<String>;
+        fn add(self: &Session, params: &AddParams) -> Result<Added>;
         fn remove(self: &Session, hash: &str, delete_files: bool);
         fn pause_torrent(self: &Session, hash: &str);
         fn resume_torrent(self: &Session, hash: &str);

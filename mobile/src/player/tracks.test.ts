@@ -2,7 +2,8 @@
 
 import { expect, test } from 'bun:test'
 import type { Playback } from './plan'
-import { SKIPPABLE, defaultAudio, defaultSubtitle, skipLabel, trackName } from './tracks'
+import { trackName } from '@tinystream/shared/format'
+import { SKIPPABLE, defaultAudio, defaultSubtitle, skipLabel } from './tracks'
 
 const sub = (id: string, over: Partial<Playback['media']['subtitles'][number]> = {}) => ({
   id,

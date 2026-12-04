@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use async_graphql::SimpleObject;
-use rand::RngCore;
 use sqlx::SqlitePool;
 
 use super::permissions::Overrides;
@@ -65,9 +64,7 @@ pub async fn create(
             )));
         }
     }
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    let token = hex::encode(bytes);
+    let token = crate::random::hex::<32>();
     let created = now();
     let invite = sqlx::query_as(
         "INSERT INTO invites (token_hash, label, created_by, created_at, expires_at, max_uses, scope) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -210,7 +207,7 @@ mod tests {
     }
 
     async fn database() -> SqlitePool {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let db = crate::db::memory().await;
         initialize(db).await
     }
 

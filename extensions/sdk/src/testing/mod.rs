@@ -42,6 +42,13 @@ use crate::view::{Reply, View};
 use crate::websocket::{Message, Socket, Sockets};
 use crate::{Extension, Library, Result, Settings};
 
+/// How long tinystream waits to hand failed events over again, doubling each time up to
+/// [`LONGEST_RETRY`].
+const FIRST_RETRY: Duration = Duration::from_secs(10);
+const LONGEST_RETRY: Duration = Duration::from_secs(3600);
+/// How long events can keep failing before they go on the failed list.
+const GIVE_UP_AFTER: Duration = Duration::from_secs(24 * 3600);
+
 /// A fake tinystream to run an extension against in tests: it holds the extension's settings,
 /// store and timers, answers its HTTP requests with the responses a test gives, and keeps what it
 /// did for the test to look at.
@@ -154,11 +161,10 @@ impl<T: Extension> TestHost<T> {
         if let Err(e) = &result {
             self.with(|s| {
                 let failing_since = failing_since.unwrap_or(s.now);
-                if s.now.saturating_sub(failing_since) >= Duration::from_secs(24 * 3600) {
+                if s.now.saturating_sub(failing_since) >= GIVE_UP_AFTER {
                     s.failed.push((events, format!("{e:#}")));
                 } else {
-                    let wait =
-                        Duration::from_secs(10).saturating_mul(1 << attempts.min(16)).min(Duration::from_secs(3600));
+                    let wait = FIRST_RETRY.saturating_mul(1 << attempts.min(16)).min(LONGEST_RETRY);
                     s.queue.push(Queued { events, due: s.now + wait, attempts: attempts + 1, failing_since });
                 }
             });

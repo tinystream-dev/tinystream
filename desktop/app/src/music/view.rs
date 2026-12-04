@@ -6,6 +6,7 @@ use iced_widget::{Column, Element, Widget, column, container, row, scrollable};
 use super::model::Gain;
 use super::pages::plural;
 use super::{Message, Music};
+use crate::format::clock;
 use crate::ui::Look;
 use crate::ui::effects::{self, Ambient};
 use crate::ui::icon::Icon;
@@ -147,9 +148,9 @@ pub(super) fn scrubber<'a>(music: &Music, look: &Look) -> Element<'a, Message> {
             move |p| { Message::Seek(p * duration) }
         ),
         row![
-            text(time(music.player.shown()), ty::XS, look.ink_3),
+            text(clock(music.player.shown()), ty::XS, look.ink_3),
             iced_widget::space().width(Fill),
-            text(format!("-{}", time((duration - music.player.shown()).max(0.0))), ty::XS, look.ink_3)
+            text(format!("-{}", clock((duration - music.player.shown()).max(0.0))), ty::XS, look.ink_3)
         ],
     ]
     .spacing(2)
@@ -372,7 +373,7 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
                         "{} track{} · {} left",
                         music.player.queue.len(),
                         plural(music.player.queue.len() as i64),
-                        time(
+                        clock(
                             music.player.queue.iter().skip(music.player.index).map(|e| e.track.duration).sum::<f64>()
                                 - music.player.shown()
                         )
@@ -390,7 +391,7 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
                         crate::ui::text::truncate(&e.track.artist, ty::XS, look.ink_3)
                     ]
                     .width(Fill),
-                    text(time(e.track.duration), ty::XS, look.ink_3),
+                    text(clock(e.track.duration), ty::XS, look.ink_3),
                     control(
                         Icon::ArrowUp,
                         "Move up",
@@ -520,11 +521,6 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
     }
     scrollable(body).height(Fill).width(Fill).boxed()
 }
-fn time(seconds: f64) -> String {
-    let n = seconds.max(0.0) as u64;
-    format!("{}:{:02}", n / 60, n % 60)
-}
-
 pub(super) fn art<'a>(music: &'a Music, path: Option<&str>, size: f32, look: &Look) -> Element<'a, Message> {
     let radius = (size / 14.0).round().max(6.0);
     let content = match path.and_then(|p| music.images.picture(p)) {

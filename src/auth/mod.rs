@@ -14,7 +14,6 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use permissions::{Overrides, Permissions};
-use rand::RngCore;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -58,9 +57,7 @@ pub async fn load_user(state: &AppState, id: i64) -> ApiResult<Option<User>> {
 
 pub async fn hash_password(password: String) -> anyhow::Result<String> {
     tokio::task::spawn_blocking(move || {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill_bytes(&mut bytes);
-        let salt = SaltString::encode_b64(&bytes).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let salt = SaltString::encode_b64(&crate::random::bytes::<16>()).map_err(|e| anyhow::anyhow!("{e}"))?;
 
         Argon2::default()
             .hash_password(password.as_bytes(), &salt)
@@ -119,9 +116,7 @@ pub(crate) fn token_hash(token: &str) -> String {
 }
 
 pub async fn create_session(state: &AppState, user_id: i64) -> ApiResult<String> {
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    let token = hex::encode(bytes);
+    let token = crate::random::hex::<32>();
 
     sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, last_seen) VALUES (?, ?, ?, ?)")
         .bind(token_hash(&token))

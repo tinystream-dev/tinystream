@@ -137,10 +137,12 @@ impl PerLibrary for bool {
     }
 }
 
+/// 2^53: past it, a form's numbers (JSON's doubles) skip integers.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_992.0;
+
 /// The range of numbers a type holds, leaving out bounds a form can't hold exactly.
 fn range(integer: bool, min: f64, max: f64) -> Range {
-    const EXACT: f64 = 9_007_199_254_740_992.0;
-    Range { min: (min >= -EXACT).then_some(min), max: (max <= EXACT).then_some(max), integer }
+    Range { min: (min >= -MAX_SAFE_INTEGER).then_some(min), max: (max <= MAX_SAFE_INTEGER).then_some(max), integer }
 }
 
 macro_rules! integers {

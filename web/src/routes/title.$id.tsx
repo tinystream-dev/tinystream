@@ -21,14 +21,14 @@ import { Squircle } from '../components/Squircle'
 import { Button, ButtonLink, IconButton, Input, MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { graphql } from '../gql'
 import { type Download, type Episode, type Item, type Provider, type SeriesEpisode, request } from '../lib/api'
-import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
+import { airs, duration, episodeCode, shortDate, speed, useFeatures } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { remember } from '../lib/recents'
 import { useThemeSongs } from '../lib/themeSongs'
 import { preload, useFetching } from '../lib/refreshing'
 import { awaitTint, tintPending, titleTint } from '../lib/tint'
 import { useTitle } from '../lib/title'
-import { queryClient } from '../router'
+import { queryClient } from '../lib/queryClient'
 import { Link } from '../components/Link'
 
 const TitleQuery = graphql(`
@@ -839,9 +839,7 @@ function GhostRow({
       </Squircle>
       <div className="min-w-0 flex-1 py-0.5">
         <p className="flex items-baseline gap-2.5">
-          <span className="shrink-0 text-xs text-ink-3 tabular">
-            S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
-          </span>
+          <span className="shrink-0 text-xs text-ink-3 tabular">{episodeCode(e.season, e.episode)}</span>
           <span className="truncate text-[15px] font-medium text-ink-2">{e.name ?? `Episode ${e.episode}`}</span>
         </p>
         <p className="mt-1.5 text-xs text-ink-3">
@@ -932,7 +930,7 @@ function MatchDialog({ item, onClose }: { item: Item; onClose: () => void }) {
                 <Spinner />
               </div>
             )}
-            {error && <p className="py-6 text-center text-sm text-danger">{(error as Error).message}</p>}
+            {error && <p className="py-6 text-center text-sm text-danger">{error.message}</p>}
             {!isFetching && data?.results.length === 0 && (
               <p className="py-6 text-center text-sm text-ink-3">No results.</p>
             )}
