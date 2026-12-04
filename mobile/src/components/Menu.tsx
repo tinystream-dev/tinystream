@@ -3,11 +3,10 @@
 // press or an overflow button.
 
 import type { ReactNode } from 'react'
-import { Pressable, Text, View } from 'react-native'
-import { haptic } from '../../modules/haptics'
-import { Squircle } from '../effects/Squircle'
+import { Text, View } from 'react-native'
 import { useTheme } from '../theme/ThemeProvider'
 import { Sheet } from './Sheet'
+import { Press } from './ui'
 
 export type MenuItem = {
   label: string
@@ -34,33 +33,27 @@ export function Menu({
   const { tokens } = useTheme()
   const shown = items.filter((i): i is MenuItem => !!i)
   return (
-    <Sheet open={open} onClose={onClose}>
-      {header && <View className="mb-2">{header}</View>}
+    <Sheet open={open} onClose={onClose} inset={8}>
+      {header && <View className="mb-2 px-3">{header}</View>}
       {shown.length === 0 && note && <Text className="font-sans px-3 py-3 text-sm text-ink-3">{note}</Text>}
-      {shown.map((item) => {
-        const color = item.danger ? tokens.danger : tokens.ink
-        return (
-          <Pressable
-            key={item.label}
-            disabled={item.disabled}
-            onPress={() => {
-              haptic('press')
-              onClose()
-              item.onPress()
-            }}
-            style={{ opacity: item.disabled ? 0.4 : 1 }}
-          >
-            {({ pressed }) => (
-              <Squircle radius={12} className={pressed ? 'bg-press' : ''} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, paddingVertical: 14 }}>
-                {item.icon && <View style={{ width: 22, alignItems: 'center' }}>{item.icon(item.danger ? tokens.danger : tokens['ink-2'])}</View>}
-                <Text className="font-sans flex-1 text-[15px]" style={{ color }}>
-                  {item.label}
-                </Text>
-              </Squircle>
-            )}
-          </Pressable>
-        )
-      })}
+      {shown.map((item) => (
+        <Press
+          key={item.label}
+          radius={8}
+          disabled={item.disabled}
+          onPress={() => {
+            onClose()
+            item.onPress()
+          }}
+          style={{ opacity: item.disabled ? 0.4 : 1 }}
+          contentStyle={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 }}
+        >
+          {item.icon && <View style={{ width: 18, alignItems: 'center' }}>{item.icon(item.danger ? tokens.danger : tokens['ink-3'])}</View>}
+          <Text className={`font-sans flex-1 text-[15px] ${item.danger ? 'text-danger' : 'text-ink-2'}`} numberOfLines={1}>
+            {item.label}
+          </Text>
+        </Press>
+      ))}
     </Sheet>
   )
 }
