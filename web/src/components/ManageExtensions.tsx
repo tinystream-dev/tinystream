@@ -10,6 +10,7 @@ import type { ExtensionPackageFieldsFragment, ExtensionSigningFieldsFragment, In
 import { request } from '../lib/api'
 import { ExtensionSettings } from './Extensions'
 import { ask, toast, toastError } from './feedback'
+import { Link } from './Link'
 import { Card } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Badge, Button, Checkbox, Dialog, Field, Input, Tip, Toggle } from './ui'
@@ -145,7 +146,6 @@ function Key({ value }: { value: string }) {
 
 /** The extensions installed on the server, and the data uninstalled ones kept. */
 export function InstalledExtensions() {
-  const navigate = useNavigate()
   const refresh = useRefresh()
   const { data } = useInstalledExtensions()
   const [installing, setInstalling] = useState(false)
@@ -172,25 +172,26 @@ export function InstalledExtensions() {
           {data.installedExtensions.map((e) => {
             const signer = signedBy(e.signing)
             return (
-              <Squircle
+              <Link
                 key={e.id}
-                as="button"
-                radius={12}
-                onClick={() => navigate({ to: '/settings', search: { tab: 'extension', extension: e.id } })}
-                className="flex w-full items-center gap-4 px-3 py-2.5 text-left transition-colors hover:bg-hover"
+                to="/settings"
+                search={{ tab: 'extension', extension: e.id }}
+                className="block rounded-[13px] outline-none focus-visible:outline-2 focus-visible:outline-glow/70"
               >
-                <Tip label={signer.label} className="flex">
-                  <TrustIcon trust={signer.trust} className="size-4.5 shrink-0" />
-                </Tip>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{e.name}</p>
-                  <p className="truncate text-xs text-ink-3">
-                    {e.version} · {signer.label}
-                  </p>
-                </div>
-                <StatusBadge value={e.status} />
-                <ChevronRight className="size-4 shrink-0 text-ink-3" />
-              </Squircle>
+                <Squircle radius={12} className="flex w-full items-center gap-4 px-3 py-2.5 transition-colors hover:bg-hover">
+                  <Tip label={signer.label} className="flex">
+                    <TrustIcon trust={signer.trust} className="size-4.5 shrink-0" />
+                  </Tip>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{e.name}</p>
+                    <p className="truncate text-xs text-ink-3">
+                      {e.version} · {signer.label}
+                    </p>
+                  </div>
+                  <StatusBadge value={e.status} />
+                  <ChevronRight className="size-4 shrink-0 text-ink-3" />
+                </Squircle>
+              </Link>
             )
           })}
         </div>
