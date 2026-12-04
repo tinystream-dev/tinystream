@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { Frame } from '../components/Login'
-import { Button } from '../components/ui'
+import { Button, ButtonLink } from '../components/ui'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
@@ -42,7 +42,6 @@ function powers(can: string[]) {
 function LinkPage() {
   const me = useMe()
   const qc = useQueryClient()
-  const navigate = useNavigate()
   const [code, setCode] = useState<string | null>(null)
   useEffect(() => {
     const read = () => setCode(location.hash.slice(1))
@@ -64,25 +63,23 @@ function LinkPage() {
     },
   })
 
-  const home = () => void navigate({ to: '/' })
-
   if (code === null || (code && isPending)) return null
 
   if (confirm.isSuccess)
     return (
       <Frame title="Linked" subtitle={`${data?.identity} is linked to ${me?.username}. You can close this page.`}>
-        <Button variant="primary" size="lg" className="w-full" onClick={home}>
+        <ButtonLink to="/" variant="primary" size="lg" className="w-full">
           Go home
-        </Button>
+        </ButtonLink>
       </Frame>
     )
 
   if (!data)
     return (
       <Frame title="This link doesn’t work anymore" subtitle="Links work once, for 10 minutes. Ask for a new one where you got it.">
-        <Button variant="primary" size="lg" className="w-full" onClick={home}>
+        <ButtonLink to="/" variant="primary" size="lg" className="w-full">
           Go home
-        </Button>
+        </ButtonLink>
       </Frame>
     )
 
@@ -96,9 +93,9 @@ function LinkPage() {
         Link
       </Button>
       <div className="mt-3 flex justify-center">
-        <Button variant="plain" onClick={home}>
+        <ButtonLink to="/" variant="plain">
           Cancel
-        </Button>
+        </ButtonLink>
       </div>
     </Frame>
   )
