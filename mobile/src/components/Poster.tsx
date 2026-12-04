@@ -47,7 +47,7 @@ export const Poster = memo(function Poster({ card, width, caption }: { card: Car
   const api = useApi()
   const qc = useQueryClient()
   const [broken, setBroken] = useState(false)
-  const [menu, setMenu] = useState(false)
+  const [menu, setMenu] = useState<boolean | null>(null)
   useEffect(() => setBroken(false), [card.poster])
   const done = card.videoCount > 0 && card.watchedCount >= card.videoCount
   const unwatched = card.kind === 'SHOW' ? card.videoCount - card.watchedCount : 0
@@ -92,7 +92,7 @@ export const Poster = memo(function Poster({ card, width, caption }: { card: Car
                 : `${card.videoCount} episode${card.videoCount === 1 ? '' : 's'}`
               : (card.year ?? 'Movie'))}
       </Text>
-      <PosterMenu card={card} done={done} open={menu} onClose={() => setMenu(false)} />
+      {menu !== null && <PosterMenu card={card} done={done} open={menu} onClose={() => setMenu(false)} />}
     </View>
   )
 })
