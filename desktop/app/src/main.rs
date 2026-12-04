@@ -24,6 +24,7 @@ mod books;
 mod browsing;
 mod chrome;
 mod clips;
+mod format;
 mod images;
 mod keys;
 mod music;

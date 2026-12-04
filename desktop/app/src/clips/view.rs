@@ -6,9 +6,10 @@ use iced_core::Length::Fill;
 use iced_core::{Alignment, Color, ContentFit, Padding};
 use iced_widget::{Column, Element, Row, Stack, Widget, column, container, image, responsive, row, space};
 
-use super::{Clip, Kind, List, Message, Open, Person, Scope, bytes, length, relative, space as gb, stamp};
+use super::{Clip, Kind, List, Message, Open, Person, Scope, length, space as gb, stamp};
 use crate::app::{App, Message as AppMessage};
 use crate::browsing::{art, watch_image};
+use crate::format::{bytes, relative};
 use crate::route::Route;
 use crate::ui::controls::{
     Tone, badge, button, checkbox, icon_button, owned_input, progress, segmented, spinner, toggle,

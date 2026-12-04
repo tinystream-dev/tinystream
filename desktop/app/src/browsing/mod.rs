@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use graphql_client::GraphQLQuery;
 use serde::de::DeserializeOwned;
@@ -1117,9 +1117,7 @@ async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
     }
 }
 
-pub fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
-}
+pub use crate::format::now;
 
 pub fn shift_days(at: i64, days: i64) -> i64 {
     use crate::platform::{Current, Desktop};

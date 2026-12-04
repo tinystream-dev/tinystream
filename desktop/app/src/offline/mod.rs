@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::api::{self, Api};
 use crate::app::{Effect, Message as AppMessage};
+use crate::format::now;
 
 pub mod fetch;
 pub mod store;
@@ -56,10 +57,6 @@ pub fn origin(url: &str) -> Option<String> {
 /// The kept file from `path` on `api`'s server, when downloads are on and it's all here.
 pub fn local(api: &Api, path: &str) -> Option<PathBuf> {
     Offline::new(&api.origin)?.store.local(path)
-}
-
-fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// One server's offline side, while offline downloads are on.
