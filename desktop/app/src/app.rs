@@ -686,8 +686,8 @@ impl App {
         self.window_state.ui_scale
     }
 
-    /// Starts the player when a video's route opens, and stops it (keeping its place) when it
-    /// closes, or another video's opens.
+    /// Plays a title's theme song once while its page is open, when theme songs are on and nothing
+    /// else is playing.
     fn follow_title_theme(&mut self) {
         use crate::browsing::Key;
         use crate::music::engine::Engine;
@@ -722,6 +722,8 @@ impl App {
         }
     }
 
+    /// Starts the player when a video's route opens, and stops it (keeping its place) when it
+    /// closes, or another video's opens.
     fn follow_route(&mut self, effects: &mut Vec<Effect>) {
         if self.hidden {
             return;
