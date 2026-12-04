@@ -5,16 +5,15 @@
 import { relative } from '@tinystream/shared/downloads'
 import { BellOff, CircleCheck, CirclePlay, CircleX, Inbox as InboxIcon, type LucideIcon, Radio, Scissors, Send, Trash2, Users } from 'lucide-react-native'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import Animated, { LinearTransition } from 'react-native-reanimated'
-import { haptic } from '../../../modules/haptics'
 import { Avatar } from '../../../src/components/Avatar'
 import { ask } from '../../../src/components/Feedback'
 import { Img } from '../../../src/components/Img'
 import { Page } from '../../../src/components/Page'
 import { ListSkeleton, useArrived } from '../../../src/components/Skeleton'
 import { SwipeRow } from '../../../src/components/SwipeRow'
-import { Button } from '../../../src/components/ui'
+import { Button, Press } from '../../../src/components/ui'
 import { Squircle } from '../../../src/effects/Squircle'
 import { useMotion } from '../../../src/effects/motion'
 import type { NotificationKind } from '../../../src/gql/graphql'
@@ -87,8 +86,8 @@ export default function Notifications() {
       ]
         .filter((g) => g.list.length > 0)
         .map((g) => (
-          <View key={g.title}>
-            {fresh.length > 0 && earlier.length > 0 && <Text className="font-sans mb-1 px-1 text-2xs font-medium uppercase tracking-wider text-ink-3">{g.title}</Text>}
+          <View key={g.title} className="-mx-2.5">
+            {fresh.length > 0 && earlier.length > 0 && <Text className="font-sans px-2.5 pb-1 text-2xs font-medium uppercase tracking-wide text-ink-3">{g.title}</Text>}
             {g.list.map((n) => (
               <Animated.View key={n.id} layout={LinearTransition.duration(220)}>
                 <SwipeRow right={{ label: 'Delete', icon: <Trash2 size={20} color={tokens.canvas} />, color: tokens.danger, text: tokens.canvas, run: () => remove.mutate(n.id) }}>
@@ -108,39 +107,30 @@ function Row({ n, now, onOpen }: { n: Notice; now: number; onOpen: () => void })
   const expired = n.expiresAt != null && n.expiresAt * 1000 < now
   const k = KINDS[n.kind]
   return (
-    <Pressable
-      onPress={() => {
-        haptic('press')
-        onOpen()
-      }}
-    >
-      {({ pressed }) => (
-        <Squircle radius={14} className={pressed ? 'bg-press' : 'bg-canvas'} style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 8, paddingVertical: 10 }}>
-          <Thumb n={n} />
-          <View className="min-w-0 flex-1">
-            <Text className={`font-sans text-[14px] leading-5 ${unread ? 'font-medium text-ink' : 'text-ink-2'}`}>{n.title}</Text>
-            {n.body && (
-              <Text className="font-sans mt-0.5 text-xs leading-4 text-ink-3" numberOfLines={2}>
-                {n.body}
-              </Text>
-            )}
-            <View className="mt-1 flex-row items-center gap-1.5">
-              <k.icon size={12} color={tokens[k.tint]} />
-              <Text className="font-sans text-2xs text-ink-3">
-                {relative(n.createdAt, now)}
-                {expired && n.kind === 'INVITE' && ' · expired'}
-              </Text>
-            </View>
-          </View>
-          {unread && <View className="mt-2 h-2 w-2 rounded-full bg-ink" />}
-        </Squircle>
-      )}
-    </Pressable>
+    <Press radius={10} onPress={onOpen} contentStyle={{ flexDirection: 'row', gap: 12, paddingHorizontal: 10, paddingVertical: 10, backgroundColor: tokens.canvas }}>
+      <Thumb n={n} />
+      <View className="min-w-0 flex-1 pr-5">
+        <Text className={`font-sans text-[13px] leading-[18px] ${unread ? 'font-medium text-ink' : 'text-ink-2'}`}>{n.title}</Text>
+        {n.body && (
+          <Text className="font-sans mt-0.5 text-xs leading-[19px] text-ink-3" numberOfLines={2}>
+            {n.body}
+          </Text>
+        )}
+        <View className="mt-1 flex-row items-center gap-1.5">
+          <k.icon size={12} color={tokens[k.tint]} />
+          <Text className="font-sans text-2xs text-ink-3">
+            {relative(n.createdAt, now)}
+            {expired && n.kind === 'INVITE' && ' · expired'}
+          </Text>
+        </View>
+      </View>
+      {unread && <View className="absolute right-3 top-3.5 h-1.5 w-1.5 rounded-full bg-ink" />}
+    </Press>
   )
 }
 
 /** Artwork when there is some, with whoever caused it tucked in the corner. */
-function Thumb({ n, size = 40 }: { n: Notice; size?: number }) {
+function Thumb({ n, size = 36 }: { n: Notice; size?: number }) {
   const { tokens } = useTheme()
   const [broken, setBroken] = useState(false)
   const k = KINDS[n.kind]

@@ -5,11 +5,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as ImagePicker from 'expo-image-picker'
 import { Camera, ImageUp, Trash2 } from 'lucide-react-native'
-import { Pressable, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { haptic } from '../../modules/haptics'
 import { graphql } from '../gql'
 import type { UploadFile } from '../lib/graphql'
 import { useApi } from '../session'
+import { withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Avatar } from './Avatar'
 import { toast, toastError } from './Feedback'
@@ -64,10 +65,15 @@ export function AvatarPicker({ user, userId, size = 72 }: { user: { username: st
           void pick()
         }}
       >
-        <Avatar user={user} size={size} />
-        <View className="absolute bottom-0 right-0 h-7 w-7 items-center justify-center rounded-full border-2 border-raised bg-panel">
-          <Camera size={14} color={tokens.ink} />
-        </View>
+        {({ pressed }) => (
+          <>
+            <Avatar user={user} size={size} />
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: size / 2, backgroundColor: withAlpha(tokens.shade, 0.55), opacity: pressed ? 1 : 0 }]} />
+            <View className="absolute bottom-0 right-0 h-7 w-7 items-center justify-center rounded-full border-2 border-raised bg-panel">
+              <Camera size={14} color={tokens.ink} />
+            </View>
+          </>
+        )}
       </Pressable>
       <View className="items-start gap-1">
         <Button size="sm" disabled={save.isPending} onPress={() => void pick()} icon={<ImageUp size={14} color={tokens.ink} />}>
