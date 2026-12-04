@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::fmt;
 use std::sync::Arc;
 
 use crate::api::{self, Api, Token};
@@ -146,11 +145,7 @@ pub fn profile_avatar(key: &str) -> String {
     url.path().trim_start_matches('/').to_owned()
 }
 
-impl fmt::Debug for Message {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SessionMessage([redacted])")
-    }
-}
+debug_as!(Message, "SessionMessage([redacted])");
 
 pub enum Outcome {
     Loaded(Arc<Store>, Config, Option<Api>, bool),

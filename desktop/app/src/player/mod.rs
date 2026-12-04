@@ -166,11 +166,7 @@ pub enum Message {
     People(Vec<api::people::PeopleUsers>),
 }
 
-impl std::fmt::Debug for Message {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("PlayerMessage")
-    }
-}
+debug_as!(Message, "PlayerMessage");
 
 /// What the player asks of the rest of the app.
 #[derive(Debug, Clone)]

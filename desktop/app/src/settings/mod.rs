@@ -224,11 +224,7 @@ pub enum Message {
     Manage(manage::Message),
 }
 
-impl std::fmt::Debug for Message {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("SettingsMessage")
-    }
-}
+debug_as!(Message, "SettingsMessage");
 
 #[derive(Default)]
 struct Entry {

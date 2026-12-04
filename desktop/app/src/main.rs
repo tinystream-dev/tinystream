@@ -7,6 +7,17 @@
 
 #![recursion_limit = "256"]
 
+/// `Debug` that only names the type, for messages carrying passwords, tokens or whole responses.
+macro_rules! debug_as {
+    ($type:ty, $name:literal) => {
+        impl std::fmt::Debug for $type {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str($name)
+            }
+        }
+    };
+}
+
 mod api;
 mod app;
 mod books;
