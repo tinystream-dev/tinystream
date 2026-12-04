@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay } from '@tinystream/shared/downloads'
 import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react-native'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { Pressable, Text, View, type ViewToken } from 'react-native'
+import { Text, View, type ViewToken } from 'react-native'
 import type { FlatList } from 'react-native-gesture-handler'
 import Animated from 'react-native-reanimated'
 import { haptic } from '../../../modules/haptics'
@@ -16,7 +16,7 @@ import { Img } from '../../../src/components/Img'
 import { Ambient, Shade } from '../../../src/components/media'
 import { Page } from '../../../src/components/Page'
 import { ListSkeleton, useArrived } from '../../../src/components/Skeleton'
-import { Empty, IconButton, Progress } from '../../../src/components/ui'
+import { Empty, IconButton, Press, Progress } from '../../../src/components/ui'
 import { Squircle } from '../../../src/effects/Squircle'
 import { Ticker } from '../../../src/effects/Ticker'
 import { Tilt } from '../../../src/effects/Tilt'
@@ -25,6 +25,7 @@ import { graphql } from '../../../src/gql'
 import { useGo, useWatch } from '../../../src/nav'
 import { type CalendarEntry, useNow } from '../../../src/queries'
 import { useApi } from '../../../src/session'
+import { GUTTER } from '../../../src/theme/layout'
 import { useTheme } from '../../../src/theme/ThemeProvider'
 
 const CalendarQuery = graphql(`
@@ -39,6 +40,8 @@ const DAY = 86400000
 /** How many days the agenda shows at once. */
 const SPAN = 14
 const PINNED = 92
+const COLUMN = 40
+const DATE = 28
 
 function weekStart(d: Date) {
   const s = startOfDay(d)
@@ -114,32 +117,40 @@ export default function Calendar() {
   )
 
   const pinned = (
-    <View style={{ flex: 1, paddingHorizontal: 12, paddingTop: 2 }}>
+    <View style={{ flex: 1, paddingHorizontal: GUTTER - 8, paddingTop: 2 }}>
       <View className="flex-row items-center">
-        <IconButton label="Earlier" size={34} onPress={() => setOffset((o) => o - 1)}>
+        <IconButton label="Earlier" onPress={() => setOffset((o) => o - 1)}>
           <ChevronLeft size={18} color={tokens['ink-2']} />
         </IconButton>
         <Text className="font-sans flex-1 text-center text-sm font-medium text-ink">
           {new Date(shownDay).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
         </Text>
-        <IconButton label="Later" size={34} onPress={() => setOffset((o) => o + 1)}>
+        <IconButton label="Later" onPress={() => setOffset((o) => o + 1)}>
           <ChevronRight size={18} color={tokens['ink-2']} />
         </IconButton>
       </View>
-      <View className="mt-1 flex-row justify-between px-1">
+      <View className="mt-1 flex-row justify-between" style={{ paddingHorizontal: 8 - (COLUMN - DATE) / 2 }}>
         {strip.map((d) => {
           const on = startOfDay(new Date(d)).getTime() === startOfDay(new Date(shownDay)).getTime()
           const isToday = d === today
           return (
-            <Pressable key={d} onPress={() => (d >= start && d < end ? jump(d) : setOffset((o) => o + Math.round((d - start) / (7 * DAY))))} hitSlop={4}>
-              <View className="items-center gap-0.5" style={{ width: 40 }}>
-                <Text className={`font-sans text-2xs uppercase ${isToday ? 'text-ink' : 'text-ink-3'}`}>{new Date(d).toLocaleDateString(undefined, { weekday: 'narrow' })}</Text>
-                <View className={`h-7 w-7 items-center justify-center rounded-full ${on ? 'bg-ink' : ''}`}>
-                  <Text className={`font-sans text-[13px] ${on ? 'font-semibold text-canvas' : d < today ? 'text-ink-3' : 'text-ink-2'}`}>{new Date(d).getDate()}</Text>
-                </View>
-                <View className="h-1 w-1 rounded-full" style={{ backgroundColor: busy.has(d) ? tokens.info : 'transparent' }} />
+            <Press
+              key={d}
+              radius={12}
+              tint="hover"
+              feel={null}
+              hitSlop={4}
+              onPress={() => (d >= start && d < end ? jump(d) : setOffset((o) => o + Math.round((d - start) / (7 * DAY))))}
+              contentStyle={{ width: COLUMN, alignItems: 'center', gap: 2, paddingVertical: 2 }}
+            >
+              <Text className={`font-sans text-2xs uppercase ${isToday ? 'text-ink' : 'text-ink-3'}`}>{new Date(d).toLocaleDateString(undefined, { weekday: 'narrow' })}</Text>
+              <View className={`items-center justify-center rounded-full ${on ? 'bg-ink' : ''}`} style={{ width: DATE, height: DATE }}>
+                <Text className={`font-sans text-[13px] ${on ? 'font-semibold text-canvas' : d < today ? 'text-ink-3' : 'text-ink-2'}`} style={{ fontVariant: ['tabular-nums'] }}>
+                  {new Date(d).getDate()}
+                </Text>
               </View>
-            </Pressable>
+              <View className="h-1 w-1 rounded-full" style={{ backgroundColor: busy.has(d) ? tokens.info : 'transparent' }} />
+            </Press>
           )
         })}
       </View>
@@ -168,7 +179,7 @@ export default function Calendar() {
         onViewableItemsChanged: onViewable,
         viewabilityConfig: { itemVisiblePercentThreshold: 10 },
         onScrollToIndexFailed: () => {},
-        contentContainerStyle: { paddingHorizontal: 20 },
+        contentContainerStyle: { paddingHorizontal: GUTTER },
       }}
     />
   )
@@ -203,52 +214,50 @@ function DayCard({ e, now }: { e: CalendarEntry; now: number }) {
   const aired = e.airAt * 1000 <= now
   const soon = !aired && e.airAt * 1000 - now < 3600 * 1000
   return (
-    <Pressable
+    <Press
+      radius={14}
+      edge
       disabled={!open}
-      onPress={() => {
-        haptic('press')
-        open?.()
-      }}
+      onPress={open}
       style={{ marginBottom: 8 }}
+      contentStyle={{ flexDirection: 'row', gap: 12, padding: 8, backgroundColor: tokens.raised }}
     >
-      {({ pressed }) => (
-        <Squircle radius={14} edge className={pressed ? 'bg-press' : 'bg-raised'} style={{ flexDirection: 'row', gap: 12, padding: 8, overflow: 'hidden' }}>
-          <Ambient tint={e.backdropTint} alpha={0.2} at="0% 50%" size="60% 140%" />
-          <Squircle radius={8} className="bg-panel" style={{ width: 44, aspectRatio: 2 / 3 }}>
-            {e.poster && !broken && <Img src={e.poster} style={{ flex: 1 }} onError={() => setBroken(true)} />}
-            {e.video && (
-              <View className="absolute inset-0 items-center justify-center bg-media-shade/30">
-                <Play size={16} color={tokens['media-ink']} fill={tokens['media-ink']} />
-              </View>
-            )}
-          </Squircle>
-          <View className="min-w-0 flex-1 justify-center gap-0.5">
-            <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
-              {e.show}
-            </Text>
-            <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
-              {episodeCode(e.season, e.episode)} · {clockTime(e.airAt)}
-              {e.name && ` · ${e.name}`}
-            </Text>
-            {e.download && (
-              <View className="mt-1 flex-row items-center gap-2">
-                <View className="flex-1">
-                  <Progress value={e.download.progress} duration={3000} />
-                </View>
-                <Text className="font-sans text-2xs text-info">{Math.floor(e.download.progress * 100)}%</Text>
-              </View>
-            )}
-            <View className="mt-0.5 flex-row">
-              {e.download ? null : soon ? (
-                <Ticker value={countdown(e.airAt, now)} className="font-sans text-2xs font-medium text-warn" />
-              ) : (e.monitor !== 'NONE' || e.state === 'DONE') && (aired || e.state === 'DONE') ? (
-                <StateBadge state={e.state} />
-              ) : null}
-            </View>
+      <Ambient tint={e.backdropTint} alpha={0.2} at="0% 50%" size="60% 140%" />
+      <Squircle radius={8} className="bg-panel" style={{ width: 44, aspectRatio: 2 / 3 }}>
+        {e.poster && !broken && <Img src={e.poster} style={{ flex: 1 }} onError={() => setBroken(true)} />}
+        {e.video && (
+          <View className="absolute inset-0 items-center justify-center bg-media-shade/30">
+            <Play size={16} color={tokens['media-ink']} fill={tokens['media-ink']} />
           </View>
-        </Squircle>
-      )}
-    </Pressable>
+        )}
+      </Squircle>
+      <View className="min-w-0 flex-1 justify-center gap-0.5">
+        <Text className="font-sans text-[13px] font-medium leading-snug text-ink" numberOfLines={1}>
+          {e.show}
+        </Text>
+        <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
+          <Text style={{ fontVariant: ['tabular-nums'] }}>{episodeCode(e.season, e.episode)}</Text> · {clockTime(e.airAt)}
+          {e.name && ` · ${e.name}`}
+        </Text>
+        {e.download && (
+          <View className="mt-1 flex-row items-center gap-2">
+            <View className="flex-1">
+              <Progress value={e.download.progress} duration={3000} />
+            </View>
+            <Text className="font-sans text-2xs text-info" style={{ fontVariant: ['tabular-nums'] }}>
+              {Math.floor(e.download.progress * 100)}%
+            </Text>
+          </View>
+        )}
+        <View className="mt-0.5 flex-row">
+          {e.download ? null : soon ? (
+            <Ticker value={countdown(e.airAt, now)} className="font-sans text-2xs font-medium text-warn" />
+          ) : (e.monitor !== 'NONE' || e.state === 'DONE') && (aired || e.state === 'DONE') ? (
+            <StateBadge state={e.state} />
+          ) : null}
+        </View>
+      </View>
+    </Press>
   )
 }
 
@@ -299,7 +308,8 @@ function UpNext({ entry: e, now }: { entry: CalendarEntry; now: number }) {
   const stage = stageOf(e, now)
   const dl = e.download
   const pct = dl ? dl.progress : null
-  const big = 'font-sans text-[30px] font-semibold tracking-tight'
+  const big = 'font-sans text-[32px] font-semibold tracking-tight'
+  const line = { lineHeight: 32 }
   return (
     <Tilt gyro max={4} radius={22} style={{ minHeight: 220 }} onPress={open}>
       <View className="flex-1 bg-raised">
@@ -308,53 +318,73 @@ function UpNext({ entry: e, now }: { entry: CalendarEntry; now: number }) {
         <Shade to="top" stops={[0.95, 0.6, 0.1]} />
         {stage === 'downloading' && (
           <View className="absolute bottom-0 left-0 right-0">
-            <Progress value={pct ?? 0} duration={2000} />
+            <Progress value={pct} duration={2000} />
           </View>
         )}
-        <View className="flex-1 justify-end p-5" style={{ minHeight: 220 }}>
+        <View className="flex-1 justify-end p-6" style={{ minHeight: 220 }}>
           <View className="flex-row items-center gap-2">
             {stage === 'ready' ? (
-              <Play size={13} color={tokens.ok} fill={tokens.ok} />
+              <Play size={14} color={tokens.ok} fill={tokens.ok} />
             ) : stage === 'downloading' ? (
-              <ArrowDown size={13} color={tokens.info} />
+              <ArrowDown size={14} color={tokens.info} />
             ) : (
-              <Radio size={13} color={stage === 'countdown' ? tokens['ink-2'] : tokens.warn} />
+              <Radio size={14} color={stage === 'countdown' ? tokens['ink-2'] : tokens.warn} />
             )}
-            <Text className="font-sans text-xs font-medium uppercase tracking-wider text-ink-2">{stageLabels[stage]}</Text>
+            <Text className="font-sans text-[13px] font-medium text-ink-2">{stageLabels[stage]}</Text>
           </View>
-          <Text className="font-sans mt-2 text-[26px] font-semibold leading-tight tracking-tight text-ink" numberOfLines={2}>
+          <Text className="font-sans mt-2 text-[28px] font-semibold leading-tight tracking-tight text-ink" numberOfLines={1}>
             {e.show}
           </Text>
           <Text className="font-sans mt-1 text-sm text-ink-2" numberOfLines={1}>
-            {episodeCode(e.season, e.episode)}
+            <Text style={{ fontVariant: ['tabular-nums'] }}>{episodeCode(e.season, e.episode)}</Text>
             {e.name && ` · ${e.name}`} · {airs(e.airAt, now)}
           </Text>
-          <Animated.View key={stage} style={motion.pop} className="mt-3 flex-row items-center gap-4">
-            {stage === 'countdown' && <Ticker value={bigCountdown(e.airAt, now)} className={`${big} text-ink`} />}
+          <Animated.View key={stage} style={motion.pop} className="mt-4 flex-row items-center gap-4">
+            {stage === 'countdown' && <Ticker value={bigCountdown(e.airAt, now)} className={`${big} text-ink`} style={line} />}
             {stage === 'searching' && (
               <View className="flex-row items-center gap-3">
                 <Animated.View style={[{ width: 12, height: 12, borderRadius: 6, backgroundColor: tokens.warn }, motion.pulseDot]} />
-                <Text className={`${big} text-ink`}>Searching…</Text>
+                <Text className={`${big} text-ink`} style={line}>
+                  Searching…
+                </Text>
               </View>
             )}
             {stage === 'downloading' && (
               <>
-                {pct === null ? <Text className={`${big} text-info`}>Starting…</Text> : <Ticker value={`${(pct * 100).toFixed(1)}%`} className={`${big} text-info`} />}
+                {pct === null ? (
+                  <Text className={`${big} text-info`} style={line}>
+                    Starting…
+                  </Text>
+                ) : (
+                  <Ticker value={`${(pct * 100).toFixed(1)}%`} className={`${big} text-info`} style={line} />
+                )}
                 {dl && (
                   <View>
-                    {dl.downloadRate > 0 && <Text className="font-sans text-sm text-ink-2">↓ {speed(dl.downloadRate)}</Text>}
-                    {dl.eta != null && <Text className="font-sans text-sm text-ink-3">{duration(dl.eta)} left</Text>}
+                    {dl.downloadRate > 0 && (
+                      <Text className="font-sans text-sm text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
+                        ↓ {speed(dl.downloadRate)}
+                      </Text>
+                    )}
+                    {dl.eta != null && (
+                      <Text className="font-sans text-sm text-ink-3" style={{ fontVariant: ['tabular-nums'] }}>
+                        {duration(dl.eta)} left
+                      </Text>
+                    )}
                   </View>
                 )}
               </>
             )}
             {stage === 'ready' && (
-              <Squircle radius={14} className="flex-row items-center gap-2 bg-accent" style={{ height: 46, paddingHorizontal: 20 }}>
-                <Play size={18} color={tokens['on-accent']} fill={tokens['on-accent']} />
+              <Squircle radius={14} className="h-12 flex-row items-center gap-2.5 bg-accent px-6">
+                <Play size={20} color={tokens['on-accent']} fill={tokens['on-accent']} />
                 <Text className="font-sans text-base font-semibold text-on-accent">Play {episodeCode(e.season, e.episode)}</Text>
               </Squircle>
             )}
-            {stage === 'out' && <Text className={`${big} text-ink`}>Out now</Text>}
+            {stage === 'out' && (
+              <Text className={`${big} text-ink`} style={line}>
+                Out now
+              </Text>
+            )}
           </Animated.View>
         </View>
       </View>

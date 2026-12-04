@@ -5,7 +5,7 @@
 import { Canvas, LinearGradient, Path, Skia, vec } from '@shopify/react-native-skia'
 import { useEffect, useState } from 'react'
 import { View, type ViewStyle } from 'react-native'
-import { Easing, useDerivedValue, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, { Easing, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { withAlpha } from '../theme/materials'
 
 /** How many samples a series keeps, and so how many a sparkline spans. */
@@ -38,12 +38,18 @@ export function Sparkline({ values, interval, color, max: fixedMax, style }: { v
   }, [values, interval, reduced, t])
   const max = Math.max(1, fixedMax ?? Math.max(...values, 1))
   const quiet = values.every((v) => v <= 0)
+  const peak = useSharedValue(max)
+  useEffect(() => {
+    peak.value = reduced ? max : withTiming(max, { duration: 600, easing: Easing.out(Easing.ease) })
+  }, [max, reduced, peak])
+  const shown = useAnimatedStyle(() => ({ opacity: reduced ? (quiet ? 0 : 1) : withTiming(quiet ? 0 : 1, { duration: 500 }) }), [quiet, reduced])
   const padded = [...Array<number>(Math.max(0, SAMPLES - values.length)).fill(values[0] ?? 0), ...values]
   const { w, h } = size
   const shape = useDerivedValue(() => {
     const step = w / (SAMPLES - 2)
     const left = w + step * (1 - t.value) - step * (padded.length - 1)
-    const pts = padded.map((v, i) => [left + i * step, h - (Math.min(v, max) / max) * (h - 2) - 1] as const)
+    const top = peak.value
+    const pts = padded.map((v, i) => [left + i * step, h - (Math.min(v, top) / top) * (h - 2) - 1] as const)
     const line = Skia.PathBuilder.Make()
     if (!pts.length || !w) return { line: line.build(), area: line.build() }
     line.moveTo(pts[0][0], pts[0][1])
@@ -60,14 +66,16 @@ export function Sparkline({ values, interval, color, max: fixedMax, style }: { v
   const line = useDerivedValue(() => shape.value.line)
   const area = useDerivedValue(() => shape.value.area)
   return (
-    <View style={[{ opacity: quiet ? 0 : 1 }, style]} pointerEvents="none" onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+    <View style={style} pointerEvents="none" onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {w > 0 && (
-        <Canvas style={{ flex: 1 }}>
-          <Path path={area}>
-            <LinearGradient start={vec(0, 0)} end={vec(0, h)} colors={[withAlpha(color, 0.28), withAlpha(color, 0)]} />
-          </Path>
-          <Path path={line} style="stroke" strokeWidth={1.5} color={color} />
-        </Canvas>
+        <Animated.View style={[{ flex: 1 }, shown]}>
+          <Canvas style={{ flex: 1 }}>
+            <Path path={area}>
+              <LinearGradient start={vec(0, 0)} end={vec(0, h)} colors={[withAlpha(color, 0.28), withAlpha(color, 0)]} />
+            </Path>
+            <Path path={line} style="stroke" strokeWidth={1.25} color={color} strokeJoin="round" />
+          </Canvas>
+        </Animated.View>
       )}
     </View>
   )
