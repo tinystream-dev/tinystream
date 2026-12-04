@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { clock } from '@tinystream/shared/format'
 import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { StateBadge } from '../components/downloads'
@@ -223,11 +224,7 @@ function heroWorthy(e: CalendarEntry, now: number) {
 /** "13:04:22" inside the last day, "1 d 13 h" before that. */
 function bigCountdown(unix: number, now: number) {
   const s = Math.max(0, Math.round(unix - now / 1000))
-  if (s >= 86400) return countdown(unix, now).replace('in ', '')
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`
+  return s >= 86400 ? countdown(unix, now).replace('in ', '') : clock(s)
 }
 
 const stageLabels: Record<Stage, string> = {
