@@ -19,7 +19,6 @@ use super::bindings::tinystream::ext::http;
 use super::bindings::tinystream::ext::types::Error;
 use super::bindings::tinystream::ext::websocket::Message;
 use super::host::{Context, allowed};
-
 use crate::sync::Locked;
 
 const LARGEST_RESPONSE: usize = 16 << 20;

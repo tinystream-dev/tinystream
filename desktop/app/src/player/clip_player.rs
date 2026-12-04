@@ -16,10 +16,10 @@ use iced_widget::{Element, Row, Stack, Widget, column, container, image, mouse_a
 use super::engine::{Engine, Update};
 use super::tracks::Prefs;
 use super::view::{chrome_button, downwards, hud_view, media_spinner};
-use crate::format::clock;
 use super::{Hud, HudKind, IDLE, timeline};
 use crate::api::Api;
 use crate::app::{Effect, Message as AppMessage};
+use crate::format::clock;
 use crate::ui::Look;
 use crate::ui::icon::Icon;
 use crate::ui::text::{self as type_, text};

@@ -227,10 +227,8 @@ impl<T: UserSettings> user_settings::exports::tinystream::ext::user_settings::Gu
 
     async fn act(user: i64, action: String, values: String) -> Result<ui::Reply, String> {
         let pressed = T::Action::decode(&action).ok_or_else(|| format!("there's no action called {action}"))?;
-        let reply = running::<T>()?
-            .act(User::from_id(user), pressed, Values::from(object(&values)?))
-            .await
-            .map_err(shown)?;
+        let reply =
+            running::<T>()?.act(User::from_id(user), pressed, Values::from(object(&values)?)).await.map_err(shown)?;
         Ok(match reply {
             Reply::Refresh => ui::Reply::Refresh,
             Reply::Replace(v) => ui::Reply::Replace(view(&v)),

@@ -31,7 +31,8 @@ pub async fn memory() -> SqlitePool {
     SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap()
 }
 
-/// Reads a column holding a JSON array of strings, which reads as empty when it's missing or broken.
+/// Reads a column holding a JSON array of strings, which reads as empty when it's missing or
+/// broken.
 pub fn list(json: &str) -> Vec<String> {
     serde_json::from_str(json).unwrap_or_default()
 }

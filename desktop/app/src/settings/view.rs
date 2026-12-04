@@ -377,9 +377,8 @@ fn result_view<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
             );
         }
         if let Some(secret) = v.get("secret").and_then(Value::as_str) {
-            lines = lines
-                .push(text("This is the only time this password is shown.", type_::SM, look.ink_2).boxed())
-                .push(
+            lines =
+                lines.push(text("This is the only time this password is shown.", type_::SM, look.ink_2).boxed()).push(
                     (row![
                         text(secret.to_owned(), type_::SM, look.ink),
                         button("Copy password", look).on_press(msg(Message::Copy(secret.into()))).boxed()
@@ -461,8 +460,8 @@ fn form<'a>(
         if nullable {
             let reset = if v.is_null() { fields::default_value(ty) } else { Value::Null };
             let title = if v.is_null() { "Use a custom value" } else { "Use default" };
-            line = line
-                .push(button(title, look).small().on_press(msg(Message::Set(path.clone(), reset))).boxed().boxed());
+            line =
+                line.push(button(title, look).small().on_press(msg(Message::Set(path.clone(), reset))).boxed().boxed());
         }
         if !v.is_null() {
             line = line.push(field(editor, v, ty, &path, key, look).boxed());
@@ -1222,8 +1221,8 @@ fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     .and_then(|api| api.origin.join(link).ok())
                     .map(|u| u.to_string())
                     .unwrap_or_else(|| link.into());
-                controls = controls
-                    .push(button("Copy link", look).small().on_press(msg(Message::Copy(link))).boxed().boxed());
+                controls =
+                    controls.push(button("Copy link", look).small().on_press(msg(Message::Copy(link))).boxed().boxed());
             }
             public = public.push(
                 (column![text(format!("{} · {}", name(c), name(&c["owner"])), type_::SM, look.ink), controls]

@@ -1843,8 +1843,10 @@ impl AutomationMutation {
                 sqlx::query_as("SELECT id, sources FROM series WHERE sources != '[]'").fetch_all(&state.db).await?;
 
             for (id, json) in rows {
-                let list: Vec<String> =
-                    crate::db::list(&json).into_iter().map(|n| if n == name { input.name.clone() } else { n }).collect();
+                let list: Vec<String> = crate::db::list(&json)
+                    .into_iter()
+                    .map(|n| if n == name { input.name.clone() } else { n })
+                    .collect();
 
                 sqlx::query("UPDATE series SET sources = ? WHERE id = ?")
                     .bind(serde_json::to_string(&list).unwrap())

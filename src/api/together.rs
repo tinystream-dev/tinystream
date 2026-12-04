@@ -246,7 +246,8 @@ pub struct JoinQuery {
 }
 
 impl JoinQuery {
-    /// Who joins: a signed-in user under their username, anyone else under the name they gave, or a guest name.
+    /// Who joins: a signed-in user under their username, anyone else under the name they gave, or a
+    /// guest name.
     pub(super) fn name(self, user: Option<&User>, guests: &[&str]) -> String {
         match user {
             Some(u) => u.username.clone(),
