@@ -5,12 +5,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@tinystream/shared/extensions'
-import { KeyRound, Plus, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react-native'
+import { ChevronRight, KeyRound, Plus, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
-import { Badge, Button, Checkbox, Divider, ErrorText, Field, Group, Input, ListRow, Toggle } from '../components/ui'
+import { Badge, Button, Checkbox, ErrorText, Field, Group, Input, ListRow, Press, Toggle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { ExtensionPackageFieldsFragment, ExtensionSigningFieldsFragment, InstalledExtensionFieldsFragment } from '../gql/graphql'
@@ -18,6 +18,7 @@ import { useGo } from '../nav'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
 import { useExtensionSettings } from './Extensions'
+import { Card } from './kit'
 
 const InstalledQuery = graphql(`
   query InstalledExtensions {
@@ -147,60 +148,65 @@ export function InstalledExtensions() {
 
   return (
     <>
-      <Group
+      <Card
         title="Installed"
         description="Extensions add to tinystream, like a Discord bot or another place to get notifications. Each one only gets what you allow when you install it."
         aside={
-          <Button size="sm" variant="plain" icon={<Plus size={15} color={tokens['ink-2']} />} onPress={() => setInstalling(true)}>
+          <Button variant="primary" icon={<Plus size={16} color={tokens['on-accent']} />} onPress={() => setInstalling(true)}>
             Install
           </Button>
         }
       >
-        {data.installedExtensions.length === 0 && <Text className="font-sans p-4 text-sm text-ink-3">No extensions yet.</Text>}
-        {data.installedExtensions.map((e, i) => {
-          const signer = signedBy(e.signing)
-          return (
-            <View key={e.id}>
-              {i > 0 && <Divider inset={52} />}
-              <ListRow
-                icon={<TrustIcon trust={signer.trust} />}
-                label={e.name}
-                hint={`${e.version} · ${signer.label}`}
-                right={<StatusBadge value={e.status} />}
-                chevron
+        {data.installedExtensions.length === 0 && <Text className="font-sans py-6 text-center text-sm text-ink-3">No extensions yet.</Text>}
+        <View className="-mx-2 gap-0.5">
+          {data.installedExtensions.map((e) => {
+            const signer = signedBy(e.signing)
+            return (
+              <Press
+                key={e.id}
+                radius={12}
                 onPress={() => go(`settings/extension/${e.id}`)}
-              />
-            </View>
-          )
-        })}
-      </Group>
+                contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 12, paddingVertical: 10 }}
+              >
+                <TrustIcon trust={signer.trust} size={18} />
+                <View className="min-w-0 flex-1">
+                  <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
+                    {e.name}
+                  </Text>
+                  <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>{`${e.version} · ${signer.label}`}</Text>
+                </View>
+                <StatusBadge value={e.status} />
+                <ChevronRight size={16} color={tokens['ink-3']} />
+              </Press>
+            )
+          })}
+        </View>
+      </Card>
       {data.keptExtensionData.length > 0 && (
-        <Group title="Kept data" description="Uninstalled extensions keep their settings, store and linked accounts, so installing one again brings them back." className="mt-6">
+        <Card title="Kept data" description="Uninstalled extensions keep their settings, store and linked accounts, so installing one again brings them back.">
           {data.keptExtensionData.map((id, i) => (
-            <View key={id}>
-              {i > 0 && <Divider />}
-              <ListRow
-                label={id}
-                right={
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onPress={async () =>
-                      (await ask({
-                        title: `Remove ${id}’s data?`,
-                        body: 'Its settings, secrets, store, linked accounts and people’s notification channels are deleted. This can’t be undone.',
-                        confirm: 'Remove data',
-                        danger: true,
-                      })) && remove.mutate(id)
-                    }
-                  >
-                    Remove data
-                  </Button>
+            <View key={id} className={`flex-row items-center gap-4 py-2 ${i > 0 ? 'border-t border-line' : ''}`}>
+              <Text className="min-w-0 flex-1 text-xs text-ink" style={{ fontFamily: 'monospace' }} numberOfLines={1}>
+                {id}
+              </Text>
+              <Button
+                size="sm"
+                variant="danger"
+                icon={<Trash2 size={14} color={tokens.danger} />}
+                onPress={async () =>
+                  (await ask({
+                    title: `Remove ${id}’s data?`,
+                    body: 'Its settings, secrets, store, linked accounts and people’s notification channels are deleted. This can’t be undone.',
+                    confirm: 'Remove data',
+                    danger: true,
+                  })) && remove.mutate(id)
                 }
-              />
+              >
+                Remove data
+              </Button>
             </View>
           ))}
-        </Group>
+        </Card>
       )}
       <Sheet open={installing} onClose={() => setInstalling(false)}>
         {installing && <InstallForm onDone={() => setInstalling(false)} />}
@@ -266,10 +272,10 @@ function InstallForm({ updating, onDone }: { updating?: Installed; onDone: () =>
           </Notice>
         )}
         {pkg.keyChanged && (
-          <Pressable onPress={() => setTrust(!trust)} className="flex-row items-center gap-3">
+          <Press radius={8} feel="tick" onPress={() => setTrust(!trust)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
             <Checkbox checked={trust} />
             <Text className="font-sans text-[15px] text-ink">{pkg.signing.author ? 'Trust the new key' : 'Install it anyway'}</Text>
-          </Pressable>
+          </Press>
         )}
         <Allowed title={pkg.installedVersion ? 'This update also wants to' : 'Installing it lets it'} items={pkg.asks} none={pkg.installedVersion ? 'Nothing it wasn’t allowed already.' : 'Do nothing beyond keeping a log and timers.'} />
         {install.error && <ErrorText>{(install.error as Error).message}</ErrorText>}
@@ -365,9 +371,9 @@ export function useExtensionPage(extension: string) {
     return {
       title: 'Extension',
       body: (
-        <View className="p-1">
+        <Card title="Extension">
           <ErrorText>{(error as Error).message}</ErrorText>
-        </View>
+        </Card>
       ),
     }
   if (!data) return { title: 'Extension', body: null }
@@ -386,20 +392,12 @@ export function useExtensionPage(extension: string) {
     title: data.name,
     footer: data.hasSettings ? settings.footer : undefined,
     body: (
-      <View className="gap-6">
-        <Group description={data.description ?? undefined}>
+      <>
+        <Group description={data.description ?? undefined} divided>
           <ListRow label="On" hint={data.problem ?? undefined} right={<Toggle label="On" value={data.enabled} onChange={(v) => enable.mutate(v)} />} />
-          <Divider />
           <ListRow label="Status" right={<StatusBadge value={data.status} />} />
-          <Divider />
           <ListRow label="Version" value={data.version} />
-          {data.authors.length > 0 && (
-            <>
-              <Divider />
-              <ListRow label="By" value={data.authors.join(', ')} />
-            </>
-          )}
-          <Divider />
+          {data.authors.length > 0 && <ListRow label="By" value={data.authors.join(', ')} />}
           <ListRow label="Updated" value={date(data.updatedAt)} />
         </Group>
         <Signer signing={data.signing} trust={signer.trust} label={signer.label}>
@@ -409,6 +407,7 @@ export function useExtensionPage(extension: string) {
               <Button
                 size="sm"
                 variant="plain"
+                fit
                 onPress={async () =>
                   (await ask({ title: 'Unpin its key?', body: 'The next update is installed whoever signed it, and pins its own key.', confirm: 'Unpin' })) && unpin.mutate()
                 }
@@ -427,39 +426,40 @@ export function useExtensionPage(extension: string) {
             Uninstall
           </Button>
         </View>
-        {data.hasSettings && <View>{settings.body}</View>}
+        {data.hasSettings && settings.body}
         {data.failedCalls.length > 0 && (
-          <Group title="Failed calls" description="These kept failing for a day, so they wait here until you try them again.">
+          <Card title="Failed calls" description="These kept failing for a day, so they wait here until you try them again.">
             {data.failedCalls.map((c, i) => (
-              <View key={c.id}>
-                {i > 0 && <Divider />}
-                <ListRow
-                  label={c.summary}
-                  hint={`${c.kind === 'EVENT' ? 'Event' : 'Notification'} · failed ${c.attempts} times, last on ${date(c.failedAt)}${c.error ? ` · ${c.error}` : ''}`}
-                  right={
-                    <Button size="sm" icon={<RotateCcw size={14} color={tokens.ink} />} disabled={retry.isPending} onPress={() => retry.mutate(c.id)}>
-                      Retry
-                    </Button>
-                  }
-                />
+              <View key={c.id} className={`flex-row items-center gap-4 py-2.5 ${i > 0 ? 'border-t border-line' : ''}`}>
+                <View className="min-w-0 flex-1">
+                  <Text className="font-sans text-sm text-ink" numberOfLines={1}>
+                    {c.summary}
+                  </Text>
+                  <Text className="font-sans text-xs text-ink-3" numberOfLines={2}>
+                    {`${c.kind === 'EVENT' ? 'Event' : 'Notification'} · failed ${c.attempts} times, last on ${date(c.failedAt)}${c.error ? ` · ${c.error}` : ''}`}
+                  </Text>
+                </View>
+                <Button size="sm" icon={<RotateCcw size={14} color={tokens.ink} />} disabled={retry.isPending} onPress={() => retry.mutate(c.id)}>
+                  Retry
+                </Button>
               </View>
             ))}
-          </Group>
+          </Card>
         )}
-        <Group title="Log">
+        <Card title="Log">
           {data.logs.length === 0 ? (
-            <Text className="font-sans p-4 text-sm text-ink-3">Nothing logged yet.</Text>
+            <Text className="font-sans text-sm text-ink-3">Nothing logged yet.</Text>
           ) : (
-            <View className="gap-1 p-4">
+            <View className="gap-0.5">
               {data.logs.map((l) => (
-                <Text key={l.id} className="text-xs leading-4" style={{ fontFamily: 'monospace' }}>
+                <Text key={l.id} className="text-xs leading-[19px]" style={{ fontFamily: 'monospace' }}>
                   <Text className="text-ink-3">{time(l.at)} </Text>
                   <Text className={levels[l.level]}>{l.message}</Text>
                 </Text>
               ))}
             </View>
           )}
-        </Group>
+        </Card>
         <Sheet open={sheet === 'update'} onClose={() => setSheet(null)}>
           {sheet === 'update' && <InstallForm updating={data} onDone={() => setSheet(null)} />}
         </Sheet>
@@ -471,16 +471,16 @@ export function useExtensionPage(extension: string) {
                 ? 'Its settings, secrets, store, linked accounts and people’s notification channels are deleted too. This can’t be undone.'
                 : 'Its settings, store and linked accounts stay, so installing it again brings them back.'}
             </Text>
-            <Pressable onPress={() => setRemoveData(!removeData)} className="flex-row items-center gap-3">
+            <Press radius={8} feel="tick" onPress={() => setRemoveData(!removeData)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
               <Checkbox checked={removeData} />
               <Text className="font-sans text-[15px] text-ink">Remove its data too</Text>
-            </Pressable>
+            </Press>
             <Button variant="danger-solid" size="lg" disabled={uninstall.isPending} onPress={() => uninstall.mutate()}>
               {removeData ? 'Uninstall and remove data' : 'Uninstall'}
             </Button>
           </View>
         </Sheet>
-      </View>
+      </>
     ),
   }
 }

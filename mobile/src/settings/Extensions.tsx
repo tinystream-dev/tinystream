@@ -10,14 +10,14 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-nati
 import { useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
 import { ask, toast, toastError } from '../components/Feedback'
-import { Button, Chip, Divider, ErrorText, Group, Input, ListRow, Select, Toggle } from '../components/ui'
+import { Button, Chip, ErrorText, Field, Input, Select, Toggle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { ChannelFieldsFragment, ExtensionFieldFragment, ExtensionViewFieldsFragment, NotificationKind } from '../gql/graphql'
 import { useFollow } from '../nav'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
-import { Labeled, SaveBar } from './kit'
+import { Card, FormRow, SaveBar } from './kit'
 
 const ContributionsQuery = graphql(`
   query ExtensionContributions {
@@ -69,39 +69,48 @@ export function FormInput({ field, value, onChange, secret }: { field: Extension
   const hint = field.help ?? undefined
   switch (field.kind) {
     case 'TOGGLE':
-      return <ListRow label={field.label} hint={hint} right={<Toggle label={field.label} value={!!value} onChange={onChange} />} />
+      return (
+        <FormRow label={field.label} hint={hint}>
+          <Toggle label={field.label} value={!!value} onChange={onChange} />
+        </FormRow>
+      )
     case 'LIBRARY_MAP': {
       const map = (value ?? {}) as Values
       const each = field.each
       if (!each) return null
       return (
-        <Labeled label={field.label} hint={field.libraries.length ? hint : 'No libraries yet.'}>
-          {field.libraries.map((library) => {
-            const set = (v: unknown) => {
-              const next = { ...map }
-              if (v === null || v === '') delete next[library]
-              else next[library] = v
-              onChange(Object.keys(next).length ? next : null)
-            }
-            return (
-              <View key={library} className="flex-row items-center gap-3 py-1">
-                <Text className="font-sans flex-1 text-sm text-ink-2" numberOfLines={1}>
-                  {library}
-                </Text>
-                <View style={each.kind === 'TOGGLE' ? undefined : { width: '55%' }}>
-                  <Control kind={each.kind} label={`${field.label} for ${library}`} choices={each.choices} required={false} value={map[library] ?? null} onChange={set} />
+        <View>
+          <Text className="font-sans text-sm text-ink">{field.label}</Text>
+          {hint && <Text className="font-sans mt-0.5 text-xs text-ink-3">{hint}</Text>}
+          <View className="mt-2 gap-2">
+            {field.libraries.length === 0 && <Text className="font-sans text-sm text-ink-3">No libraries yet.</Text>}
+            {field.libraries.map((library) => {
+              const set = (v: unknown) => {
+                const next = { ...map }
+                if (v === null || v === '') delete next[library]
+                else next[library] = v
+                onChange(Object.keys(next).length ? next : null)
+              }
+              return (
+                <View key={library} className="flex-row items-center gap-3">
+                  <Text className="font-sans min-w-0 flex-1 text-sm text-ink-2" numberOfLines={1}>
+                    {library}
+                  </Text>
+                  <View style={each.kind === 'TOGGLE' ? undefined : { width: '55%' }}>
+                    <Control kind={each.kind} label={`${field.label} for ${library}`} choices={each.choices} required={false} value={map[library] ?? null} onChange={set} />
+                  </View>
                 </View>
-              </View>
-            )
-          })}
-        </Labeled>
+              )
+            })}
+          </View>
+        </View>
       )
     }
     default:
       return (
-        <Labeled label={field.label} hint={hint}>
+        <Field label={field.label} hint={hint}>
           <Control kind={field.kind} label={field.label} choices={field.choices} required={field.required} value={value} onChange={onChange} secret={secret} fallback={field.default} />
-        </Labeled>
+        </Field>
       )
   }
 }
@@ -185,68 +194,69 @@ function Parts({ branches, draw }: { branches: Branch<Node>[]; draw: Draw }) {
     if (b.node.component.__typename === 'ViewButton' && last?.[0].node.component.__typename === 'ViewButton') last.push(b)
     else runs.push([b])
   }
-  return runs.map((run) =>
-    run[0].node.component.__typename === 'ViewButton' ? (
-      <View key={run[0].node.id} className="flex-row flex-wrap justify-end gap-2 px-3 py-2">
-        {run.map((b) => (
-          <Part key={b.node.id} branch={b} draw={draw} />
-        ))}
-      </View>
-    ) : (
-      <Part key={run[0].node.id} branch={run[0]} draw={draw} />
-    ),
+  return (
+    <View className="gap-4">
+      {runs.map((run) =>
+        run[0].node.component.__typename === 'ViewButton' ? (
+          <View key={run[0].node.id} className="flex-row flex-wrap justify-end gap-2">
+            {run.map((b) => (
+              <Part key={b.node.id} branch={b} draw={draw} />
+            ))}
+          </View>
+        ) : (
+          <Part key={run[0].node.id} branch={run[0]} draw={draw} />
+        ),
+      )}
+    </View>
   )
 }
 
-function Part({ branch, draw }: { branch: Branch<Node>; draw: Draw }) {
+function Part({ branch, draw, listed }: { branch: Branch<Node>; draw: Draw; listed?: boolean }) {
   const { tokens } = useTheme()
   const c = branch.node.component
   switch (c.__typename) {
     case 'ViewSection':
       return (
-        <View className="pt-2">
-          {c.title && <Text className="font-sans px-4 pt-2 text-[15px] font-semibold text-ink">{c.title}</Text>}
-          {c.description && <Text className="font-sans px-4 pt-1 text-xs leading-4 text-ink-3">{c.description}</Text>}
+        <View>
+          {c.title && <Text className="font-sans text-sm font-semibold text-ink">{c.title}</Text>}
+          {c.description && <Text className="font-sans mb-3 mt-0.5 text-sm leading-[23px] text-ink-3">{c.description}</Text>}
           <Parts branches={branch.children} draw={draw} />
         </View>
       )
     case 'ViewList':
-      return branch.children.map((b, i) => (
-        <View key={b.node.id}>
-          {i > 0 && <Divider />}
-          <Part branch={b} draw={draw} />
+      return (
+        <View className="-mx-2 gap-0.5">
+          {branch.children.map((b) => (
+            <Part key={b.node.id} branch={b} draw={draw} listed />
+          ))}
         </View>
-      ))
+      )
     case 'ViewRow':
       return (
-        <ListRow
-          label={c.label}
-          hint={c.detail ?? undefined}
-          right={
-            branch.children.length ? (
-              <View className="flex-row gap-2">
-                {branch.children.map((b) => (
-                  <Part key={b.node.id} branch={b} draw={draw} />
-                ))}
-              </View>
-            ) : undefined
-          }
-        />
+        <View className={`flex-row items-center gap-3 ${listed ? 'px-2 py-2' : ''}`}>
+          <View className="min-w-0 flex-1">
+            <Text className="font-sans text-sm text-ink">{c.label}</Text>
+            {c.detail && <Text className="font-sans text-xs text-ink-3">{c.detail}</Text>}
+          </View>
+          {branch.children.map((b) => (
+            <Part key={b.node.id} branch={b} draw={draw} />
+          ))}
+        </View>
       )
     case 'ViewText':
-      return <Text className="font-sans px-4 py-3 text-sm leading-5 text-ink-2">{c.text}</Text>
+      return <Text className="font-sans text-sm leading-[23px] text-ink-2">{c.text}</Text>
     case 'ViewNotice': {
       const { icon: Icon, className, tone } = notices[c.level]
       return (
-        <Squircle radius={12} edge className={`m-3 flex-row gap-2.5 p-3 ${className}`}>
+        <Squircle radius={12} edge className={`flex-row gap-2.5 p-3 ${className}`}>
           <Icon size={16} color={tokens[tone]} style={{ marginTop: 2 }} />
-          <Text className="font-sans flex-1 text-sm leading-5 text-ink">{c.text}</Text>
+          <Text className="font-sans flex-1 text-sm leading-[23px] text-ink">{c.text}</Text>
         </Squircle>
       )
     }
     case 'ViewButton':
       return (
-        <Button size="sm" variant={c.style === 'PRIMARY' ? 'primary' : c.style === 'DANGER' ? 'danger' : 'quiet'} disabled={draw.busy} onPress={() => draw.press(c)}>
+        <Button variant={c.style === 'PRIMARY' ? 'primary' : c.style === 'DANGER' ? 'danger' : 'quiet'} disabled={draw.busy} onPress={() => draw.press(c)}>
           {c.label}
         </Button>
       )
@@ -284,11 +294,9 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
 
   if (error)
     return (
-      <Group title={name}>
-        <View className="p-4">
-          <ErrorText>{(error as Error).message}</ErrorText>
-        </View>
-      </Group>
+      <Card title={name}>
+        <ErrorText>{(error as Error).message}</ErrorText>
+      </Card>
     )
   if (!view) return null
 
@@ -304,9 +312,9 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
   return cards(tree(view.nodes)).map((card) => {
     const section = card.section?.component.__typename === 'ViewSection' ? card.section.component : null
     return (
-      <Group key={card.section?.id ?? `run-${card.children[0]?.node.id}`} title={section?.title ?? name} description={section?.description ?? undefined}>
+      <Card key={card.section?.id ?? `run-${card.children[0]?.node.id}`} title={section?.title ?? name} description={section?.description ?? undefined}>
         <Parts branches={card.children} draw={draw} />
-      </Group>
+      </Card>
     )
   })
 }
@@ -384,9 +392,9 @@ export function useExtensionSettings(extension: string, enabled = true) {
     return {
       title: 'Settings',
       body: (
-        <View className="p-1">
+        <Card title="Settings">
           <ErrorText>{(failed as Error).message}</ErrorText>
-        </View>
+        </Card>
       ),
     }
   if (!data) return { title: 'Settings', body: null }
@@ -395,26 +403,28 @@ export function useExtensionSettings(extension: string, enabled = true) {
     title: data.extensionName,
     footer,
     body: (
-      <Group title="Settings" description="Saving starts it again with these settings.">
-        {data.fields.length === 0 && <Text className="font-sans p-4 text-sm text-ink-3">It has no settings.</Text>}
-        {data.fields.map((f) => {
-          if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />
-          const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
-          const cleared = secrets[f.name] === null
-          return (
-            <View key={f.name}>
-              <FormInput field={f} value={secrets[f.name] ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => setSecrets({ ...secrets, [f.name]: v as string })} />
-              {state !== 'NOT_SET' && !cleared && (
-                <View className="flex-row justify-end px-3 pb-2">
-                  <Button size="sm" variant="plain" onPress={() => setSecrets({ ...secrets, [f.name]: null })}>
-                    {`Clear ${f.label}`}
-                  </Button>
-                </View>
-              )}
-            </View>
-          )
-        })}
-      </Group>
+      <Card title="Settings" description="Saving starts it again with these settings.">
+        <View className="gap-4">
+          {data.fields.length === 0 && <Text className="font-sans text-sm text-ink-3">It has no settings.</Text>}
+          {data.fields.map((f) => {
+            if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />
+            const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
+            const cleared = secrets[f.name] === null
+            return (
+              <View key={f.name} className="gap-4">
+                <FormInput field={f} value={secrets[f.name] ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => setSecrets({ ...secrets, [f.name]: v as string })} />
+                {state !== 'NOT_SET' && !cleared && (
+                  <View className="-mt-2 flex-row justify-end">
+                    <Button size="sm" variant="plain" onPress={() => setSecrets({ ...secrets, [f.name]: null })}>
+                      {`Clear ${f.label}`}
+                    </Button>
+                  </View>
+                )}
+              </View>
+            )
+          })}
+        </View>
+      </Card>
     ),
   }
 }
@@ -471,14 +481,13 @@ export function NotificationChannels() {
   const { data } = useQuery({ queryKey: ['notification-channels'], queryFn: async () => (await api.request(ChannelsQuery)).notificationChannels })
   if (!data?.length) return null
   return (
-    <Group title="Notification channels" description="Get your notifications somewhere else too, besides tinystream.">
-      {data.map((c, i) => (
-        <View key={c.extension}>
-          {i > 0 && <Divider />}
-          <Channel channel={c} />
-        </View>
-      ))}
-    </Group>
+    <Card title="Notification channels" description="Get your notifications somewhere else too, besides tinystream.">
+      <View className="gap-5">
+        {data.map((c) => (
+          <Channel key={c.extension} channel={c} />
+        ))}
+      </View>
+    </Card>
   )
 }
 
@@ -515,27 +524,30 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
 
   return (
     <View>
-      <ListRow
-        label={channel.extensionName}
-        hint={channel.on ? 'On' : undefined}
-        right={<Toggle label={channel.extensionName} value={open} onChange={(v) => (v ? setOpen(true) : channel.on ? remove.mutate() : setOpen(false))} />}
-      />
+      <FormRow label={channel.extensionName} hint={channel.on ? 'On' : undefined}>
+        <Toggle label={channel.extensionName} value={open} onChange={(v) => (v ? setOpen(true) : channel.on ? remove.mutate() : setOpen(false))} />
+      </FormRow>
       {open && (
-        <View className="pb-2">
+        <View className="mt-4 gap-4 border-l-2 border-line pl-4">
           {channel.form.map((f) => (
             <FormInput key={f.name} field={f} value={recipient[f.name] ?? null} onChange={(v) => setRecipient({ ...recipient, [f.name]: v === '' ? null : v })} />
           ))}
-          <Labeled label="What it gets">
-            <View className="flex-row flex-wrap gap-1.5">
+          <View>
+            <Text className="font-sans mb-2 text-[13px] text-ink-2">What it gets</Text>
+            <View className="flex-row flex-wrap gap-1">
               {KINDS.map((k) => (
                 <Chip key={k.kind} on={picked(k.kind)} onPress={() => pick(k.kind)}>
                   {k.label}
                 </Chip>
               ))}
             </View>
-          </Labeled>
-          <View className="gap-2 px-3 pt-1">
-            {error && <ErrorText>{error}</ErrorText>}
+          </View>
+          <View className="flex-row items-center justify-end gap-3">
+            {error && (
+              <View className="min-w-0 flex-1">
+                <ErrorText>{error}</ErrorText>
+              </View>
+            )}
             <Button variant="primary" disabled={save.isPending || kinds?.length === 0} onPress={() => save.mutate()}>
               {channel.on ? 'Save' : 'Turn on'}
             </Button>

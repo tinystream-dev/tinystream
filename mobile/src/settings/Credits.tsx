@@ -9,8 +9,9 @@ import { Linking, Text, View } from 'react-native'
 import { FlatList } from 'react-native-gesture-handler'
 import { thirdPartyLicenses } from '../../modules/about'
 import { Sheet } from '../components/Sheet'
-import { Divider, Group, ListRow, Spinner } from '../components/ui'
+import { Button, Press, Spinner } from '../components/ui'
 import { useTheme } from '../theme/ThemeProvider'
+import { Card } from './kit'
 
 const libraries = [
   { name: 'x264', license: 'GPL-2.0-or-later', href: 'https://www.videolan.org/developers/x264.html', does: 'H.264 encoding' },
@@ -31,51 +32,76 @@ const libraries = [
 export function Credits() {
   const { tokens } = useTheme()
   const [open, setOpen] = useState(false)
-  const arrow = <ArrowUpRight size={16} color={tokens['ink-3']} />
   return (
     <>
-      <Group
+      <Card
         title="Open source"
         description="tinystream is built on the work of these projects, and of many Rust crates and JavaScript packages besides. The app carries their full licenses."
       >
-        <ListRow icon={<FileText size={20} color={tokens['ink-2']} />} label="Licenses in this app" onPress={() => setOpen(true)} />
-      </Group>
-
-      <Group>
-        <ListRow
-          label="A huge thank you to FFmpeg"
-          hint="Every video and song tinystream plays is probed, decoded, transcoded and muxed by FFmpeg. Without it, there would be no tinystream. Used under the GPL-2.0-or-later."
-          right={arrow}
+        <Press
+          radius={12}
+          edge
           onPress={() => void Linking.openURL('https://ffmpeg.org')}
-        />
-        {libraries.map((l) => (
-          <View key={l.name}>
-            <Divider />
-            <ListRow label={`${l.name} · ${l.does}`} value={l.license} right={arrow} onPress={() => void Linking.openURL(l.href)} />
+          contentStyle={{ padding: 16, gap: 4 }}
+        >
+          <View className="flex-row items-center gap-1">
+            <Text className="font-sans text-sm font-semibold text-ink">A huge thank you to FFmpeg</Text>
+            <ArrowUpRight size={14} color={tokens['ink-3']} />
           </View>
-        ))}
-      </Group>
+          <Text className="font-sans text-xs leading-[19px] text-ink-3">
+            Every video and song tinystream plays is probed, decoded, transcoded and muxed by FFmpeg. Without it, there would be no tinystream. Used under the GPL-2.0-or-later.
+          </Text>
+        </Press>
+        <View className="-mx-1.5 mt-4">
+          {libraries.map((l) => (
+            <Press
+              key={l.name}
+              radius={8}
+              onPress={() => void Linking.openURL(l.href)}
+              contentStyle={{ flexDirection: 'row', alignItems: 'baseline', gap: 12, paddingHorizontal: 6, paddingVertical: 10 }}
+            >
+              <Text className="font-sans min-w-0 flex-1 text-sm text-ink" numberOfLines={1}>
+                {l.name} <Text className="text-ink-3">· {l.does}</Text>
+              </Text>
+              <Text className="font-sans text-xs text-ink-3">{l.license}</Text>
+            </Press>
+          ))}
+        </View>
+        <View className="mt-4">
+          <Button fit icon={<FileText size={14} color={tokens.ink} />} onPress={() => setOpen(true)}>
+            Licenses in this app
+          </Button>
+        </View>
+      </Card>
 
-      <Group title="Metadata" description="Titles, artwork and episode details come from these services.">
-        <ListRow
-          label="AniList"
-          hint="A huge thank you to AniList for all of tinystream's anime information. tinystream is not affiliated with or endorsed by AniList."
-          right={arrow}
-          onPress={() => void Linking.openURL('https://anilist.co')}
-        />
-        <Divider />
-        <ListRow
-          label="TMDB"
-          hint="tinystream uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB."
-          right={arrow}
-          onPress={() => void Linking.openURL('https://www.themoviedb.org')}
-        />
-      </Group>
+      <Card title="Metadata" description="Titles, artwork and episode details come from these services.">
+        <View className="gap-5">
+          <Source href="https://anilist.co" logo="AniList">
+            A huge thank you to AniList for all of tinystream's anime information. tinystream is not affiliated with or endorsed by AniList.
+          </Source>
+          <Source href="https://www.themoviedb.org" logo="TMDB">
+            tinystream uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
+          </Source>
+        </View>
+      </Card>
 
       <Sheet open={open} onClose={() => setOpen(false)}>
         {open && <Licenses />}
       </Sheet>
     </>
+  )
+}
+
+function Source({ href, logo, children }: { href: string; logo: string; children: string }) {
+  const { tokens } = useTheme()
+  return (
+    <View className="gap-1.5">
+      <Press hitSlop={6} onPress={() => void Linking.openURL(href)} style={{ alignSelf: 'flex-start' }} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Text className="font-sans text-sm font-semibold text-ink-2">{logo}</Text>
+        <ArrowUpRight size={14} color={tokens['ink-3']} />
+      </Press>
+      <Text className="font-sans text-xs leading-[19px] text-ink-3">{children}</Text>
+    </View>
   )
 }
 
