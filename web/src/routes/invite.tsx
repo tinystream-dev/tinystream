@@ -9,6 +9,7 @@ import { Button, ButtonLink, Field, Input, Panel } from '../components/ui'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
+import { errorMessage } from '../lib/errors'
 
 export const Route = createFileRoute('/invite')({ component: InvitePage })
 
@@ -73,7 +74,7 @@ function InvitePage() {
       await qc.invalidateQueries()
       home()
     } catch (err) {
-      setError((err as Error).message)
+      setError(errorMessage(err))
       setBusy(false)
     }
   }

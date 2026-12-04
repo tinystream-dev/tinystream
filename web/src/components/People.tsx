@@ -462,7 +462,7 @@ function AddPerson({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
             ]}
           />
         </div>
-        {create.error && <p className="text-sm text-danger">{(create.error as Error).message}</p>}
+        {create.error && <p className="text-sm text-danger">{create.error.message}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="plain" onClick={onClose}>
             Cancel

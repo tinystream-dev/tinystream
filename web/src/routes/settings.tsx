@@ -463,7 +463,7 @@ function LibraryDialog({ library, onClose, onSaved }: { library: ConfigLibrary |
   const save = useMutation({
     mutationFn: async () => void (library ? await request(UpdateLibrary, { name: library.name, input: body }) : await request(AddLibrary, { input: body })),
     onSuccess: onSaved,
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
   const remove = useMutation({ mutationFn: () => request(RemoveLibrary, { name: library!.name }), onSuccess: onSaved })
 
@@ -588,7 +588,7 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
       </div>
       <div className="max-h-56 overflow-y-auto p-1" aria-busy={loading}>
         {loading && <p className="p-3 text-xs text-ink-3">Loading folders…</p>}
-        {!loading && error && <p className="p-3 text-xs text-danger">{(error as Error).message}</p>}
+        {!loading && error && <p className="p-3 text-xs text-danger">{error.message}</p>}
         {!loading && !error && data?.folders.length === 0 && <p className="p-3 text-xs text-ink-3">No folders in here.</p>}
         {!loading && !error && data?.folders.map((e) => (
           <button
@@ -623,7 +623,7 @@ function Server() {
       setTimeout(() => setSaved(false), 1600)
       refresh()
     },
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
   if (!data || !draft) return null
   const set = (fn: (c: ServerConfig) => void) => {
@@ -981,7 +981,7 @@ function Account() {
       setKeyError(null)
       void qc.invalidateQueries({ queryKey: ['passkeys'] })
     },
-    onError: (e) => setKeyError((e as Error).name === 'NotAllowedError' ? 'The passkey prompt was closed.' : (e as Error).message),
+    onError: (e) => setKeyError((e as Error).name === 'NotAllowedError' ? 'The passkey prompt was closed.' : e.message),
   })
   const removeKey = useMutation({
     mutationFn: (id: number) => request(DeletePasskey, { id }),
@@ -1047,7 +1047,7 @@ function Account() {
         </div>
         <div className="mt-4 flex items-center justify-end gap-3">
           {change.isSuccess && <p className="text-sm text-ink-2">Password changed</p>}
-          {change.error && <p className="text-sm text-danger">{(change.error as Error).message}</p>}
+          {change.error && <p className="text-sm text-danger">{change.error.message}</p>}
           <Button variant="primary" disabled={!current || !next || change.isPending} onClick={() => change.mutate()}>
             Change password
           </Button>
@@ -1127,7 +1127,7 @@ function Email() {
       </div>
       <div className="mt-4 flex items-center justify-end gap-3">
         {save.isSuccess && <p className="text-sm text-ink-2">Saved</p>}
-        {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
         {saved && (
           <Button variant="plain" disabled={!password || save.isPending} onClick={() => save.mutate(null)}>
             Remove
@@ -1184,7 +1184,7 @@ function RawConfig() {
         />
       </Squircle>
       <div className="mt-4 flex items-center justify-end gap-3">
-        {save.error && <p className="min-w-0 flex-1 text-sm whitespace-pre-wrap text-danger">{(save.error as Error).message}</p>}
+        {save.error && <p className="min-w-0 flex-1 text-sm whitespace-pre-wrap text-danger">{save.error.message}</p>}
         <Button variant="plain" disabled={text === null} onClick={() => setText(null)}>
           Discard
         </Button>

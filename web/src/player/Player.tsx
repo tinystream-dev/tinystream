@@ -52,6 +52,7 @@ import {
   subtitleChoice,
 } from './sync'
 import { Link } from '../components/Link'
+import { errorMessage } from '../lib/errors'
 
 type Quality = 'auto' | 1080 | 720 | 480
 
@@ -593,7 +594,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       setShot((s) => (s?.key === key ? { key, clip } : s))
       void qc.invalidateQueries({ queryKey: ['clips'] })
     } catch (e) {
-      setShot((s) => (s?.key === key ? { key, error: (e as Error)?.message ?? String(e) } : s))
+      setShot((s) => (s?.key === key ? { key, error: errorMessage(e) } : s))
     } finally {
       shooting.current = false
     }
@@ -916,7 +917,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
         <div className="absolute inset-0 grid place-items-center p-6">
           <Panel className="max-w-md p-5">
             <p className="text-[15px] font-medium">{failure ? FAILED[failure.kind] : "This video can't play right now"}</p>
-            <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{failure?.message ?? (infoError as Error).message}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{failure?.message ?? errorMessage(infoError)}</p>
             <div className="mt-4 flex gap-2">
               <button className="text-sm text-ink underline-offset-4 hover:underline" onClick={() => location.reload()}>
                 Try again

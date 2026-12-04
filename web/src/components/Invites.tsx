@@ -235,7 +235,7 @@ function NewInvite({ onClose }: { onClose: () => void }) {
             </div>
           )}
           <p className="text-xs text-ink-3">The link will point to {origin.replace(/^https?:\/\//, '')}.</p>
-          {create.error && <p className="text-sm text-danger">{(create.error as Error).message}</p>}
+          {create.error && <p className="text-sm text-danger">{create.error.message}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="plain" onClick={onClose}>
               Cancel

@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { Squircle } from './Squircle'
 import { Button, Dialog } from './ui'
 import { Link } from './Link'
+import { errorMessage } from '../lib/errors'
 export type Toast = {
   id: number
   title: ReactNode
@@ -44,7 +45,7 @@ export function dismiss(id: number) {
 
 /** Shows an error from a failed action. */
 export function toastError(e: unknown) {
-  toast({ title: 'That didn’t work', body: (e as Error)?.message ?? String(e), tone: 'danger', duration: 7000 })
+  toast({ title: 'That didn’t work', body: errorMessage(e), tone: 'danger', duration: 7000 })
 }
 type Ask = { title: string; body?: ReactNode; confirm?: string; danger?: boolean; resolve: (ok: boolean) => void }
 let asking: Ask | null = null

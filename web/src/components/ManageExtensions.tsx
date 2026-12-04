@@ -303,7 +303,7 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
         ) : (
           <p className="mt-1.5 text-sm text-ink-3">{pkg.installedVersion ? 'Nothing it wasn’t allowed already.' : 'Do nothing beyond keeping a log and timers.'}</p>
         )}
-        {install.error && <p className="mt-4 text-sm text-danger">{(install.error as Error).message}</p>}
+        {install.error && <p className="mt-4 text-sm text-danger">{install.error.message}</p>}
         <div className="flex justify-end gap-2 pt-6">
           <Button variant="plain" onClick={() => inspect.reset()}>
             Back
@@ -359,7 +359,7 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
           />
         </Field>
         <p className="text-xs text-ink-3">Nothing is installed until you’ve seen who signed it and what it asks for.</p>
-        {inspect.error && <p className="text-sm text-danger">{(inspect.error as Error).message}</p>}
+        {inspect.error && <p className="text-sm text-danger">{inspect.error.message}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="plain" onClick={onClose}>
             Cancel
@@ -425,7 +425,7 @@ export function ExtensionPage({ extension }: { extension: string }) {
   if (error)
     return (
       <Card title="Extension">
-        <p className="text-sm text-danger">{(error as Error).message}</p>
+        <p className="text-sm text-danger">{error.message}</p>
       </Card>
     )
   if (!data) return null
@@ -592,7 +592,7 @@ function KeyDialog({ extension, onClose }: { extension: Installed; onClose: () =
         <Field label="Author key" hint="Its public key, in base64. Updates signed with any other need your confirmation.">
           <Input autoFocus className="font-mono" value={key} onChange={(e) => setKey(e.target.value)} />
         </Field>
-        {pin.error && <p className="text-sm text-danger">{(pin.error as Error).message}</p>}
+        {pin.error && <p className="text-sm text-danger">{pin.error.message}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="plain" onClick={onClose}>
             Cancel
@@ -627,7 +627,7 @@ function UninstallDialog({ extension, onClose, onDone }: { extension: Installed;
         <Checkbox checked={removeData} onChange={(e) => setRemoveData(e.target.checked)} />
         Remove its data too
       </label>
-      {uninstall.error && <p className="mt-4 text-sm text-danger">{(uninstall.error as Error).message}</p>}
+      {uninstall.error && <p className="mt-4 text-sm text-danger">{uninstall.error.message}</p>}
       <div className="flex justify-end gap-2 pt-6">
         <Button variant="plain" onClick={onClose}>
           Cancel

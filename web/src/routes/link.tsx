@@ -88,7 +88,7 @@ function LinkPage() {
       title={`Link ${data.identity}?`}
       subtitle={`${data.extensionName} wants to link ${data.identity} to your account, ${me?.username}.${powers(data.can)}`}
     >
-      {confirm.error && <p className="mb-3 text-sm text-danger">{(confirm.error as Error).message}</p>}
+      {confirm.error && <p className="mb-3 text-sm text-danger">{confirm.error.message}</p>}
       <Button variant="primary" size="lg" className="w-full" disabled={confirm.isPending} onClick={() => confirm.mutate()}>
         Link
       </Button>

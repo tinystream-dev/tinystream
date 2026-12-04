@@ -932,7 +932,7 @@ function MatchDialog({ item, onClose }: { item: Item; onClose: () => void }) {
                 <Spinner />
               </div>
             )}
-            {error && <p className="py-6 text-center text-sm text-danger">{(error as Error).message}</p>}
+            {error && <p className="py-6 text-center text-sm text-danger">{error.message}</p>}
             {!isFetching && data?.results.length === 0 && (
               <p className="py-6 text-center text-sm text-ink-3">No results.</p>
             )}

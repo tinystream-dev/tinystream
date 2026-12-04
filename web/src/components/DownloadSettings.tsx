@@ -181,7 +181,7 @@ function useDraft<K extends Section>(key: K) {
       setTimeout(() => setSaved(false), 1600)
       refresh()
     },
-    onError: (e) => setError((e as Error).message),
+    onError: (e) => setError(e.message),
   })
   const set = (fn: (d: Settings[K]) => void) => {
     const d = structuredClone(draft!)
@@ -488,7 +488,7 @@ function SourceDialog({ source, onClose }: { source: SourceConfig | null; onClos
         </Field>
         {detect.error && (
           <p className="flex items-start gap-2 text-sm text-danger">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" /> {(detect.error as Error).message}
+            <CircleAlert className="mt-0.5 size-4 shrink-0" /> {detect.error.message}
           </p>
         )}
         {detected && (
@@ -561,7 +561,7 @@ function SourceDialog({ source, onClose }: { source: SourceConfig | null; onClos
             </div>
           </>
         )}
-        {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
       </div>
       <div className="mt-6 flex items-center gap-2">
         {source !== null && (
@@ -735,8 +735,8 @@ function ProfileDialog({ existing, initial, onClose }: { existing: boolean; init
             <Toggle label="Season packs" checked={p.batches} onChange={(v) => set({ batches: v })} />
           </Row>
         </div>
-        {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
-        {remove.error && <p className="text-sm text-danger">{(remove.error as Error).message}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
+        {remove.error && <p className="text-sm text-danger">{remove.error.message}</p>}
       </div>
       <div className="mt-6 flex items-center gap-2">
         {existing && (

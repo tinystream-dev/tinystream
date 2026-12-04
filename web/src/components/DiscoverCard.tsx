@@ -275,7 +275,7 @@ export function AddDialog({ r, onClose }: { r: DiscoverResult; onClose: () => vo
             />
           </Field>
         )}
-        {add.error && <p className="text-sm text-danger">{(add.error as Error).message}</p>}
+        {add.error && <p className="text-sm text-danger">{add.error.message}</p>}
       </div>
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="plain" onClick={onClose}>
@@ -320,7 +320,7 @@ export function RequestDialog({ r, onClose }: { r: DiscoverResult; onClose: () =
         <Field label="A note for the admin (optional)">
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Dubbed if there is one, please" />
         </Field>
-        {send.error && <p className="mt-3 text-sm text-danger">{(send.error as Error).message}</p>}
+        {send.error && <p className="mt-3 text-sm text-danger">{send.error.message}</p>}
       </div>
       <div className="mt-6 flex items-center justify-end gap-2">
         <Button variant="plain" onClick={onClose}>
