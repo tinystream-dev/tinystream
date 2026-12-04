@@ -12,7 +12,7 @@ import { useQuotes } from '../books/quotes'
 import { Empty, Page, Section } from '../components/Page'
 import { TitleSkeleton } from '../components/Skeleton'
 import { toast, toastError } from '../components/feedback'
-import { Button, ButtonLink, Progress } from '../components/ui'
+import { Button, ButtonAnchor, ButtonLink, Progress } from '../components/ui'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
@@ -127,11 +127,9 @@ function BookPage() {
                 {r?.finished ? <Undo2 className="size-4.5" /> : <Check className="size-4.5" />}
                 {r?.finished ? 'Mark not started' : 'Mark read'}
               </Button>
-              <a href={book.file} download>
-                <Button size="lg" variant="plain">
-                  <Download className="size-4.5" /> Download
-                </Button>
-              </a>
+              <ButtonAnchor href={book.file} download size="lg" variant="plain">
+                <Download className="size-4.5" /> Download
+              </ButtonAnchor>
               {me?.permissions.editMetadata && (
                 <Button size="lg" variant="plain" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
                   <RefreshCw className="size-4.5" /> Refresh details
