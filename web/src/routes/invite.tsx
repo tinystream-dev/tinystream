@@ -5,7 +5,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Frame } from '../components/Login'
-import { Button, Field, Input, Panel } from '../components/ui'
+import { Button, ButtonLink, Field, Input, Panel } from '../components/ui'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
@@ -81,9 +81,9 @@ function InvitePage() {
   if (me)
     return (
       <Frame title="You’re signed in" subtitle="Sign out to make a new account with this invite.">
-        <Button variant="primary" size="lg" className="w-full" onClick={home}>
+        <ButtonLink to="/" variant="primary" size="lg" className="w-full">
           Go home
-        </Button>
+        </ButtonLink>
       </Frame>
     )
   if (token === null || (token && isPending)) return null
@@ -107,9 +107,9 @@ function InvitePage() {
         </Panel>
       )}
       <div className="mt-5 flex justify-center">
-        <Button variant="plain" onClick={home}>
+        <ButtonLink to="/" variant="plain">
           <ArrowLeft className="size-3.5" /> Sign in instead
-        </Button>
+        </ButtonLink>
       </div>
     </Frame>
   )
