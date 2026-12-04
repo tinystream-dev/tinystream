@@ -5,7 +5,7 @@
 
 import { useFocusEffect } from 'expo-router'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
+import { type LayoutChangeEvent, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
@@ -23,6 +23,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { Glare } from './Glare'
+import { useTheme } from '../theme/ThemeProvider'
 import { Squircle } from './Squircle'
 
 const SPRING = { damping: 14, stiffness: 140, mass: 0.6 }
@@ -55,6 +56,7 @@ export type TiltProps = {
 
 export function Tilt({ max = 7, gyro = false, onPress, onPressIn, onLongPress, radius = 14, edge = true, style, children }: TiltProps) {
   const reduced = useReducedMotion()
+  const { tokens } = useTheme()
   const [size, setSize] = useState({ width: 0, height: 0 })
   const width = useSharedValue(0)
   const height = useSharedValue(0)
@@ -63,9 +65,11 @@ export function Tilt({ max = 7, gyro = false, onPress, onPressIn, onLongPress, r
   const ry = useSharedValue(0)
   const gx = useSharedValue(0)
   const gy = useSharedValue(0)
+  const veil = useSharedValue(0)
 
   const press = (x: number, y: number) => {
     'worklet'
+    veil.value = withTiming(1, LEAN)
     if (reduced) return
     const cx = Math.min(1, Math.max(0, x / Math.max(1, width.value)))
     const cy = Math.min(1, Math.max(0, y / Math.max(1, height.value)))
@@ -74,6 +78,7 @@ export function Tilt({ max = 7, gyro = false, onPress, onPressIn, onLongPress, r
   }
   const release = () => {
     'worklet'
+    veil.value = withTiming(0, { duration: 240 })
     rx.value = withSpring(0, SPRING)
     ry.value = withSpring(0, SPRING)
   }
@@ -131,6 +136,7 @@ export function Tilt({ max = 7, gyro = false, onPress, onPressIn, onLongPress, r
     gy.value = withSpring(0, SPRING)
   }, [leaning, gx, gy])
 
+  const lit = useAnimatedStyle(() => ({ opacity: veil.value * 0.06 }))
   const tilt = useAnimatedStyle(() => ({
     transform: [
       { perspective: 700 },
@@ -158,6 +164,7 @@ export function Tilt({ max = 7, gyro = false, onPress, onPressIn, onLongPress, r
         <Animated.View style={[style, tilt]} onLayout={measure}>
           <Squircle radius={radius} edge={edge} style={{ flex: 1 }}>
             {children}
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tokens['media-ink'] }, lit]} />
             {gyro && !reduced && size.width > 0 && <Glare x={spotX} y={spotY} opacity={spot} width={size.width} height={size.height} />}
           </Squircle>
         </Animated.View>
