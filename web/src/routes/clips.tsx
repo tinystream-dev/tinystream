@@ -120,6 +120,7 @@ function ClipsPage() {
   })
   const arrived = useArrived(!!data)
   const go = (search: Search) => void navigate({ to: '/clips', search: { tab, kind, book, ...search }, replace: true })
+  const at = (clip: number): Search => ({ tab, kind, book, clip })
   const quotes = book !== undefined || kind === 'quotes'
 
   return (
@@ -175,11 +176,11 @@ function ClipsPage() {
               <Empty title={data.kind === 'all' ? EMPTY[data.scope].title : 'Nothing here yet'} />
             )
           ) : quotes ? (
-            <QuotesByBook clips={data.clips} scope={data.scope} onOpen={(id) => go({ clip: id })} />
+            <QuotesByBook clips={data.clips} scope={data.scope} at={at} />
           ) : (
             <Grid>
               {data.clips.map((c) => (
-                <ClipCard key={c.id} clip={c} scope={data.scope} onOpen={() => go({ clip: c.id })} />
+                <ClipCard key={c.id} clip={c} scope={data.scope} search={at(c.id)} />
               ))}
             </Grid>
           )}
@@ -195,7 +196,7 @@ function Grid({ children }: { children: ReactNode }) {
 }
 
 /** Quotes under the books they're from, in the order they're in each. */
-function QuotesByBook({ clips, scope, onOpen }: { clips: Clip[]; scope: Scope; onOpen: (id: number) => void }) {
+function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (clip: number) => Search }) {
   const books = new Map<string, Clip[]>()
   for (const c of clips) {
     const key = c.source.book ? `b${c.source.book.id}` : `n${c.source.name}`
@@ -234,7 +235,7 @@ function QuotesByBook({ clips, scope, onOpen }: { clips: Clip[]; scope: Scope; o
               {[...list]
                 .sort((x, y) => x.start - y.start)
                 .map((c) => (
-                  <button key={c.id} onClick={() => onOpen(c.id)} className="group min-w-0 text-left outline-none">
+                  <Link key={c.id} to="/clips" search={at(c.id)} replace className="group min-w-0 outline-none">
                     <Squircle radius={14} edge className="h-full bg-panel px-4 py-3.5 transition-colors group-hover:bg-hover">
                       <p className="line-clamp-6 text-[15px] leading-relaxed whitespace-pre-line text-ink">{c.quote?.text}</p>
                       {c.name && <p className="mt-2 text-[13px] text-ink-2">{c.name}</p>}
@@ -244,7 +245,7 @@ function QuotesByBook({ clips, scope, onOpen }: { clips: Clip[]; scope: Scope; o
                         {c.public && c.linkLive && <Link2 className="size-3" />}
                       </p>
                     </Squircle>
-                  </button>
+                  </Link>
                 ))}
             </div>
           </section>
@@ -268,9 +269,9 @@ function Space({ you }: { you: ClipList['you'] }) {
     </div>
   )
 }
-function ClipCard({ clip: c, scope, onOpen }: { clip: Clip; scope: Scope; onOpen: () => void }) {
+function ClipCard({ clip: c, scope, search }: { clip: Clip; scope: Scope; search: Search }) {
   return (
-    <button onClick={onOpen} className="group min-w-0 text-left outline-none">
+    <Link to="/clips" search={search} replace className="group min-w-0 outline-none">
       <Squircle radius={14} edge className="relative aspect-video w-full overflow-hidden bg-raised">
         <Cover clip={c} />
         <span className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-media-shade/65 px-1.5 py-0.5 text-2xs font-medium text-media-ink tabular backdrop-blur-md">
@@ -310,7 +311,7 @@ function ClipCard({ clip: c, scope, onOpen }: { clip: Clip; scope: Scope; onOpen
           </div>
         )}
       </div>
-    </button>
+    </Link>
   )
 }
 
