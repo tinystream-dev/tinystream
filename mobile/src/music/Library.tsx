@@ -133,9 +133,12 @@ function Library({ tab, header }: { tab: 'albums' | 'artists' | 'songs' | 'playl
         onRefresh={() => songs.refetch()}
         list={{
           data: tracks,
-          contentContainerStyle: { paddingHorizontal: 20 },
           keyExtractor: (t) => String(t.id),
-          renderItem: ({ item, index }) => <TrackRow track={item} onPress={() => void music.play(tracks, index)} />,
+          renderItem: ({ item, index }) => (
+            <View className="px-5">
+              <TrackRow track={item} onPress={() => void music.play(tracks, index)} />
+            </View>
+          ),
           onEndReached: () => {
             if (songs.hasNextPage && !songs.isFetchingNextPage) void songs.fetchNextPage()
           },
@@ -150,10 +153,9 @@ function Library({ tab, header }: { tab: 'albums' | 'artists' | 'songs' | 'playl
       onRefresh={() => (tab === 'albums' ? albums.refetch() : tab === 'artists' ? artists.refetch() : playlists.refetch())}
       list={{
         data: rows ?? [],
-        contentContainerStyle: { paddingHorizontal: 20 },
         numColumns: 2,
         keyExtractor: (r) => String(r.id),
-        columnWrapperStyle: { gap: 16 },
+        columnWrapperStyle: { gap: 16, paddingHorizontal: 20 },
         renderItem: ({ item }) => (
           <Pressable
             className="mb-5 flex-1"
