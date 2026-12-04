@@ -39,9 +39,19 @@ fn running<T: 'static>() -> Result<Rc<T>, String> {
 
 /// Reads a form's values, sent as a JSON object.
 pub(crate) fn values<S: Settings>(json: &str) -> Result<S, String> {
-    let values: Value = serde_json::from_str(json).map_err(|e| format!("the values aren't JSON: {e}"))?;
-    let Value::Object(values) = values else { return Err("the values aren't a JSON object".into()) };
-    S::from_values(&values)
+    S::from_values(&object(json)?)
+}
+
+fn object(json: &str) -> Result<serde_json::Map<String, Value>, String> {
+    match serde_json::from_str(json).map_err(|e| format!("the values aren't JSON: {e}"))? {
+        Value::Object(values) => Ok(values),
+        _ => Err("the values aren't a JSON object".into()),
+    }
+}
+
+/// A handler's error as tinystream shows it: with its causes, on one line.
+fn shown(error: anyhow::Error) -> String {
+    format!("{error:#}")
 }
 
 pub struct Lifecycle<T>(PhantomData<T>);
@@ -49,7 +59,7 @@ pub struct Lifecycle<T>(PhantomData<T>);
 impl<T: Extension> lifecycle::exports::tinystream::ext::lifecycle::Guest for Lifecycle<T> {
     async fn start(settings: String) -> Result<(), String> {
         let settings = values::<T::Settings>(&settings)?;
-        let extension = T::start(settings).await.map_err(|e| crate::error::shown(&e))?;
+        let extension = T::start(settings).await.map_err(shown)?;
         RUNNING.with(|r| *r.borrow_mut() = Some(Rc::new(extension)));
         Ok(())
     }
@@ -67,7 +77,7 @@ pub struct TimerHandler<T>(PhantomData<T>);
 
 impl<T: Timers> timer_handler::exports::tinystream::ext::timer_handler::Guest for TimerHandler<T> {
     async fn fired(name: String) -> Result<(), String> {
-        running::<T>()?.fired(&name).await.map_err(|e| crate::error::shown(&e))
+        running::<T>()?.fired(&name).await.map_err(shown)
     }
 }
 
@@ -79,11 +89,11 @@ impl<T: Sockets> websocket_handler::exports::tinystream::ext::websocket_handler:
         message: super::bindings::tinystream::ext::websocket::Message,
     ) -> Result<(), String> {
         let message = super::wasm::from_message(message);
-        running::<T>()?.received(Socket(socket), message).await.map_err(|e| crate::error::shown(&e))
+        running::<T>()?.received(Socket(socket), message).await.map_err(shown)
     }
 
     async fn closed(socket: u64, code: u16, reason: String) -> Result<(), String> {
-        running::<T>()?.closed(Socket(socket), code, &reason).await.map_err(|e| crate::error::shown(&e))
+        running::<T>()?.closed(Socket(socket), code, &reason).await.map_err(shown)
     }
 }
 
@@ -123,7 +133,7 @@ impl<T: Notifier> notifier::exports::tinystream::ext::notifier::Guest for Notifi
             priority: n.priority,
             created_at: n.created_at,
         };
-        running::<T>()?.send(to, notification).await.map_err(|e| crate::error::shown(&e))
+        running::<T>()?.send(to, notification).await.map_err(shown)
     }
 }
 
@@ -164,7 +174,7 @@ impl<T: Events> event_hook::exports::tinystream::ext::event_hook::Guest for Even
                 wit::Event::RequestDeclined(r) => Event::RequestDeclined(request(r)),
             })
             .collect();
-        running::<T>()?.handle(events).await.map_err(|e| crate::error::shown(&e))
+        running::<T>()?.handle(events).await.map_err(shown)
     }
 }
 
@@ -211,18 +221,16 @@ pub struct UserSettingsExport<T>(PhantomData<T>);
 
 impl<T: UserSettings> user_settings::exports::tinystream::ext::user_settings::Guest for UserSettingsExport<T> {
     async fn get_view(user: i64) -> Result<Vec<ui::Node>, String> {
-        let shown = running::<T>()?.view(User::from_id(user)).await.map_err(|e| crate::error::shown(&e))?;
+        let shown = running::<T>()?.view(User::from_id(user)).await.map_err(shown)?;
         Ok(view(&shown))
     }
 
     async fn act(user: i64, action: String, values: String) -> Result<ui::Reply, String> {
         let pressed = T::Action::decode(&action).ok_or_else(|| format!("there's no action called {action}"))?;
-        let values: Value = serde_json::from_str(&values).map_err(|e| format!("the values aren't JSON: {e}"))?;
-        let Value::Object(values) = values else { return Err("the values aren't a JSON object".into()) };
         let reply = running::<T>()?
-            .act(User::from_id(user), pressed, Values::from(values))
+            .act(User::from_id(user), pressed, Values::from(object(&values)?))
             .await
-            .map_err(|e| crate::error::shown(&e))?;
+            .map_err(shown)?;
         Ok(match reply {
             Reply::Refresh => ui::Reply::Refresh,
             Reply::Replace(v) => ui::Reply::Replace(view(&v)),
