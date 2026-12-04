@@ -7,7 +7,7 @@ import { type CSSProperties, useEffect, useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import { Login } from '../components/Login'
 import { toast } from '../components/feedback'
-import { Button, Panel, Popover, Spinner } from '../components/ui'
+import { Button, ButtonLink, Panel, Popover, Spinner } from '../components/ui'
 import { graphql } from '../gql'
 import { ApiError, request } from '../lib/api'
 import { useMe, usePeople } from '../lib/hooks'
@@ -96,7 +96,6 @@ function Center({ children }: { children: React.ReactNode }) {
 }
 
 function Gone({ message }: { message: string }) {
-  const navigate = useNavigate()
   const me = useMe()
   return (
     <Center>
@@ -104,9 +103,9 @@ function Gone({ message }: { message: string }) {
         <p className="text-[22px] font-semibold tracking-tight">Nothing playing here</p>
         <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{message}</p>
         {me && (
-          <Button size="lg" className="mt-6" onClick={() => void navigate({ to: '/' })}>
+          <ButtonLink to="/" size="lg" className="mt-6">
             Go home
-          </Button>
+          </ButtonLink>
         )}
       </div>
     </Center>
