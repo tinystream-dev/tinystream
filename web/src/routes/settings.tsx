@@ -31,7 +31,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ask, toast, toastError } from '../components/feedback'
 import { Page, PageTitle } from '../components/Page'
 import { Invites } from '../components/Invites'
@@ -46,7 +46,7 @@ import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Link } from '../components/Link'
 import { Squircle } from '../components/Squircle'
-import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
+import { Button, Dialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import { type ConfigLibrary, type Provider, type Settings, request } from '../lib/api'
 import { setThemeSongs, useThemeSongs } from '../lib/themeSongs'
@@ -603,13 +603,6 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
   )
 }
 
-function Dialog({ children, onClose, wide }: { children: ReactNode; onClose: () => void; wide?: boolean }) {
-  return (
-    <SharedDialog onClose={onClose} width={wide ? 'max-w-2xl' : 'max-w-lg'}>
-      {children}
-    </SharedDialog>
-  )
-}
 function Server() {
   const { data } = useSettings()
   const smtp = !!useStatus().data?.server.smtp
