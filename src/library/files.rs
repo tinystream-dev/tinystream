@@ -199,7 +199,12 @@ pub(super) fn finished(events: &Events, library: &str, items: usize, media: usiz
 }
 
 fn walk(root: &Path, download_dirs: &[PathBuf], wanted: fn(&Path) -> bool) -> std::io::Result<Vec<Found>> {
-    fn visit(dir: &Path, download_dirs: &[PathBuf], wanted: fn(&Path) -> bool, out: &mut Vec<Found>) -> std::io::Result<()> {
+    fn visit(
+        dir: &Path,
+        download_dirs: &[PathBuf],
+        wanted: fn(&Path) -> bool,
+        out: &mut Vec<Found>,
+    ) -> std::io::Result<()> {
         let mut entries = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
         entries.sort_by_key(|e| e.file_name());
 
@@ -281,11 +286,11 @@ mod tests {
     impl Files for Notes {
         type Read = std::io::Result<String>;
 
-        const WHAT: &'static str = "notes";
-        const ROWS: &'static str = "notes";
-        const KNOWN: &'static str = "SELECT id, path, size, mtime FROM notes WHERE library = ?";
         const DELETE: &'static str = "DELETE FROM notes WHERE id IN (SELECT value FROM json_each(?))";
+        const KNOWN: &'static str = "SELECT id, path, size, mtime FROM notes WHERE library = ?";
+        const ROWS: &'static str = "notes";
         const UNSKIP: &'static str = "DELETE FROM skipped WHERE library = ? AND path NOT IN (SELECT path FROM notes)";
+        const WHAT: &'static str = "notes";
 
         fn wanted(path: &Path) -> bool {
             path.extension().is_some_and(|e| e == "txt")

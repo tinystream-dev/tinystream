@@ -592,7 +592,14 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
         walk.skipped.len(),
     );
 
-    files::finished(&state.events, name, walk.items.len(), media_count, walk.skipped.len(), new_media > 0 || removed > 0);
+    files::finished(
+        &state.events,
+        name,
+        walk.items.len(),
+        media_count,
+        walk.skipped.len(),
+        new_media > 0 || removed > 0,
+    );
 
     state.metadata.wake();
     crate::media::probe::fill_missing_durations(state.clone(), name.to_string());

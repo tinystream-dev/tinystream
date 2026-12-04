@@ -17,11 +17,11 @@ struct Books;
 impl Files for Books {
     type Read = anyhow::Result<Book>;
 
-    const WHAT: &'static str = "books";
-    const ROWS: &'static str = "books";
-    const KNOWN: &'static str = "SELECT id, path, size, mtime FROM books WHERE library = ?";
     const DELETE: &'static str = "DELETE FROM books WHERE id IN (SELECT value FROM json_each(?))";
+    const KNOWN: &'static str = "SELECT id, path, size, mtime FROM books WHERE library = ?";
+    const ROWS: &'static str = "books";
     const UNSKIP: &'static str = "DELETE FROM skipped WHERE library = ? AND path NOT IN (SELECT path FROM books)";
+    const WHAT: &'static str = "books";
 
     fn wanted(path: &Path) -> bool {
         Format::of(path).is_some()
