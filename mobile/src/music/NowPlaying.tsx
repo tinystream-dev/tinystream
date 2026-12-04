@@ -14,6 +14,7 @@ import { IconButton, Segmented, ErrorText } from '../components/ui'
 import { SwipeRow } from '../components/SwipeRow'
 import { useApi } from '../session'
 import { rgba } from '../lib/tint'
+import { GUTTER as MARGIN } from '../theme/layout'
 import { lift } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Artwork, StarButton, TrackRow } from './components'
@@ -44,7 +45,7 @@ export function MusicOverlay() {
     if (!visible) setOpen(false)
   }, [visible])
   const show = () => {
-    const guess = { x: 26, y: height - bottom - 68 }
+    const guess = { x: MARGIN + 10, y: height - bottom - 68 }
     if (!art.current) {
       setFrom(guess)
       setOpen(true)
@@ -73,8 +74,8 @@ export function MusicOverlay() {
         <View
           style={{
             position: 'absolute',
-            left: 16,
-            right: 16,
+            left: MARGIN,
+            right: MARGIN,
             bottom: bottom + 10,
             borderRadius: Math.round(24 * material.corners.scale),
             boxShadow: lift(look, tokens),
