@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { Headphones, Play, Shuffle } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Empty, Page, Section } from '../components/Page'
@@ -14,6 +14,7 @@ import { hiRes, length, quality } from '../music/api'
 import { AlbumGrid, AlbumTile, Cover, QualityBadge, StarButton, TrackList, TrackMenu } from '../music/components'
 import { useStartListening } from '../music/listen'
 import { current, music, usePlayer } from '../music/player'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/album/$id')({ component: AlbumPage })
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import {
   ArrowDown,
   ArrowUp,
@@ -98,6 +98,7 @@ import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib
 import { useMe } from '../lib/hooks'
 import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
 import { useTitle } from '../lib/title'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/downloads')({ component: DownloadsPage })
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
@@ -13,6 +12,7 @@ import { DeleteItems, ReleaseDialog, useDeleteDownloaded, useLookForAgain } from
 import { ask, toastError } from './feedback'
 import { Squircle } from './Squircle'
 import { Button, Dialog, Field, IconButton, Input, MenuItem, Panel, Popover, Segmented, Select } from './ui'
+import { Link } from './Link'
 
 const TitleSeriesQuery = graphql(`
   query TitleSeries($id: Int!) {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Link } from '@tanstack/react-router'
 import { CircleAlert, CircleCheck, X } from 'lucide-react'
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Squircle } from './Squircle'
 import { Button, Dialog } from './ui'
+import { Link } from './Link'
 export type Toast = {
   id: number
   title: ReactNode

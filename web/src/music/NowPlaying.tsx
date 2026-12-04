@@ -3,7 +3,6 @@
 // queued, or exactly how the music reaches you.
 
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef } from 'react'
 import { Segmented } from '../components/ui'
@@ -12,6 +11,7 @@ import { LyricsQuery, cover, duration, hiRes, quality } from './api'
 import { Artists, Cover, Playing, QualityBadge, StarButton } from './components'
 import { Elsewhere, Scrubber, Transport, Volume } from './controls'
 import { current, music, outputRate, usePlayer, usePosition } from './player'
+import { Link } from '../components/Link'
 
 export type Tab = 'lyrics' | 'queue' | 'details'
 

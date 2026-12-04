@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ArrowDownToLine,
   Bell,
@@ -47,6 +47,7 @@ import { music, usePlayer } from '../music/player'
 import type { MusicTrack } from '../music/api'
 import { setIconProgress } from '../lib/logo'
 import { Dialog, Panel, Popover } from './ui'
+import { Link } from './Link'
 
 function NavLink({ to, params, icon, children, count }: {
   to: string

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { BookOpen, Check, Download, ExternalLink, Highlighter, RefreshCw, Star, Undo2 } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { percent } from '@tinystream/shared/books'
@@ -16,6 +16,7 @@ import { Button, Progress } from '../components/ui'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/book/$id')({ component: BookPage })
 
