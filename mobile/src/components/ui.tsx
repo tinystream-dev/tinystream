@@ -39,7 +39,7 @@ import { type HapticEvent, haptic } from '../../modules/haptics'
 import { Glass } from '../effects/Glass'
 import { Squircle } from '../effects/Squircle'
 import { lead, trail, useMotion } from '../effects/motion'
-import { chip as chipShadow } from '../theme/materials'
+import { chip as chipShadow, withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Sheet } from './Sheet'
 
@@ -604,8 +604,8 @@ function Indeterminate({ fill }: { fill: string }) {
   )
 }
 
-/** A filter or a pick among a few (web's Chip). */
-export function Chip({ on, onPress, children }: { on: boolean; onPress: () => void; children: ReactNode; soft?: boolean }) {
+/** A filter or a pick among a few (web's Chip). A soft one is picked only because everything is. */
+export function Chip({ on, soft, onPress, children }: { on: boolean; soft?: boolean; onPress: () => void; children: ReactNode }) {
   const { tokens } = useTheme()
   return (
     <Press
@@ -614,7 +614,7 @@ export function Chip({ on, onPress, children }: { on: boolean; onPress: () => vo
       tint="hover"
       onPress={onPress}
       accessibilityState={{ selected: on }}
-      contentStyle={{ height: 30, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? tokens.press : undefined }}
+      contentStyle={{ height: 30, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? (soft ? withAlpha(tokens.press, 0.75) : tokens.press) : undefined }}
     >
       {typeof children === 'string' ? <Text className={`font-sans text-[13px] ${on ? 'text-ink' : 'text-ink-2'}`}>{children}</Text> : children}
     </Press>
