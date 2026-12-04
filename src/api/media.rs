@@ -9,7 +9,7 @@ use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures::StreamExt;
 use serde::Deserialize;
-use tokio_stream_shim::ReceiverStream;
+use tokio_stream::wrappers::ReceiverStream;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -86,7 +86,7 @@ pub(super) fn stream_file(state: &AppState, who: &str, path: PathBuf, q: StreamQ
     let hold = (video != VideoMode::Copy || audio != AudioMode::Copy).then(|| state.media.busy.hold());
     let rx = stream::spawn(StreamRequest { path, start: q.start.max(0.0), video, audio_stream: q.audio, audio }, hw);
 
-    let chunks = ReceiverStream(rx).map(move |c| {
+    let chunks = ReceiverStream::new(rx).map(move |c| {
         let _ = &hold;
         c
     });
@@ -271,23 +271,6 @@ fn font_type(name: &str) -> &'static str {
     match mime_guess::from_path(name).first_raw() {
         Some(mime) if mime.starts_with("font/") => mime,
         _ => "application/octet-stream",
-    }
-}
-
-pub(super) mod tokio_stream_shim {
-    use std::pin::Pin;
-    use std::task::{Context, Poll};
-
-    use tokio::sync::mpsc::Receiver;
-
-    pub struct ReceiverStream<T>(pub Receiver<T>);
-
-    impl<T> futures::Stream for ReceiverStream<T> {
-        type Item = T;
-
-        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<T>> {
-            self.0.poll_recv(cx)
-        }
     }
 }
 
