@@ -3,7 +3,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { preload } from '../lib/refreshing'
 import { Player, playbackQuery } from '../player/Player'
-import { queryClient } from '../router'
+import { queryClient } from '../lib/queryClient'
 
 export const Route = createFileRoute('/watch/$id')({
   // `clip` opens the clip editor on one of your clips; `t` starts playback there.

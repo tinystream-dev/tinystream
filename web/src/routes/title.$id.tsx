@@ -28,7 +28,7 @@ import { useThemeSongs } from '../lib/themeSongs'
 import { preload, useFetching } from '../lib/refreshing'
 import { awaitTint, tintPending, titleTint } from '../lib/tint'
 import { useTitle } from '../lib/title'
-import { queryClient } from '../router'
+import { queryClient } from '../lib/queryClient'
 import { Link } from '../components/Link'
 
 const TitleQuery = graphql(`
