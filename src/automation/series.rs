@@ -411,7 +411,7 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
     Ok(())
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct EpisodeView {
     pub season: i64,

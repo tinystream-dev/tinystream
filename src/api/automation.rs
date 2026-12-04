@@ -530,7 +530,7 @@ impl Series {
 
     async fn next(&self, ctx: &Context<'_>) -> ApiResult<Option<SeriesEpisode>> {
         let view = self.view(ctx.state()).await?;
-        Ok(view.next.as_ref().map(|e| SeriesEpisode(clone_episode(e))))
+        Ok(view.next.clone().map(SeriesEpisode))
     }
 
     async fn title(&self, ctx: &Context<'_>) -> ApiResult<Option<Title>> {
@@ -689,23 +689,6 @@ impl Series {
             .collect();
 
         Ok(NamingPreview { samples, error: naming::validate(&file).err() })
-    }
-}
-
-fn clone_episode(e: &series::EpisodeView) -> series::EpisodeView {
-    series::EpisodeView {
-        season: e.season,
-        episode: e.episode,
-        absolute: e.absolute,
-        title: e.title.clone(),
-        air_at: e.air_at,
-        aired: e.aired,
-        state: e.state.clone(),
-        attempts: e.attempts,
-        searched_at: e.searched_at,
-        next_search: e.next_search,
-        download_id: e.download_id,
-        media_id: e.media_id,
     }
 }
 
