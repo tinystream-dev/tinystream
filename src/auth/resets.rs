@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use rand::RngCore;
 use sqlx::SqlitePool;
 
 use super::token_hash;
@@ -45,9 +44,7 @@ pub async fn create(db: &SqlitePool, user_id: i64) -> ApiResult<Option<String>> 
         return Ok(None);
     }
 
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    let token = hex::encode(bytes);
+    let token = crate::random::hex::<32>();
 
     sqlx::query("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
         .bind(token_hash(&token))

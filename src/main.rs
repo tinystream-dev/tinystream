@@ -39,6 +39,7 @@ mod metadata;
 mod music;
 mod notifications;
 mod paths;
+mod random;
 mod secrets;
 mod state;
 mod tailscale;

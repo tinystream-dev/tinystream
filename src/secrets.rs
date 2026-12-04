@@ -15,7 +15,6 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
@@ -29,9 +28,7 @@ struct Key {
 
 impl Key {
     fn generate() -> Self {
-        let mut bytes = [0u8; 32];
-        rand::rng().fill_bytes(&mut bytes);
-        Self::new(bytes)
+        Self::new(crate::random::bytes())
     }
 
     fn new(bytes: [u8; 32]) -> Self {
@@ -75,8 +72,7 @@ impl Key {
     }
 
     fn seal(&self, aad: &[u8], plain: &[u8]) -> Vec<u8> {
-        let mut nonce = [0u8; NONCE];
-        rand::rng().fill_bytes(&mut nonce);
+        let nonce = crate::random::bytes::<NONCE>();
 
         let sealed = XChaCha20Poly1305::new((&self.bytes).into())
             .encrypt(XNonce::from_slice(&nonce), Payload { msg: plain, aad })

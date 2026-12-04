@@ -171,12 +171,8 @@ impl Extensions {
     pub async fn inspect(&self, wasm: Vec<u8>) -> Result<(String, Inspection), String> {
         #[cfg(feature = "extensions")]
         {
-            use rand::RngCore;
-
             let inspection = self.runtime()?.inspect(&wasm).await.map_err(|e| format!("{e:#}"))?;
-            let mut bytes = [0u8; 16];
-            rand::rng().fill_bytes(&mut bytes);
-            let token = hex::encode(bytes);
+            let token = crate::random::hex::<16>();
 
             let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             pending.retain(|_, p| p.at.elapsed() < PENDING_FOR);

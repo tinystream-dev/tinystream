@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use axum::http::{HeaderMap, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rand::RngCore;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use url::Url;
@@ -30,9 +29,7 @@ pub struct Challenges {
 
 impl Default for Challenges {
     fn default() -> Self {
-        let mut decoy = [0u8; 32];
-        rand::rng().fill_bytes(&mut decoy);
-        Self { pending: Mutex::default(), decoy }
+        Self { pending: Mutex::default(), decoy: crate::random::bytes() }
     }
 }
 
@@ -45,9 +42,7 @@ const LOGIN_FAILED: &str = "that passkey didn't work";
 
 impl Challenges {
     fn put(&self, pending: Pending) -> String {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill_bytes(&mut bytes);
-        let id = hex::encode(bytes);
+        let id = crate::random::hex::<16>();
         let mut map = self.pending.lock().unwrap();
         map.retain(|_, (t, _)| t.elapsed() < TTL);
 
@@ -149,8 +144,7 @@ pub fn start_decoy_login(
     account: &str,
 ) -> ApiResult<(String, RequestChallengeResponse)> {
     let (rp_id, _) = origin(headers)?;
-    let mut challenge = [0u8; 32];
-    rand::rng().fill_bytes(&mut challenge);
+    let challenge = crate::random::bytes::<32>();
 
     let rcr = serde_json::from_value(json!({
         "publicKey": {

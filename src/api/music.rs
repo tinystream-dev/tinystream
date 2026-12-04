@@ -9,13 +9,12 @@ use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use rand::RngCore;
 use serde::Deserialize;
+use tokio_stream::wrappers::ReceiverStream;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use super::media::FileQuery;
-use super::media::tokio_stream_shim::ReceiverStream;
 use super::schema::Ctx;
 use crate::auth::User;
 use crate::db::now;
@@ -750,9 +749,7 @@ pub(super) async fn play_queue(state: &AppState, user: &User) -> ApiResult<PlayQ
 }
 
 pub fn new_secret() -> String {
-    let mut bytes = [0u8; 18];
-    rand::rng().fill_bytes(&mut bytes);
-    base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes)
+    crate::random::base64::<18>()
 }
 
 #[derive(Default)]
@@ -1247,7 +1244,7 @@ pub(super) fn transcoded(
         state.media.busy.hold(),
     );
 
-    let mut res = Body::from_stream(ReceiverStream(rx)).into_response();
+    let mut res = Body::from_stream(ReceiverStream::new(rx)).into_response();
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(format.mime()));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

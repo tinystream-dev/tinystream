@@ -5,8 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use base64::Engine;
-use rand::RngCore;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -612,9 +610,7 @@ impl Rooms {
     }
 
     pub async fn create(&self, db: &SqlitePool, new: NewRoom) -> sqlx::Result<Arc<Room>> {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill_bytes(&mut bytes);
-        let code = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+        let code = crate::random::base64::<16>();
 
         let info = Info {
             host_id: new.host_id,

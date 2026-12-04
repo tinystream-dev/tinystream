@@ -3,7 +3,6 @@
 //! Linking tinystream accounts to identities somewhere else, like Discord users. An extension asks
 //! for a code; whoever opens its link while signed in confirms it.
 
-use rand::RngCore;
 use sqlx::SqlitePool;
 
 use crate::auth::token_hash;
@@ -27,9 +26,7 @@ pub async fn code(db: &SqlitePool, extension: &str, identity: &Identity) -> sqlx
         .execute(db)
         .await?;
 
-    let mut bytes = [0u8; 16];
-    rand::rng().fill_bytes(&mut bytes);
-    let code = hex::encode(bytes);
+    let code = crate::random::hex::<16>();
 
     sqlx::query(
         "INSERT INTO extension_link_codes (code_hash, extension_id, identity, name, expires_at) VALUES (?, ?, ?, ?, ?)",
