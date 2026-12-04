@@ -114,8 +114,11 @@ export function Panel({ className = '', children, radius = 14 }: { className?: s
   )
 }
 
+const focusable = 'button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
 /**
- * Click-to-open menu anchored to a trigger. Closes on outside click or Escape.
+ * Click-to-open menu anchored to a trigger. Closes on outside click or Escape,
+ * and the arrow keys go through what's in it.
  * `portal` renders it into the body, pinned to the page, for triggers inside a
  * masked box (like a Squircle) that would otherwise clip it.
  */
@@ -157,6 +160,7 @@ export function Popover({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
+        if (menu.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>(focusable)?.focus()
         setOpen(false)
       }
     }
@@ -179,12 +183,23 @@ export function Popover({
     }
   }, [open, portal])
   const close = () => setOpen(false)
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (!open || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>(focusable) ?? [])]
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const last = items.length - 1
+    const next = ({ ArrowDown: at < last ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : last, Home: 0, End: last } as Record<string, number>)[e.key]
+    if (next === undefined || last < 0) return
+    e.preventDefault()
+    items[next].focus()
+  }
   const anim = 'animate-[pop_120ms_ease-out]'
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative" onKeyDown={onKeyDown}>
       {trigger({ open, toggle: () => setOpen(!open) })}
       {open && !portal && (
         <div
+          ref={menu}
           className={`absolute z-50 ${align === 'end' ? 'right-0' : 'left-0'} ${side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'} ${anim}`}
         >
           {children(close)}
