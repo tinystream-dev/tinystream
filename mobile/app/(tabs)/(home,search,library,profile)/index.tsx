@@ -8,7 +8,7 @@ import { airs, countdown, duration, episodeCode } from '@tinystream/shared/downl
 import { type Href, useRouter } from 'expo-router'
 import { Music2, Play, Radio, RotateCcw } from 'lucide-react-native'
 import { useState } from 'react'
-import { Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { Bell } from '../../../src/components/Bell'
 import { Img } from '../../../src/components/Img'
@@ -320,7 +320,9 @@ function ContinueCard({ entry }: { entry: ContinueEntry }) {
   const progress = v.duration && !entry.upNext ? entry.position / v.duration : 0
   return (
     <Tilt max={4} radius={16} style={{ width: 280, aspectRatio: 16 / 9 }} onPress={() => watch(v.id)}>
-      <View className="flex-1 bg-panel">{image && !broken && <Img src={image} style={{ flex: 1 }} onError={() => setBroken(true)} />}</View>
+      <View className="bg-panel" style={StyleSheet.absoluteFill}>
+        {image && !broken && <Img src={image} contentFit="cover" style={StyleSheet.absoluteFill} onError={() => setBroken(true)} />}
+      </View>
       <Shade to="top" media stops={[0.75, 0.1, 0]} />
       {entry.newEpisode && (
         <Tag dot={tokens.warn} style={{ position: 'absolute', top: 12, left: 12 }}>
@@ -381,7 +383,9 @@ function ComingCard({ e, now }: { e: CalendarEntry; now: number }) {
         : airs(e.airAt, now)
   return (
     <Tilt max={4} radius={16} style={{ width: 260, aspectRatio: 16 / 9 }} onPress={e.title ? () => go(`title/${e.title!.id}`) : undefined}>
-      <View className="flex-1 bg-panel">{image && !broken && <Img src={image} style={{ flex: 1, opacity: 0.8 }} onError={() => setBroken(true)} />}</View>
+      <View className="bg-panel" style={StyleSheet.absoluteFill}>
+        {image && !broken && <Img src={image} contentFit="cover" style={[StyleSheet.absoluteFill, { opacity: 0.8 }]} onError={() => setBroken(true)} />}
+      </View>
       <Shade to="top" media stops={[0.85, 0.2, 0]} />
       <Tag color={dl ? tokens.info : undefined} style={{ position: 'absolute', top: 12, left: 12 }}>
         {badge}
