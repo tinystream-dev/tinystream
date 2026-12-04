@@ -18,6 +18,18 @@ mod portal;
 mod secrets;
 mod video;
 
+/// The Wayland app id and X11 class, matching the desktop entry (#96).
+const APP_ID: &str = "dev.tinystream.app";
+
+#[cfg(test)]
+pub(super) fn test_event_loop<T>() -> iced_winit::winit::event_loop::EventLoop<T> {
+    use iced_winit::winit::platform::wayland::EventLoopBuilderExtWayland;
+
+    let mut builder = iced_winit::winit::event_loop::EventLoop::<T>::with_user_event();
+    builder.with_any_thread(true);
+    builder.build().unwrap()
+}
+
 pub struct Linux;
 
 impl Desktop for Linux {
@@ -57,6 +69,10 @@ impl Desktop for Linux {
 
     fn authenticator() -> Option<Box<dyn crate::passkeys::Authenticator>> {
         Some(Box::new(crate::passkeys::Ctap2::new(hidraw::find)))
+    }
+
+    fn window_settings() -> iced_core::window::settings::PlatformSpecific {
+        iced_core::window::settings::PlatformSpecific { application_id: APP_ID.to_owned(), ..Default::default() }
     }
 
     fn open_url(url: String) -> BoxFuture<'static, Result<(), String>> {
