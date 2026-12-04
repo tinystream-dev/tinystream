@@ -213,7 +213,7 @@ function Bar({
           </Text>
         </Animated.View>
         {right && (
-          <Glass radius={20} style={{ height: 40, flexDirection: 'row', alignItems: 'center' }}>
+          <Glass radius={20} style={{ height: 40, padding: 4, flexDirection: 'row', alignItems: 'center' }}>
             {right}
           </Glass>
         )}
