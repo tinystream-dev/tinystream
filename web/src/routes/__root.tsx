@@ -5,6 +5,7 @@ import { HeadContent, Outlet, Scripts, createRootRoute, useRouterState } from '@
 import { type ReactNode, useEffect } from 'react'
 import { Feedback } from '../components/feedback'
 import { Login } from '../components/Login'
+import { Scrollbars } from '../components/Scrollbars'
 import { Shell } from '../components/Shell'
 import { graphql } from '../gql'
 import { type Clip, type Item, subscribe } from '../lib/api'
@@ -58,6 +59,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Gate />
+      <Scrollbars />
     </QueryClientProvider>
   )
 }
