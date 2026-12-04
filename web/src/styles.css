@@ -161,8 +161,9 @@
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
-  button {
-    cursor: default;
+  :is(button, [role='button'], [role='option'], [role='switch'], [role='slider'], select, summary, label:has(> input)):not(:disabled, [aria-disabled='true']),
+  input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):not(:disabled) {
+    cursor: pointer;
   }
   * {
     scrollbar-width: none;
@@ -179,6 +180,11 @@
 /* A soft, deep shadow for things that float above the page. */
 @utility lift {
   filter: var(--lift);
+}
+
+/* The player and the reader hide the pointer while idle, even over their buttons. */
+.cursor-none * {
+  cursor: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
