@@ -282,7 +282,7 @@ function PersonDialog({
   const custom = Object.keys(person.overrides).length > 0
 
   return (
-    <Dialog onClose={onClose} width="max-w-xl">
+    <Dialog onClose={onClose} width="max-w-xl" label={person.username}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <AvatarPicker user={person} userId={person.id} size={64} />
       </div>
