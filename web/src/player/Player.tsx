@@ -114,11 +114,6 @@ function defaultSubtitle(pb: Playback): string | null {
   )
 }
 
-/**
- * Plays a video on its own, or, given a room, in step with everyone in it.
- * In a room, the room decides where playback is and what the audio and
- * subtitles are (though anyone can pick their own tracks).
- */
 const PlaybackQuery = graphql(`
   query Playback($id: Int!) {
     video(id: $id) {
@@ -213,6 +208,11 @@ export const playbackQuery = (mediaId: number, room: string | null) => ({
   gcTime: 0,
 })
 
+/**
+ * Plays a video on its own, or, given a room, in step with everyone in it.
+ * In a room, the room decides where playback is and what the audio and
+ * subtitles are (though anyone can pick their own tracks).
+ */
 export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; room?: RoomContext; editClip?: number; startAt?: number }) {
   const navigate = useNavigate()
   const router = useRouter()
