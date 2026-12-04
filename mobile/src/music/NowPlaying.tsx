@@ -2,18 +2,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, GripVertical, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Trash2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
-import { FlatList, Modal, Pressable, Text, View, useWindowDimensions } from 'react-native'
+import { FlatList, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, interpolate, useReducedMotion } from 'react-native-reanimated'
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming, interpolate, useReducedMotion } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { useTabBarSpace } from '../components/TabBar'
-import { Glass } from '../effects/Glass'
+import { Squircle } from '../effects/Squircle'
 import { IconButton, Segmented, ErrorText } from '../components/ui'
 import { SwipeRow } from '../components/SwipeRow'
 import { useApi } from '../session'
 import { rgba } from '../lib/tint'
+import { lift } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Artwork, StarButton, TrackRow } from './components'
 import { type MusicTrack, duration, LyricsQuery, quality } from './api'
@@ -21,20 +22,41 @@ import { useMusic } from './context'
 import { gainOf } from '@tinystream/shared/music'
 import type { Entry } from '@tinystream/shared/music'
 
+const glide = Easing.bezier(0.2, 0.8, 0.2, 1)
+
+type Point = { x: number; y: number }
+
+const GUTTER = 24
+
 export function MusicOverlay() {
   const player = useMusic(),
     s = player.usePlayer((s) => s),
     current = player.current(),
-    [open, setOpen] = useState(false)
-  const { tokens } = useTheme(),
+    [open, setOpen] = useState(false),
+    [from, setFrom] = useState<Point | null>(null)
+  const { tokens, style: look, material } = useTheme(),
     bottom = useTabBarSpace(),
+    { height } = useWindowDimensions(),
+    art = useRef<View>(null),
     { music } = player
   const visible = !!current && !s.dismissed && !s.suspended
   useEffect(() => {
     if (!visible) setOpen(false)
   }, [visible])
+  const show = () => {
+    const guess = { x: 26, y: height - bottom - 68 }
+    if (!art.current) {
+      setFrom(guess)
+      setOpen(true)
+      return
+    }
+    art.current.measureInWindow((x, y) => {
+      setFrom(Number.isFinite(x) && Number.isFinite(y) ? { x, y } : guess)
+      setOpen(true)
+    })
+  }
   const slide = Gesture.Pan().onEnd((e) => {
-    if (e.translationY < -35) scheduleOnRN(setOpen, true)
+    if (e.translationY < -35) scheduleOnRN(show)
     else if (e.translationY > 35 && !s.playing) {
       scheduleOnRN(haptic, 'dismissThreshold')
       scheduleOnRN(music.dismiss)
@@ -54,17 +76,16 @@ export function MusicOverlay() {
             left: 16,
             right: 16,
             bottom: bottom + 10,
+            borderRadius: Math.round(24 * material.corners.scale),
+            boxShadow: lift(look, tokens),
           }}
         >
-          <Glass
-            radius={24}
-            style={{
-              backgroundColor: t.coverTint ? rgba(t.coverTint, 0.18) : undefined,
-              padding: 10,
-            }}
-          >
-            <Pressable onPress={() => setOpen(true)} className="flex-row items-center gap-3" accessibilityLabel="Open Now Playing">
-              <Artwork src={t.cover} size={48} />
+          <Squircle radius={24} edge style={{ backgroundColor: tokens.float, padding: 10 }}>
+            {t.coverTint && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: rgba(t.coverTint, 0.18) }]} />}
+            <Pressable onPress={show} className="flex-row items-center gap-3" accessibilityLabel="Open Now Playing">
+              <View ref={art} collapsable={false}>
+                <Artwork src={t.cover} size={48} />
+              </View>
               <View className="flex-1">
                 <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
                   {t.title}
@@ -80,60 +101,71 @@ export function MusicOverlay() {
                 <SkipForward size={22} color={tokens.ink} />
               </IconButton>
             </Pressable>
-          </Glass>
+          </Squircle>
         </View>
       </GestureDetector>
       <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)} statusBarTranslucent navigationBarTranslucent>
         <GestureHandlerRootView style={{ flex: 1 }}>
-          <Full close={() => setOpen(false)} />
+          <Full from={from} close={() => setOpen(false)} />
         </GestureHandlerRootView>
       </Modal>
     </>
   )
 }
-function Full({ close }: { close: () => void }) {
+function Full({ from, close }: { from: Point | null; close: () => void }) {
   const player = useMusic(),
     s = player.usePlayer((s) => s),
     t = player.current()!.track,
     { tokens } = useTheme(),
     insets = useSafeAreaInsets(),
     { width, height } = useWindowDimensions(),
-    bottom = useTabBarSpace(),
-    art = Math.min(width - 80, height * 0.3)
+    art = Math.min(width - GUTTER * 2, height * 0.3)
   const [tab, setTab] = useState<'lyrics' | 'queue' | 'info'>('lyrics'),
     time = player.usePosition(),
     { music } = player
   const expansion = useSharedValue(0),
     offset = useSharedValue(0),
+    ready = useSharedValue(0),
+    dx = useSharedValue(0),
+    dy = useSharedValue(0),
+    slot = useRef<View>(null),
+    started = useRef(false),
     reduced = useReducedMotion()
-  useEffect(() => {
-    expansion.value = reduced ? 1 : withSpring(1, { damping: 28, stiffness: 220 })
-  }, [expansion, reduced])
-  const style = useAnimatedStyle(() => ({
-    position: 'absolute',
-    left: interpolate(expansion.value, [0, 1], [16, 0]),
-    right: interpolate(expansion.value, [0, 1], [16, 0]),
-    top: interpolate(expansion.value, [0, 1], [height - bottom - 78, 0]),
-    height: interpolate(expansion.value, [0, 1], [68, height]),
-    borderRadius: interpolate(expansion.value, [0, 1], [24, 0]),
-    overflow: 'hidden',
+  const measure = () =>
+    slot.current?.measureInWindow((x, y) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return
+      dx.value = (from?.x ?? x) - x
+      dy.value = (from?.y ?? y) - y
+      if (started.current) return
+      started.current = true
+      ready.value = 1
+      expansion.value = reduced ? 1 : withTiming(1, { duration: 380, easing: glide })
+    })
+  const sheet = useAnimatedStyle(() => ({
     transform: [{ translateY: offset.value }],
   }))
-  const content = useAnimatedStyle(() => ({
-    opacity: interpolate(expansion.value, [0, 0.4, 1], [0, 0, 1], 'clamp'),
+  const backdrop = useAnimatedStyle(() => ({
+    opacity: interpolate(expansion.value, [0, 0.5], [0, 1], 'clamp'),
   }))
-  const artwork = useAnimatedStyle(() => ({
-    position: 'absolute',
-    left: interpolate(expansion.value, [0, 1], [10, (width - art) / 2]),
-    top: interpolate(expansion.value, [0, 1], [10, insets.top + 44]),
-    transformOrigin: 'top left',
-    transform: [{ scale: interpolate(expansion.value, [0, 1], [48 / art, 1]) }],
-    zIndex: 2,
+  const top = useAnimatedStyle(() => ({
+    opacity: interpolate(expansion.value, [0.3, 1], [0, 1], 'clamp'),
   }))
+  const body = useAnimatedStyle(() => ({
+    opacity: interpolate(expansion.value, [0.3, 1], [0, 1], 'clamp'),
+    transform: [{ translateY: interpolate(expansion.value, [0, 1], [24, 0], 'clamp') }],
+  }))
+  const artwork = useAnimatedStyle(() => {
+    const p = Math.min(1, Math.max(0, expansion.value))
+    return {
+      opacity: ready.value,
+      transformOrigin: 'top left',
+      transform: [{ translateX: dx.value * (1 - p) }, { translateY: dy.value * (1 - p) }, { scale: 48 / art + (1 - 48 / art) * p }],
+    }
+  })
   const collapse = () => {
     if (reduced) return close()
-    offset.value = 0
-    expansion.value = withTiming(0, { duration: 220 }, (finished) => {
+    offset.value = withTiming(0, { duration: 260, easing: glide })
+    expansion.value = withTiming(0, { duration: 260, easing: glide }, (finished) => {
       if (finished) scheduleOnRN(close)
     })
   }
@@ -149,103 +181,101 @@ function Full({ close }: { close: () => void }) {
       } else offset.value = withSpring(0)
     })
   return (
-    <Animated.View
-      style={[
-        {
-          flex: 1,
-          backgroundColor: tokens.canvas,
-          paddingTop: insets.top,
-          paddingBottom: insets.bottom,
-        },
-        style,
-      ]}
-    >
-      {t.coverTint && (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: height * 0.65,
-            backgroundColor: rgba(t.coverTint, 0.13),
-          }}
-        />
-      )}
-      <Animated.View style={[{ flex: 1 }, content]}>
-        <GestureDetector gesture={swipe}>
-          <View className="flex-row items-center justify-between px-5">
-            <Text className="font-sans text-sm text-ink-2">Now playing</Text>
-            <IconButton label="Collapse" onPress={collapse}>
-              <ChevronDown size={24} color={tokens.ink} />
-            </IconButton>
-          </View>
-        </GestureDetector>
-        <View className="items-center gap-3 px-6">
-          <View style={{ width: art, height: art }} />
-          <Text className="font-sans mt-2 text-center text-xl font-semibold text-ink" numberOfLines={2}>
-            {t.title}
-          </Text>
-          <Text className="font-sans text-sm text-ink-2">
-            {t.artist} · {t.album}
-          </Text>
-          <Scrubber duration={t.duration} time={time} seek={music.seek} />
-          <View className="flex-row items-center justify-between self-stretch">
-            <IconButton label="Shuffle" onPress={() => music.shuffle()}>
-              <Shuffle size={22} color={s.shuffled ? tokens.accent : tokens['ink-2']} />
-            </IconButton>
-            <IconButton label="Previous" onPress={music.previous}>
-              <SkipBack size={28} color={tokens.ink} />
-            </IconButton>
-            <IconButton label={s.playing ? 'Pause' : 'Play'} size={56} tone="raised" onPress={() => void music.toggle()}>
-              {s.playing ? <Pause size={30} color={tokens.ink} /> : <Play size={30} color={tokens.ink} />}
-            </IconButton>
-            <IconButton label="Next" onPress={music.next}>
-              <SkipForward size={28} color={tokens.ink} />
-            </IconButton>
-            <IconButton label={`Repeat ${s.repeat}`} onPress={() => music.repeat(s.repeat === 'OFF' ? 'ALL' : s.repeat === 'ALL' ? 'ONE' : 'OFF')}>
-              <View>
-                <Repeat size={22} color={s.repeat === 'OFF' ? tokens['ink-2'] : tokens.accent} />
-                {s.repeat === 'ONE' && <Text className="font-sans absolute -right-1 -top-1 text-xs text-accent">1</Text>}
-              </View>
-            </IconButton>
-          </View>
-          {!!s.error && <ErrorText>{s.error}</ErrorText>}
-          <Segmented
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: 'lyrics', label: 'Lyrics' },
-              { value: 'queue', label: 'Queue' },
-              { value: 'info', label: 'Info' },
-            ]}
+    <Animated.View style={[{ flex: 1 }, sheet]}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tokens.canvas }, backdrop]}>
+        {t.coverTint && (
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: height * 0.65,
+              backgroundColor: rgba(t.coverTint, 0.13),
+            }}
           />
-        </View>
-        <View className="flex-1 px-6 pt-3">
-          {tab === 'lyrics' ? (
-            <Lyrics id={t.id} time={time} seek={music.seek} />
-          ) : tab === 'queue' ? (
-            <FlatList data={s.queue} keyExtractor={(e) => e.uid} renderItem={({ item, index }) => <QueueRow entry={item} index={index} count={s.queue.length} />} />
-          ) : (
-            <View className="gap-3">
-              <Text className="font-sans text-sm text-ink">
-                {quality(t)} · {t.channels ?? 2} channels
-              </Text>
-              <Text className="font-sans text-sm text-ink-2">
-                Output: {player.outputRate()} Hz · ReplayGain: {s.settings.gain} ({(20 * Math.log10(gainOf(s.index, s.queue, s.settings, s.shuffled))).toFixed(1)} dB)
-              </Text>
-              <Text className="font-sans text-sm text-ink-2">
-                Source: {player.source()} · {t.bitrate ?? '—'} kbps
-              </Text>
-              <StarButton kind="TRACK" id={t.id} starred={t.starred} />
+        )}
+      </Animated.View>
+      <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+        <Animated.View style={top}>
+          <GestureDetector gesture={swipe}>
+            <View className="flex-row items-center justify-between" style={{ paddingLeft: GUTTER, paddingRight: GUTTER - 8, height: 48 }}>
+              <Text className="font-sans text-sm text-ink-2">Now playing</Text>
+              <IconButton label="Collapse" onPress={collapse}>
+                <ChevronDown size={24} color={tokens.ink} />
+              </IconButton>
             </View>
-          )}
+          </GestureDetector>
+        </Animated.View>
+        <View className="items-center" style={{ zIndex: 2, paddingHorizontal: GUTTER }}>
+          <View ref={slot} collapsable={false} onLayout={measure} style={{ width: art, height: art }}>
+            <Animated.View style={artwork}>
+              <Artwork src={t.cover} size={art} gyro />
+            </Animated.View>
+          </View>
         </View>
-      </Animated.View>
-      <Animated.View style={artwork}>
-        <Artwork src={t.cover} size={art} gyro />
-      </Animated.View>
+        <Animated.View style={[{ flex: 1 }, body]}>
+          <View className="items-center gap-3" style={{ paddingHorizontal: GUTTER, paddingTop: 20 }}>
+            <Text className="font-sans self-stretch text-center text-xl font-semibold text-ink" numberOfLines={2}>
+              {t.title}
+            </Text>
+            <Text className="font-sans self-stretch text-center text-sm text-ink-2" numberOfLines={1}>
+              {t.artist} · {t.album}
+            </Text>
+            <Scrubber duration={t.duration} time={time} seek={music.seek} />
+            <View className="flex-row items-center justify-between self-stretch" style={{ marginHorizontal: -9 }}>
+              <IconButton label="Shuffle" onPress={() => music.shuffle()}>
+                <Shuffle size={22} color={s.shuffled ? tokens.accent : tokens['ink-2']} />
+              </IconButton>
+              <IconButton label="Previous" onPress={music.previous}>
+                <SkipBack size={28} color={tokens.ink} />
+              </IconButton>
+              <IconButton label={s.playing ? 'Pause' : 'Play'} size={56} tone="raised" onPress={() => void music.toggle()}>
+                {s.playing ? <Pause size={30} color={tokens.ink} /> : <Play size={30} color={tokens.ink} />}
+              </IconButton>
+              <IconButton label="Next" onPress={music.next}>
+                <SkipForward size={28} color={tokens.ink} />
+              </IconButton>
+              <IconButton label={`Repeat ${s.repeat}`} onPress={() => music.repeat(s.repeat === 'OFF' ? 'ALL' : s.repeat === 'ALL' ? 'ONE' : 'OFF')}>
+                <View>
+                  <Repeat size={22} color={s.repeat === 'OFF' ? tokens['ink-2'] : tokens.accent} />
+                  {s.repeat === 'ONE' && <Text className="font-sans absolute -right-1 -top-1 text-xs text-accent">1</Text>}
+                </View>
+              </IconButton>
+            </View>
+            {!!s.error && <ErrorText>{s.error}</ErrorText>}
+            <Segmented
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'lyrics', label: 'Lyrics' },
+                { value: 'queue', label: 'Queue' },
+                { value: 'info', label: 'Info' },
+              ]}
+            />
+          </View>
+          <View className="flex-1 pt-3" style={{ paddingHorizontal: GUTTER }}>
+            {tab === 'lyrics' ? (
+              <Lyrics id={t.id} time={time} seek={music.seek} />
+            ) : tab === 'queue' ? (
+              <FlatList data={s.queue} keyExtractor={(e) => e.uid} renderItem={({ item, index }) => <QueueRow entry={item} index={index} count={s.queue.length} />} />
+            ) : (
+              <View className="gap-3">
+                <Text className="font-sans text-sm text-ink">
+                  {quality(t)} · {t.channels ?? 2} channels
+                </Text>
+                <Text className="font-sans text-sm text-ink-2">
+                  Output: {player.outputRate()} Hz · ReplayGain: {s.settings.gain} ({(20 * Math.log10(gainOf(s.index, s.queue, s.settings, s.shuffled))).toFixed(1)} dB)
+                </Text>
+                <Text className="font-sans text-sm text-ink-2">
+                  Source: {player.source()} · {t.bitrate ?? '—'} kbps
+                </Text>
+                <StarButton kind="TRACK" id={t.id} starred={t.starred} />
+              </View>
+            )}
+          </View>
+        </Animated.View>
+      </View>
     </Animated.View>
   )
 }
