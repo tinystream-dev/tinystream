@@ -306,7 +306,7 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         _: &Renderer,
     ) -> mouse::Interaction {
         if cursor.is_over(layout.bounds()) {
-            if self.menu_width.is_some() { mouse::Interaction::Pointer } else { mouse::Interaction::Idle }
+            mouse::Interaction::Pointer
         } else {
             mouse::Interaction::None
         }
