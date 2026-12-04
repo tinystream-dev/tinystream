@@ -8,6 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use notify::{RecursiveMode, Watcher};
 use tokio::sync::mpsc;
 
+use super::files;
 use super::parse::{self, FileKind};
 use crate::db::now;
 use crate::events::Event;
@@ -447,21 +448,12 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
     };
 
     if let Err(error) = walk.ensure_complete() {
+        let mut db = state.db.acquire().await?;
         for path in &walk.failures {
-            sqlx::query("INSERT OR REPLACE INTO skipped (path, library, reason, seen_at) VALUES (?, ?, ?, ?)")
-                .bind(path.to_string_lossy().as_ref())
-                .bind(name)
-                .bind("incomplete scan: path could not be read; existing catalog kept")
-                .bind(now())
-                .execute(&state.db)
-                .await?;
+            let reason = "incomplete scan: path could not be read; existing catalog kept";
+            files::skip(&mut db, name, path, reason, now()).await?;
         }
-        state.events.send(Event::ScanFinished {
-            library: name.to_string(),
-            items: walk.items.len(),
-            media: 0,
-            skipped: walk.skipped.len(),
-        });
+        files::finished(&state.events, name, walk.items.len(), 0, walk.skipped.len(), false);
         return Err(error);
     }
     let db = &state.db;
@@ -553,24 +545,19 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
             keep_media.push(id);
         }
 
-        let ids = keep_media.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-
-        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM media WHERE item_id = ? AND id NOT IN ({ids})")))
+        sqlx::query("DELETE FROM media WHERE item_id = ? AND id NOT IN (SELECT value FROM json_each(?))")
             .bind(item_id)
+            .bind(serde_json::to_string(&keep_media)?)
             .execute(&mut *tx)
             .await?;
     }
 
-    let ids = keep_items.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-
-    let removed = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM items WHERE library = ? AND id NOT IN ({})",
-        if ids.is_empty() { "-1".to_string() } else { ids }
-    )))
-    .bind(name)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let removed = sqlx::query("DELETE FROM items WHERE library = ? AND id NOT IN (SELECT value FROM json_each(?))")
+        .bind(name)
+        .bind(serde_json::to_string(&keep_items)?)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
 
     let previous: HashMap<String, String> =
         sqlx::query_as::<_, (String, String)>("SELECT path, reason FROM skipped WHERE library = ?")
@@ -591,13 +578,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
             tracing::warn!("skipped {path}: {reason}");
         }
 
-        sqlx::query("INSERT OR REPLACE INTO skipped (path, library, reason, seen_at) VALUES (?, ?, ?, ?)")
-            .bind(&path)
-            .bind(name)
-            .bind(reason)
-            .bind(ts)
-            .execute(&mut *tx)
-            .await?;
+        files::skip(&mut tx, name, Path::new(&path), reason, ts).await?;
     }
 
     tx.commit().await?;
@@ -611,16 +592,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
         walk.skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
-        library: name.to_string(),
-        items: walk.items.len(),
-        media: media_count,
-        skipped: walk.skipped.len(),
-    });
-
-    if new_media > 0 || removed > 0 {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
-    }
+    files::finished(&state.events, name, walk.items.len(), media_count, walk.skipped.len(), new_media > 0 || removed > 0);
 
     state.metadata.wake();
     crate::media::probe::fill_missing_durations(state.clone(), name.to_string());
