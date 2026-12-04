@@ -74,7 +74,7 @@ pub(super) fn home<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
             .boxed(),
         );
     } else {
-        page = page.push((heading("Home", look)).boxed());
+        page = page.push(heading("Home", look).boxed());
     }
     let rest: Vec<_> = h
         .continue_watching
@@ -105,7 +105,7 @@ pub(super) fn home<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
         })
         .collect();
     if !rest.is_empty() {
-        page = page.push((section("Continue watching", shelf(b, "home/continue", rest, look), look)).boxed());
+        page = page.push(section("Continue watching", shelf(b, "home/continue", rest, look), look).boxed());
     }
     if let Some(d) = b.data(&Key::Coming) {
         let entries: Vec<_> = d
@@ -143,7 +143,7 @@ pub(super) fn home<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
             })
             .collect();
         if !entries.is_empty() {
-            page = page.push((section("Coming up", shelf(b, "home/coming", entries, look), look)).boxed());
+            page = page.push(section("Coming up", shelf(b, "home/coming", entries, look), look).boxed());
         }
     }
     if !h.popular_here.is_empty() {

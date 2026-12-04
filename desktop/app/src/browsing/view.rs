@@ -321,7 +321,7 @@ pub fn view<'a>(app: &'a App, route: &'a Route, look: &Look) -> Option<View<'a>>
             },
         ]));
     }
-    page = page.push((content).boxed());
+    page = page.push(content.boxed());
     let page = layout::page(page, matches!(route, Route::Calendar));
     let loaded = match route {
         Route::Home => b.data(&Key::Home).is_some(),

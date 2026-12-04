@@ -75,9 +75,9 @@ pub(super) fn calendar<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
             .boxed(),
         );
     }
-    let Some(d) = b.data(&key) else { return page.push((pending(b, &key, look)).boxed()).boxed() };
+    let Some(d) = b.data(&key) else { return page.push(pending(b, &key, look).boxed()).boxed() };
     if d.calendar.is_empty() && soon.is_some_and(<[_]>::is_empty) {
-        return page.push((layout::empty("Nothing on the schedule", None, look)).boxed()).boxed();
+        return page.push(layout::empty("Nothing on the schedule", None, look).boxed()).boxed();
     }
     let l = *look;
     page.push(

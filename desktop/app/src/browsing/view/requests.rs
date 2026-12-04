@@ -15,9 +15,9 @@ pub(super) fn requests<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
             .boxed()
     ]]
     .width(Fill);
-    let Some(d) = b.data(&Key::Requests) else { return page.push((pending(b, &Key::Requests, look)).boxed()).boxed() };
+    let Some(d) = b.data(&Key::Requests) else { return page.push(pending(b, &Key::Requests, look).boxed()).boxed() };
     if d.requests.is_empty() {
-        return page.push((layout::empty("No requests yet", None, look)).boxed()).boxed();
+        return page.push(layout::empty("No requests yet", None, look).boxed()).boxed();
     }
     for pending_group in [true, false] {
         let mut list = Column::<View<'a>>::new().spacing(8);
@@ -67,14 +67,14 @@ pub(super) fn requests<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
             .spacing(4)
             .width(Fill);
             if let Some(note) = &r.note {
-                details = details.push((text(format!("“{note}”"), ty::S13, look.ink_2)).boxed());
+                details = details.push(text(format!("“{note}”"), ty::S13, look.ink_2).boxed());
             }
             if r.state == "APPROVED"
                 && let Some(aired) = r.aired.filter(|n| *n > 0)
             {
                 details = details
-                    .push((progress(Some(r.have.unwrap_or(0) as f32 / aired as f32), look.ok, look)).boxed())
-                    .push((text(format!("{} of {aired} episodes", r.have.unwrap_or(0)), ty::XS, look.ink_3)).boxed());
+                    .push(progress(Some(r.have.unwrap_or(0) as f32 / aired as f32), look.ok, look).boxed())
+                    .push(text(format!("{} of {aired} episodes", r.have.unwrap_or(0)), ty::XS, look.ink_3).boxed());
             }
             let mut actions = Vec::new();
             if r.state == "PENDING" {

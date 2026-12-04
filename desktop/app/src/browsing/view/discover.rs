@@ -101,10 +101,10 @@ pub(super) fn discover<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
             if b.query.is_empty() {
                 page = page.push(text("Popular right now", ty::S15, look.ink).font(SEMIBOLD).boxed());
             }
-            page = page.push((layout::poster_grid(results.len(), move |i| discover_card(b, results[i], &l))).boxed());
+            page = page.push(layout::poster_grid(results.len(), move |i| discover_card(b, results[i], &l)).boxed());
         }
     } else if b.query.chars().count() != 1 {
-        page = page.push((pending(b, &key, look)).boxed());
+        page = page.push(pending(b, &key, look).boxed());
     }
     column![title, page.spacing(20)].boxed()
 }
