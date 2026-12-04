@@ -518,7 +518,7 @@ export function Select<T extends string>({
                     onPointerMove={() => i !== active && setActive(i)}
                     onPointerDown={(e: ReactPointerEvent) => e.preventDefault()}
                     onClick={() => pick(i)}
-                    className={`flex cursor-default items-center gap-2.5 py-1.5 pr-3 pl-2 text-[13px] ${i === active ? 'bg-hover text-ink' : 'text-ink-2'}`}
+                    className={`flex items-center gap-2.5 py-1.5 pr-3 pl-2 text-[13px] ${i === active ? 'bg-hover text-ink' : 'text-ink-2'}`}
                   >
                     <Check className={`size-3.5 shrink-0 ${i === chosen ? 'text-ink' : 'invisible'}`} />
                     <span className="min-w-0 flex-1 truncate">{o.label}</span>
