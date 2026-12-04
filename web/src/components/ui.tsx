@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type CSSProperties, type ComponentPropsWithoutRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ComponentPropsWithRef, type ComponentPropsWithoutRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createLink } from '@tanstack/react-router'
 import { Check, ChevronDown } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useCorners } from '../lib/theme'
+import { Anchor } from './Link'
 import { Squircle } from './Squircle'
 
-type ButtonProps = ComponentPropsWithoutRef<'button'> & {
+type Look = {
   variant?: 'primary' | 'quiet' | 'plain' | 'danger'
   size?: 'sm' | 'md' | 'lg' | 'square'
   radius?: number
 }
+
+type ButtonProps = ComponentPropsWithoutRef<'button'> & Look
 
 const variants = {
   primary: 'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent/85',
@@ -26,17 +30,40 @@ const sizes = {
   square: 'size-11',
 }
 
+const look = (variant: NonNullable<Look['variant']>, size: NonNullable<Look['size']>, className: string) =>
+  `inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors duration-100 select-none disabled:pointer-events-none disabled:opacity-40 ${variants[variant]} ${sizes[size]} ${className}`
+
 export function Button({ variant = 'quiet', size = 'md', radius, className = '', ...rest }: ButtonProps) {
   return (
     <Squircle
       as="button"
       radius={radius ?? (size === 'lg' || size === 'square' ? 14 : 9)}
       edge={variant === 'quiet'}
-      className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors duration-100 select-none disabled:pointer-events-none disabled:opacity-40 ${variants[variant]} ${sizes[size]} ${className}`}
+      className={look(variant, size, className)}
       {...rest}
     />
   )
 }
+
+/** A button that only takes you somewhere, so it's a link: it opens in a new tab and shows where it goes. */
+export const ButtonLink = createLink(function ButtonAnchor({
+  variant = 'quiet',
+  size = 'md',
+  radius,
+  className = '',
+  ref: _,
+  ...rest
+}: ComponentPropsWithRef<'a'> & Look) {
+  return (
+    <Squircle
+      as={Anchor}
+      radius={radius ?? (size === 'lg' || size === 'square' ? 14 : 9)}
+      edge={variant === 'quiet'}
+      className={look(variant, size, className)}
+      {...rest}
+    />
+  )
+})
 
 export function IconButton({
   label,

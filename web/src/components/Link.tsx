@@ -14,7 +14,7 @@ export function selecting(el: Element) {
  * drag links rather than select them, so it can't be dragged out; a click
  * that ends a selection stays on the page.
  */
-function Anchor({ onClick, ...rest }: ComponentPropsWithRef<'a'>) {
+export function Anchor({ onClick, ...rest }: ComponentPropsWithRef<'a'>) {
   return (
     <a
       draggable={false}
