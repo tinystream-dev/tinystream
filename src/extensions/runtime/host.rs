@@ -439,8 +439,18 @@ impl store::HostWithStore<State> for Ext {
 
 impl library::Host for State {}
 
-type ItemRow =
-    (i64, String, String, String, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>);
+#[derive(sqlx::FromRow)]
+struct ItemRow {
+    id: i64,
+    library: String,
+    kind: crate::library::TitleKind,
+    title: String,
+    year: Option<i64>,
+    overview: Option<String>,
+    poster: Option<String>,
+    provider: Option<crate::config::Provider>,
+    provider_id: Option<String>,
+}
 
 macro_rules! items {
     ($rest:literal) => {
@@ -448,17 +458,20 @@ macro_rules! items {
     };
 }
 
-fn item((id, library, kind, title, year, overview, poster, provider_name, provider_id): ItemRow) -> library::Item {
+fn item(r: ItemRow) -> library::Item {
     library::Item {
-        id,
-        library,
-        kind: if kind == "movie" { library::ItemKind::Movie } else { library::ItemKind::Show },
-        title,
-        year: year.and_then(|y| i32::try_from(y).ok()),
-        overview,
-        poster: poster.filter(|p| p.starts_with("http")),
-        provider: provider_name.and_then(|p| p.parse::<crate::config::Provider>().ok()).map(Into::into),
-        provider_id,
+        id: r.id,
+        library: r.library,
+        kind: match r.kind {
+            crate::library::TitleKind::Show => library::ItemKind::Show,
+            crate::library::TitleKind::Movie => library::ItemKind::Movie,
+        },
+        title: r.title,
+        year: r.year.and_then(|y| i32::try_from(y).ok()),
+        overview: r.overview,
+        poster: r.poster.filter(|p| p.starts_with("http")),
+        provider: r.provider.map(Into::into),
+        provider_id: r.provider_id,
     }
 }
 
