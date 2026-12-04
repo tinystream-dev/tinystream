@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router'
+import { useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router'
 import {
   ArrowLeft,
   Camera,
@@ -51,6 +51,7 @@ import {
   showable,
   subtitleChoice,
 } from './sync'
+import { Link } from '../components/Link'
 
 type Quality = 'auto' | 1080 | 720 | 480
 

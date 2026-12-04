@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { BookOpen } from 'lucide-react'
 import { type CSSProperties, useMemo } from 'react'
 import { currentOf, inOrder, percent } from '@tinystream/shared/books'
@@ -12,6 +12,7 @@ import { TitleSkeleton } from '../components/Skeleton'
 import { Button, Progress } from '../components/ui'
 import { request } from '../lib/api'
 import { useTitle } from '../lib/title'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/library_/$name/series/$series')({ component: SeriesPage })
 

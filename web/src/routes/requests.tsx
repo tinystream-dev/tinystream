@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { Check, Plus, X } from 'lucide-react'
 import { Avatar } from '../components/Avatar'
 import { toast, toastError } from '../components/feedback'
@@ -16,6 +16,7 @@ import { relative } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
 import { Img } from '../components/Img'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/requests')({ component: RequestsPage })
 

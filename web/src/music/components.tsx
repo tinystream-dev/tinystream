@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { Disc3, Ellipsis, ListEnd, ListPlus, ListStart, Music2, Pause, Play, Plus, Star, User, X } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useState } from 'react'
 import { morphFrom } from '../components/Poster'
@@ -14,6 +14,7 @@ import { request } from '../lib/api'
 import { useTilt } from '../lib/tilt'
 import { AlbumTracks, type AlbumCard, type ArtistCard, type MusicTrack, Star as StarMutation, cover, duration, hiRes, quality } from './api'
 import { current, music, usePlayer } from './player'
+import { Link } from '../components/Link'
 
 /** Artwork, or a quiet note when there's none. */
 export function Cover({ src, size, className = '', round = false, morph }: { src: string | null | undefined; size: number; className?: string; round?: boolean; morph?: boolean }) {

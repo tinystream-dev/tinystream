@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Check, CheckCheck, CircleCheck, Ellipsis, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Users, Wand2 } from 'lucide-react'
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react'
 import { remaining, runtime } from '@tinystream/shared/format'
@@ -29,6 +29,7 @@ import { preload, useFetching } from '../lib/refreshing'
 import { awaitTint, tintPending, titleTint } from '../lib/tint'
 import { useTitle } from '../lib/title'
 import { queryClient } from '../router'
+import { Link } from '../components/Link'
 
 const TitleQuery = graphql(`
   query Title($id: Int!) {

@@ -2,7 +2,6 @@
 // A music library: its albums, artists, songs and everyone's playlists.
 
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { Plus, Search } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import { Empty, Page, PageTitle } from '../components/Page'
@@ -14,6 +13,7 @@ import type { AlbumSort } from '../gql/graphql'
 import { request } from '../lib/api'
 import { length } from './api'
 import { AlbumGrid, AlbumTile, ArtistTile, Mosaic, NewPlaylist, TrackList } from './components'
+import { Link } from '../components/Link'
 
 const AlbumsQuery = graphql(`
   query LibraryAlbums($library: String!, $sort: AlbumSort!) {

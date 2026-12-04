@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookOpen, Camera, Check, Copy, Download, Link2, Pencil, Play, Quote, RotateCw, Scissors, Trash2, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BookCover } from '../books/components'
@@ -79,6 +79,7 @@ import { bytes, relative } from '../lib/downloads'
 import { useCanClip, useOrigin } from '../lib/hooks'
 import { useTitle } from '../lib/title'
 import { SendTo } from '../player/ClipEditor'
+import { Link } from '../components/Link'
 
 type Scope = 'mine' | 'received' | 'sent'
 const ORDER: Scope[] = ['mine', 'received', 'sent']

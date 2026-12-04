@@ -4,7 +4,6 @@
 // opens on the same sentence.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { ChevronLeft, Focus, List, Minus, Plus, Type } from 'lucide-react'
 import { type CSSProperties, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -28,6 +27,7 @@ import { useClipsOn } from '../lib/hooks'
 import { type BookDetail, SaveReading, contentQuery, patchReading } from './api'
 import { setFocus, useFocus } from './focus'
 import { type Mark, QuoteCard, QuoteList, SelectionBar, marksByBlock, useQuotes, useSelectionIn } from './quotes'
+import { Link } from '../components/Link'
 
 const SIZES = [15, 16, 17, 18, 20, 22, 24, 27]
 const SIZE_KEY = 'reader.size'

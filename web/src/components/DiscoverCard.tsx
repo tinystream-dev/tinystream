@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { Check, Clock, Plus, Send } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { graphql } from '../gql'
@@ -38,6 +38,7 @@ import { Squircle } from './Squircle'
 import { Button, Dialog, Field, HoverCard, Input, Select } from './ui'
 import { Img } from './Img'
 import { useTilt } from '../lib/tilt'
+import { Link } from './Link'
 
 /** What someone can do with a title outside the library. */
 export type Action = 'add' | 'request' | null

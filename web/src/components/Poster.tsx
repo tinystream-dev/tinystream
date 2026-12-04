@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Link } from '@tanstack/react-router'
 import { type CSSProperties, type MouseEvent, useEffect, useState } from 'react'
 import type { Card } from '../lib/api'
 import { useFetching } from '../lib/refreshing'
 import { useTilt } from '../lib/tilt'
 import { Squircle } from './Squircle'
 import { Img } from './Img'
+import { Link } from './Link'
 
 /** Initials on a quiet surface, for titles without artwork. */
 function Fallback({ title }: { title: string }) {

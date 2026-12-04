@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { Play, Radio, RotateCcw, Tv } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { remaining } from '@tinystream/shared/format'
@@ -25,6 +25,7 @@ import { useTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
 import { titleTint } from '../lib/tint'
 import { Img } from '../components/Img'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/')({ component: HomePage })
 

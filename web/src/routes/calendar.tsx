@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { StateBadge } from '../components/downloads'
@@ -24,6 +24,7 @@ const calendar = async (from: number, to: number) => (await request(CalendarQuer
 import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay, useNow } from '../lib/downloads'
 import { useTitle } from '../lib/title'
 import { Img } from '../components/Img'
+import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/calendar')({ component: CalendarPage })
 
