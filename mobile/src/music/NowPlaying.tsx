@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, GripVertical, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Trash2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
-import { FlatList, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { FlatList, Modal, Pressable, StyleSheet, Text, View, type ViewStyle, useWindowDimensions } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming, interpolate, useReducedMotion } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -34,7 +34,8 @@ export function MusicOverlay() {
     s = player.usePlayer((s) => s),
     current = player.current(),
     [open, setOpen] = useState(false),
-    [from, setFrom] = useState<Point | null>(null)
+    [from, setFrom] = useState<Point | null>(null),
+    leave = useRef<(() => void) | null>(null)
   const { tokens, style: look, material } = useTheme(),
     bottom = useTabBarSpace(),
     { height } = useWindowDimensions(),
@@ -105,15 +106,15 @@ export function MusicOverlay() {
           </Squircle>
         </View>
       </GestureDetector>
-      <Modal visible={open} transparent animationType="none" onRequestClose={() => setOpen(false)} statusBarTranslucent navigationBarTranslucent>
+      <Modal visible={open} transparent animationType="none" onRequestClose={() => (leave.current ? leave.current() : setOpen(false))} statusBarTranslucent navigationBarTranslucent>
         <GestureHandlerRootView style={{ flex: 1 }}>
-          <Full from={from} close={() => setOpen(false)} />
+          <Full from={from} close={() => setOpen(false)} leave={leave} />
         </GestureHandlerRootView>
       </Modal>
     </>
   )
 }
-function Full({ from, close }: { from: Point | null; close: () => void }) {
+function Full({ from, close, leave }: { from: Point | null; close: () => void; leave: { current: (() => void) | null } }) {
   const player = useMusic(),
     s = player.usePlayer((s) => s),
     t = player.current()!.track,
@@ -140,7 +141,7 @@ function Full({ from, close }: { from: Point | null; close: () => void }) {
       if (started.current) return
       started.current = true
       ready.value = 1
-      expansion.value = reduced ? 1 : withTiming(1, { duration: 380, easing: glide })
+      expansion.value = reduced ? 1 : withTiming(1, { duration: 460, easing: glide })
     })
   const sheet = useAnimatedStyle(() => ({
     transform: [{ translateY: offset.value }],
@@ -170,6 +171,12 @@ function Full({ from, close }: { from: Point | null; close: () => void }) {
       if (finished) scheduleOnRN(close)
     })
   }
+  useEffect(() => {
+    leave.current = collapse
+    return () => {
+      leave.current = null
+    }
+  })
   const swipe = Gesture.Pan()
     .activeOffsetY(20)
     .onUpdate((e) => {
@@ -186,14 +193,7 @@ function Full({ from, close }: { from: Point | null; close: () => void }) {
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tokens.canvas }, backdrop]}>
         {t.coverTint && (
           <View
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              height: height * 0.65,
-              backgroundColor: rgba(t.coverTint, 0.13),
-            }}
+            style={[StyleSheet.absoluteFill, { experimental_backgroundImage: `linear-gradient(to bottom, ${rgba(t.coverTint, 0.16)}, ${rgba(t.coverTint, 0)})` } as ViewStyle]}
           />
         )}
       </Animated.View>
@@ -211,7 +211,7 @@ function Full({ from, close }: { from: Point | null; close: () => void }) {
         <View className="items-center" style={{ zIndex: 2, paddingHorizontal: GUTTER }}>
           <View ref={slot} collapsable={false} onLayout={measure} style={{ width: art, height: art }}>
             <Animated.View style={artwork}>
-              <Artwork src={t.cover} size={art} gyro />
+              <Artwork src={t.cover} size={art} preview={48} gyro />
             </Animated.View>
           </View>
         </View>
@@ -231,9 +231,31 @@ function Full({ from, close }: { from: Point | null; close: () => void }) {
               <IconButton label="Previous" onPress={music.previous}>
                 <SkipBack size={28} color={tokens.ink} />
               </IconButton>
-              <IconButton label={s.playing ? 'Pause' : 'Play'} size={56} tone="raised" onPress={() => void music.toggle()}>
-                {s.playing ? <Pause size={30} color={tokens.ink} /> : <Play size={30} color={tokens.ink} />}
-              </IconButton>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={s.playing ? 'Pause' : 'Play'}
+                onPress={() => {
+                  haptic('press')
+                  void music.toggle()
+                }}
+                style={({ pressed }) => ({
+                  width: 64,
+                  height: 64,
+                  borderRadius: 32,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: tokens.ink,
+                  transform: [{ scale: pressed ? 0.95 : 1 }],
+                })}
+              >
+                {s.playing ? (
+                  <Pause size={28} color={tokens.canvas} fill={tokens.canvas} />
+                ) : (
+                  <View style={{ marginLeft: 3 }}>
+                    <Play size={28} color={tokens.canvas} fill={tokens.canvas} />
+                  </View>
+                )}
+              </Pressable>
               <IconButton label="Next" onPress={music.next}>
                 <SkipForward size={28} color={tokens.ink} />
               </IconButton>
