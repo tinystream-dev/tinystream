@@ -21,7 +21,7 @@ import { Squircle } from '../components/Squircle'
 import { Button, ButtonLink, IconButton, Input, MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { graphql } from '../gql'
 import { type Download, type Episode, type Item, type Provider, type SeriesEpisode, request } from '../lib/api'
-import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
+import { airs, duration, episodeCode, shortDate, speed, useFeatures } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { remember } from '../lib/recents'
 import { useThemeSongs } from '../lib/themeSongs'
@@ -839,9 +839,7 @@ function GhostRow({
       </Squircle>
       <div className="min-w-0 flex-1 py-0.5">
         <p className="flex items-baseline gap-2.5">
-          <span className="shrink-0 text-xs text-ink-3 tabular">
-            S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
-          </span>
+          <span className="shrink-0 text-xs text-ink-3 tabular">{episodeCode(e.season, e.episode)}</span>
           <span className="truncate text-[15px] font-medium text-ink-2">{e.name ?? `Episode ${e.episode}`}</span>
         </p>
         <p className="mt-1.5 text-xs text-ink-3">
