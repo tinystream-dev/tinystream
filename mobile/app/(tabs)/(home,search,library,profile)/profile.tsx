@@ -149,11 +149,11 @@ export default function Profile() {
         <Divider inset={52} />
         <ListRow
           icon={<LogOut size={20} color={tokens.danger} />}
-          label={`Sign out ${me?.username ?? server.username}`}
+          label={`Sign out of ${me?.username ?? server.username}`}
           danger
           chevron={false}
           onPress={async () => {
-            if (await ask({ title: 'Sign out?', body: `You'll have to sign in to ${server.name} again to use it.`, confirm: 'Sign out', danger: true })) void signOut(server.id)
+            if (await ask({ title: 'Sign out?', body: `You'll have to sign in to ${server.name} again to use it.`, confirm: 'Sign out', danger: true })) signOut(server.id)
           }}
         />
       </Group>
