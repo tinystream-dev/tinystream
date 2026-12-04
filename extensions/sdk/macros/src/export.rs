@@ -110,6 +110,9 @@ const EVENTS: [(&str, &str, &str, &[&str]); 6] = [
     ("request_declined", "request-declined", "RequestDeclined", &["library", "user"]),
 ];
 
+/// The longest a batch can wait, in milliseconds: a day.
+const LONGEST_BATCH: u64 = 24 * 3_600_000;
+
 struct Batch {
     by: String,
     quiet: (String, u64),
@@ -174,7 +177,7 @@ fn batch(attr: &syn::Attribute, fields: &[&str]) -> Result<Batch> {
         )
     };
     let (by, quiet, at_most) = (by.ok_or_else(missing)?, quiet.ok_or_else(missing)?, at_most.ok_or_else(missing)?);
-    if at_most.1 == 0 || quiet.1 > at_most.1 || at_most.1 > 24 * 3_600_000 {
+    if at_most.1 == 0 || quiet.1 > at_most.1 || at_most.1 > LONGEST_BATCH {
         return Err(Error::new(attr.span(), "a batch waits at most up to 24h, and is quiet for no longer than that"));
     }
     Ok(Batch { by, quiet, at_most })
