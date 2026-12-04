@@ -27,6 +27,15 @@ pub struct Engine {
     turn: tokio::sync::Mutex<bool>,
 }
 
+/// Why the engine didn't take a torrent.
+#[derive(Debug, thiserror::Error)]
+pub enum AddError {
+    #[error("that torrent is already in the engine")]
+    Duplicate,
+    #[error("{0}")]
+    Failed(String),
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
@@ -187,8 +196,9 @@ impl Engine {
         })
     }
 
-    pub fn add(&self, params: &lt::AddParams) -> anyhow::Result<String> {
-        self.session.add(params).map_err(|e| anyhow::anyhow!("{}", e.what()))
+    pub fn add(&self, params: &lt::AddParams) -> Result<String, AddError> {
+        let added = self.session.add(params).map_err(|e| AddError::Failed(e.what().to_string()))?;
+        if added.duplicate { Err(AddError::Duplicate) } else { Ok(added.hash) }
     }
 
     pub(super) async fn download_turn(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, bool>> {

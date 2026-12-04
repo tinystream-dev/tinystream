@@ -368,7 +368,7 @@ pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
     let turn = engine.download_turn().await?;
     let hash = match engine.add(&params) {
         Ok(h) => h,
-        Err(e) if e.to_string().contains("exist") => bail!("that release is already downloading"),
+        Err(engine::AddError::Duplicate) => bail!("that release is already downloading"),
         Err(e) => return Err(e).context("the torrent engine didn't take it"),
     };
 
