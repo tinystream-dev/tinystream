@@ -46,6 +46,8 @@ export function Scrollbars() {
     let frame = 0
     let near = false
     let drag: { y: number; top: number; ratio: number } | null = null
+    let pointer: PointerEvent | null = null
+    let moving = 0
     let ratio = 1
 
     const hide = () => {
@@ -78,8 +80,17 @@ export function Scrollbars() {
       // Rows that only scroll sideways have their own arrows.
       if (el && el.scrollHeight > el.clientHeight + 1) show(el)
     }
+    // Looking for the edge measures the page, so it's done once a frame at most, for wherever the
+    // pointer ended up.
     const onMove = (e: PointerEvent) => {
       if (drag || e.pointerType !== 'mouse' || e.target === bar) return
+      pointer = e
+      moving ||= requestAnimationFrame(nearby)
+    }
+    const nearby = () => {
+      moving = 0
+      const e = pointer
+      if (!e || drag) return
       const el = scroller(e.target as Element)
       const was = near
       if (el) {
@@ -120,6 +131,7 @@ export function Scrollbars() {
     return () => {
       clearTimeout(timer)
       cancelAnimationFrame(frame)
+      cancelAnimationFrame(moving)
       document.removeEventListener('scroll', onScroll, { capture: true })
       document.removeEventListener('pointermove', onMove)
       window.removeEventListener('resize', onResize)
