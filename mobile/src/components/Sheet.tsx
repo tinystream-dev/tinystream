@@ -12,13 +12,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { useTheme } from '../theme/ThemeProvider'
-import { lift, withAlpha } from '../theme/materials'
+import { GUTTER } from '../theme/layout'
+import { withAlpha } from '../theme/materials'
 
 /** How far down a drag has to go (or how fast) to close the sheet. */
 const DISMISS = 110
 const FLING = 900
 
-type Props = { open: boolean; onClose: () => void; children: ReactNode }
+type Props = {
+  open: boolean
+  onClose: () => void
+  /** Space at the sides: the page's gutter, or less for rows that have padding of their own. */
+  inset?: number
+  children: ReactNode
+}
 
 /** Nothing at all while it's closed: a list can have one on every row. */
 export function Sheet(props: Props) {
@@ -27,10 +34,10 @@ export function Sheet(props: Props) {
   return mounted ? <Body {...props} onClosed={() => setMounted(false)} /> : null
 }
 
-function Body({ open, onClose, onClosed, children }: Props & { onClosed: () => void }) {
+function Body({ open, onClose, onClosed, inset = GUTTER, children }: Props & { onClosed: () => void }) {
   const { height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const { tokens, style, material } = useTheme()
+  const { tokens, material } = useTheme()
   const reduced = useReducedMotion()
   const y = useSharedValue(height)
   const past = useSharedValue(false)
@@ -70,7 +77,7 @@ function Body({ open, onClose, onClosed, children }: Props & { onClosed: () => v
 
   const sheet = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }))
   const backdrop = useAnimatedStyle(() => ({ opacity: interpolate(y.value, [0, height * 0.6], [1, 0], 'clamp') }))
-  const radius = Math.round(28 * material.corners.scale)
+  const radius = Math.round(22 * material.corners.scale)
 
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
@@ -87,16 +94,15 @@ function Body({ open, onClose, onClosed, children }: Props & { onClosed: () => v
                   backgroundColor: tokens.float,
                   borderTopLeftRadius: radius,
                   borderTopRightRadius: radius,
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                  borderColor: withAlpha(tokens.glow, material.edge[0]),
-                  boxShadow: lift(style, tokens),
+                  borderTopWidth: 1,
+                  borderColor: tokens['line-strong'],
                 },
               ]}
             >
-              <View className="items-center pb-2 pt-3">
-                <View className="h-1 w-9 rounded-full bg-ink-3" />
+              <View className="items-center pb-2 pt-2">
+                <View className="h-1 w-9 rounded-full bg-line-strong" />
               </View>
-              <View style={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 20 }}>{children}</View>
+              <View style={{ paddingHorizontal: inset, paddingBottom: insets.bottom + 12 }}>{children}</View>
             </Animated.View>
           </GestureDetector>
         </KeyboardAvoidingView>
