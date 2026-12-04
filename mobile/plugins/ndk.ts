@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Pins the NDK that builds everything native: React Native's C++, the
-// modules' and our Rust crates (mobile/rust/rust.gradle uses the same one).
+// modules' and our Rust crates (mobile/gradle/rust.gradle uses the same one).
 
 import { type ConfigPlugin, withProjectBuildGradle } from 'expo/config-plugins'
 
