@@ -16,14 +16,14 @@ use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_still, local_version, validate_image};
 use crate::media::probe::MediaInfo;
-use crate::metadata::{Candidate, ItemKind};
+use crate::metadata::Candidate;
 use crate::state::AppState;
 
 #[derive(sqlx::FromRow, Debug, Clone)]
 pub(super) struct ItemRow {
     pub id: i64,
     pub library: String,
-    pub kind: String,
+    pub kind: TitleKind,
     pub path: String,
     pub title: String,
     pub year: Option<i64>,
@@ -61,17 +61,7 @@ fn season_name(number: i64, count: usize) -> String {
     if number == 0 { if count == 1 { "Special".into() } else { "Specials".into() } } else { format!("Season {number}") }
 }
 
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TitleKind {
-    Show,
-    Movie,
-}
-
-impl TitleKind {
-    pub fn parse(s: &str) -> Self {
-        if s == "movie" { TitleKind::Movie } else { TitleKind::Show }
-    }
-}
+pub use crate::library::TitleKind;
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatchState {
@@ -266,7 +256,7 @@ impl Title {
     }
 
     async fn kind(&self) -> TitleKind {
-        TitleKind::parse(&self.row.kind)
+        self.row.kind
     }
 
     async fn library(&self) -> &str {
@@ -360,7 +350,7 @@ impl Title {
     }
 
     async fn movie(&self, ctx: &Context<'_>) -> ApiResult<Option<Video>> {
-        if self.row.kind != "movie" {
+        if self.row.kind != TitleKind::Movie {
             return Ok(None);
         }
         Ok(self.episodes(ctx.state()).await?.first().map(|e| self.video(e)))
@@ -439,7 +429,7 @@ impl Title {
             .or_else(|| state.config.current().library(&self.row.library).and_then(|l| l.metadata_provider))
             .unwrap_or(Provider::Tmdb);
 
-        let kind = if self.row.kind == "show" { ItemKind::Show } else { ItemKind::Movie };
+        let kind = self.row.kind;
         let query = query.filter(|q| !q.trim().is_empty()).unwrap_or(folder_title);
 
         let results = state

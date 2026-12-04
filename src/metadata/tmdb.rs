@@ -6,7 +6,7 @@ use anyhow::{Context, bail};
 use serde::Deserialize;
 
 use super::{
-    Candidate, Details, EpisodeDetails, ItemKind, MediaCategory, ScheduledEpisode, SeasonDetails, SeasonSchedule,
+    Candidate, Details, EpisodeDetails, TitleKind, MediaCategory, ScheduledEpisode, SeasonDetails, SeasonSchedule,
     ShowSchedule,
 };
 use crate::config::{Metadata, Provider};
@@ -123,9 +123,9 @@ fn non_empty(s: Option<String>) -> Option<String> {
     s.filter(|s| !s.trim().is_empty())
 }
 
-fn candidate(r: SearchResult, kind: ItemKind) -> Candidate {
+fn candidate(r: SearchResult, kind: TitleKind) -> Candidate {
     Candidate {
-        category: if kind == ItemKind::Movie { MediaCategory::Movies } else { MediaCategory::Episodes },
+        category: if kind == TitleKind::Movie { MediaCategory::Movies } else { MediaCategory::Episodes },
         provider: Provider::Tmdb,
         id: r.id.to_string(),
         year: year(&r.release_date),
@@ -167,13 +167,13 @@ impl Client {
     pub async fn search(
         &self,
         config: &Metadata,
-        kind: ItemKind,
+        kind: TitleKind,
         query: &str,
         year_hint: Option<i64>,
     ) -> anyhow::Result<Vec<Candidate>> {
         let (path, year_param) = match kind {
-            ItemKind::Show => ("/search/tv", "first_air_date_year"),
-            ItemKind::Movie => ("/search/movie", "year"),
+            TitleKind::Show => ("/search/tv", "first_air_date_year"),
+            TitleKind::Movie => ("/search/movie", "year"),
         };
 
         let mut q = vec![("query", query.to_string())];
@@ -191,8 +191,8 @@ impl Client {
         Ok(page.results.into_iter().map(|r| candidate(r, kind)).collect())
     }
 
-    pub async fn trending(&self, config: &Metadata, kind: ItemKind) -> anyhow::Result<Vec<Candidate>> {
-        let path = if kind == ItemKind::Movie { "/trending/movie/week" } else { "/trending/tv/week" };
+    pub async fn trending(&self, config: &Metadata, kind: TitleKind) -> anyhow::Result<Vec<Candidate>> {
+        let path = if kind == TitleKind::Movie { "/trending/movie/week" } else { "/trending/tv/week" };
         let page: SearchPage = self.get(config, path, &[]).await?;
         Ok(page.results.into_iter().map(|r| candidate(r, kind)).collect())
     }
@@ -200,12 +200,12 @@ impl Client {
     pub async fn recommendations(
         &self,
         config: &Metadata,
-        kind: ItemKind,
+        kind: TitleKind,
         ids: &[String],
     ) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
         let base = match kind {
-            ItemKind::Show => "/tv",
-            ItemKind::Movie => "/movie",
+            TitleKind::Show => "/tv",
+            TitleKind::Movie => "/movie",
         };
 
         let pages = futures::future::join_all(ids.iter().map(|id| async move {
@@ -294,13 +294,13 @@ impl Client {
     pub async fn details(
         &self,
         config: &Metadata,
-        kind: ItemKind,
+        kind: TitleKind,
         id: &str,
         seasons: &[i64],
     ) -> anyhow::Result<Details> {
         let path = match kind {
-            ItemKind::Show => format!("/tv/{id}"),
-            ItemKind::Movie => format!("/movie/{id}"),
+            TitleKind::Show => format!("/tv/{id}"),
+            TitleKind::Movie => format!("/movie/{id}"),
         };
 
         let show: Show = self.get(config, &path, &[]).await?;
@@ -355,7 +355,7 @@ mod tests {
         let result =
             |title| serde_json::from_value::<SearchResult>(serde_json::json!({ "id": 1, "title": title })).unwrap();
 
-        assert_eq!(candidate(result("Show"), ItemKind::Show).category, MediaCategory::Episodes);
-        assert_eq!(candidate(result("Movie"), ItemKind::Movie).category, MediaCategory::Movies);
+        assert_eq!(candidate(result("Show"), TitleKind::Show).category, MediaCategory::Episodes);
+        assert_eq!(candidate(result("Movie"), TitleKind::Movie).category, MediaCategory::Movies);
     }
 }

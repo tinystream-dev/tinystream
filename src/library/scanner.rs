@@ -8,6 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use notify::{RecursiveMode, Watcher};
 use tokio::sync::mpsc;
 
+use super::TitleKind;
 use super::parse::{self, FileKind};
 use crate::db::now;
 use crate::events::Event;
@@ -29,25 +30,11 @@ impl Scanner {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Show,
-    Movie,
-}
-
-impl Kind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Kind::Show => "show",
-            Kind::Movie => "movie",
-        }
-    }
-}
 
 #[derive(Debug)]
 struct FoundItem {
     path: PathBuf,
-    kind: Kind,
+    kind: TitleKind,
     title: String,
     year: Option<i64>,
     media: Vec<FoundMedia>,
@@ -212,7 +199,7 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             return walk.skip(dir, "show has season folders but no playable episodes or extras");
         }
 
-        walk.items.push(FoundItem { path: dir.to_path_buf(), kind: Kind::Show, title, year, media });
+        walk.items.push(FoundItem { path: dir.to_path_buf(), kind: TitleKind::Show, title, year, media });
     } else if videos
         .iter()
         .filter(|v| parse::episode_number(&v.file_stem().unwrap_or_default().to_string_lossy()).is_some())
@@ -256,7 +243,7 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
 
         walk.items.push(FoundItem {
             path: dir.to_path_buf(),
-            kind: Kind::Movie,
+            kind: TitleKind::Movie,
             title,
             year,
             media: vec![FoundMedia { path: main, ep: None, season: None, size, mtime }],
@@ -602,7 +589,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
 
     tx.commit().await?;
 
-    let shows = walk.items.iter().filter(|i| i.kind == Kind::Show).count();
+    let shows = walk.items.iter().filter(|i| i.kind == TitleKind::Show).count();
     let movies = walk.items.len() - shows;
 
     tracing::info!(
@@ -891,9 +878,9 @@ mod tests {
         let library = Library::new(&["Show/S01/Show S01E01.mkv", "Show/S01/Unknown.mkv", "Movie (2024)/Movie.mkv"]);
         let scan = library.scan();
         assert_eq!(scan.items.len(), 2);
-        let show = scan.items.iter().find(|i| i.kind == Kind::Show).unwrap();
+        let show = scan.items.iter().find(|i| i.kind == TitleKind::Show).unwrap();
         assert_eq!(show.media.len(), 1);
-        let movie = scan.items.iter().find(|i| i.kind == Kind::Movie).unwrap();
+        let movie = scan.items.iter().find(|i| i.kind == TitleKind::Movie).unwrap();
         assert!(movie.media[0].season.is_none());
         assert_eq!(scan.skipped.len(), 1);
     }
