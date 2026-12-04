@@ -764,26 +764,17 @@ impl App {
         }
         let (Some((id, start)), None) = (watching, &self.player) else { return };
         let Some(api) = self.session.api.clone() else { return };
-        let server = self.session.config.active.unwrap_or_default();
-        let user = self.session.config.active().and_then(|server| server.user.as_ref()).map_or(0, |user| user.id);
         self.players += 1;
         let mut player = crate::player::Player::new(
             self.players,
             id,
             start.map(f64::from),
             api,
-            (server, user),
+            self.who(),
             self.runtime.clone(),
             effects,
         );
-        player.hardware_decoding(self.session.config.hardware_decoding);
-        player.quality = self
-            .session
-            .config
-            .default_quality
-            .filter(|h| [1080, 720, 480].contains(h))
-            .map_or(crate::player::Quality::Auto, crate::player::Quality::Height);
-        player.fullscreen = self.chrome.fullscreen;
+        self.prepare(&mut player);
         player.pip = keep_pip;
         self.player = Some(player);
     }
@@ -976,30 +967,11 @@ impl App {
         let Some(room) = together.room() else { return };
         let api = together.api.clone();
         let signed_in = room.signed_in;
-        let server = if signed_in { self.session.config.active.unwrap_or_default() } else { 0 };
-        let user = if signed_in {
-            self.session.config.active().and_then(|server| server.user.as_ref()).map_or(0, |user| user.id)
-        } else {
-            0
-        };
+        let who = if signed_in { self.who() } else { (0, 0) };
         self.players += 1;
-        let mut player = crate::player::Player::in_room(
-            self.players,
-            media_id,
-            room,
-            api,
-            (server, user),
-            self.runtime.clone(),
-            effects,
-        );
-        player.hardware_decoding(self.session.config.hardware_decoding);
-        player.quality = self
-            .session
-            .config
-            .default_quality
-            .filter(|h| [1080, 720, 480].contains(h))
-            .map_or(crate::player::Quality::Auto, crate::player::Quality::Height);
-        player.fullscreen = self.chrome.fullscreen;
+        let mut player =
+            crate::player::Player::in_room(self.players, media_id, room, api, who, self.runtime.clone(), effects);
+        self.prepare(&mut player);
         player.room_changed(snap, effects);
         self.player = Some(player);
     }
@@ -1108,6 +1080,13 @@ impl App {
         let server = self.session.config.active.unwrap_or_default();
         let user = self.session.config.active().and_then(|server| server.user.as_ref()).map_or(0, |user| user.id);
         (server, user)
+    }
+
+    /// Sets a new player up the way the settings and the window say.
+    fn prepare(&self, player: &mut crate::player::Player) {
+        player.hardware_decoding(self.session.config.hardware_decoding);
+        player.quality = crate::player::Quality::from_config(self.session.config.default_quality);
+        player.fullscreen = self.chrome.fullscreen;
     }
 
     /// Whether something on screen moves without being asked to, so frames have to keep coming.

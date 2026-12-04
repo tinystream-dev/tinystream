@@ -67,6 +67,13 @@ pub enum Quality {
 }
 
 pub const QUALITIES: [Quality; 4] = [Quality::Auto, Quality::Height(1080), Quality::Height(720), Quality::Height(480)];
+
+impl Quality {
+    /// The quality saved as the default, while it's still one the menu offers.
+    pub fn from_config(height: Option<u32>) -> Self {
+        height.map(Quality::Height).filter(|q| QUALITIES.contains(q)).unwrap_or(Quality::Auto)
+    }
+}
 pub const RATES: [f64; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
 
 /// What a key or gesture just did, shown briefly (`Hud`).
