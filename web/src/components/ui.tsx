@@ -622,7 +622,11 @@ export function Checkbox({ className = '', ...rest }: Omit<ComponentPropsWithout
 /** Open dialogs, newest last; only the one on top answers Escape. */
 const dialogs: symbol[] = []
 
-/** A centered floating panel over a dimmed page. Escape or a click outside closes it. */
+/**
+ * A centered floating panel over a dimmed page. Escape or a click outside
+ * closes it. Focus goes into it, Tab stays in it, and focus goes back to where
+ * it was once it closes.
+ */
 export function Dialog({
   children,
   onClose,
@@ -633,6 +637,7 @@ export function Dialog({
   width?: string
 }) {
   const [id] = useState(() => Symbol())
+  const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     dialogs.push(id)
     return () => void dialogs.splice(dialogs.indexOf(id), 1)
@@ -642,13 +647,29 @@ export function Dialog({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [id, onClose])
+  useEffect(() => {
+    const before = document.activeElement
+    if (!panel.current?.contains(before)) panel.current?.focus({ preventScroll: true })
+    return () => {
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true })
+    }
+  }, [])
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'Tab' || !panel.current) return
+    const items = [...panel.current.querySelectorAll<HTMLElement>(focusable)].filter((el) => el.offsetParent !== null)
+    const first = items[0]
+    const last = items.at(-1)
+    const at = document.activeElement
+    if (e.shiftKey && (at === first || at === panel.current)) (e.preventDefault(), last?.focus())
+    else if (!e.shiftKey && at === last) (e.preventDefault(), first?.focus())
+  }
   // Portaled, so no masked or blurred ancestor can clip it.
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-shade/50 px-4 py-[8vh] animate-[fade_120ms_ease-out]"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className={`w-full animate-[pop_140ms_ease-out] ${width}`}>
+      <div ref={panel} tabIndex={-1} role="dialog" aria-modal onKeyDown={onKeyDown} className={`w-full outline-none animate-[pop_140ms_ease-out] ${width}`}>
         <Panel radius={20} className="p-5">
           {children}
         </Panel>
