@@ -15,6 +15,13 @@ import { Button, ButtonAnchor, ButtonLink, Checkbox, IconButton, Input, Panel, P
 import { graphql } from '../gql'
 import { type Clip, type ClipAllowance, type Person, type Playback, request } from '../lib/api'
 import { useOrigin, usePeople } from '../lib/hooks'
+import { type Preset, burnable, copyLink, fetchClip, length, presets, space, stamp, worstSize } from '../lib/clips'
+import { bytes } from '../lib/downloads'
+import { language, trackName } from '@tinystream/shared/format'
+import { onArrival, useMarkRead } from '../lib/notifications'
+import { ClipPlayer } from './ClipPlayer'
+import { type DirectIssue, StreamEngine, plan } from './engine'
+import { SubtitleRenderer } from './subtitles'
 
 const AllowanceQuery = graphql(`
   query ClipAllowance {
@@ -53,13 +60,6 @@ export const allowanceQuery = {
   queryKey: ['clip-allowance'],
   queryFn: async () => (await request(AllowanceQuery)).clipAllowance,
 }
-import { type Preset, burnable, copyLink, fetchClip, length, presets, space, stamp, worstSize } from '../lib/clips'
-import { bytes } from '../lib/downloads'
-import { language, trackName } from '@tinystream/shared/format'
-import { onArrival, useMarkRead } from '../lib/notifications'
-import { ClipPlayer } from './ClipPlayer'
-import { type DirectIssue, StreamEngine, plan } from './engine'
-import { SubtitleRenderer } from './subtitles'
 
 /** Where the preview's first stretch starts when nothing says otherwise. */
 const DEFAULT_LENGTH = 30

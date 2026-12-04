@@ -11,6 +11,10 @@ import { Ticker } from '../components/Ticker'
 import { Button, IconButton } from '../components/ui'
 import { graphql } from '../gql'
 import { type CalendarEntry, request } from '../lib/api'
+import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay, useNow } from '../lib/downloads'
+import { useTitle } from '../lib/title'
+import { Img } from '../components/Img'
+import { Link } from '../components/Link'
 
 const CalendarQuery = graphql(`
   query Calendar($from: Int!, $to: Int!) {
@@ -21,10 +25,6 @@ const CalendarQuery = graphql(`
 `)
 
 const calendar = async (from: number, to: number) => (await request(CalendarQuery, { from: Math.floor(from), to: Math.floor(to) })).calendar
-import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay, useNow } from '../lib/downloads'
-import { useTitle } from '../lib/title'
-import { Img } from '../components/Img'
-import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/calendar')({ component: CalendarPage })
 

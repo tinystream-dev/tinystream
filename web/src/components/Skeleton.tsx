@@ -2,13 +2,13 @@
 
 import { useState } from 'react'
 import { Page } from './Page'
+import { PosterGrid } from './PosterGrid'
 
 /** Whether content has just replaced a skeleton (it wasn't ready when this first rendered). */
 export function useArrived(ready: boolean) {
   const [cold] = useState(!ready)
   return cold && ready
 }
-import { PosterGrid } from './PosterGrid'
 
 export function Bone({ className = '' }: { className?: string }) {
   return <div className={`bone rounded-xl ${className}`} />

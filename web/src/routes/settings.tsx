@@ -50,6 +50,10 @@ import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Se
 import { graphql } from '../gql'
 import { type ConfigLibrary, type Provider, type Settings, request } from '../lib/api'
 import { setThemeSongs, useThemeSongs } from '../lib/themeSongs'
+import { useEmailOn, useMe, useStatus } from '../lib/hooks'
+import { notifyEnabled, setNotify } from '../lib/notify'
+import { useTitle } from '../lib/title'
+import { createCredential } from '../lib/webauthn'
 
 const Scan = graphql(`
   mutation Scan($library: String) {
@@ -206,10 +210,6 @@ const SkippedQuery = graphql(`
 type ServerConfig = Pick<Settings, 'network' | 'log' | 'scan' | 'metadata' | 'transcode' | 'signIn' | 'smtp' | 'tailscale'>
 const serverPart = ({ network, log, scan, metadata, transcode, signIn, smtp, tailscale }: Settings): ServerConfig => ({ network, log, scan, metadata, transcode, signIn, smtp, tailscale })
 const SMTP_PORTS = { STARTTLS: 587, TLS: 465, NONE: 25 }
-import { useEmailOn, useMe, useStatus } from '../lib/hooks'
-import { notifyEnabled, setNotify } from '../lib/notify'
-import { useTitle } from '../lib/title'
-import { createCredential } from '../lib/webauthn'
 
 type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'extensions' | 'extension' | 'credits'
 
@@ -558,7 +558,6 @@ function LibraryDialog({ library, onClose, onSaved }: { library: ConfigLibrary |
     </Dialog>
   )
 }
-
 
 function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) => void }) {
   const path = start.trim() || '~'

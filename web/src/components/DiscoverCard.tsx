@@ -6,6 +6,17 @@ import { Check, Clock, Plus, Send } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { graphql } from '../gql'
 import { type DiscoverResult, type Monitor, request, settingsQuery } from '../lib/api'
+import { mediaLabels } from '@tinystream/shared/media'
+import { useMe } from '../lib/hooks'
+import { MonitorPicker } from './downloads'
+import { toast } from './feedback'
+import { Section } from './Page'
+import { Row } from './Row'
+import { Squircle } from './Squircle'
+import { Button, Dialog, Field, HoverCard, Input, Select } from './ui'
+import { Img } from './Img'
+import { useTilt } from '../lib/tilt'
+import { Link } from './Link'
 
 const AddSeries = graphql(`
   mutation AddSeries($input: NewSeries!) {
@@ -28,17 +39,6 @@ const CreateRequest = graphql(`
     }
   }
 `)
-import { mediaLabels } from '@tinystream/shared/media'
-import { useMe } from '../lib/hooks'
-import { MonitorPicker } from './downloads'
-import { toast } from './feedback'
-import { Section } from './Page'
-import { Row } from './Row'
-import { Squircle } from './Squircle'
-import { Button, Dialog, Field, HoverCard, Input, Select } from './ui'
-import { Img } from './Img'
-import { useTilt } from '../lib/tilt'
-import { Link } from './Link'
 
 /** What someone can do with a title outside the library. */
 export type Action = 'add' | 'request' | null

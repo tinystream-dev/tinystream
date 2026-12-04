@@ -6,6 +6,12 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { graphql } from '../gql'
 import type { DetectSourceQuery } from '../gql/graphql'
 import { type ProfileConfig, type Seeding, type Settings, type SourceConfig, request } from '../lib/api'
+import { bytes, relative } from '../lib/downloads'
+import { ask } from './feedback'
+import { MonitorPicker } from './downloads'
+import { Card, Row, useSave, useSettings } from './SettingsKit'
+import { Squircle } from './Squircle'
+import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle } from './ui'
 
 const SaveSection = graphql(`
   mutation SaveSection($patch: ConfigPatch!) {
@@ -156,12 +162,6 @@ const Undo = graphql(`
 type Detected = DetectSourceQuery['detectSource']
 /** The sections of config.toml edited here as a whole. */
 type Section = 'downloads' | 'automation' | 'requests'
-import { bytes, relative } from '../lib/downloads'
-import { ask } from './feedback'
-import { MonitorPicker } from './downloads'
-import { Card, Row, useSave, useSettings } from './SettingsKit'
-import { Squircle } from './Squircle'
-import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle } from './ui'
 
 /** A draft of one config section with save/discard, like the Server tab. */
 function useDraft<K extends Section>(key: K) {

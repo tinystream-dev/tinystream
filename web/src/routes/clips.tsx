@@ -17,6 +17,12 @@ import { type Clip, type Person, request } from '../lib/api'
 import type { ClipList } from '../lib/clips'
 import { allowanceQuery } from '../player/ClipEditor'
 import { ClipPlayer } from '../player/ClipPlayer'
+import { clipName, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
+import { bytes, relative } from '../lib/downloads'
+import { useCanClip, useOrigin } from '../lib/hooks'
+import { useTitle } from '../lib/title'
+import { SendTo } from '../player/ClipEditor'
+import { Link } from '../components/Link'
 
 const ClipsQuery = graphql(`
   query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int) {
@@ -74,12 +80,6 @@ const HideClip = graphql(`
 `)
 
 const SCOPES: Record<Scope, ClipScope> = { mine: 'MINE', received: 'RECEIVED', sent: 'SENT' }
-import { clipName, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
-import { bytes, relative } from '../lib/downloads'
-import { useCanClip, useOrigin } from '../lib/hooks'
-import { useTitle } from '../lib/title'
-import { SendTo } from '../player/ClipEditor'
-import { Link } from '../components/Link'
 
 type Scope = 'mine' | 'received' | 'sent'
 const ORDER: Scope[] = ['mine', 'received', 'sent']
