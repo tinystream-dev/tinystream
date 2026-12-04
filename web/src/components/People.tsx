@@ -475,13 +475,3 @@ function AddPerson({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
     </Dialog>
   )
 }
-/** Your own picture, in Settings → Account. */
-export function Profile() {
-  const me = useMe()
-  if (!me) return null
-  return (
-    <Card title="Profile">
-      <AvatarPicker user={me} />
-    </Card>
-  )
-}
