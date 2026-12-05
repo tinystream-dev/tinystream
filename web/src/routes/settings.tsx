@@ -43,7 +43,7 @@ import { Credits } from '../components/Credits'
 import { ExtensionSections, NotificationChannels } from '../components/Extensions'
 import { ExtensionPage, InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
-import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
+import { Card, Row, SaveBar, useConfigDraft, useSave, useSettings } from '../components/SettingsKit'
 import { Link } from '../components/Link'
 import { Squircle } from '../components/Squircle'
 import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
@@ -612,32 +612,10 @@ function Dialog({ children, onClose, wide }: { children: ReactNode; onClose: () 
   )
 }
 function Server() {
-  const { data } = useSettings()
   const smtp = !!useStatus().data?.server.smtp
-  const [draft, setDraft] = useState<ServerConfig | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const refresh = useSave()
-  useEffect(() => {
-    if (data && !draft) setDraft(structuredClone(serverPart(data)))
-  }, [data, draft])
-  const save = useMutation({
-    mutationFn: () => request(SaveServer, { patch: draft! }),
-    onSuccess: () => {
-      setError(null)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 1600)
-      refresh()
-    },
-    onError: (e) => setError((e as Error).message),
-  })
+  const server = useConfigDraft(serverPart, (patch) => request(SaveServer, { patch }))
+  const { settings: data, draft, set } = server
   if (!data || !draft) return null
-  const set = (fn: (c: ServerConfig) => void) => {
-    const c = structuredClone(draft)
-    fn(c)
-    setDraft(c)
-  }
-  const dirty = JSON.stringify(draft) !== JSON.stringify(serverPart(data))
   const t = data.transcoding
   const expose = async (v: ServerConfig['tailscale']['expose']) => {
     if (v === 'PUBLIC' && draft.tailscale.expose !== 'PUBLIC') {
@@ -921,16 +899,7 @@ function Server() {
         </div>
       </Card>
 
-      <div className="sticky bottom-4 flex items-center justify-end gap-3">
-        {error && <p className="text-sm text-danger">{error}</p>}
-        {saved && <p className="text-sm text-ink-2">Saved to config.toml</p>}
-        <Button variant="plain" disabled={!dirty} onClick={() => setDraft(structuredClone(serverPart(data)))}>
-          Discard
-        </Button>
-        <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-          Save changes
-        </Button>
-      </div>
+      <SaveBar draft={server} />
     </>
   )
 }
