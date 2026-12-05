@@ -60,11 +60,11 @@ import { onArrival, useMarkRead } from '../lib/notifications'
 import { ClipPlayer } from './ClipPlayer'
 import { type DirectIssue, StreamEngine, plan } from './engine'
 import { SubtitleRenderer } from './subtitles'
+import { PREVIEW_STEP } from './timing'
 
 /** Where the preview's first stretch starts when nothing says otherwise. */
 const DEFAULT_LENGTH = 30
 const MIN_LENGTH = 0.5
-const PREVIEW_STEP = 10
 const CJK = ['jpn', 'ja', 'chi', 'zho', 'zh', 'kor', 'ko']
 
 type Props = {

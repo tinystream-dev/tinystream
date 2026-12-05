@@ -52,6 +52,7 @@ import {
   subtitleChoice,
 } from './sync'
 import { Link } from '../components/Link'
+import { PREVIEW_STEP, UP_NEXT_SECONDS } from './timing'
 
 type Quality = 'auto' | 1080 | 720 | 480
 
@@ -659,7 +660,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   // Autoplay the next episode a few seconds after this one ends.
   useEffect(() => {
     if (!ended || !pb?.next) return
-    setCountdown(5)
+    setCountdown(UP_NEXT_SECONDS)
     const id = setInterval(() => setCountdown((c) => (c === null ? null : c - 1)), 1000)
     return () => {
       clearInterval(id)
@@ -1477,7 +1478,12 @@ function UpNext({
           className={`relative mt-2.5 flex h-9 w-full items-center justify-center gap-2 overflow-hidden rounded-[10px] text-sm font-medium text-on-accent transition-colors ${countdown !== null ? 'bg-accent/40' : 'bg-accent/85 group-hover:bg-accent-hover'}`}
         >
           {/* The countdown, as a fill sweeping across. */}
-          {countdown !== null && <span className="absolute inset-0 origin-left animate-[sweep_5s_linear_forwards] bg-accent" />}
+          {countdown !== null && (
+            <span
+              className="absolute inset-0 origin-left animate-[sweep_linear_forwards] bg-accent"
+              style={{ animationDuration: `${UP_NEXT_SECONDS}s` }}
+            />
+          )}
           <span className="relative flex items-center gap-2">
             <Play className="size-4 fill-current" />
             {countdown !== null ? 'Playing next' : 'Play now'}
@@ -1637,8 +1643,6 @@ export function Timeline({
     </div>
   )
 }
-
-const PREVIEW_STEP = 10
 
 /**
  * A frame from around the hovered time. Frames come in 10 s steps so each is
