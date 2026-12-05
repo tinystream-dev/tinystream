@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { clock } from '@tinystream/shared/format'
 import { Spinner } from '../components/ui'
 import { music } from '../music/player'
-import { ChromeButton, type Hud, HudView, Timeline, VolumeControl, pref } from './Player'
+import { pref } from '../lib/prefs'
+import { ChromeButton, type Hud, HudView, Timeline, VolumeControl } from './controls'
 
 /**
  * A rendered clip, played with the player's own controls, cut down to what a

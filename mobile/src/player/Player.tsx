@@ -59,6 +59,24 @@ import { pref } from './prefs'
 import { OverviewQuery, PlaybackQuery, SaveProgress, ScheduleQuery, TakeScreenshot } from './queries'
 import { Timeline } from './Timeline'
 import { SKIPPABLE, defaultAudio, defaultSubtitle, skipLabel, trackName } from './tracks'
+import {
+  BRIGHTNESS_DETENT,
+  DOUBLE_TAP_MS,
+  HUD_MS,
+  IDLE_MS,
+  LEVEL_SPAN,
+  NEAR_END_SECONDS,
+  PINCH_FILL,
+  PINCH_FIT,
+  REST_MS,
+  SCRUB_SPAN,
+  SEEK_STACK_MS,
+  SHOT_FAILED_MS,
+  SHOT_MS,
+  SINGLE_TAP_MS,
+  STACK_TAP_MS,
+  UP_NEXT_SECONDS,
+} from './tuning'
 
 export type Rotation = 'auto' | 'locked' | 'portrait'
 
@@ -71,16 +89,6 @@ const ROTATIONS: { [r in Rotation]: { next: Rotation; label: string } } = {
 
 const QUALITIES: Quality[] = ['auto', 1080, 720, 480]
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
-/** Controls hide after this long while playing. */
-const IDLE_MS = 3000
-/** Taps closer together than this are a double tap; once skipping, each tap within the second one adds more. */
-const DOUBLE_TAP_MS = 300
-const STACK_TAP_MS = 600
-/** Scrubbing across the whole screen moves this far (but at most the whole video). */
-const SCRUB_SPAN = { min: 60, max: 300 }
-/** The levels change over this much of the screen's height. */
-const LEVEL_SPAN = 0.7
-const BRIGHTNESS_DETENT = 0.1
 
 type Drag = { mode: 'scrub'; from: number } | { mode: 'brightness'; from: number; step: number } | { mode: 'volume'; from: number; max: number }
 
@@ -158,7 +166,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
 
   const hudTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** Briefly shows what a gesture just did. Repeated seeks the same way add up. */
-  const flash = useCallback((h: Omit<Hud, 'key'>, ms = 700) => {
+  const flash = useCallback((h: Omit<Hud, 'key'>, ms = HUD_MS) => {
     clearTimeout(hudTimer.current)
     setHud((prev) => {
       const add = h.kind === 'seek' && prev?.kind === 'seek' && Math.sign(prev.amount ?? 0) === Math.sign(h.amount ?? 0)
@@ -310,7 +318,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
     (delta: number) => {
       const base = target.current && target.current.until > Date.now() ? target.current.at : now.current.time
       const to = Math.max(0, Math.min(duration || Infinity, base + delta))
-      target.current = { at: to, until: Date.now() + 1000 }
+      target.current = { at: to, until: Date.now() + SEEK_STACK_MS }
       seek(to)
       flash({ kind: 'seek', amount: delta })
     },
@@ -396,19 +404,19 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
   }
   useEffect(() => {
     if (!shot?.clip && !shot?.error) return
-    const t = setTimeout(() => setShot(null), shot.error ? 6000 : 4000)
+    const t = setTimeout(() => setShot(null), shot.error ? SHOT_FAILED_MS : SHOT_MS)
     return () => clearTimeout(t)
   }, [shot])
 
   const chapters = pb?.media.chapters ?? []
   const chapter = chapters.find((c) => time >= c.start && time < c.end)
   const skippable = chapter?.title && SKIPPABLE.test(chapter.title) && chapter.end - time > 3 ? chapter : null
-  const nearEnd = !!pb?.next && duration > 0 && (time > duration - 25 || (!!chapter?.title && /^(ed|ending|credits)/i.test(chapter.title)))
+  const nearEnd = !!pb?.next && duration > 0 && (time > duration - NEAR_END_SECONDS || (!!chapter?.title && /^(ed|ending|credits)/i.test(chapter.title)))
 
   // Autoplay the next episode a few seconds after this one ends.
   useEffect(() => {
     if (!ended || !pb?.next) return
-    setCountdown(5)
+    setCountdown(UP_NEXT_SECONDS)
     const id = setInterval(() => setCountdown((c) => (c === null ? null : c - 1)), 1000)
     return () => clearInterval(id)
   }, [ended, pb])
@@ -480,7 +488,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
         clearTimeout(idleTimer.current)
         setIdle(true)
       } else poke()
-    }, 260)
+    }, SINGLE_TAP_MS)
   }
 
   // Dragging: sideways scrubs; up and down sets brightness (left half) or volume (right half).
@@ -539,8 +547,8 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
   const pinched = useRef(false)
   const onPinch = (scale: number) => {
     if (pinched.current) return
-    if (scale > 1.12 && !fill) (pinched.current = true), toggleFill(true)
-    else if (scale < 0.88 && fill) (pinched.current = true), toggleFill(false)
+    if (scale > PINCH_FILL && !fill) (pinched.current = true), toggleFill(true)
+    else if (scale < PINCH_FIT && fill) (pinched.current = true), toggleFill(false)
   }
 
   const gestures = Gesture.Race(
@@ -567,7 +575,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
   useEffect(() => {
     setRested(false)
     if (!resting) return
-    const t = setTimeout(() => setRested(true), 2400)
+    const t = setTimeout(() => setRested(true), REST_MS)
     return () => clearTimeout(t)
   }, [resting])
   const { data: details } = useQuery({
