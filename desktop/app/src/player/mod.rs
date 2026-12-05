@@ -19,6 +19,7 @@ mod clip;
 pub mod clip_player;
 mod engine;
 pub mod local;
+mod retry;
 pub mod room;
 pub mod stream;
 mod strip;
@@ -30,6 +31,7 @@ mod view;
 
 pub use engine::config_file;
 use engine::{Engine, Source, Update};
+use retry::Retry;
 use room::Room;
 use sync::SharedTracks;
 use tracks::Prefs;
@@ -52,8 +54,6 @@ const COUNTDOWN: u64 = 5;
 const SAVE: Duration = Duration::from_secs(10);
 /// How long the volume stays put before it's remembered.
 const VOLUME_SAVE: Duration = Duration::from_millis(500);
-/// Tries at playing on from where it was after the stream breaks, waiting 1, 2, 4… seconds.
-const RETRIES: u32 = 5;
 /// The server's preview frames come in steps this long (`PREVIEW_STEP`).
 const PREVIEW_STEP: u32 = 10;
 /// An end of stream this far before the stated duration still counts as the end (#68).
@@ -233,8 +233,7 @@ pub struct Player {
     pub aspect: Option<f32>,
     /// Where playback was meant to be when the stream was last (re)built.
     resume: (f64, bool),
-    retries: u32,
-    retry_at: Option<Instant>,
+    retry: Retry,
 
     pub idle_since: Option<Instant>,
     pub hud: Option<Hud>,
@@ -365,8 +364,7 @@ impl Player {
             muted: false,
             aspect: None,
             resume: (0.0, false),
-            retries: 0,
-            retry_at: None,
+            retry: Retry::default(),
             idle_since: Some(Instant::now()),
             hud: None,
             shot: None,
@@ -840,12 +838,12 @@ impl Player {
                     return None;
                 }
                 self.error = None;
-                self.retries = 0;
+                self.retry.reset();
                 self.rebuild();
             },
             Message::Convert => {
                 self.error = None;
-                self.retries = 0;
+                self.retry.reset();
                 self.quality = Quality::Height(720);
                 self.rebuild();
             },
@@ -857,7 +855,7 @@ impl Player {
         match update {
             Update::Time(at) => {
                 if at > self.resume.0 + 10.0 {
-                    self.retries = 0;
+                    self.retry.reset();
                 }
                 if self.drag.is_none() {
                     self.time = at;
@@ -918,10 +916,8 @@ impl Player {
                 self.started = true;
             },
             Update::Failed(why) => {
-                if self.started && self.retries < RETRIES {
+                if self.started && self.retry.schedule() {
                     // Picked up again from where it got to, after a wait that grows.
-                    self.retry_at = Some(Instant::now() + Duration::from_secs(1 << self.retries));
-                    self.retries += 1;
                     self.waiting = true;
                     tracing::info!("playback broke off ({why}), trying again");
                 } else {
@@ -943,10 +939,8 @@ impl Player {
             if self.pb.as_ref().is_some_and(|pb| pb.next.is_some()) {
                 self.countdown = Some(Instant::now());
             }
-        } else if self.retries < RETRIES {
+        } else if self.retry.schedule() {
             tracing::info!("the stream ended at {:.1}s of {duration:.1}s, picking it up again", self.time);
-            self.retries += 1;
-            self.retry_at = Some(Instant::now() + Duration::from_secs(1 << (self.retries - 1)));
         } else {
             self.error = Some("the video stopped before its end".into());
         }
@@ -972,10 +966,7 @@ impl Player {
         if self.playing && now.duration_since(self.last_save) >= SAVE {
             self.save(effects);
         }
-        if let Some(at) = self.retry_at
-            && now >= at
-        {
-            self.retry_at = None;
+        if self.retry.due(now) {
             self.rebuild();
         }
 
@@ -1193,7 +1184,7 @@ impl Player {
             Quality::Auto => Source::Direct,
             Quality::Height(height) => Source::Transcode { height, start },
         };
-        self.retry_at = None;
+        self.retry.cancel();
         self.resume = (start, paused);
         self.time = start;
         self.waiting = true;
@@ -1669,6 +1660,7 @@ pub fn number(value: f64) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::retry::RETRIES;
     use super::*;
 
     pub(crate) fn player() -> Player {
@@ -1824,8 +1816,8 @@ pub(crate) mod tests {
             player.update(Message::Mpv(Update::Eof(true)), &mut effects);
             assert!(!player.ended);
             assert!(player.countdown.is_none());
-            assert!(player.retry_at.is_some());
-            player.retry_at = Some(Instant::now());
+            assert!(player.retry.pending());
+            player.retry.hurry();
             assert!(player.update(Message::Tick, &mut effects).is_none());
             player.update(Message::Mpv(Update::Loaded(Vec::new())), &mut effects);
             player.update(Message::Mpv(Update::Restarted), &mut effects);
