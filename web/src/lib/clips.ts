@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { graphql } from '../gql'
 import { type Clip, type ClipAllowance, type Playback, type SubtitleTrack, request } from './api'
 import { useClipsOn } from './hooks'
+import { wash } from './tint'
 
 /** A list of clips, and what you may do with them. */
 export type ClipList = { clips: Clip[]; you: ClipAllowance }
@@ -95,7 +96,7 @@ export const clipSource = (c: Clip) =>
     : `${c.source.name}${c.source.year ? ` (${c.source.year})` : ''}`
 
 /** A cover tint ("r g b") as a colour, `alpha` see-through. */
-export const tint = (rgb: string | null | undefined, alpha: number) => (rgb ? `rgb(${rgb} / ${alpha})` : undefined)
+export const tint = (rgb: string | null | undefined, alpha: number) => (rgb ? wash(rgb, alpha) : undefined)
 
 /** Copies a public link, made absolute against `origin` (see useOrigin). */
 export async function copyLink(path: string, origin: string) {

@@ -15,6 +15,7 @@ import { AlbumGrid, AlbumTile, Cover, QualityBadge, StarButton, TrackList, Track
 import { useStartListening } from '../music/listen'
 import { current, music, usePlayer } from '../music/player'
 import { Link } from '../components/Link'
+import { wash } from '../lib/tint'
 
 export const Route = createFileRoute('/album/$id')({ component: AlbumPage })
 
@@ -88,7 +89,7 @@ function AlbumPage() {
     <div className="relative">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[40rem] transition-[background] duration-700"
-        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, rgb(${tint} / 0.24), transparent 70%)` : undefined } as CSSProperties}
+        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, ${wash(tint, 0.24)}, transparent 70%)` : undefined } as CSSProperties}
       />
       <Page>
         <div className="relative flex flex-col gap-8 pt-2 sm:flex-row sm:items-end md:pt-10">

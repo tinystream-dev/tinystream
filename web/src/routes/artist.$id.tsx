@@ -12,6 +12,7 @@ import { request } from '../lib/api'
 import { useTitle } from '../lib/title'
 import { AlbumGrid, AlbumTile, Cover, StarButton, TrackList } from '../music/components'
 import { music } from '../music/player'
+import { wash } from '../lib/tint'
 
 export const Route = createFileRoute('/artist/$id')({ component: ArtistPage })
 
@@ -53,7 +54,7 @@ function ArtistPage() {
     <div className="relative">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[36rem]"
-        style={{ background: tint ? `radial-gradient(60% 60% at 50% 0%, rgb(${tint} / 0.24), transparent 70%)` : undefined } as CSSProperties}
+        style={{ background: tint ? `radial-gradient(60% 60% at 50% 0%, ${wash(tint, 0.24)}, transparent 70%)` : undefined } as CSSProperties}
       />
       <Page>
         <div className="relative flex flex-col items-center pt-4 text-center md:pt-12">

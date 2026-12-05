@@ -2,6 +2,9 @@
 
 type Tinted = { backdrop?: string | null; poster?: string | null; backdropTint?: string | null; posterTint?: string | null }
 
+/** A tint ("r g b") as a colour, `alpha` see-through, for washes behind artwork. */
+export const wash = (rgb: string, alpha: number) => `rgb(${rgb} / ${alpha})`
+
 /** The colour a title tints its page with: its backdrop's, else its poster's. */
 export function titleTint(t: Tinted | null | undefined): string | null {
   return (t?.backdrop ? t.backdropTint : t?.posterTint) ?? null

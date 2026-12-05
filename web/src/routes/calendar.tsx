@@ -25,6 +25,7 @@ import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay, u
 import { useTitle } from '../lib/title'
 import { Img } from '../components/Img'
 import { Link } from '../components/Link'
+import { wash } from '../lib/tint'
 
 export const Route = createFileRoute('/calendar')({ component: CalendarPage })
 
@@ -259,7 +260,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
         {ambient && (
           <div
             className="absolute inset-0"
-            style={{ background: `radial-gradient(120% 90% at 0% 100%, rgb(${ambient} / 0.35), transparent 60%)` }}
+            style={{ background: `radial-gradient(120% 90% at 0% 100%, ${wash(ambient, 0.35)}, transparent 60%)` }}
           />
         )}
         <div className="absolute inset-0 bg-linear-to-r from-canvas via-canvas/70 to-transparent" />

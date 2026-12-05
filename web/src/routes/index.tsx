@@ -23,7 +23,7 @@ import { airs, countdown, duration, episodeCode, useFeatures, useNow } from '../
 import { useMe } from '../lib/hooks'
 import { useTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
-import { titleTint } from '../lib/tint'
+import { titleTint, wash } from '../lib/tint'
 import { Img } from '../components/Img'
 import { Link } from '../components/Link'
 
@@ -269,7 +269,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
         <div
           className="ambient absolute inset-0"
           style={{
-            '--ambient': ambient ? `rgb(${ambient} / 0.38)` : 'transparent',
+            '--ambient': ambient ? wash(ambient, 0.38) : 'transparent',
             background: 'radial-gradient(120% 90% at 0% 100%, var(--ambient), transparent 60%)',
           } as CSSProperties}
         />

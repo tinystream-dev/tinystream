@@ -11,6 +11,7 @@ import { Elsewhere, PlayButton, Scrubber, Transport, Volume } from './controls'
 import { ART, NowPlaying, type Tab } from './NowPlaying'
 import { current, music, usePlayer, usePosition } from './player'
 import { Link } from '../components/Link'
+import { wash } from '../lib/tint'
 
 type View = { open: 'pill' | 'card' | 'full'; tab: Tab }
 
@@ -169,7 +170,7 @@ export function MusicPill() {
               <div
                 aria-hidden
                 className="pointer-events-none absolute inset-0 transition-opacity duration-700"
-                style={{ background: `radial-gradient(130% 160% at ${card ? '50% 0%' : '0% 50%'}, rgb(${tint} / 0.3), transparent 62%)` }}
+                style={{ background: `radial-gradient(130% 160% at ${card ? '50% 0%' : '0% 50%'}, ${wash(tint, 0.3)}, transparent 62%)` }}
               />
             )}
             <div ref={inner} className="relative w-max shrink-0">
