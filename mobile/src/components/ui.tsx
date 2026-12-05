@@ -39,7 +39,7 @@ import { type HapticEvent, haptic } from '../../modules/haptics'
 import { Glass } from '../effects/Glass'
 import { Squircle } from '../effects/Squircle'
 import { lead, trail, useMotion } from '../effects/motion'
-import { chip as chipShadow } from '../theme/materials'
+import { chip as chipShadow, DISABLED_OPACITY } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { fonts } from '../theme/type'
 import { Sheet } from './Sheet'
@@ -165,7 +165,7 @@ export function Button({
         onPress?.(e)
       }}
       className={className}
-      style={{ opacity: disabled ? 0.4 : 1, alignSelf: fit ? 'flex-start' : undefined }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1, alignSelf: fit ? 'flex-start' : undefined }}
       {...rest}
     >
       {({ pressed }) => (
@@ -268,7 +268,7 @@ export function IconButton({
       disabled={disabled}
       onPress={onPress}
       radius={8}
-      style={{ opacity: disabled ? 0.35 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
       contentStyle={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', backgroundColor: tone === 'raised' ? tokens.raised : undefined }}
     >
       {children}
@@ -477,7 +477,7 @@ export function Toggle({ value, onChange, label, disabled }: { value: boolean; o
         haptic(value ? 'toggleOff' : 'toggleOn')
         onChange(!value)
       }}
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
     >
       <View style={{ width: 34, height: 20, borderRadius: 10, overflow: 'hidden', backgroundColor: tokens.press }}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tokens.accent }, lit]} />

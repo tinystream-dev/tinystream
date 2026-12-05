@@ -12,6 +12,7 @@ import type { TitleArtwork } from '../gql/graphql'
 import type { UploadFile } from '../lib/graphql'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { DISABLED_OPACITY } from '../theme/materials'
 import { toast, toastError } from './Feedback'
 import { Sheet } from './Sheet'
 import { Press, Rule } from './ui'
@@ -66,7 +67,7 @@ function Action({ icon, label, disabled, onPress }: { icon: ReactNode; label: st
       radius={8}
       disabled={disabled}
       onPress={onPress}
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
       contentStyle={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 }}
     >
       <View style={{ width: 18, alignItems: 'center' }}>{icon}</View>

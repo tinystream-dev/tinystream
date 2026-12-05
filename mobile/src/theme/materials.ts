@@ -23,6 +23,12 @@ export const MATERIALS: Record<StyleName, Material> = {
   glass: { corners: CORNERS.glass, edge: [0.26, 0.1, 0.16], pop: { y: -6, scale: 0.95 }, glass: true },
 }
 
+/** The deep shadow under menus and sheets over video, which stays dark whatever the scheme. */
+export const floatShadow = '0px 18px 48px -10px rgba(0, 0, 0, 0.45)'
+
+/** How see-through something is while it can't be used. */
+export const DISABLED_OPACITY = 0.4
+
 /** A token at an opacity, e.g. for shadows: `color-mix(in srgb, <token> <amount>, transparent)`. */
 export function withAlpha(color: string, amount: number) {
   const c = parseColor(color)

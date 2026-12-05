@@ -20,6 +20,7 @@ import { Squircle } from '../effects/Squircle'
 import { useMotion } from '../effects/motion'
 import type { ClipFieldsFragment } from '../gql/graphql'
 import { useTheme } from '../theme/ThemeProvider'
+import { DISABLED_OPACITY, floatShadow } from '../theme/materials'
 import type { Playback } from './plan'
 
 export function ChromeButton({
@@ -47,7 +48,7 @@ export function ChromeButton({
         haptic('press')
         onPress()
       }}
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
     >
       {({ pressed }) => (
         <Squircle
@@ -65,7 +66,7 @@ export function ChromeButton({
 export function SkipPill({ children, onPress }: { children: ReactNode; onPress: () => void }) {
   const motion = useMotion()
   return (
-    <Animated.View style={[motion.pop, { boxShadow: '0px 18px 48px -10px rgba(0, 0, 0, 0.45)', borderRadius: 14 }]}>
+    <Animated.View style={[motion.pop, { boxShadow: floatShadow, borderRadius: 14 }]}>
       <Pressable
         onPress={() => {
           haptic('press')
@@ -95,7 +96,7 @@ export function UpNext({
   const motion = useMotion()
   const { tokens } = useTheme()
   return (
-    <Animated.View style={[motion.pop, { boxShadow: '0px 18px 48px -10px rgba(0, 0, 0, 0.45)', borderRadius: 16 }]}>
+    <Animated.View style={[motion.pop, { boxShadow: floatShadow, borderRadius: 16 }]}>
       <Squircle radius={16} edge className="bg-media-panel/90" style={{ width: 300, padding: 10 }}>
         <View className="flex-row gap-3">
           <Squircle radius={9} className="bg-panel" style={{ width: 104, aspectRatio: 16 / 9 }}>
@@ -293,7 +294,7 @@ export function PlayerSheet({ open, onClose, children }: { open: boolean; onClos
           landscape
             ? { position: 'absolute', top: 12, bottom: 12, right: Math.max(insets.right, 12), width: Math.min(400, width * 0.5) }
             : { position: 'absolute', left: 8, right: 8, bottom: Math.max(insets.bottom, 8), maxHeight: height * 0.65 },
-          { boxShadow: '0px 18px 48px -10px rgba(0, 0, 0, 0.5)', borderRadius: 22 },
+          { boxShadow: floatShadow, borderRadius: 22 },
           motion.rise,
         ]}
       >
@@ -327,7 +328,7 @@ export function SheetItem({ label, hint, active, disabled, onPress }: { label: s
         haptic('press')
         onPress()
       }}
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
     >
       {({ pressed }) => (
         <Squircle radius={12} className={pressed ? 'bg-press' : active ? 'bg-raised' : ''} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 11, gap: 10 }}>
