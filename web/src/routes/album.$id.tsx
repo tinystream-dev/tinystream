@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Headphones, Play, Shuffle } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Empty, Page, Section } from '../components/Page'
@@ -61,12 +62,12 @@ function kindOf(types: string[], compilation: boolean): string {
 
 function AlbumPage() {
   const id = Number(Route.useParams().id)
-  const { data: album, isPending } = useQuery({ queryKey: ['music', 'album', id], queryFn: async () => (await request(AlbumQuery, { id })).album })
+  const { data: album, isPending } = useQuery({ queryKey: keys.music('album', id), queryFn: async () => (await request(AlbumQuery, { id })).album })
   useTitle(album?.name)
   const tint = album?.coverTint ?? null
   const firstArtist = album?.artists[0]?.id
   const { data: more } = useQuery({
-    queryKey: ['music', 'more', firstArtist],
+    queryKey: keys.music('more', firstArtist),
     queryFn: async () => (await request(MoreQuery, { id: firstArtist! })).artist?.albums ?? [],
     enabled: firstArtist != null && !album?.compilation,
   })

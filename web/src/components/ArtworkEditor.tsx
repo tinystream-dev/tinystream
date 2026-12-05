@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ImageUp, RotateCcw } from 'lucide-react'
 import { useRef } from 'react'
 import { graphql } from '../gql'
@@ -40,10 +41,10 @@ export function useArtwork(target: Target) {
       ? request(SetTitleArtwork, { id: target.titleId, kind: target.kind, image })
       : request(SetVideoArtwork, { videoId: target.videoId, image }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['item'] })
-      void qc.invalidateQueries({ queryKey: ['home'] })
-      void qc.invalidateQueries({ queryKey: ['library'] })
-      void qc.invalidateQueries({ queryKey: ['playback'] })
+      void qc.invalidateQueries({ queryKey: keys.item() })
+      void qc.invalidateQueries({ queryKey: keys.home() })
+      void qc.invalidateQueries({ queryKey: keys.library() })
+      void qc.invalidateQueries({ queryKey: keys.playback() })
     },
     onError: toastError,
   })

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Check, Plus, X } from 'lucide-react'
 import { Avatar } from '../components/Avatar'
 import { toast, toastError } from '../components/feedback'
@@ -71,7 +72,7 @@ type MediaRequest = RequestsQuery['requests'][number]
 function RequestsPage() {
   const me = useMe()
   useTitle('Requests')
-  const { data } = useQuery({ queryKey: ['requests'], queryFn: async () => (await request(RequestsQueryDoc)).requests, refetchInterval: 15_000 })
+  const { data } = useQuery({ queryKey: keys.requests(), queryFn: async () => (await request(RequestsQueryDoc)).requests, refetchInterval: 15_000 })
   const arrived = useArrived(!!data)
   if (!data) return <ListSkeleton rows={3} />
   const pending = data?.filter((r) => r.state === 'PENDING') ?? []
@@ -119,9 +120,9 @@ function RequestRow({ r }: { r: MediaRequest }) {
   const manage = !!me?.permissions.manageRequests
   const qc = useQueryClient()
   const done = () => {
-    void qc.invalidateQueries({ queryKey: ['requests'] })
-    void qc.invalidateQueries({ queryKey: ['calendar'] })
-    void qc.invalidateQueries({ queryKey: ['discover'] })
+    void qc.invalidateQueries({ queryKey: keys.requests() })
+    void qc.invalidateQueries({ queryKey: keys.calendar() })
+    void qc.invalidateQueries({ queryKey: keys.discover() })
   }
   const approve = useMutation({
     mutationFn: () => request(Approve, { id: r.id }),

@@ -4,6 +4,7 @@
 // Each page keeps its own queries next to it; `bun run codegen` types them all
 // from packages/shared/schema.graphql.
 
+import { keys } from '@tinystream/shared/queryKeys'
 import { graphql } from '../gql'
 import type {
   CalendarEntryFieldsFragment,
@@ -102,7 +103,7 @@ export type Library = {
 
 /** The libraries you can see; cached under ['libraries']. */
 export const librariesQuery = {
-  queryKey: ['libraries'],
+  queryKey: keys.libraries(),
   queryFn: async (): Promise<Library[]> => (await request(LibrariesQuery)).libraries,
 }
 
@@ -121,7 +122,7 @@ const SettingsQuery = graphql(`
 
 /** config.toml and what came of it (admins only), and what transcoding can use; cached under ['settings']. */
 export const settingsQuery = {
-  queryKey: ['settings'],
+  queryKey: keys.settings(),
   queryFn: async (): Promise<Settings & { transcoding: Transcoding }> => {
     const r = await request(SettingsQuery)
     return { ...r.settings, transcoding: r.server.transcoding }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { CircleAlert, Copy, GitFork, Pencil, Pin, PinOff, Plus, Scissors, Trash2, Upload, Users } from 'lucide-react'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import {
@@ -177,7 +178,7 @@ const STYLES: { value: ComponentStyle; label: string }[] = [
 const styleName = (s: ComponentStyle) => STYLES.find((o) => o.value === s)?.label ?? s
 
 function useSchemes() {
-  return useQuery({ queryKey: ['schemes'], queryFn: async () => (await request(SchemesQuery)).colorSchemes })
+  return useQuery({ queryKey: keys.schemes(), queryFn: async () => (await request(SchemesQuery)).colorSchemes })
 }
 
 function useRefresh() {
@@ -193,11 +194,11 @@ export function AppearanceSettings() {
   const me = useMe()
   const { data: schemes } = useSchemes()
   const { data: mine } = useQuery({
-    queryKey: ['appearance-settings'],
+    queryKey: keys.appearanceSettings(),
     queryFn: async () => (await request(SettingsQuery)).appearanceSettings,
   })
   const { data: server } = useQuery({
-    queryKey: ['server-appearance'],
+    queryKey: keys.serverAppearance(),
     queryFn: async () => (await request(ServerQuery)).serverAppearance,
   })
   const refresh = useRefresh()

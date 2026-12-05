@@ -4,6 +4,7 @@
 
 import type { QueryClient } from '@tanstack/react-query'
 import type { BookDocument } from '@tinystream/shared/books'
+import { keys } from '@tinystream/shared/queryKeys'
 import { graphql } from '../gql'
 import type { BookCardFragment, BookDetailFragment } from '../gql/graphql'
 import { request } from '../lib/api'
@@ -79,13 +80,13 @@ export const RefreshBook = graphql(`
 `)
 
 export const bookQuery = (id: number) => ({
-  queryKey: ['books', 'book', id],
+  queryKey: keys.books('book', id),
   queryFn: async () => (await request(BookQuery, { id })).book,
 })
 
 /** The text, fetched once per version of the book. */
 export const contentQuery = (url: string) => ({
-  queryKey: ['books', 'content', url],
+  queryKey: keys.books('content', url),
   queryFn: async (): Promise<BookDocument> => {
     const res = await fetch(url, { credentials: 'include' })
     if (!res.ok) throw new Error(res.status === 404 ? "This book can't be read" : `The server said ${res.status}`)
@@ -97,8 +98,8 @@ export const contentQuery = (url: string) => ({
 
 /** Puts where someone is in a book into everything showing it, without fetching it all again. */
 export function patchReading(qc: QueryClient, id: number, reading: Reading | null) {
-  qc.setQueryData<BookDetail | null>(['books', 'book', id], (b) => (b ? { ...b, reading } : b))
-  qc.setQueriesData<BookCard[]>({ queryKey: ['books', 'library'] }, (list) => list?.map((b) => (b.id === id ? { ...b, reading } : b)))
+  qc.setQueryData<BookDetail | null>(keys.books('book', id), (b) => (b ? { ...b, reading } : b))
+  qc.setQueriesData<BookCard[]>({ queryKey: keys.books('library') }, (list) => list?.map((b) => (b.id === id ? { ...b, reading } : b)))
 }
 
 /** A cover at `size` CSS pixels wide. */

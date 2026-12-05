@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
@@ -86,7 +87,7 @@ export type SeriesGlimpse = Pick<Series, 'id' | 'monitor' | 'status' | 'next'>
 /** A title's managed show: all of it for people who manage shows, what's next for everyone else. */
 export function useItemSeries(itemId: number, enabled: boolean, manage: boolean) {
   return useQuery({
-    queryKey: ['series', 'item', itemId, manage],
+    queryKey: keys.series('item', itemId, manage),
     queryFn: async (): Promise<Series | SeriesGlimpse | null> =>
       manage
         ? ((await request(TitleSeriesQuery, { id: itemId })).title?.series ?? null)
@@ -119,9 +120,9 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
   const [settings, setSettings] = useState(false)
   const [searching, setSearching] = useState(false)
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['series'] })
-    void qc.invalidateQueries({ queryKey: ['calendar'] })
-    void qc.invalidateQueries({ queryKey: ['wanted'] })
+    void qc.invalidateQueries({ queryKey: keys.series() })
+    void qc.invalidateQueries({ queryKey: keys.calendar() })
+    void qc.invalidateQueries({ queryKey: keys.wanted() })
   }
   const manage = useMutation({
     mutationFn: async (monitor: Monitor) => {
@@ -301,14 +302,14 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         },
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['series'] })
+      void qc.invalidateQueries({ queryKey: keys.series() })
       onClose()
     },
   })
   const remove = useMutation({
     mutationFn: () => request(RemoveSeries, { id: series.id }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['series'] })
+      void qc.invalidateQueries({ queryKey: keys.series() })
       onClose()
     },
   })

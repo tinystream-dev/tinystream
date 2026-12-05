@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowDownToLine, Check, CircleAlert, ExternalLink, Layers, RefreshCw, Search, Sprout, Trash2, Users } from 'lucide-react'
 import { useState } from 'react'
 import { graphql } from '../gql'
@@ -110,8 +111,8 @@ export function useLookForAgain() {
       request(LookForAgain, { seriesId: v.seriesId, season: v.season ?? null, episode: v.episode ?? null }),
     onError: toastError,
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['series'] })
-      void qc.invalidateQueries({ queryKey: ['wanted'] })
+      void qc.invalidateQueries({ queryKey: keys.series() })
+      void qc.invalidateQueries({ queryKey: keys.wanted() })
     },
   })
 }
@@ -176,8 +177,8 @@ export function ReleaseDialog({
     onSuccess: (_, c) => {
       setGrabbed((g) => new Set(g).add(c.release.link))
       setManual(null)
-      void qc.invalidateQueries({ queryKey: ['downloads'] })
-      void qc.invalidateQueries({ queryKey: ['series'] })
+      void qc.invalidateQueries({ queryKey: keys.downloads() })
+      void qc.invalidateQueries({ queryKey: keys.series() })
     },
   })
   const download = async (c: ReleaseCandidate) => {

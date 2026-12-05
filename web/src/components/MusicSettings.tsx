@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Copy, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
@@ -109,7 +110,7 @@ export function AppPasswords() {
   const me = useMe()
   const origin = useOrigin()
   const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['app-passwords'], queryFn: async () => (await request(AppPasswordsQuery)).appPasswords })
+  const { data } = useQuery({ queryKey: keys.appPasswords(), queryFn: async () => (await request(AppPasswordsQuery)).appPasswords })
   const [name, setName] = useState('')
   const [made, setMade] = useState<{ name: string; secret: string } | null>(null)
   const create = useMutation({
@@ -117,13 +118,13 @@ export function AppPasswords() {
     onSuccess: ({ createAppPassword: r }) => {
       setMade({ name: r.password.name, secret: r.secret })
       setName('')
-      void qc.invalidateQueries({ queryKey: ['app-passwords'] })
+      void qc.invalidateQueries({ queryKey: keys.appPasswords() })
     },
     onError: toastError,
   })
   const remove = useMutation({
     mutationFn: (id: number) => request(DeleteAppPassword, { id }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['app-passwords'] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.appPasswords() }),
   })
   const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
   return (

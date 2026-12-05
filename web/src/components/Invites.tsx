@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Plus, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { graphql } from '../gql'
@@ -78,11 +79,11 @@ const LIFETIMES = [
 export function Invites({ people }: { people?: { id: number; username: string }[] }) {
   const me = useMe()
   const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['invites'], queryFn: async () => (await request(InvitesQuery)).invites })
+  const { data } = useQuery({ queryKey: keys.invites(), queryFn: async () => (await request(InvitesQuery)).invites })
   const [adding, setAdding] = useState(false)
   const revoke = useMutation({
     mutationFn: (id: number) => request(RevokeInvite, { id }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['invites'] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.invites() }),
     onError: toastError,
   })
   // Used up, expired and revoked links are of no use to anyone; the people they let in are in Users.
@@ -155,7 +156,7 @@ function NewInvite({ onClose }: { onClose: () => void }) {
       (await request(CreateInvite, { label: label.trim(), maxUses, expiresInHours: Number(lifetime), email: email.trim() || null, scope })).createInvite,
     onSuccess: (r) => {
       setLink(`${origin}${r.link}`)
-      void qc.invalidateQueries({ queryKey: ['invites'] })
+      void qc.invalidateQueries({ queryKey: keys.invites() })
     },
   })
   return (

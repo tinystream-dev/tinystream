@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import {
   ArrowDownToLine,
   Bell,
@@ -208,7 +209,7 @@ function useTransfers(admin: boolean) {
   const features = useFeatures()
   const enabled = admin && !!features
   const { data } = useQuery({
-    queryKey: ['downloads', 'transfers'],
+    queryKey: keys.downloads('transfers'),
     queryFn: () => request(TransfersQuery),
     enabled,
     refetchInterval: 3000,
@@ -722,7 +723,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
         const ids = targets.map((d) => d.id)
         if (action === 'pause') await request(PauseDownloads, { ids })
         else await request(ResumeDownloads, { ids })
-        void qc.invalidateQueries({ queryKey: ['downloads'] })
+        void qc.invalidateQueries({ queryKey: keys.downloads() })
         toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${targets.length} download${targets.length === 1 ? '' : 's'}`, tone: 'ok' })
       } catch (e) {
         toastError(e)

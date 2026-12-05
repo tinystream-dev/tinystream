@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Disc3, Ellipsis, ListEnd, ListPlus, ListStart, Music2, Pause, Play, Plus, Star, User, X } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useState } from 'react'
 import { morphFrom } from '../components/Poster'
@@ -131,7 +132,7 @@ export function StarButton({ kind, id, starred, className = '' }: { kind: 'TRACK
         setOn(!on)
         try {
           await request(StarMutation, { kind, id, starred: !on })
-          void qc.invalidateQueries({ queryKey: ['music'] })
+          void qc.invalidateQueries({ queryKey: keys.music() })
         } catch (err) {
           setOn(on)
           toastError(err)
@@ -179,7 +180,7 @@ export function NewPlaylist({ tracks, onClose }: { tracks: number[]; onClose: ()
   const create = async () => {
     try {
       const { createPlaylist: p } = await request(CreatePlaylist, { name, tracks })
-      void qc.invalidateQueries({ queryKey: ['music'] })
+      void qc.invalidateQueries({ queryKey: keys.music() })
       onClose()
       if (tracks.length) toast({ title: `Made “${p.name}”`, tone: 'ok' })
       else void navigate({ to: '/playlist/$id', params: { id: String(p.id) } })
@@ -211,12 +212,12 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
   const [making, setMaking] = useState(false)
   const [lists, setLists] = useState(false)
   const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['music', 'playlist-names'], queryFn: () => request(PlaylistsQuery), enabled: lists })
+  const { data } = useQuery({ queryKey: keys.music('playlist-names'), queryFn: () => request(PlaylistsQuery), enabled: lists })
   const one = tracks.length === 1 ? tracks[0] : null
   const add = async (id: number, name: string) => {
     try {
       await request(AddToPlaylist, { id, tracks: tracks.map((t) => t.id) })
-      void qc.invalidateQueries({ queryKey: ['music'] })
+      void qc.invalidateQueries({ queryKey: keys.music() })
       toast({ title: `Added to “${name}”`, tone: 'ok' })
     } catch (e) {
       toastError(e)

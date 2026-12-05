@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowLeft } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Frame } from '../components/Login'
@@ -105,7 +106,7 @@ function NewPassword({ token }: { token: string }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { data: username, isPending } = useQuery({
-    queryKey: ['password-reset', token],
+    queryKey: keys.passwordReset(token),
     queryFn: async () => (await request(ResetQuery, { token })).passwordReset,
     retry: false,
   })
@@ -120,7 +121,7 @@ function NewPassword({ token }: { token: string }) {
     try {
       await request(ResetPassword, { token, password })
       history.replaceState(history.state, '', location.pathname)
-      qc.removeQueries({ queryKey: ['password-reset'] })
+      qc.removeQueries({ queryKey: keys.passwordReset() })
       await qc.invalidateQueries()
       void navigate({ to: '/' })
     } catch (err) {

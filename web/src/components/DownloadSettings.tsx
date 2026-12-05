@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowRight, Check, CircleAlert, Plus, RefreshCw, Rss, Trash2, Undo2, Zap } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { graphql } from '../gql'
@@ -274,7 +275,7 @@ function describeSeeding(s: Seeding) {
 }
 export function DownloadsSettings() {
   const { draft, set, bar } = useDraft('downloads')
-  const { data: engine } = useQuery({ queryKey: ['engine', 'path'], queryFn: async () => (await request(EngineQuery)).downloadEngine })
+  const { data: engine } = useQuery({ queryKey: keys.engine('path'), queryFn: async () => (await request(EngineQuery)).downloadEngine })
   if (!draft) return null
   const d = draft
   const kib = (v: number) => (v ? `${v}` : '')
@@ -837,14 +838,14 @@ function Diff({ from, to, root }: { from: string; to: string; root: string | nul
 
 export function RenamesSettings() {
   const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['renames'], queryFn: async () => (await request(RenameSuggestions)).renameSuggestions })
-  const { data: history } = useQuery({ queryKey: ['history'], queryFn: async () => (await request(FileHistory)).fileHistory })
+  const { data } = useQuery({ queryKey: keys.renames(), queryFn: async () => (await request(RenameSuggestions)).renameSuggestions })
+  const { data: history } = useQuery({ queryKey: keys.history(), queryFn: async () => (await request(FileHistory)).fileHistory })
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [showLow, setShowLow] = useState(false)
   const done = () => {
     setSelected(new Set())
-    void qc.invalidateQueries({ queryKey: ['renames'] })
-    void qc.invalidateQueries({ queryKey: ['history'] })
+    void qc.invalidateQueries({ queryKey: keys.renames() })
+    void qc.invalidateQueries({ queryKey: keys.history() })
   }
   const refresh = useMutation({ mutationFn: () => request(RefreshRenames), onSuccess: done })
   const apply = useMutation({ mutationFn: async (ids: number[]) => (await request(ApplyRenames, { ids })).applyRenames, onSuccess: done })

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Check, Clock, Plus, Send } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { graphql } from '../gql'
@@ -227,8 +228,8 @@ export function AddDialog({ r, onClose }: { r: DiscoverResult; onClose: () => vo
         },
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['discover'] })
-      void qc.invalidateQueries({ queryKey: ['calendar'] })
+      void qc.invalidateQueries({ queryKey: keys.discover() })
+      void qc.invalidateQueries({ queryKey: keys.calendar() })
       onClose()
       toast({
         title: `Added ${r.name}`,
@@ -307,8 +308,8 @@ export function RequestDialog({ r, onClose }: { r: DiscoverResult; onClose: () =
         },
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['discover'] })
-      void qc.invalidateQueries({ queryKey: ['requests'] })
+      void qc.invalidateQueries({ queryKey: keys.discover() })
+      void qc.invalidateQueries({ queryKey: keys.requests() })
       onClose()
       toast({ title: `Requested ${r.name}`, image: r.poster, tone: 'ok' })
     },

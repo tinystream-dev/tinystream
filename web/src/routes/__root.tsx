@@ -2,6 +2,7 @@
 
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { HeadContent, Outlet, Scripts, createRootRoute, useRouterState } from '@tanstack/react-router'
+import { invalidate, keys, stale, staleList } from '@tinystream/shared/queryKeys'
 import { type ReactNode, useEffect } from 'react'
 import { Feedback } from '../components/feedback'
 import { Login } from '../components/Login'
@@ -121,7 +122,6 @@ function useLiveUpdates(enabled: boolean) {
   const qc = useQueryClient()
   useEffect(() => {
     if (!enabled) return
-    const invalidate = (...keys: unknown[][]) => keys.forEach((queryKey) => void qc.invalidateQueries({ queryKey }))
     // Anything that arrived while disconnected.
     let connected = false
     const onConnected = () => {
@@ -151,13 +151,9 @@ function useLiveUpdates(enabled: boolean) {
             else if (e.status === 'FAILED') stopFetching(id, true)
             else {
               // Stay blurred until the new details are on screen and their artwork is ready.
-              void Promise.all([
-                qc.invalidateQueries({ queryKey: ['item', id] }),
-                qc.invalidateQueries({ queryKey: ['home'] }),
-                qc.invalidateQueries({ queryKey: ['library'] }),
-              ])
+              void invalidate(qc, stale.metadata(id))
                 .then(() => {
-                  const item = qc.getQueryData<Item | null>(['item', id])
+                  const item = qc.getQueryData<Item | null>(keys.item(id))
                   const stills = item?.seasons.flatMap((s) => s.episodes.map((x) => x.still)).slice(0, 12) ?? []
                   return preload([item?.poster, item?.backdrop, ...stills])
                 })
@@ -166,39 +162,17 @@ function useLiveUpdates(enabled: boolean) {
             break
           }
           case 'ConfigChanged':
-            invalidate(['auth'], ['settings'], ['libraries'])
+            void invalidate(qc, stale.config)
             break
           case 'ListChanged':
-            switch (e.list) {
-              case 'DOWNLOADS':
-                invalidate(['downloads'], ['history'])
-                break
-              case 'RENAME_SUGGESTIONS':
-                invalidate(['renames'], ['skipped'])
-                break
-              case 'REQUESTS':
-                invalidate(['requests'], ['discover'])
-                break
-              case 'USERS':
-                // Permissions decide what's on screen, so everything that depends on them goes.
-                invalidate(['auth'], ['users'], ['people'], ['permission-defaults'], ['libraries'], ['requests'], ['invites'])
-                break
-              case 'NOTIFICATIONS':
-                refreshNotifications(qc)
-                break
-              case 'PLAYLISTS':
-                invalidate(['music'])
-                break
-              case 'APPEARANCE':
-                invalidate(['appearance'], ['schemes'], ['appearance-settings'], ['server-appearance'])
-                break
-            }
+            if (e.list === 'NOTIFICATIONS') void refreshNotifications(qc)
+            else void invalidate(qc, staleList(e.list))
             break
           case 'ExtensionViewChanged':
-            invalidate(['extension-view', e.extension])
+            void invalidate(qc, [keys.extensionView(e.extension)])
             break
           case 'SeriesChanged':
-            invalidate(['series'], ['wanted'], ['calendar'])
+            void invalidate(qc, stale.series)
             break
           case 'NotificationReceived':
             receive(qc, e.notification)
@@ -211,17 +185,17 @@ function useLiveUpdates(enabled: boolean) {
               const has = (c: Clip | null | undefined) => c?.id === e.clipId && c.state === 'RENDERING'
               const tick = (c: Clip) => (has(c) ? { ...c, progress: e.progress } : c)
               let found = false
-              qc.setQueryData<Clip | null>(['clip', e.clipId], (c) => (has(c) ? ((found = true), tick(c!)) : undefined))
-              qc.setQueriesData<ClipList>({ queryKey: ['clips'] }, (l) =>
+              qc.setQueryData<Clip | null>(keys.clip(e.clipId), (c) => (has(c) ? ((found = true), tick(c!)) : undefined))
+              qc.setQueriesData<ClipList>({ queryKey: keys.clips() }, (l) =>
                 l?.clips.some(has) ? ((found = true), { ...l, clips: l.clips.map(tick) }) : undefined,
               )
               if (found) break
             }
-            invalidate(['clips'], ['clip', e.clipId])
+            void invalidate(qc, stale.clips(e.clipId))
             break
           }
           case 'EpisodesImported':
-            invalidate(['calendar'], ['home'])
+            void invalidate(qc, stale.imported)
             break
         }
       },

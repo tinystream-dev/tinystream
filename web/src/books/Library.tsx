@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useMemo, useState } from 'react'
 import { shelve } from '@tinystream/shared/books'
 import { Empty, Page, PageTitle } from '../components/Page'
@@ -31,7 +32,7 @@ function matches(b: BookCard, f: Filter) {
 const surname = (b: BookCard) => (b.authors[0] ?? '').split(' ').pop()?.toLowerCase() ?? ''
 
 export function BookLibrary({ name }: { name: string }) {
-  const { data } = useQuery({ queryKey: ['books', 'library', name], queryFn: async () => (await request(BooksQuery, { library: name })).books })
+  const { data } = useQuery({ queryKey: keys.books('library', name), queryFn: async () => (await request(BooksQuery, { library: name })).books })
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('title')
 

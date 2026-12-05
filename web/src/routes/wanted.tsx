@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { EllipsisVertical, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { DeleteItems, ReleaseDialog, useDeleteDownloaded } from '../components/downloads'
@@ -84,7 +85,7 @@ function Poster({ src }: { src?: string | null }) {
 
 function WantedPage() {
   const now = useNow(1000)
-  const { data } = useQuery({ queryKey: ['wanted'], queryFn: async () => (await request(WantedQueryDoc)).wanted, refetchInterval: 10_000 })
+  const { data } = useQuery({ queryKey: keys.wanted(), queryFn: async () => (await request(WantedQueryDoc)).wanted, refetchInterval: 10_000 })
   const [filter, setFilter] = useState<Filter>('all')
   const canDelete = !!useMe()?.permissions.downloads
   const deleteDownloaded = useDeleteDownloaded()

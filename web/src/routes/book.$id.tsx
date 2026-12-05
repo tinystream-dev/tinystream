@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { BookOpen, Check, Download, ExternalLink, Highlighter, RefreshCw, Star, Undo2 } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { percent } from '@tinystream/shared/books'
@@ -44,7 +45,7 @@ function BookPage() {
   const me = useMe()
   const { data: book, isPending } = useQuery(bookQuery(id))
   const { data: library } = useQuery({
-    queryKey: ['books', 'library', book?.library],
+    queryKey: keys.books('library', book?.library),
     queryFn: async () => (await request(BooksQuery, { library: book!.library })).books,
     enabled: !!book,
   })
@@ -55,7 +56,7 @@ function BookPage() {
     mutationFn: (finished: boolean) => request(SetBookFinished, { id, finished }),
     onSuccess: (r, finished) => {
       patchReading(qc, id, r.setBookFinished.reading ?? null)
-      void qc.invalidateQueries({ queryKey: ['books', 'home'] })
+      void qc.invalidateQueries({ queryKey: keys.books('home') })
       toast({ title: finished ? `Marked ${book?.title} read` : `Marked ${book?.title} not started` })
     },
     onError: toastError,

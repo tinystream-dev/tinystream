@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import {
   ArrowDownToLine,
   Clock3,
@@ -40,7 +41,7 @@ const DefaultsQuery = graphql(`
 `)
 
 export const usePermissionDefaults = () =>
-  useQuery({ queryKey: ['permission-defaults'], queryFn: async () => (await request(DefaultsQuery)).permissionDefaults })
+  useQuery({ queryKey: keys.permissionDefaults(), queryFn: async () => (await request(DefaultsQuery)).permissionDefaults })
 
 /** Someone's departures from the defaults; a missing key follows them. */
 export type Overrides = PermissionOverridesInput

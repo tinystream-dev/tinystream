@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { mediaOptions, ofMediaType } from '@tinystream/shared/media'
@@ -72,14 +73,14 @@ function DiscoverPage() {
   }, [q, navigate])
 
   const { data, isFetching, error } = useQuery({
-    queryKey: ['discover', query, library],
+    queryKey: keys.discover(query, library),
     queryFn: async () => (await request(DiscoverQuery, { query, library: library || null })).discover,
     // Nothing typed shows what's popular; one letter isn't worth a search yet.
     enabled: query.length !== 1 && canDiscover,
     placeholderData: (p) => p,
   })
   const forYou = useQuery({
-    queryKey: ['discover', 'for-you', library],
+    queryKey: keys.discover('for-you', library),
     queryFn: async () => (await request(ForYouQuery, { library: library || null })).forYou,
     enabled: !query && canDiscover,
     placeholderData: (p) => p,

@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { BookOpen, Camera, Check, Copy, Download, Link2, Pencil, Play, Quote, RotateCw, Scissors, Trash2, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { BookCover } from '../books/components'
@@ -110,7 +111,7 @@ function ClipsPage() {
   const { tab = 'mine', kind = 'all', book, clip: open } = Route.useSearch()
   const navigate = useNavigate()
   const { data, isPlaceholderData } = useQuery({
-    queryKey: ['clips', tab, kind, book],
+    queryKey: keys.clips(tab, kind, book),
     queryFn: async (): Promise<ClipList & { scope: Scope; kind: Kind }> => {
       const r = await request(ClipsQuery, { scope: SCOPES[tab], kind: KINDS[kind], book })
       return { clips: r.clips, you: r.clipAllowance, scope: tab, kind }
@@ -345,10 +346,10 @@ function Cover({ clip: c }: { clip: Clip }) {
 function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const qc = useQueryClient()
   const canClip = useCanClip()
-  const { data: c, error } = useQuery({ queryKey: ['clip', id], queryFn: () => fetchClip(id), retry: false })
+  const { data: c, error } = useQuery({ queryKey: keys.clip(id), queryFn: () => fetchClip(id), retry: false })
   const refresh = (next?: Clip) => {
-    if (next) qc.setQueryData(['clip', id], next)
-    void qc.invalidateQueries({ queryKey: ['clips'] })
+    if (next) qc.setQueryData(keys.clip(id), next)
+    void qc.invalidateQueries({ queryKey: keys.clips() })
   }
 
   // A render that was dropped comes back when someone opens it.

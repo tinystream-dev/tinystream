@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Play, Radio, RotateCcw, Tv } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { remaining } from '@tinystream/shared/format'
@@ -82,7 +83,7 @@ type ContinueEntry = HomeQuery['home']['continueWatching'][number]
 function HomePage() {
   const me = useMe()
   useTitle('Home')
-  const { data } = useQuery({ queryKey: ['home'], queryFn: async () => (await request(HomeQueryDoc)).home })
+  const { data } = useQuery({ queryKey: keys.home(), queryFn: async () => (await request(HomeQueryDoc)).home })
   const { data: libraries } = useQuery(librariesQuery)
   const arrived = useArrived(!!data)
   if (!data) return <HomeSkeleton />
@@ -180,7 +181,7 @@ const MusicHomeQuery = graphql(`
 
 /** What's being read, and what's new to read. */
 function BookShelves() {
-  const { data } = useQuery({ queryKey: ['books', 'home'], queryFn: () => request(ReadingNowQuery) })
+  const { data } = useQuery({ queryKey: keys.books('home'), queryFn: () => request(ReadingNowQuery) })
   if (!data) return null
   return (
     <>
@@ -220,7 +221,7 @@ function BookShelves() {
 
 /** Music, a step quieter than the shows and movies above it. */
 function MusicShelves() {
-  const { data } = useQuery({ queryKey: ['music', 'home'], queryFn: async () => (await request(MusicHomeQuery)).musicHome })
+  const { data } = useQuery({ queryKey: keys.music('home'), queryFn: async () => (await request(MusicHomeQuery)).musicHome })
   if (!data) return null
   const shelf = (title: string, albums: AlbumCard[]) =>
     albums.length > 0 && (
@@ -389,7 +390,7 @@ function ComingUp() {
   const features = useFeatures()
   const now = useNow(30_000)
   const { data } = useQuery({
-    queryKey: ['calendar', 'home'],
+    queryKey: keys.calendar('home'),
     queryFn: () => {
       const t = Math.floor(Date.now() / 1000)
       return request(ComingUpQuery, { from: t - 3600, to: t + 7 * 86400 }).then((r) => r.calendar)

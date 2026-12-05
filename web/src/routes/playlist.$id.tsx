@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Globe, Lock, Play, Shuffle, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { ask, toastError } from '../components/feedback'
@@ -46,7 +47,7 @@ function PlaylistPage() {
   const id = Number(Route.useParams().id)
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { data: list, isPending } = useQuery({ queryKey: ['music', 'playlist', id], queryFn: async () => (await request(PlaylistQuery, { id })).playlist })
+  const { data: list, isPending } = useQuery({ queryKey: keys.music('playlist', id), queryFn: async () => (await request(PlaylistQuery, { id })).playlist })
   useTitle(list?.name)
   const [name, setName] = useState<string | null>(null)
 
@@ -56,7 +57,7 @@ function PlaylistPage() {
   const update = async (input: { name?: string; public?: boolean; tracks?: number[] }) => {
     try {
       await request(UpdatePlaylist, { id, input })
-      await qc.invalidateQueries({ queryKey: ['music'] })
+      await qc.invalidateQueries({ queryKey: keys.music() })
     } catch (e) {
       toastError(e)
     }
@@ -111,7 +112,7 @@ function PlaylistPage() {
                   onClick={async () => {
                     if (!(await ask({ title: `Delete “${list.name}”?`, body: 'The songs stay; only the list goes.', confirm: 'Delete', danger: true }))) return
                     await request(DeletePlaylist, { id }).catch(toastError)
-                    void qc.invalidateQueries({ queryKey: ['music'] })
+                    void qc.invalidateQueries({ queryKey: keys.music() })
                     void navigate({ to: '/' })
                   }}
                 >

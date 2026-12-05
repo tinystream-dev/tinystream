@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useEffect, useState } from 'react'
 import { Frame } from '../components/Login'
 import { Button, ButtonLink } from '../components/ui'
@@ -59,7 +60,7 @@ function LinkPage() {
     mutationFn: () => request(ConfirmAccountLink, { code: code! }),
     onSuccess: () => {
       history.replaceState(history.state, '', location.pathname)
-      void qc.invalidateQueries({ queryKey: ['linked-accounts'] })
+      void qc.invalidateQueries({ queryKey: keys.linkedAccounts() })
     },
   })
 

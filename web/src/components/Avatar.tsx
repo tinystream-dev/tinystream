@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Camera, ImageUp, Minus, Plus, Trash2 } from 'lucide-react'
 import { type DragEvent, type PointerEvent, type ReactNode, type WheelEvent, useEffect, useRef, useState } from 'react'
 import { graphql } from '../gql'
@@ -88,8 +89,8 @@ export function AvatarPicker({ user, userId, size = 72 }: { user: Who; userId?: 
   const [file, setFile] = useState<File | null>(null)
   const [over, setOver] = useState(false)
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['auth'] })
-    void qc.invalidateQueries({ queryKey: ['users'] })
+    void qc.invalidateQueries({ queryKey: keys.auth() })
+    void qc.invalidateQueries({ queryKey: keys.users() })
   }
   const remove = useMutation({ mutationFn: () => request(RemoveAvatar, { userId }), onSuccess: refresh, onError: toastError })
   const pick = (f: File | undefined) => {

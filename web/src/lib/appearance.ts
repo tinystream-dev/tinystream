@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useEffect } from 'react'
 import { type Tokens, toRecord } from '@tinystream/shared/theme'
 import { graphql } from '../gql'
@@ -80,7 +81,7 @@ const AppearanceQuery = graphql(`
  */
 export function useAppearance(viewer: number | null, ready: boolean) {
   const { data } = useQuery({
-    queryKey: ['appearance', viewer],
+    queryKey: keys.appearance(viewer),
     queryFn: async () => (await request(AppearanceQuery)).appearance,
     enabled: ready,
   })
