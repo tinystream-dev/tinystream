@@ -324,7 +324,7 @@ impl App {
                     return;
                 }
                 let unauthorized = matches!(&message,
-                    crate::books::Message::Detail(_,Err(e)) | crate::books::Message::Document(_,Err(e)) | crate::books::Message::Saved(_,_,Err(e)) | crate::books::Message::Changed(_,Err(e)) if e.unauthorized);
+                    crate::books::Message::Detail(_,Err(e)) | crate::books::Message::Document(_,Err(e)) | crate::books::Message::Saved(_,_,Err(e)) | crate::books::Message::Changed(_,Err(e)) if e.is_unauthorized());
                 if unauthorized {
                     self.handle(
                         Message::Session(crate::session::Message::Live(generation, crate::api::Live::Unauthorized)),
@@ -347,7 +347,7 @@ impl App {
                 if generation != self.session.generation {
                     return;
                 }
-                let unauthorized = matches!(&message, crate::clips::Message::Rendering(Err(e)) | crate::clips::Message::Listed(_, _, Err(e)) | crate::clips::Message::Fetched(_, _, Err(e)) | crate::clips::Message::Changed(_, _, Err(e)) if e.unauthorized);
+                let unauthorized = matches!(&message, crate::clips::Message::Rendering(Err(e)) | crate::clips::Message::Listed(_, _, Err(e)) | crate::clips::Message::Fetched(_, _, Err(e)) | crate::clips::Message::Changed(_, _, Err(e)) if e.is_unauthorized());
                 if unauthorized {
                     self.handle(
                         Message::Session(crate::session::Message::Live(generation, crate::api::Live::Unauthorized)),
@@ -371,7 +371,7 @@ impl App {
                 {
                     return;
                 }
-                let unauthorized = matches!(&message, crate::settings::Message::Loaded(_,_,_,Err(e)) | crate::settings::Message::Done(_,Err(e)) if e.unauthorized);
+                let unauthorized = matches!(&message, crate::settings::Message::Loaded(_,_,_,Err(e)) | crate::settings::Message::Done(_,Err(e)) if e.is_unauthorized());
                 if unauthorized {
                     self.handle(
                         Message::Session(crate::session::Message::Live(
@@ -421,7 +421,7 @@ impl App {
                 if matches!(message, crate::browsing::Message::Act(_)) && self.overlay == Some(Overlay::Search) {
                     self.overlay = None;
                 }
-                let unauthorized = matches!(&message, crate::browsing::Message::Loaded(_, _, _, Err(e)) | crate::browsing::Message::Mutated(_, Err(e)) | crate::browsing::Message::InboxSettled(Err(e)) if e.unauthorized);
+                let unauthorized = matches!(&message, crate::browsing::Message::Loaded(_, _, _, Err(e)) | crate::browsing::Message::Mutated(_, Err(e)) | crate::browsing::Message::InboxSettled(Err(e)) if e.is_unauthorized());
                 if unauthorized {
                     self.handle(
                         Message::Session(crate::session::Message::Live(generation, crate::api::Live::Unauthorized)),

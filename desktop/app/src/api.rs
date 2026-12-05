@@ -32,27 +32,48 @@ impl fmt::Debug for Token {
     }
 }
 
+/// What went wrong with a request, for deciding what to do about it. The message is only for
+/// showing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The server couldn't be reached at all, rather than saying no.
+    Unreachable,
+    /// Not signed in, or the session ended.
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    /// Anything else the server refused, or sent back wrong.
+    Failed,
+}
+
 #[derive(Debug, Clone)]
 pub struct Error {
-    pub unauthorized: bool,
+    pub kind: ErrorKind,
     pub message: String,
 }
 
-/// What a request says when the server can't be reached at all.
-const UNREACHABLE: &str = "Couldn't reach the server. Check the address and your connection.";
-
 impl Error {
     pub fn message(message: impl Into<String>) -> Self {
-        Self { unauthorized: false, message: message.into() }
+        Self { kind: ErrorKind::Failed, message: message.into() }
     }
 
-    /// The server couldn't be reached, rather than saying no.
-    pub fn unreachable(&self) -> bool {
-        self.message == UNREACHABLE
+    pub fn unreachable() -> Self {
+        Self {
+            kind: ErrorKind::Unreachable,
+            message: "Couldn't reach the server. Check the address and your connection.".into(),
+        }
     }
 
-    pub fn unauthorized() -> Self {
-        Self { unauthorized: true, message: "Your session expired. Sign in again.".into() }
+    pub fn signed_out() -> Self {
+        Self { kind: ErrorKind::Unauthorized, message: "Your session expired. Sign in again.".into() }
+    }
+
+    pub fn is_unreachable(&self) -> bool {
+        self.kind == ErrorKind::Unreachable
+    }
+
+    pub fn is_unauthorized(&self) -> bool {
+        self.kind == ErrorKind::Unauthorized
     }
 }
 
@@ -203,11 +224,11 @@ impl Api {
                     }
                     offline.report(operation, serde_json::to_value(&body).unwrap_or_default());
                 }
-                return Err(Error::message(UNREACHABLE));
+                return Err(Error::unreachable());
             },
         };
         if response.status() == StatusCode::UNAUTHORIZED {
-            return Err(Error::unauthorized());
+            return Err(Error::signed_out());
         }
         if !response.status().is_success() {
             return Err(Error::message(format!("The server returned HTTP {}.", response.status().as_u16())));
@@ -236,9 +257,9 @@ impl Api {
             request = request.bearer_auth(&token.0);
         }
         match request.send().await {
-            Ok(response) if response.status() == StatusCode::UNAUTHORIZED => Err(Error::unauthorized()),
+            Ok(response) if response.status() == StatusCode::UNAUTHORIZED => Err(Error::signed_out()),
             Ok(response) if !gone(response.status()) => Ok(()),
-            _ => Err(Error::message(UNREACHABLE)),
+            _ => Err(Error::unreachable()),
         }
     }
 
@@ -360,7 +381,7 @@ impl Api {
     async fn post(&self, request: reqwest::RequestBuilder, failed: &str) -> Result<Value, Error> {
         let response = request.send().await.map_err(|_| Error::message(failed))?;
         if response.status() == StatusCode::UNAUTHORIZED {
-            return Err(Error::unauthorized());
+            return Err(Error::signed_out());
         }
         if !response.status().is_success() {
             return Err(Error::message(format!("The server returned HTTP {}.", response.status().as_u16())));
@@ -373,7 +394,7 @@ impl Api {
     pub async fn connection(&self) -> Result<connection::ResponseData, Error> {
         let data = self.request::<Connection>(connection::Variables).await?;
         if self.token.is_some() && data.viewer.is_none() {
-            return Err(Error::unauthorized());
+            return Err(Error::signed_out());
         }
         Ok(data)
     }
@@ -383,7 +404,7 @@ impl Api {
         let mut delay = 1;
         loop {
             match self.follow(&send).await {
-                Err(error) if error.unauthorized => {
+                Err(error) if error.is_unauthorized() => {
                     send(Live::Unauthorized);
                     return;
                 },
@@ -404,7 +425,7 @@ impl Api {
             .map_err(|_| Error::message("Live connection timed out."))?
             .map_err(|error| match error {
                 tokio_tungstenite::tungstenite::Error::Http(response) if response.status().as_u16() == 401 => {
-                    Error::unauthorized()
+                    Error::signed_out()
                 },
                 _ => Error::message("Live connection interrupted."),
             })?;
@@ -467,7 +488,7 @@ impl Api {
                             if value["payload"].as_array().is_some_and(|errors| {
                                 errors.iter().any(|e| e["extensions"]["code"] == "UNAUTHENTICATED")
                             }) {
-                                return Err(Error::unauthorized());
+                                return Err(Error::signed_out());
                             }
                             return Err(Error::message("Live subscription failed."));
                         },
@@ -483,7 +504,7 @@ impl Api {
                 },
                 Frame::Close(frame) => {
                     if frame.is_some_and(|f| matches!(u16::from(f.code), 4401 | 4403)) {
-                        return Err(Error::unauthorized());
+                        return Err(Error::signed_out());
                     }
                     return Ok(());
                 },
@@ -508,13 +529,18 @@ fn gone(status: StatusCode) -> bool {
 
 fn decode<T>(response: Response<T>) -> Result<T, Error> {
     if let Some(errors) = response.errors {
-        if let Some(error) = errors.iter().find(|error| {
-            error.extensions.as_ref().and_then(|e| e.get("code")).and_then(Value::as_str) == Some("UNAUTHENTICATED")
-        }) {
-            return Err(Error { unauthorized: true, message: error.message.clone() });
-        }
-        if let Some(error) = errors.into_iter().next() {
-            return Err(Error::message(error.message));
+        let kind = |error: &graphql_client::Error| {
+            match error.extensions.as_ref().and_then(|e| e.get("code")).and_then(Value::as_str) {
+                Some("UNAUTHENTICATED") => ErrorKind::Unauthorized,
+                Some("FORBIDDEN") => ErrorKind::Forbidden,
+                Some("NOT_FOUND") => ErrorKind::NotFound,
+                _ => ErrorKind::Failed,
+            }
+        };
+        // Being signed out matters more than whatever else went wrong alongside it.
+        let first = errors.iter().position(|e| kind(e) == ErrorKind::Unauthorized).unwrap_or(0);
+        if let Some(error) = errors.into_iter().nth(first) {
+            return Err(Error { kind: kind(&error), message: error.message });
         }
     }
     response.data.ok_or_else(|| Error::message("The server sent nothing back."))
@@ -611,7 +637,7 @@ mod tests {
         )
         .unwrap();
         let error = decode(response).unwrap_err();
-        assert!(error.unauthorized);
+        assert!(error.is_unauthorized());
         assert_eq!(error.message, "sign in");
         assert_eq!(format!("{:?}", Token("secret".into())), "[redacted]");
     }
@@ -639,7 +665,7 @@ mod transport_tests {
         run(async {
             let (origin, server) = test_support::http(1, |_| test_support::connection(false)).await;
             let api = Api::new(origin, Some(Token("test-session".into()))).unwrap();
-            assert!(matches!(api.connection().await, Err(Error { unauthorized: true, .. })));
+            assert!(matches!(api.connection().await, Err(Error { kind: ErrorKind::Unauthorized, .. })));
             let requests = server.await.unwrap();
             assert!(requests[0].0.to_lowercase().contains("authorization: bearer test-session"));
             assert_eq!(requests[0].1["operationName"], "Connection");
