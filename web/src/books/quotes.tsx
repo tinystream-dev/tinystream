@@ -373,7 +373,7 @@ function QuoteActions({ quote: q, onClose }: { quote: Quote; onClose: () => void
       {q.canManage && (you?.canLink || q.public) && (
         <div className="flex items-center gap-2.5">
           <Toggle label="Anyone with the link" checked={q.public} onChange={(v) => void act(() => request(UpdateQuote, { id: q.id, input: { public: v } }))} />
-          <span className="min-w-0 flex-1 text-[13px]">Anyone with the link</span>
+          <span className="min-w-0 flex-1 text-small">Anyone with the link</span>
           {q.public && q.link && q.linkLive && (
             <IconButton label="Copy link" onClick={() => void copyLink(q.link!, origin).then((url) => toast({ title: 'Link copied', body: url, tone: 'ok' }))}>
               <Link2 className="size-4" />
@@ -385,7 +385,7 @@ function QuoteActions({ quote: q, onClose }: { quote: Quote; onClose: () => void
         <Button size="sm" onClick={() => void navigator.clipboard.writeText(text).then(() => toast({ title: 'Copied', tone: 'ok' }))}>
           <Copy className="size-3.5" /> Copy
         </Button>
-        <Link to="/clips" search={{ tab: q.mine ? 'mine' : 'received', clip: q.id }} className="rounded-lg px-2.5 py-1 text-[13px] text-ink-2 hover:bg-hover hover:text-ink">
+        <Link to="/clips" search={{ tab: q.mine ? 'mine' : 'received', clip: q.id }} className="rounded-lg px-2.5 py-1 text-small text-ink-2 hover:bg-hover hover:text-ink">
           In Clips
         </Link>
         <span className="flex-1" />
@@ -448,7 +448,7 @@ export function QuoteList({ doc, marks, onJump }: { doc: BookDocument; marks: Ma
       {(close) => (
         <Panel className="max-h-[70vh] w-80 overflow-y-auto p-1.5">
           {marks.length === 0 ? (
-            <p className="px-2.5 py-2 text-[13px] text-ink-3">Select some text to quote it.</p>
+            <p className="px-2.5 py-2 text-small text-ink-3">Select some text to quote it.</p>
           ) : (
             marks.map(({ start, quote: q }) => (
               <button
@@ -461,7 +461,7 @@ export function QuoteList({ doc, marks, onJump }: { doc: BookDocument; marks: Ma
               >
                 {!q.mine && <Avatar user={q.owner} size={20} />}
                 <span className="min-w-0 flex-1">
-                  <span className="line-clamp-3 text-[13px] leading-snug text-ink">{q.quote?.text}</span>
+                  <span className="line-clamp-3 text-small leading-snug text-ink">{q.quote?.text}</span>
                   <span className="mt-1 block truncate text-2xs text-ink-3 tabular">
                     {[q.name, q.source.label, `${percent(start, doc.length)}%`].filter(Boolean).join(' · ')}
                   </span>

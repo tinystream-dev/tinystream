@@ -252,7 +252,7 @@ export function NowPlaying({ tab, onTab, onClose }: { tab: Tab; onTab: (t: Tab) 
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p key={t.id} className="animate-[fade_400ms_ease-out] truncate text-2xl font-semibold tracking-tight">{t.title}</p>
-                  <p className="truncate text-[15px] text-ink-2">
+                  <p className="truncate text-body text-ink-2">
                     <Artists track={t} />
                     {t.albumId != null && (
                       <>

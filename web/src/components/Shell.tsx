@@ -324,7 +324,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-raised/60 px-2.5 py-3 [view-transition-name:chrome] md:flex">
           <div className="flex items-center gap-2.5 pb-3 pl-2.5">
             <Logo size={20} />
-            <span className="flex-1 text-[15px] font-semibold tracking-tight">tinystream</span>
+            <span className="flex-1 text-body font-semibold tracking-tight">tinystream</span>
             {wide && <NotificationsMenu align="start" />}
           </div>
           <button onClick={() => setSearching(true)} className="mb-3 block w-full outline-none">
@@ -510,7 +510,7 @@ function MenuRow({ icon, children, hint, to, onClick }: { icon: ReactNode; child
       to={to}
       radius={8}
       onClick={onClick}
-      className="flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+      className="flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left text-small text-ink-2 transition-colors hover:bg-hover hover:text-ink"
     >
       <span className="[&>svg]:size-3.5">{icon}</span>
       <span className="flex-1">{children}</span>
@@ -586,10 +586,10 @@ function MoreSheet({
   useEffect(() => {
     if (pathname !== first.current) onClose()
   }, [pathname, onClose])
-  const item = 'flex h-11 items-center gap-3 px-3 text-[15px] text-ink-2 active:bg-press [&>svg]:size-4.5 [&>svg]:text-ink-3'
+  const item = 'flex h-11 items-center gap-3 px-3 text-body text-ink-2 active:bg-press [&>svg]:size-4.5 [&>svg]:text-ink-3'
   return createPortal(
     <div className="fixed inset-0 z-50 bg-shade/50 animate-[fade_120ms_ease-out] md:hidden" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="absolute inset-x-0 bottom-0 max-h-[80dvh] animate-[sheet_220ms_cubic-bezier(.2,.8,.2,1)] overflow-y-auto material rounded-t-[22px] border-t border-line-strong bg-float px-2 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <div className="absolute inset-x-0 bottom-0 max-h-[80dvh] animate-sheet overflow-y-auto material rounded-t-[22px] border-t border-line-strong bg-float px-2 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-line-strong" />
         {libraries.length > 0 && <p className="px-3 pt-2 pb-1 text-xs text-ink-3">Libraries</p>}
         {libraries.map((l) => (
@@ -839,7 +839,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search, or jump anywhere"
-              className="h-13 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
+              className="h-13 flex-1 bg-transparent text-body outline-none placeholder:text-ink-3"
               onKeyDown={(e) => {
                 if (e.key === 'Escape') onClose()
                 else if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.min(results.length - 1, i + 1)))
@@ -922,7 +922,7 @@ const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
 export function Shortcuts({ onClose }: { onClose: () => void }) {
   return (
     <Dialog onClose={onClose} width="max-w-2xl">
-      <p className="text-[15px] font-medium">Keyboard shortcuts</p>
+      <p className="text-body font-medium">Keyboard shortcuts</p>
       <div className="mt-5 grid gap-x-8 gap-y-6 sm:grid-cols-2">
         {SHORTCUTS.map((g) => (
           <div key={g.group}>

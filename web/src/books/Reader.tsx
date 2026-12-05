@@ -621,7 +621,7 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
               <ChevronLeft className="size-5" />
             </Link>
             <div className="min-w-0 flex-1 px-1.5">
-              <p className="truncate text-[13px] font-medium">{book.title}</p>
+              <p className="truncate text-small font-medium">{book.title}</p>
               <p className="truncate text-xs text-ink-3">{chapter?.title ?? book.authors.join(', ')}</p>
             </div>
             <span className="px-2 text-xs text-ink-3 tabular">{pct}%</span>

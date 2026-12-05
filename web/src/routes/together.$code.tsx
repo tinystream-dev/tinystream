@@ -62,7 +62,7 @@ function Arriving({ backdrop, title }: { backdrop?: string; title?: string }) {
       )}
       <div className="relative flex flex-col items-center gap-4">
         <Spinner className="size-9" />
-        {title && <p className="text-[15px] text-media-ink/70">Joining {title}…</p>}
+        {title && <p className="text-body text-media-ink/70">Joining {title}…</p>}
       </div>
     </div>
   )
@@ -73,11 +73,11 @@ function Gone({ message, signedIn }: { message: string; signedIn: boolean }) {
     <div className="fixed inset-0 grid place-items-center bg-media-shade p-6">
       <div className="max-w-sm text-center">
         <p className="text-[22px] font-semibold tracking-tight text-media-ink">Nothing playing here</p>
-        <p className="mt-2 text-[15px] leading-relaxed text-media-ink/60">{message}</p>
+        <p className="mt-2 text-body leading-relaxed text-media-ink/60">{message}</p>
         {signedIn && (
           <Link
             to="/"
-            className="mt-6 inline-flex h-11 items-center rounded-[14px] bg-media-ink px-5 text-[15px] font-medium text-media-shade select-none hover:bg-media-ink/90"
+            className="mt-6 inline-flex h-11 items-center rounded-[14px] bg-media-ink px-5 text-body font-medium text-media-shade select-none hover:bg-media-ink/90"
           >
             Go home
           </Link>

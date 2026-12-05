@@ -97,7 +97,7 @@ export function RoomButton({ ctx }: { ctx: RoomContext }) {
                 </span>
               ))}
             </span>
-            <span className="text-[13px] tabular">{room.members.length}</span>
+            <span className="text-small tabular">{room.members.length}</span>
             {(waiting || !snap.connected) && <span className="size-1.5 animate-pulse rounded-full bg-warn" />}
           </Squircle>
         </OpenOnce>
@@ -143,12 +143,12 @@ function RoomPanel({ ctx }: { ctx: RoomContext }) {
   return (
     <Panel className="max-h-[min(36rem,calc(100vh-6rem))] w-[22rem] max-w-[calc(100vw-2.5rem)] overflow-y-auto p-3">
       <div className="flex items-center justify-between px-1">
-        <p className="text-[15px] font-medium">Watching together</p>
+        <p className="text-body font-medium">Watching together</p>
         {!snap.connected && <span className="text-xs text-warn">Reconnecting…</span>}
       </div>
 
       <div className="mt-3 flex items-center gap-2">
-        <Squircle radius={10} edge className="flex h-9 min-w-0 flex-1 items-center gap-2 bg-raised px-2.5 text-[13px] text-ink-2">
+        <Squircle radius={10} edge className="flex h-9 min-w-0 flex-1 items-center gap-2 bg-raised px-2.5 text-small text-ink-2">
           <Link2 className="size-3.5 shrink-0 text-ink-3" />
           <span className="truncate select-all">{link.replace(/^https?:\/\//, '')}</span>
         </Squircle>
@@ -258,7 +258,7 @@ function GuestName({ client, name }: { client: SyncClient; name: string }) {
         maxLength={40}
         onChange={(e) => setValue(e.target.value)}
         onBlur={save}
-        className="h-7 min-w-0 flex-1 rounded-lg bg-raised px-2 text-[13px] text-ink outline-none focus:ring-2 focus:ring-ink/30"
+        className="h-7 min-w-0 flex-1 rounded-lg bg-raised px-2 text-small text-ink outline-none focus:ring-2 focus:ring-ink/30"
       />
     </form>
   )
@@ -348,7 +348,7 @@ export function RoomNotices({ client }: { client: SyncClient }) {
     <div className="pointer-events-none absolute inset-x-0 top-20 z-10 flex justify-center">
       <span
         key={notice.key}
-        className="animate-[pop_160ms_ease-out] rounded-full bg-media-shade/60 px-4 py-2 text-[13px] text-media-ink backdrop-blur-md"
+        className="animate-pop rounded-full bg-media-shade/60 px-4 py-2 text-small text-media-ink backdrop-blur-md"
       >
         {notice.text}
       </span>

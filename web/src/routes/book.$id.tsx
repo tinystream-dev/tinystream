@@ -142,9 +142,9 @@ function BookPage() {
 
         {book.description && (
           <div className="mt-10 max-w-[44rem]">
-            <p className={`text-[15px] leading-relaxed whitespace-pre-line text-ink-2 ${long && !more ? 'line-clamp-6' : ''}`}>{book.description}</p>
+            <p className={`text-body leading-relaxed whitespace-pre-line text-ink-2 ${long && !more ? 'line-clamp-6' : ''}`}>{book.description}</p>
             {long && (
-              <button onClick={() => setMore((m) => !m)} className="mt-2 text-[13px] text-ink-3 transition-colors hover:text-ink">
+              <button onClick={() => setMore((m) => !m)} className="mt-2 text-small text-ink-3 transition-colors hover:text-ink">
                 {more ? 'Less' : 'More'}
               </button>
             )}

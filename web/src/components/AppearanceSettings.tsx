@@ -477,7 +477,7 @@ function Warnings({ warnings }: { warnings: Warning[] }) {
   if (!warnings.length) return null
   return (
     <Squircle radius={12} className="bg-warn-deep/10 p-3">
-      <p className="flex items-center gap-2 text-[13px] font-medium text-warn">
+      <p className="flex items-center gap-2 text-small font-medium text-warn">
         <CircleAlert className="size-4" /> Some colours are hard to read together
       </p>
       <ul className="mt-1.5 space-y-0.5 pl-6 text-xs text-ink-2">
@@ -500,7 +500,7 @@ function Preview({ tokens }: { tokens: Tokens }) {
   return (
     <Squircle radius={14} edge className="bg-canvas p-4 text-ink" style={vars}>
       <Squircle radius={12} edge className="bg-raised p-3.5">
-        <p className="text-[15px] font-semibold tracking-tight">Frieren</p>
+        <p className="text-body font-semibold tracking-tight">Frieren</p>
         <p className="mt-0.5 text-sm text-ink-2">Season 2 · Episode 4</p>
         <p className="mt-0.5 text-xs text-ink-3">Airs in 3 days</p>
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -598,7 +598,7 @@ function SchemeEditor({ scheme, base, onClose, onReveal }: { scheme: Scheme | nu
 
   return (
     <Dialog onClose={onClose} width="max-w-3xl">
-      <p className="text-[15px] font-medium">{scheme ? `Edit ${scheme.name}` : 'New colour scheme'}</p>
+      <p className="text-body font-medium">{scheme ? `Edit ${scheme.name}` : 'New colour scheme'}</p>
       {scheme?.forkedFrom && <ForkedFrom origin={scheme.forkedFrom} onReveal={onReveal} />}
       <div className="mt-5 grid gap-6 md:grid-cols-[1fr_18rem]">
         <div className="min-w-0 space-y-5">
@@ -606,7 +606,7 @@ function SchemeEditor({ scheme, base, onClose, onReveal }: { scheme: Scheme | nu
             <Input value={name} maxLength={48} onChange={(e) => setName(e.target.value)} />
           </Field>
           <div>
-            <p className="mb-2 text-[13px] text-ink-2">Base colours</p>
+            <p className="mb-2 text-small text-ink-2">Base colours</p>
             <div className="space-y-2">
               {SEEDS.map((n) => (
                 <div key={n} className="flex items-center gap-3">
@@ -617,7 +617,7 @@ function SchemeEditor({ scheme, base, onClose, onReveal }: { scheme: Scheme | nu
             </div>
           </div>
           <div>
-            <p className="mb-2 text-[13px] text-ink-2">All colours</p>
+            <p className="mb-2 text-small text-ink-2">All colours</p>
             <div className="space-y-1">
               {TOKENS.map((n) => (
                 <div key={n} className="flex min-h-9 items-center gap-3">
@@ -681,7 +681,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   const shown = data && !error ? data : null
   return (
     <Dialog onClose={onClose}>
-      <p className="text-[15px] font-medium">Import a colour scheme</p>
+      <p className="text-body font-medium">Import a colour scheme</p>
       <div className="mt-5 space-y-4">
         <Field label="Code" hint="Starts with ts1.">
           <Input value={code} autoFocus spellCheck={false} className="font-mono text-xs" onChange={(e) => setCode(e.target.value)} />

@@ -921,7 +921,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       {(failure || infoError) && (
         <div className="absolute inset-0 grid place-items-center p-6">
           <Panel className="max-w-md p-5">
-            <p className="text-[15px] font-medium">{failure ? FAILED[failure.kind] : "This video can't play right now"}</p>
+            <p className="text-body font-medium">{failure ? FAILED[failure.kind] : "This video can't play right now"}</p>
             <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{failure?.message ?? (infoError as Error).message}</p>
             <div className="mt-4 flex gap-2">
               <button className="text-sm text-ink underline-offset-4 hover:underline" onClick={() => location.reload()}>
@@ -945,8 +945,8 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
           </ChromeButton>
         )}
         <div className="min-w-0 flex-1 pt-1">
-          <p className="truncate text-[15px] font-medium text-media-ink">{title}</p>
-          {subtitleLine && <p className="truncate text-[13px] text-media-ink/60">{subtitleLine}</p>}
+          <p className="truncate text-body font-medium text-media-ink">{title}</p>
+          {subtitleLine && <p className="truncate text-small text-media-ink/60">{subtitleLine}</p>}
         </div>
         {room && <RoomButton ctx={room} />}
       </div>
@@ -998,12 +998,12 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
             </ChromeButton>
           )}
           <VolumeControl volume={volume} muted={muted} setVolume={setVolume} setMuted={setMuted} />
-          <span className="ml-2 text-[13px] text-media-ink/80 tabular">
+          <span className="ml-2 text-small text-media-ink/80 tabular">
             {clock(time)} <span className="text-media-ink/40">/ {clock(duration)}</span>
           </span>
-          {chapter?.title && <span className="ml-3 hidden truncate text-[13px] text-media-ink/50 sm:inline">{chapter.title}</span>}
+          {chapter?.title && <span className="ml-3 hidden truncate text-small text-media-ink/50 sm:inline">{chapter.title}</span>}
           {shownRate !== 1 && <span className="ml-3 rounded-md bg-media-ink/10 px-1.5 py-0.5 text-2xs text-media-ink/80 tabular">{shownRate}×</span>}
-          {controller && <span className="ml-3 hidden truncate text-[13px] text-media-ink/50 sm:inline">{controller} is in control</span>}
+          {controller && <span className="ml-3 hidden truncate text-small text-media-ink/50 sm:inline">{controller} is in control</span>}
           <div className="flex-1" />
 
           {pb && (
@@ -1209,7 +1209,7 @@ function ShotCard({ shot, onClose }: { shot: Shot; onClose: () => void }) {
   return (
     <>
       <div key={shot.key} className="pointer-events-none absolute inset-0 z-30 animate-[shutter_420ms_ease-out_forwards] bg-media-ink" />
-      <div className="absolute right-5 bottom-28 z-40 w-56 animate-[rise_220ms_cubic-bezier(.2,.8,.2,1)] md:w-64">
+      <div className="absolute right-5 bottom-28 z-40 w-56 animate-rise md:w-64">
         <Squircle radius={14} edge className="overflow-hidden bg-float shadow-[0_12px_32px_color-mix(in_srgb,var(--color-media-shade)_50%,transparent)]">
           {error ? (
             <div className="p-3">
@@ -1221,7 +1221,7 @@ function ShotCard({ shot, onClose }: { shot: Shot; onClose: () => void }) {
               <div className="grid aspect-video place-items-center bg-media-shade">
                 {clip?.poster ? <img src={clip.poster} alt="" className="size-full object-cover" /> : <Spinner className="size-5" />}
               </div>
-              <p className="flex items-center gap-2 px-3 py-2 text-[13px] font-medium">
+              <p className="flex items-center gap-2 px-3 py-2 text-small font-medium">
                 <Camera className="size-3.5 text-highlight" />
                 {clip ? 'Saved to Clips' : 'Taking a screenshot…'}
               </p>
@@ -1255,7 +1255,7 @@ export function HudView({ hud }: { hud: Hud }) {
     const back = (hud.amount ?? 0) < 0
     return (
       <div className={`pointer-events-none absolute inset-y-0 flex items-center ${back ? 'left-[12%]' : 'right-[12%]'}`}>
-        <div key={hud.key} className="flex flex-col items-center gap-1 text-media-ink animate-[pop_160ms_ease-out]">
+        <div key={hud.key} className="flex flex-col items-center gap-1 text-media-ink animate-pop">
           <span className="grid size-16 place-items-center rounded-full bg-media-shade/45 backdrop-blur-md">
             {back ? <RotateCcw className="size-7" /> : <RotateCw className="size-7" />}
           </span>
@@ -1361,7 +1361,7 @@ function Resting({
           {pb.title.name}
         </p>
         {line && <p className="mt-2.5 text-lg text-media-ink/75">{line}</p>}
-        {overview && <p className="mt-4 line-clamp-4 text-[15px] leading-relaxed text-media-ink/60">{overview}</p>}
+        {overview && <p className="mt-4 line-clamp-4 text-body leading-relaxed text-media-ink/60">{overview}</p>}
         {duration > 0 && (
           <p className="mt-6 text-sm text-media-ink/45 tabular">
             {clock(time)} of {clock(duration)}
@@ -1377,10 +1377,10 @@ function Finale({ pb, series, onBack }: { pb: Playback; series: SeriesGlimpse | 
   const n = series?.next
   return (
     <div className="absolute inset-0 grid place-items-center bg-media-shade/60 p-6 backdrop-blur-sm animate-[fade_300ms_ease-out]">
-      <div className="max-w-md text-center animate-[rise_400ms_cubic-bezier(.2,.8,.2,1)]">
+      <div className="max-w-md text-center animate-[rise_400ms_var(--ease-glide)]">
         <p className="text-xs font-medium tracking-wide text-media-ink/60 uppercase">{n?.airAt ? 'You’re all caught up' : 'That’s the last one'}</p>
         <p className="mt-2 text-[30px] leading-tight font-semibold tracking-tight text-media-ink">{pb.title.name}</p>
-        <p className="mt-2 text-[15px] text-media-ink/70">
+        <p className="mt-2 text-body text-media-ink/70">
           {n?.airAt
             ? `${episodeCode(n.season, n.episode)}${n.name ? ` “${n.name}”` : ''} airs ${airs(n.airAt).replace(/^(Today|Tomorrow)/, (w) => w.toLowerCase())}.`
             : series?.status === 'finished'
@@ -1390,7 +1390,7 @@ function Finale({ pb, series, onBack }: { pb: Playback; series: SeriesGlimpse | 
         {onBack && (
           <button
             onClick={onBack}
-            className="mt-6 inline-flex h-11 items-center gap-2 rounded-[14px] bg-media-ink px-5 text-[15px] font-medium text-media-shade hover:bg-media-ink/90"
+            className="mt-6 inline-flex h-11 items-center gap-2 rounded-[14px] bg-media-ink px-5 text-body font-medium text-media-shade hover:bg-media-ink/90"
           >
             <ArrowLeft className="size-4.5" /> Back to the show
           </button>
@@ -1433,14 +1433,14 @@ export function ChromeButton({
 function SkipPill({ children, shown, onClick }: { children: ReactNode; shown: boolean; onClick: () => void }) {
   return (
     <div
-      className={`animate-[pop_160ms_ease-out] transition-opacity duration-500 ${shown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+      className={`animate-pop transition-opacity duration-500 ${shown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
     >
       <Squircle
         as="button"
         radius={12}
         edge
         onClick={onClick}
-        className="flex h-9 items-center gap-2 bg-media-ink/10 px-3.5 text-[13px] font-medium text-media-ink/85 backdrop-blur-xl transition-colors hover:bg-media-ink/20 hover:text-media-ink"
+        className="flex h-9 items-center gap-2 bg-media-ink/10 px-3.5 text-small font-medium text-media-ink/85 backdrop-blur-xl transition-colors hover:bg-media-ink/20 hover:text-media-ink"
       >
         {children}
         <span className="text-2xs text-media-ink/50">S</span>

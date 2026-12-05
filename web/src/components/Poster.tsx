@@ -12,7 +12,7 @@ import { Link } from './Link'
 function Fallback({ title }: { title: string }) {
   return (
     <div className="flex size-full items-end bg-panel p-3">
-      <span className="line-clamp-3 text-[15px] leading-snug font-medium text-ink-2">{title}</span>
+      <span className="line-clamp-3 text-body leading-snug font-medium text-ink-2">{title}</span>
     </div>
   )
 }
@@ -125,7 +125,7 @@ export function Poster({ card, caption }: { card: Card; caption?: string }) {
         </Squircle>
         </div>
       </div>
-      <p className="refreshable mt-2 truncate text-[13px] font-medium text-ink" style={{ '--i': 1 } as CSSProperties}>{card.name}</p>
+      <p className="refreshable mt-2 truncate text-small font-medium text-ink" style={{ '--i': 1 } as CSSProperties}>{card.name}</p>
       <p className="truncate text-xs text-ink-3 tabular">
         {caption ??
           (done

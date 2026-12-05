@@ -87,7 +87,7 @@ export function NotificationsMenu({ align = 'end' }: { align?: 'start' | 'end' }
         <IconButton label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={toggle} className={`relative ${open ? 'bg-hover text-ink' : ''}`}>
           <Bell className="size-4" />
           {unread > 0 && (
-            <span className="absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 animate-[pop_160ms_ease-out] place-items-center rounded-full bg-ink px-1 text-[9px] leading-none font-semibold text-canvas tabular">
+            <span className="absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 animate-pop place-items-center rounded-full bg-ink px-1 text-[9px] leading-none font-semibold text-canvas tabular">
               {unread > 9 ? '9+' : unread}
             </span>
           )}
@@ -219,7 +219,7 @@ function Row({ n, now, onOpen, onRemove }: { n: Notice; now: number; onOpen: () 
     >
       <Thumb n={n} />
       <div className="min-w-0 flex-1 pr-5">
-        <p className={`text-[13px] leading-snug ${unread ? 'font-medium text-ink' : 'text-ink-2'}`}>{n.title}</p>
+        <p className={`text-small leading-snug ${unread ? 'font-medium text-ink' : 'text-ink-2'}`}>{n.title}</p>
         {n.body && <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-3">{n.body}</p>}
         <p className="mt-1 flex items-center gap-1.5 text-2xs text-ink-3">
           <span className={`[&>svg]:size-3 ${kind(n).tint}`}>{kind(n).icon}</span>
@@ -328,7 +328,7 @@ export function PriorityPill() {
         aria-live="polite"
         onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(true)}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(false)}
-        className={`lift origin-top transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${
+        className={`lift origin-top transition-[opacity,transform,filter] duration-300 ease-[var(--ease-glide)] ${
           visible ? 'pointer-events-auto opacity-100' : 'pointer-events-none -translate-y-4 scale-90 opacity-0 blur-[2px]'
         }`}
       >
@@ -380,13 +380,13 @@ export function PriorityPill() {
                   {rendering ? (
                     <>
                       <Ring c={rendering} />
-                      <span className="max-w-[13rem] truncate text-[13px] font-medium md:max-w-[20rem]">{renderTitle(rendering)}</span>
-                      {rendering.state === 'RENDERING' && <span className="w-9 shrink-0 text-[13px] text-ink-2 tabular">{percent(rendering)}</span>}
+                      <span className="max-w-[13rem] truncate text-small font-medium md:max-w-[20rem]">{renderTitle(rendering)}</span>
+                      {rendering.state === 'RENDERING' && <span className="w-9 shrink-0 text-small text-ink-2 tabular">{percent(rendering)}</span>}
                     </>
                   ) : (
                     <>
                       <PillThumb n={top} />
-                      <span className="max-w-[15rem] truncate text-[13px] font-medium md:max-w-[22rem]">{top.title}</span>
+                      <span className="max-w-[15rem] truncate text-small font-medium md:max-w-[22rem]">{top.title}</span>
                     </>
                   )}
                   {count > 1 && (
@@ -434,7 +434,7 @@ function PillRow({ n, first, now, onOpen, onDismiss }: { n: Notice; first: boole
     >
       <Thumb n={n} size={first ? 40 : 30} />
       <div className="min-w-0 flex-1">
-        <p className={`leading-snug font-medium ${first ? 'text-sm' : 'text-[13px]'}`}>{n.title}</p>
+        <p className={`leading-snug font-medium ${first ? 'text-sm' : 'text-small'}`}>{n.title}</p>
         {n.body && <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-2">{n.body}</p>}
         {first && (
           <p className="mt-1 flex items-center gap-1.5 text-2xs text-ink-3">
@@ -529,7 +529,7 @@ function RenderRow({ c, onOpen }: { c: Clip; onOpen: () => void }) {
     >
       <Ring c={c} size={36} />
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] leading-snug font-medium text-ink">{renderTitle(c)}</p>
+        <p className="text-small leading-snug font-medium text-ink">{renderTitle(c)}</p>
         <p className="mt-0.5 truncate text-xs text-ink-3">{clipName(c)}</p>
         <RenderProgress c={c} />
       </div>
@@ -548,7 +548,7 @@ function PillRenderRow({ c, first, onOpen, onDismiss }: { c: Clip; first: boolea
     >
       <Ring c={c} size={first ? 40 : 30} />
       <div className="min-w-0 flex-1">
-        <p className={`leading-snug font-medium ${first ? 'text-sm' : 'text-[13px]'}`}>{renderTitle(c)}</p>
+        <p className={`leading-snug font-medium ${first ? 'text-sm' : 'text-small'}`}>{renderTitle(c)}</p>
         <p className="mt-0.5 truncate text-xs text-ink-2">{clipName(c)}</p>
         <RenderProgress c={c} />
       </div>

@@ -149,7 +149,7 @@ function ClipsPage() {
             ]}
           />
         ) : (
-          <Squircle radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-2.5 text-[13px]">
+          <Squircle radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-2.5 text-small">
             <Quote className="size-3.5 text-ink-3" />
             Quotes{data?.clips[0] ? ` from ${data.clips[0].source.name}` : ''}
             <button aria-label="Show everything" onClick={() => go({ book: undefined, kind: 'quotes' })} className="grid size-6 place-items-center rounded-md text-ink-3 hover:bg-hover hover:text-ink">
@@ -220,8 +220,8 @@ function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (
                 </Squircle>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold">{first.source.name}</p>
-                <p className="truncate text-[13px] text-ink-3">
+                <p className="truncate text-body font-semibold">{first.source.name}</p>
+                <p className="truncate text-small text-ink-3">
                   {[first.quote?.author, `${list.length} ${list.length === 1 ? 'quote' : 'quotes'}`].filter(Boolean).join(' · ')}
                 </p>
               </div>
@@ -237,8 +237,8 @@ function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (
                 .map((c) => (
                   <Link key={c.id} to="/clips" search={at(c.id)} replace className="group min-w-0 outline-none">
                     <Squircle radius={14} edge className="h-full bg-panel px-4 py-3.5 transition-colors group-hover:bg-hover">
-                      <p className="line-clamp-6 text-[15px] leading-relaxed whitespace-pre-line text-ink">{c.quote?.text}</p>
-                      {c.name && <p className="mt-2 text-[13px] text-ink-2">{c.name}</p>}
+                      <p className="line-clamp-6 text-body leading-relaxed whitespace-pre-line text-ink">{c.quote?.text}</p>
+                      {c.name && <p className="mt-2 text-small text-ink-2">{c.name}</p>}
                       <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-ink-3">
                         {!c.mine && <Avatar user={c.owner} size={16} />}
                         {[!c.mine && c.owner.username, c.source.label, relative(scope === 'received' ? (c.sharedAt ?? c.createdAt) : c.createdAt)].filter(Boolean).join(' · ')}
@@ -257,7 +257,7 @@ function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (
 
 /** Your clip space: how much is used of what you have. */
 function Space({ you }: { you: ClipList['you'] }) {
-  if (!you.storage && !you.limit) return you.bytes ? <p className="pb-1 text-[13px] text-ink-3 tabular">{bytes(you.bytes)} rendered</p> : null
+  if (!you.storage && !you.limit) return you.bytes ? <p className="pb-1 text-small text-ink-3 tabular">{bytes(you.bytes)} rendered</p> : null
   const share = Math.max(you.storage ? you.bytes / (you.storage * 1024 * 1024) : 0, you.limit ? you.rendered / you.limit : 0)
   return (
     <div className="w-52 pb-1">
@@ -320,7 +320,7 @@ function Cover({ clip: c }: { clip: Clip }) {
   if (c.quote)
     return (
       <div className="flex size-full items-center px-5 py-4" style={{ background: tint(c.source.book?.coverTint, 0.16) }}>
-        <p className="line-clamp-4 text-[15px] leading-snug text-ink transition-transform duration-500 group-hover:scale-[1.02]">{c.quote.text}</p>
+        <p className="line-clamp-4 text-body leading-snug text-ink transition-transform duration-500 group-hover:scale-[1.02]">{c.quote.text}</p>
       </div>
     )
   if (c.state === 'READY' && c.poster) return <img src={c.poster} alt="" className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
@@ -373,7 +373,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
   if (error || c === null)
     return (
       <Dialog onClose={onClose}>
-        <p className="text-[15px] font-medium">This clip isn’t here anymore</p>
+        <p className="text-body font-medium">This clip isn’t here anymore</p>
       </Dialog>
     )
   if (!c)
@@ -424,7 +424,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
                       <Scissors className="mx-auto mb-4 size-6 animate-pulse text-highlight" />
                     )}
                     <Progress value={c.state === 'RENDERING' ? (c.progress ?? 0) : null} />
-                    <p className="mt-3 text-[13px] text-ink-3">
+                    <p className="mt-3 text-small text-ink-3">
                       {c.state === 'QUEUED' ? 'Waiting its turn to render' : c.state === 'RENDERING' ? `Rendering · ${Math.round((c.progress ?? 0) * 100)}%` : 'Getting it ready'}
                     </p>
                   </div>
@@ -438,7 +438,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
       <div className="mt-5 flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {c.canManage ? <Title clip={c} onSaved={refresh} /> : <p className="text-lg font-semibold tracking-tight">{clipName(c)}</p>}
-          <p className="mt-1 text-[13px] text-ink-2">
+          <p className="mt-1 text-small text-ink-2">
             {c.source.title ? (
               <Link to="/title/$id" params={{ id: String(c.source.title.id) }} className="hover:text-ink hover:underline">
                 {clipSource(c)}
@@ -549,7 +549,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
             {c.recipients.length > 0 && (
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {c.recipients.map(({ user: p, hidden }) => (
-                  <Squircle key={p.id} radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-1.5 text-[13px]">
+                  <Squircle key={p.id} radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-1.5 text-small">
                     <Avatar user={p} size={20} />
                     {p.username}
                     {hidden && <span className="text-2xs text-ink-3">removed it</span>}

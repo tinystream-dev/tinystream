@@ -72,7 +72,7 @@ export function Overview({ text, style, lines = 4, long: after = 420, className 
 
   return (
     <div style={style} className={`refreshable ${className}`}>
-      <p ref={paragraph} className="text-[15px] leading-relaxed whitespace-pre-line wrap-break-word hyphens-auto text-ink-2">
+      <p ref={paragraph} className="text-body leading-relaxed whitespace-pre-line wrap-break-word hyphens-auto text-ink-2">
         {open || !long || preview?.source !== text ? text : preview.value}
       </p>
       {long && (open || (preview?.source === text && preview.value !== text)) && (

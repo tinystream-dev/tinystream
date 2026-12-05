@@ -142,7 +142,7 @@ function WantedPage() {
                     ) : (
                       <span className="text-xl font-semibold tracking-tight">{first.show}</span>
                     )}
-                    <div className="mt-0.5 text-[13px] text-ink-2">
+                    <div className="mt-0.5 text-small text-ink-2">
                       Season {first.season} · {list.length} {list.length === 1 ? 'episode' : 'episodes'}
                     </div>
                   </div>
@@ -188,7 +188,7 @@ function WantedPage() {
                         <span className="w-16 shrink-0 text-xs text-ink-3 tabular">{episodeCode(e.season, e.episode)}</span>
                         <span className="min-w-0 flex-1 truncate text-sm">{e.name ?? `Episode ${e.episode}`}</span>
                         <span className="hidden shrink-0 text-xs text-ink-3 tabular sm:block">{when(e, now)}</span>
-                        <span className={`flex w-28 shrink-0 items-center gap-2 text-[13px] ${s.ink}`}>
+                        <span className={`flex w-28 shrink-0 items-center gap-2 text-small ${s.ink}`}>
                           <span className={`size-1.75 rounded-full ${s.dot}`} />
                           {s.text}
                         </span>

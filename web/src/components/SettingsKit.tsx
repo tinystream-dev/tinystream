@@ -24,7 +24,7 @@ export function Card({ title, description, children, aside }: { title: string; d
     <Squircle radius={16} edge className="mb-5 bg-raised p-5">
       <div className="mb-4 flex items-start gap-4">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
+          <h2 className="text-body font-semibold tracking-tight">{title}</h2>
           {description && <p className="mt-1 text-sm leading-relaxed text-ink-3">{description}</p>}
         </div>
         {aside}

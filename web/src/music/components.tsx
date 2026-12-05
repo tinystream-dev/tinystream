@@ -74,7 +74,7 @@ export function AlbumTile({ album, caption }: { album: AlbumCard; caption?: Reac
             <div className="glare pointer-events-none" />
           </div>
         </div>
-        <p className="mt-2 truncate text-[13px] font-medium text-ink">{album.name}</p>
+        <p className="mt-2 truncate text-small font-medium text-ink">{album.name}</p>
       </Link>
       <p className="truncate text-xs text-ink-3">{caption ?? album.artist}</p>
       <button
@@ -98,7 +98,7 @@ export function ArtistTile({ artist }: { artist: ArtistCard }) {
       <div className="transition-transform duration-200 ease-out group-hover:-translate-y-0.5">
         <Cover src={artist.cover} size={180} round className="mx-auto aspect-square w-full shadow-[0_8px_24px_-12px_var(--color-shade)]" />
       </div>
-      <p className="mt-2.5 truncate text-[13px] font-medium">{artist.name}</p>
+      <p className="mt-2.5 truncate text-small font-medium">{artist.name}</p>
       <p className="truncate text-xs text-ink-3 tabular">
         {artist.albumCount} album{artist.albumCount === 1 ? '' : 's'}
       </p>
@@ -189,7 +189,7 @@ export function NewPlaylist({ tracks, onClose }: { tracks: number[]; onClose: ()
   }
   return (
     <Dialog onClose={onClose} width="max-w-sm">
-      <p className="text-[15px] font-medium">New playlist</p>
+      <p className="text-body font-medium">New playlist</p>
       <form
         className="mt-4 flex gap-2"
         onSubmit={(e) => {
@@ -222,7 +222,7 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
       toastError(e)
     }
   }
-  const row = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-2 transition-colors hover:bg-hover hover:text-ink [&>svg]:size-4 [&>svg]:shrink-0'
+  const row = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-small text-ink-2 transition-colors hover:bg-hover hover:text-ink [&>svg]:size-4 [&>svg]:shrink-0'
   return (
     <>
       <Popover
@@ -348,7 +348,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
               onClick={() => (here ? music.toggle() : music.play(tracks, i))}
               className={`group flex h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2 transition-colors hover:bg-hover ${here ? 'text-ink' : ''}`}
             >
-              <span className="grid w-8 shrink-0 place-items-center text-[13px] text-ink-3 tabular">
+              <span className="grid w-8 shrink-0 place-items-center text-small text-ink-3 tabular">
                 {numbers ? (
                   here ? (
                     <Playing paused={paused} className="text-ink" />
@@ -389,7 +389,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
               <span onClick={(e) => e.stopPropagation()} className={`transition-opacity ${t.starred ? '' : 'opacity-0 group-hover:opacity-100'}`}>
                 <StarButton kind="TRACK" id={t.id} starred={t.starred} />
               </span>
-              <span className="w-11 shrink-0 text-right text-[13px] text-ink-3 tabular">{duration(t.duration)}</span>
+              <span className="w-11 shrink-0 text-right text-small text-ink-3 tabular">{duration(t.duration)}</span>
               <span onClick={(e) => e.stopPropagation()} className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                 <TrackMenu tracks={[t]} album={!numbers} />
               </span>

@@ -184,7 +184,7 @@ export function ClipPlayer({ src, poster, muted: startMuted = false }: { src: st
             {playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
           </ChromeButton>
           <VolumeControl volume={volume} muted={muted} setVolume={setVolume} setMuted={setMuted} />
-          <span className="ml-2 text-[13px] text-media-ink/80 tabular">
+          <span className="ml-2 text-small text-media-ink/80 tabular">
             {clock(time)} <span className="text-media-ink/40">/ {clock(duration)}</span>
           </span>
           <div className="flex-1" />

@@ -24,9 +24,9 @@ const variants = {
 }
 
 const sizes = {
-  sm: 'h-7 px-2.5 text-[13px] gap-1.5',
+  sm: 'h-7 px-2.5 text-small gap-1.5',
   md: 'h-8 px-3 text-sm gap-2',
-  lg: 'h-11 px-5 text-[15px] gap-2.5 font-medium',
+  lg: 'h-11 px-5 text-body gap-2.5 font-medium',
   square: 'size-11',
 }
 
@@ -403,7 +403,7 @@ export function MenuItem({
       as="button"
       radius={8}
       onClick={onClick}
-      className={`flex w-full items-center gap-3 px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-hover ${active ? 'text-ink' : 'text-ink-2'}`}
+      className={`flex w-full items-center gap-3 px-2.5 py-1.5 text-left text-small transition-colors hover:bg-hover ${active ? 'text-ink' : 'text-ink-2'}`}
     >
       <span className={`size-1.5 shrink-0 rounded-full ${active ? 'bg-ink' : 'bg-transparent'}`} />
       <span className="min-w-0 flex-1 truncate">{children}</span>
@@ -415,7 +415,7 @@ export function MenuItem({
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[13px] text-ink-2">{label}</span>
+      <span className="mb-1.5 block text-small text-ink-2">{label}</span>
       {children}
       {hint && <span className="mt-1.5 block text-xs leading-relaxed text-ink-3">{hint}</span>}
     </label>
@@ -576,7 +576,7 @@ export function Select<T extends string>({
                     onPointerMove={() => i !== active && setActive(i)}
                     onPointerDown={(e: ReactPointerEvent) => e.preventDefault()}
                     onClick={() => pick(i)}
-                    className={`flex items-center gap-2.5 py-1.5 pr-3 pl-2 text-[13px] ${i === active ? 'bg-hover text-ink' : 'text-ink-2'}`}
+                    className={`flex items-center gap-2.5 py-1.5 pr-3 pl-2 text-small ${i === active ? 'bg-hover text-ink' : 'text-ink-2'}`}
                   >
                     <Check className={`size-3.5 shrink-0 ${i === chosen ? 'text-ink' : 'invisible'}`} />
                     <span className="min-w-0 flex-1 truncate">{o.label}</span>
@@ -703,7 +703,7 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
       radius={9}
       onClick={onClick}
       aria-pressed={active}
-      className={`h-7.5 px-3 text-[13px] transition-colors ${active ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
+      className={`h-7.5 px-3 text-small transition-colors ${active ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
     >
       {children}
     </Squircle>
@@ -790,7 +790,7 @@ function SegmentedOption({
       radius={9}
       aria-pressed={on}
       onClick={onClick}
-      className={`flex items-center gap-1.5 whitespace-nowrap transition-[color,scale] duration-200 active:scale-[0.96] ${size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]'} ${on ? 'text-ink' : 'text-ink-2 hover:text-ink'} ${on && !placed ? 'bg-float shadow-(--shadow-chip)' : ''}`}
+      className={`flex items-center gap-1.5 whitespace-nowrap transition-[color,scale] duration-200 active:scale-[0.96] ${size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-small'} ${on ? 'text-ink' : 'text-ink-2 hover:text-ink'} ${on && !placed ? 'bg-float shadow-(--shadow-chip)' : ''}`}
       {...props}
     >
       {children}
