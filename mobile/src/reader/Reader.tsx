@@ -30,6 +30,7 @@ import {
   textOf,
   wordAt,
 } from '@tinystream/shared/books'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useRouter } from 'expo-router'
 import { ArrowLeft, Highlighter, List, Minus, Plus } from 'lucide-react-native'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -314,7 +315,7 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
       createProgressSaver(async (p) => {
         const r = await api.request(SaveReading, { id: book.id, position: p })
         patchReading(qc, book.id, r.saveReading.reading ?? null)
-        void qc.invalidateQueries({ queryKey: ['books', 'home'] })
+        void qc.invalidateQueries({ queryKey: keys.books('home') })
       }),
     [api, book.id, qc],
   )
@@ -465,7 +466,7 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
     setBusy(true)
     try {
       await api.request(CreateQuote, { input: { bookId: book.id, start: s.start, end: s.end, recipients: people.map((p) => p.id) } })
-      await qc.invalidateQueries({ queryKey: ['clips'] })
+      await qc.invalidateQueries({ queryKey: keys.clips() })
       haptic('success')
       toast({ title: people.length ? sentTo(people.length, people[0].username) : 'Quoted', tone: 'ok' })
       setSel(null)

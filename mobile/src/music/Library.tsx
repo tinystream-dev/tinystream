@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useRouter } from 'expo-router'
 import { useDeferredValue, useState } from 'react'
 import { Pressable, Text, View, useWindowDimensions } from 'react-native'
@@ -41,26 +42,26 @@ function Library({ tab, header }: { tab: 'albums' | 'artists' | 'songs' | 'playl
     [sort, setSort] = useState<AlbumSort>('NAME'),
     [making, setMaking] = useState(false)
   const albums = useInfiniteQuery({
-    queryKey: ['music', 'albums', sort],
+    queryKey: keys.music('albums', sort),
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => (await api.request(Albums, { sort, offset: pageParam })).albums,
     getNextPageParam: (page, pages) => (page.length === 60 ? pages.flat().length : undefined),
     enabled: tab === 'albums',
   })
   const songs = useInfiniteQuery({
-    queryKey: ['music', 'songs', query],
+    queryKey: keys.music('songs', query),
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => (await api.request(Songs, { query, offset: pageParam })).songs,
     getNextPageParam: (page, pages) => (page.length === 60 ? pages.flat().length : undefined),
     enabled: tab === 'songs',
   })
   const artists = useQuery({
-    queryKey: ['music', 'artists'],
+    queryKey: keys.music('artists'),
     queryFn: async () => (await api.request(Artists, { library: null })).artists,
     enabled: tab === 'artists',
   })
   const playlists = useQuery({
-    queryKey: ['music', 'playlists'],
+    queryKey: keys.music('playlists'),
     queryFn: async () => (await api.request(Playlists)).playlists,
     enabled: tab === 'playlists',
   })

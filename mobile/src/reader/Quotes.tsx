@@ -5,6 +5,7 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { type BookDocument, percent } from '@tinystream/shared/books'
+import { keys } from '@tinystream/shared/queryKeys'
 import * as Clipboard from 'expo-clipboard'
 import { Copy, Highlighter, Send, Share2, Trash2, X } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
@@ -129,7 +130,7 @@ function Note({ quote: q }: { quote: Quote }) {
     if (text.trim() === q.name) return
     api
       .request(UpdateQuote, { id: q.id, input: { name: text } })
-      .then(() => qc.invalidateQueries({ queryKey: ['clips'] }))
+      .then(() => qc.invalidateQueries({ queryKey: keys.clips() }))
       .catch(toastError)
   }
   return <Input value={text} maxLength={120} placeholder="Add a note" onChangeText={setText} onBlur={save} onSubmitEditing={save} returnKeyType="done" />
@@ -145,7 +146,7 @@ function QuoteActions({ quote: q, onSend, onClose }: { quote: Quote; onSend: (q:
   const act = async (f: () => Promise<unknown>) => {
     try {
       await f()
-      await qc.invalidateQueries({ queryKey: ['clips'] })
+      await qc.invalidateQueries({ queryKey: keys.clips() })
     } catch (e) {
       toastError(e)
     }
@@ -232,7 +233,7 @@ export function QuoteSheet({ quotes, onClose }: { quotes: Quote[]; onClose: () =
         onClose={() => setSending(null)}
         onSend={async (people) => {
           await api.request(ShareQuote, { id: sending!.id, users: people.map((p) => p.id) })
-          await qc.invalidateQueries({ queryKey: ['clips'] })
+          await qc.invalidateQueries({ queryKey: keys.clips() })
           toast({ title: sentTo(people.length, people[0]?.username), tone: 'ok' })
         }}
       />

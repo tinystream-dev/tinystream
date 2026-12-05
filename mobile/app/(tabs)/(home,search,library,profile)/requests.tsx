@@ -4,6 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { relative } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Check, Plus, X } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
@@ -76,7 +77,7 @@ export default function Requests() {
   const go = useGo()
   const motion = useMotion()
   const { tokens } = useTheme()
-  const { data, refetch } = useQuery({ queryKey: ['requests'], queryFn: async () => (await api.request(RequestsQueryDoc)).requests, refetchInterval: 15_000 })
+  const { data, refetch } = useQuery({ queryKey: keys.requests(), queryFn: async () => (await api.request(RequestsQueryDoc)).requests, refetchInterval: 15_000 })
   const arrived = useArrived(!!data)
   const pending = data?.filter((r) => r.state === 'PENDING') ?? []
   const decided = data?.filter((r) => r.state !== 'PENDING') ?? []
@@ -127,9 +128,9 @@ function RequestRow({ r }: { r: MediaRequest }) {
   const manage = !!me?.permissions.manageRequests
   const qc = useQueryClient()
   const done = () => {
-    void qc.invalidateQueries({ queryKey: ['requests'] })
-    void qc.invalidateQueries({ queryKey: ['calendar'] })
-    void qc.invalidateQueries({ queryKey: ['attention'] })
+    void qc.invalidateQueries({ queryKey: keys.requests() })
+    void qc.invalidateQueries({ queryKey: keys.calendar() })
+    void qc.invalidateQueries({ queryKey: keys.attention() })
   }
   const approve = useMutation({
     mutationFn: () => api.request(Approve, { id: r.id }),

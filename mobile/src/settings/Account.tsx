@@ -3,6 +3,7 @@
 // passwords for music apps, passkeys, your password and extensions' sections.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import * as Clipboard from 'expo-clipboard'
 import { Copy, KeyRound, Trash2 } from 'lucide-react-native'
 import { useState } from 'react'
@@ -117,7 +118,7 @@ export function AppPasswords() {
   const { server } = useSession()
   const qc = useQueryClient()
   const { tokens } = useTheme()
-  const { data } = useQuery({ queryKey: ['app-passwords'], queryFn: async () => (await api.request(AppPasswordsQuery)).appPasswords })
+  const { data } = useQuery({ queryKey: keys.appPasswords(), queryFn: async () => (await api.request(AppPasswordsQuery)).appPasswords })
   const [name, setName] = useState('')
   const [made, setMade] = useState<{ name: string; secret: string } | null>(null)
   const create = useMutation({
@@ -125,11 +126,11 @@ export function AppPasswords() {
     onSuccess: ({ createAppPassword: r }) => {
       setMade({ name: r.password.name, secret: r.secret })
       setName('')
-      void qc.invalidateQueries({ queryKey: ['app-passwords'] })
+      void qc.invalidateQueries({ queryKey: keys.appPasswords() })
     },
     onError: toastError,
   })
-  const remove = useMutation({ mutationFn: (id: number) => api.request(DeleteAppPassword, { id }), onSuccess: () => void qc.invalidateQueries({ queryKey: ['app-passwords'] }) })
+  const remove = useMutation({ mutationFn: (id: number) => api.request(DeleteAppPassword, { id }), onSuccess: () => void qc.invalidateQueries({ queryKey: keys.appPasswords() }) })
   return (
     <Card
       title="Music apps"
@@ -182,13 +183,13 @@ function Passkeys() {
   const api = useApi()
   const qc = useQueryClient()
   const { tokens } = useTheme()
-  const { data: keys } = useQuery({ queryKey: ['passkeys'], queryFn: async () => (await api.request(PasskeysQuery)).viewer?.passkeys ?? [] })
-  const remove = useMutation({ mutationFn: (id: number) => api.request(DeletePasskey, { id }), onSuccess: () => void qc.invalidateQueries({ queryKey: ['passkeys'] }), onError: toastError })
+  const { data: passkeys } = useQuery({ queryKey: keys.passkeys(), queryFn: async () => (await api.request(PasskeysQuery)).viewer?.passkeys ?? [] })
+  const remove = useMutation({ mutationFn: (id: number) => api.request(DeletePasskey, { id }), onSuccess: () => void qc.invalidateQueries({ queryKey: keys.passkeys() }), onError: toastError })
   return (
     <Card title="Passkeys" description="Adding a passkey from the app comes with passkey sign-in; add them in tinystream in a browser for now.">
       <View className="-mx-2 gap-0.5">
-        {keys?.length === 0 && <Text className="font-sans px-2 text-sm text-ink-3">No passkeys yet.</Text>}
-        {keys?.map((k) => (
+        {passkeys?.length === 0 && <Text className="font-sans px-2 text-sm text-ink-3">No passkeys yet.</Text>}
+        {passkeys?.map((k) => (
           <View key={k.id} className="flex-row items-center gap-3 px-2 py-2">
             <KeyRound size={16} color={tokens['ink-3']} />
             <View className="min-w-0 flex-1">

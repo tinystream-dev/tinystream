@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ChevronDown, GripVertical, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Trash2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
 import { FlatList, Modal, Pressable, StyleSheet, Text, View, type ViewStyle, useWindowDimensions } from 'react-native'
@@ -356,7 +357,7 @@ function Lyrics({ id, time, seek }: { id: number; time: number; seek: (time: num
   const api = useApi(),
     ref = useRef<FlatList>(null)
   const { data } = useQuery({
-    queryKey: ['music', 'lyrics', id],
+    queryKey: keys.music('lyrics', id),
     queryFn: async () => (await api.request(LyricsQuery, { trackId: id })).lyrics,
   })
   const index = data?.synced ? data.lines.findLastIndex((l) => l.start != null && l.start <= time * 1000 + 150) : -1

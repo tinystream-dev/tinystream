@@ -4,6 +4,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { currentOf, inOrder, percent } from '@tinystream/shared/books'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useLocalSearchParams } from 'expo-router'
 import { BookOpen } from 'lucide-react-native'
 import { useCallback, useMemo } from 'react'
@@ -29,7 +30,7 @@ export default function SeriesScreen() {
   const { tokens } = useTheme()
   const width = useColumnWidth(3, GUTTER, GAP)
   const { data, refetch } = useQuery({
-    queryKey: ['books', 'library', library],
+    queryKey: keys.books('library', library),
     queryFn: async () => (await api.request(BooksQuery, { library })).books,
   })
   useArrived(!!data)

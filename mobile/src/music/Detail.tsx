@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
@@ -21,17 +22,17 @@ export function MusicDetail({ kind }: { kind: 'album' | 'artist' | 'playlist' })
     { music } = useMusic()
   const [name, setName] = useState<string | null>(null)
   const album = useQuery({
-    queryKey: ['music', 'album', id],
+    queryKey: keys.music('album', id),
     queryFn: async () => (await api.request(Album, { id })).album,
     enabled: kind === 'album',
   })
   const artist = useQuery({
-    queryKey: ['music', 'artist', id],
+    queryKey: keys.music('artist', id),
     queryFn: async () => (await api.request(Artist, { id })).artist,
     enabled: kind === 'artist',
   })
   const playlist = useQuery({
-    queryKey: ['music', 'playlist', id],
+    queryKey: keys.music('playlist', id),
     queryFn: async () => (await api.request(Playlist, { id })).playlist,
     enabled: kind === 'playlist',
   })
@@ -40,7 +41,7 @@ export function MusicDetail({ kind }: { kind: 'album' | 'artist' | 'playlist' })
   const update = async (input: { name?: string; public?: boolean; tracks?: number[] }) => {
     try {
       await api.request(UpdatePlaylist, { id, input })
-      await qc.invalidateQueries({ queryKey: ['music'] })
+      await qc.invalidateQueries({ queryKey: keys.music() })
     } catch (e) {
       toastError(e)
     }
@@ -111,7 +112,7 @@ export function MusicDetail({ kind }: { kind: 'album' | 'artist' | 'playlist' })
                 .then(async (yes) => {
                   if (yes) {
                     await api.request(DeletePlaylist, { id })
-                    await qc.invalidateQueries({ queryKey: ['music'] })
+                    await qc.invalidateQueries({ queryKey: keys.music() })
                     router.back()
                   }
                 })

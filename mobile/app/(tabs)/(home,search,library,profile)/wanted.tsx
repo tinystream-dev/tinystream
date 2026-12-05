@@ -3,6 +3,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { airs, countdown, episodeCode, relative } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { EllipsisVertical, Search } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
 import { Text, View } from 'react-native'
@@ -65,7 +66,7 @@ export default function Wanted() {
   const api = useApi()
   const now = useNow(1000)
   const motion = useMotion()
-  const { data, refetch } = useQuery({ queryKey: ['wanted'], queryFn: async () => (await api.request(WantedQueryDoc)).wanted, refetchInterval: 10_000 })
+  const { data, refetch } = useQuery({ queryKey: keys.wanted(), queryFn: async () => (await api.request(WantedQueryDoc)).wanted, refetchInterval: 10_000 })
   const arrived = useArrived(!!data)
   const [filter, setFilter] = useState<Filter>('all')
   const [searching, setSearching] = useState<Searching | null>(null)

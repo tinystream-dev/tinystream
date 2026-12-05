@@ -5,6 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { bytes, episodeCode, monitorLabels, relative, stateLabels } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowDownToLine, Check, CircleAlert, ExternalLink, Layers, RefreshCw, Search, Sprout, Trash2, Users } from 'lucide-react-native'
 import { useState } from 'react'
 import { Linking, ScrollView, Text, View } from 'react-native'
@@ -112,8 +113,8 @@ export function useLookForAgain() {
       api.request(LookForAgain, { seriesId: v.seriesId, season: v.season ?? null, episode: v.episode ?? null }),
     onError: toastError,
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['series'] })
-      void qc.invalidateQueries({ queryKey: ['wanted'] })
+      void qc.invalidateQueries({ queryKey: keys.series() })
+      void qc.invalidateQueries({ queryKey: keys.wanted() })
     },
   })
 }
@@ -196,8 +197,8 @@ function Releases({ seriesId, season, episodes, title }: { seriesId: number; sea
       toast({ title: 'Downloading', body: c.release.title, tone: 'ok' })
       setGrabbed((g) => new Set(g).add(c.release.link))
       setManual(null)
-      void qc.invalidateQueries({ queryKey: ['downloads'] })
-      void qc.invalidateQueries({ queryKey: ['series'] })
+      void qc.invalidateQueries({ queryKey: keys.downloads() })
+      void qc.invalidateQueries({ queryKey: keys.series() })
     },
   })
   const download = async (c: ReleaseCandidate) => {

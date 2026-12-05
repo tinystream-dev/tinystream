@@ -4,6 +4,7 @@
 // Save and Discard while they differ from what's saved.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { invalidate, stale } from '@tinystream/shared/queryKeys'
 import { type ReactNode, useState } from 'react'
 import { Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
@@ -28,11 +29,7 @@ const SaveSection = graphql(`
 /** Refetches everything that depends on config.toml after a save. */
 export function useSaved() {
   const qc = useQueryClient()
-  return () => {
-    void qc.invalidateQueries({ queryKey: ['settings'] })
-    void qc.invalidateQueries({ queryKey: ['libraries'] })
-    void qc.invalidateQueries({ queryKey: ['auth'] })
-  }
+  return () => void invalidate(qc, stale.config)
 }
 
 export const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T

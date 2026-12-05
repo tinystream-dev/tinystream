@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { bytes, clockTime, duration, episodeCode, relative, speed } from '@tinystream/shared/downloads'
 import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleCheck, FolderInput, Pause, Play, RefreshCw, ShieldAlert, Sprout, Trash2, Turtle, Users } from 'lucide-react-native'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Text, View, type ViewStyle } from 'react-native'
@@ -110,8 +111,8 @@ export default function Downloads() {
   const motion = useMotion()
   const { tokens } = useTheme()
   const [category, setCategory] = useState('')
-  const { data, dataUpdatedAt, refetch } = useQuery({ queryKey: ['downloads'], queryFn: async () => (await api.request(DownloadsQuery)).downloads, refetchInterval: POLL })
-  const engineQuery = useQuery({ queryKey: ['engine'], queryFn: async () => (await api.request(EngineQuery)).downloadEngine, refetchInterval: POLL })
+  const { data, dataUpdatedAt, refetch } = useQuery({ queryKey: keys.downloads(), queryFn: async () => (await api.request(DownloadsQuery)).downloads, refetchInterval: POLL })
+  const engineQuery = useQuery({ queryKey: keys.engine(), queryFn: async () => (await api.request(EngineQuery)).downloadEngine, refetchInterval: POLL })
   const engine = engineQuery.data
   const filtered = ofMediaType(data ?? [], category)
   const active = filtered.filter((d) => d.state === 'DOWNLOADING' || (d.state === 'PAUSED' && !d.finishedAt))
@@ -128,7 +129,7 @@ export default function Downloads() {
     },
     onSuccess: (n, action) => toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${n} download${n === 1 ? '' : 's'}`, tone: 'ok' }),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const ready = !!data && !engineQuery.isPending
   const arrived = useArrived(ready)
@@ -342,7 +343,7 @@ function Group({ season, items, where, stamp }: { season: number; items: Downloa
         items.filter((d) => (action === 'pause' ? d.state === 'DOWNLOADING' || d.state === 'SEEDING' : d.state === 'PAUSED')).map((d) => d.id),
       ),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const del = useDeletion(lead, season)
   const toggle = () => {
@@ -485,13 +486,13 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
   const act = useMutation({
     mutationFn: (action: Action) => run(action, [d.id]),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const remove = useMutation({
     mutationFn: (files: boolean) => api.request(RemoveDoc, { ids: [d.id], deleteFiles: files }),
     onSuccess: (_, files) => toast({ title: files ? 'Download deleted' : 'Download removed', body: d.seriesName ?? d.name, tone: 'ok' }),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const seasons = [...new Set(d.episodes.map((e) => e.season))]
   const del = useDeletion(d, seasons.length === 1 ? seasons[0] : null)

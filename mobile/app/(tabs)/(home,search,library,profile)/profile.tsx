@@ -4,6 +4,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { speed } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowDownToLine, Bell, CalendarDays, Inbox, ListTodo, LogOut, Scissors, Server, Settings } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import { Avatar } from '../../../src/components/Avatar'
@@ -57,9 +58,9 @@ export default function Profile() {
   const { data: inbox } = useInbox()
   const can = me?.permissions
   const downloads = !!features && !!can?.downloads
-  const transfers = useQuery({ queryKey: ['downloads', 'transfers'], queryFn: () => api.request(TransfersQuery), enabled: downloads, refetchInterval: 3000 })
+  const transfers = useQuery({ queryKey: keys.downloads('transfers'), queryFn: () => api.request(TransfersQuery), enabled: downloads, refetchInterval: 3000 })
   const requests = useQuery({
-    queryKey: ['requests', 'count'],
+    queryKey: keys.requests('count'),
     queryFn: async () => (await api.request(RequestCountQuery)).requests,
     enabled: !!features && !!can?.manageRequests,
   })

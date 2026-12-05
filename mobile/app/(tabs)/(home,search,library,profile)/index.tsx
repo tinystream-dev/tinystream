@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { remaining } from '@tinystream/shared/format'
 import { airs, countdown, duration, episodeCode } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { type Href, useRouter } from 'expo-router'
 import { Music2, Play, Radio, RotateCcw } from 'lucide-react-native'
 import { useState } from 'react'
@@ -111,7 +112,7 @@ export default function Home() {
   const me = useMe()
   const go = useGo()
   const motion = useMotion()
-  const home = useQuery({ queryKey: ['home'], queryFn: async () => (await api.request(HomeQueryDoc)).home })
+  const home = useQuery({ queryKey: keys.home(), queryFn: async () => (await api.request(HomeQueryDoc)).home })
   const libraries = useLibraries()
   const data = home.data
   const arrived = useArrived(!!data)
@@ -200,7 +201,7 @@ export default function Home() {
 function BookShelves() {
   const api = useApi()
   const go = useGo()
-  const { data } = useQuery({ queryKey: ['books', 'home'], queryFn: () => api.request(ReadingNowQuery) })
+  const { data } = useQuery({ queryKey: keys.books('home'), queryFn: () => api.request(ReadingNowQuery) })
   if (!data) return null
   return (
     <>
@@ -225,7 +226,7 @@ function MusicShelves() {
   const api = useApi()
   const router = useRouter()
   const { tokens } = useTheme()
-  const { data } = useQuery({ queryKey: ['music', 'home'], queryFn: async () => (await api.request(MusicHomeQuery)).musicHome })
+  const { data } = useQuery({ queryKey: keys.music('home'), queryFn: async () => (await api.request(MusicHomeQuery)).musicHome })
   if (!data) return null
   const shelf = (title: string, albums: typeof data.recentlyAdded) =>
     albums.length > 0 && (
@@ -349,7 +350,7 @@ function ComingUp() {
   const features = useFeatures()
   const now = useNow(30_000)
   const { data } = useQuery({
-    queryKey: ['calendar', 'home'],
+    queryKey: keys.calendar('home'),
     queryFn: () => {
       const t = Math.floor(Date.now() / 1000)
       return api.request(ComingUpQuery, { from: t - 3600, to: t + 7 * 86400 }).then((r) => r.calendar)
