@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { seedingPreset, seedingPresets } from '@tinystream/shared/seeding'
 import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
@@ -242,22 +243,13 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
   )
 }
 
-const seedingPresets: { value: string; label: string; rules: SeedingInput | null }[] = [
+/** What a series seeds by: the server's default, or one of the presets. */
+const seedingChoices: { value: string; label: string; rules: SeedingInput | null }[] = [
   { value: 'default', label: 'Default', rules: null },
-  { value: 'none', label: "Don't seed", rules: { ratio: 0, then: 'REMOVE' } },
-  { value: 'ratio', label: 'Ratio 1.0', rules: { ratio: 1, then: 'REMOVE' } },
-  { value: 'week', label: '7 days', rules: { time: '7days', then: 'REMOVE' } },
-  { value: 'forever', label: 'Forever', rules: { then: 'PAUSE' } },
+  ...seedingPresets,
 ]
 
-function presetOf(s: Seeding | null) {
-  if (!s) return 'default'
-  if (s.ratio === 0) return 'none'
-  if (s.ratio === 1 && !s.time && !s.idle) return 'ratio'
-  if (!s.ratio && s.time && !s.idle) return 'week'
-  if (!s.ratio && !s.time && !s.idle) return 'forever'
-  return 'default'
-}
+const presetOf = (s: Seeding | null) => (s && seedingPreset(s)) ?? 'default'
 
 const list = (s: string) =>
   s
@@ -297,7 +289,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           aliases: list(aliases),
           numbering,
           naming: naming.trim() === series.style.file && !series.naming ? null : naming.trim() || null,
-          seeding: seedingPresets.find((p) => p.value === seeding)?.rules ?? null,
+          seeding: seedingChoices.find((p) => p.value === seeding)?.rules ?? null,
         },
       }),
     onSuccess: () => {
@@ -410,7 +402,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
 
         <div>
           <p className="mb-1.5 text-[13px] text-ink-2">Seeding</p>
-          <Segmented size="sm" value={seeding} onChange={setSeeding} options={seedingPresets.map((p) => ({ value: p.value, label: p.label }))} />
+          <Segmented size="sm" value={seeding} onChange={setSeeding} options={seedingChoices.map((p) => ({ value: p.value, label: p.label }))} />
         </div>
         {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
       </div>

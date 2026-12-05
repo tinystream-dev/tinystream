@@ -4,18 +4,21 @@
 // Save and Discard while they differ from what's saved.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useState } from 'react'
-import { Text, View } from 'react-native'
+import { Trash2 } from 'lucide-react-native'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import Animated from 'react-native-reanimated'
-import { toast } from '../components/Feedback'
-import { Button } from '../components/ui'
+import { ask, toast } from '../components/Feedback'
+import { Page } from '../components/Page'
+import { Button, ErrorText } from '../components/ui'
 import { Glass } from '../effects/Glass'
 import { Squircle } from '../effects/Squircle'
 import { useMotion } from '../effects/motion'
 import { graphql } from '../gql'
 import type { ConfigPatch } from '../gql/graphql'
-import { type Settings, useMe, useSettings } from '../queries'
+import { useMe, useSettings } from '../queries'
 import { useApi } from '../session'
+import { useTheme } from '../theme/ThemeProvider'
 
 const SaveSection = graphql(`
   mutation SaveSection($patch: ConfigPatch!) {
@@ -37,34 +40,75 @@ export function useSaved() {
 
 export const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
+/** config.toml as the server read it, with what transcoding can use. */
+type Loaded = NonNullable<ReturnType<typeof useSettings>['data']>
+
+/** A part of config.toml being edited, saved or discarded as a whole. */
+export type Draft<T> = {
+  settings: Loaded | undefined
+  draft: T | null
+  /** Changes a copy of the draft. */
+  set: (change: (draft: T) => void) => void
+  dirty: boolean
+  save: () => void
+  discard: () => void
+  saving: boolean
+  error: string | null
+}
+
 /** A draft of part of config.toml (`pick` takes it out of the settings), saved as one patch. */
-export function useDraft<T>(pick: (s: Settings) => T, patch: (draft: T) => ConfigPatch) {
+export function useDraft<T>(pick: (s: Loaded) => T, patch: (draft: T) => ConfigPatch): Draft<T> {
   const api = useApi()
-  const { data } = useSettings()
+  const { data: settings } = useSettings()
   const saved = useSaved()
+  const first = useRef(pick)
+  first.current = pick
   const [draft, setDraft] = useState<T | null>(null)
-  const [error, setError] = useState<string | null>(null)
   // The draft starts once, from the first settings to arrive.
-  if (data && !draft) setDraft(clone(pick(data)))
+  useEffect(() => {
+    if (settings && draft === null) setDraft(clone(first.current(settings)))
+  }, [settings, draft])
   const save = useMutation({
     mutationFn: () => api.request(SaveSection, { patch: patch(draft!) }),
     onSuccess: () => {
-      setError(null)
       toast({ title: 'Saved to config.toml', tone: 'ok' })
       saved()
     },
-    onError: (e) => setError((e as Error).message),
   })
-  const set = (fn: (d: T) => void) => {
-    const d = clone(draft!)
-    fn(d)
-    setDraft(d)
+  return {
+    settings,
+    draft,
+    set: (change) => {
+      const next = clone(draft!)
+      change(next)
+      setDraft(next)
+    },
+    dirty: !!settings && draft !== null && JSON.stringify(draft) !== JSON.stringify(pick(settings)),
+    save: () => save.mutate(),
+    discard: () => {
+      if (settings) setDraft(clone(pick(settings)))
+      save.reset()
+    },
+    saving: save.isPending,
+    error: save.error?.message ?? null,
   }
-  const dirty = !!data && !!draft && JSON.stringify(draft) !== JSON.stringify(pick(data))
-  const bar = (
-    <SaveBar dirty={dirty} error={error} busy={save.isPending} onSave={() => save.mutate()} onDiscard={() => data && (setDraft(clone(pick(data))), setError(null))} />
+}
+
+/** A draft's Save and Discard. */
+export function DraftBar({ draft, label }: { draft: Draft<unknown>; label?: string }) {
+  return (
+    <SaveBar dirty={draft.dirty} error={draft.error} busy={draft.saving} onSave={draft.save} onDiscard={draft.discard} label={label} />
   )
-  return { data, draft, set, bar, dirty }
+}
+
+/** A settings section's page, with anything to save floating above the tab bar. */
+export function SettingsPage({ title, footer, children }: { title: string; footer?: ReactNode; children: ReactNode }) {
+  return (
+    <Page title={title} footer={footer}>
+      <ConfigError />
+      {children}
+    </Page>
+  )
 }
 
 /** Save and Discard, floating above the tab bar while there's something to save. */
@@ -87,6 +131,76 @@ export function SaveBar({ dirty, error, busy, onSave, onDiscard, label = 'Save c
     </Animated.View>
   )
 }
+
+type Action = { mutate: () => void; isPending: boolean; error: Error | null }
+
+/**
+ * Saving and removing what a form sheet edits: both refetch what config.toml decides, then
+ * close the sheet.
+ */
+export function useSaveRemove(save: () => Promise<unknown>, remove: () => Promise<unknown>, onClose: () => void) {
+  const saved = useSaved()
+  const done = () => {
+    saved()
+    onClose()
+  }
+  return {
+    save: useMutation({ mutationFn: save, onSuccess: done }),
+    remove: useMutation({ mutationFn: remove, onSuccess: done }),
+  }
+}
+
+/** A sheet that edits one thing: its title and fields, Save, and Remove once it exists. */
+export function FormSheet({
+  title,
+  children,
+  save,
+  saveLabel = 'Save',
+  canSave = true,
+  remove,
+  removing,
+}: {
+  title: string
+  children: ReactNode
+  save: Action
+  saveLabel?: string
+  canSave?: boolean
+  /** Shown when what's edited exists already. */
+  remove?: Action
+  /** What to ask before removing it, when it needs asking. */
+  removing?: string
+}) {
+  const { tokens } = useTheme()
+  const { height } = useWindowDimensions()
+  const error = save.error ?? remove?.error
+  return (
+    <ScrollView style={{ maxHeight: Math.round(height * 0.75) }} keyboardShouldPersistTaps="handled">
+      <View className="gap-4 pb-2">
+        <Text className="font-sans text-lg font-semibold text-ink">{title}</Text>
+        {children}
+        {error && <ErrorText>{error.message}</ErrorText>}
+        <Button variant="primary" size="lg" disabled={!canSave || save.isPending} onPress={() => save.mutate()}>
+          {saveLabel}
+        </Button>
+        {remove && (
+          <Button
+            variant="danger"
+            size="lg"
+            icon={<Trash2 size={17} color={tokens.danger} />}
+            disabled={remove.isPending}
+            onPress={async () => (!removing || (await ask({ title: removing, confirm: 'Remove', danger: true }))) && remove.mutate()}
+          >
+            Remove
+          </Button>
+        )}
+      </View>
+    </ScrollView>
+  )
+}
+
+/** Two fields side by side. */
+export const Row2 = ({ children }: { children: ReactNode }) => <View className="flex-row gap-4">{children}</View>
+export const Half = ({ children }: { children: ReactNode }) => <View className="flex-1">{children}</View>
 
 /** Numbers typed into a field; anything else is dropped. */
 export const num = (s: string) => Number(s.replace(/[^\d.]/g, '')) || 0

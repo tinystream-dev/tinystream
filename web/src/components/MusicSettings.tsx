@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { graphql } from '../gql'
 import { type MusicConfig, request } from '../lib/api'
 import { useMe, useOrigin } from '../lib/hooks'
 import { ask, toast, toastError } from './feedback'
-import { Card, Row, useSave, useSettings } from './SettingsKit'
+import { Card, Row, SaveBar, useConfigDraft } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Button, Field, IconButton, Input, Toggle } from './ui'
 
@@ -23,39 +23,29 @@ const SaveMusicConfig = graphql(`
 
 /** Settings → Music: lyrics from the internet, and levelling volume. */
 export function MusicSettings() {
-  const { data } = useSettings()
-  const refresh = useSave()
-  const [draft, setDraft] = useState<MusicConfig | null>(null)
-  useEffect(() => {
-    if (data && !draft) setDraft(structuredClone(data.music))
-  }, [data, draft])
-  const save = useMutation({ mutationFn: () => request(SaveMusicConfig, { music: draft! }), onSuccess: refresh, onError: toastError })
-  if (!draft || !data) return null
-  const changed = JSON.stringify(draft) !== JSON.stringify(data.music)
+  const music = useConfigDraft((settings) => settings.music, (draft) => request(SaveMusicConfig, { music: draft }))
+  const draft = music.draft
+  if (!draft) return null
+  const setDraft = (next: MusicConfig) => music.set((d) => void Object.assign(d, next))
   return (
-    <Card
-      title="Music"
-      description="How music plays everywhere: in tinystream and in every music app."
-      aside={
-        <Button variant="primary" disabled={!changed || save.isPending} onClick={() => save.mutate()}>
-          Save
-        </Button>
-      }
-    >
-      <div className="space-y-5">
-        <Row label="Even out volume" hint="Measures songs without ReplayGain in their tags, while nothing else is going on; one about to play is measured right away">
-          <Toggle label="Even out volume" checked={draft.analyzeLoudness} onChange={(v) => setDraft({ ...draft, analyzeLoudness: v })} />
-        </Row>
-        <Row label="Look up lyrics online" hint="When a song has none in its tags or beside it, they're fetched from LRCLIB and kept">
-          <Toggle label="Look up lyrics online" checked={draft.onlineLyrics} onChange={(v) => setDraft({ ...draft, onlineLyrics: v })} />
-        </Row>
-        {draft.onlineLyrics && (
-          <Field label="Lyrics server">
-            <Input value={draft.lyricsUrl} onChange={(e) => setDraft({ ...draft, lyricsUrl: e.target.value })} placeholder="https://lrclib.net" />
-          </Field>
-        )}
-      </div>
-    </Card>
+    <>
+      <Card title="Music" description="How music plays everywhere: in tinystream and in every music app.">
+        <div className="space-y-5">
+          <Row label="Even out volume" hint="Measures songs without ReplayGain in their tags, while nothing else is going on; one about to play is measured right away">
+            <Toggle label="Even out volume" checked={draft.analyzeLoudness} onChange={(v) => setDraft({ ...draft, analyzeLoudness: v })} />
+          </Row>
+          <Row label="Look up lyrics online" hint="When a song has none in its tags or beside it, they're fetched from LRCLIB and kept">
+            <Toggle label="Look up lyrics online" checked={draft.onlineLyrics} onChange={(v) => setDraft({ ...draft, onlineLyrics: v })} />
+          </Row>
+          {draft.onlineLyrics && (
+            <Field label="Lyrics server">
+              <Input value={draft.lyricsUrl} onChange={(e) => setDraft({ ...draft, lyricsUrl: e.target.value })} placeholder="https://lrclib.net" />
+            </Field>
+          )}
+        </div>
+      </Card>
+      <SaveBar draft={music} />
+    </>
   )
 }
 

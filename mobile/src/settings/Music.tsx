@@ -5,7 +5,7 @@ import { Field, Input, Select, Toggle } from '../components/ui'
 import { useMusic } from '../music/context'
 import { useMe } from '../queries'
 import { AppPasswords } from './Account'
-import { Card, FormRow, useDraft } from './kit'
+import { Card, DraftBar, FormRow, useDraft } from './kit'
 
 export function MusicSettings() {
   const admin = useMe()?.isAdmin
@@ -48,10 +48,11 @@ export function MusicSettings() {
 }
 
 function ServerMusicSettings() {
-  const { draft, set, bar } = useDraft(
+  const music = useDraft(
     (s) => s.music,
     (music) => ({ music }),
   )
+  const { draft, set } = music
   if (!draft) return null
   return (
     <>
@@ -94,7 +95,7 @@ function ServerMusicSettings() {
           )}
         </View>
       </Card>
-      {bar}
+      <DraftBar draft={music} />
     </>
   )
 }

@@ -13,7 +13,7 @@ import { type Settings, useSettings } from '../queries'
 import { useApi } from '../session'
 import { STACK } from '../theme/layout'
 import { useTheme } from '../theme/ThemeProvider'
-import { Card, FormRow, SaveBar, uncsv, useDraft, useSaved } from './kit'
+import { Card, DraftBar, FormRow, SaveBar, SettingsPage, uncsv, useDraft, useSaved } from './kit'
 
 const ReplaceConfig = graphql(`
   mutation ReplaceConfig($text: String!) {
@@ -37,104 +37,107 @@ const SkippedQuery = graphql(`
 type ServerConfig = Pick<Settings, 'network' | 'log' | 'scan' | 'metadata' | 'transcode' | 'signIn'>
 const serverPart = ({ network, log, scan, metadata, transcode, signIn }: Settings): ServerConfig => ({ network, log, scan, metadata, transcode, signIn })
 
-export function General() {
-  const { data, draft, set, bar } = useDraft(serverPart, (d) => d)
-  if (!data || !draft) return { body: <ListSkeleton rows={5} height={120} /> }
+export function General({ title }: { title: string }) {
+  const server = useDraft(serverPart, (d) => d)
+  const { settings: data, draft, set } = server
+  if (!data || !draft)
+    return (
+      <SettingsPage title={title}>
+        <ListSkeleton rows={5} height={120} />
+      </SettingsPage>
+    )
   const t = data.transcoding
-  return {
-    footer: bar,
-    body: (
-      <>
-        <Card title="Network">
-          <View className="gap-4">
-            <Field label="Host">
-              <Input value={draft.network.host} autoCapitalize="none" onChangeText={(v) => set((c) => void (c.network.host = v))} />
-            </Field>
-            <Field label="Port">
-              <Input keyboardType="number-pad" value={String(draft.network.port)} onChangeText={(v) => set((c) => void (c.network.port = Number(v.replace(/\D/g, '')) || 0))} />
-            </Field>
-            <Field label="Allowed origins (CORS)" hint="Comma-separated, or *">
-              <Input value={draft.network.cors.join(', ')} autoCapitalize="none" placeholder="https://example.com" onChangeText={(v) => set((c) => void (c.network.cors = uncsv(v)))} />
-            </Field>
-          </View>
-        </Card>
+  return (
+    <SettingsPage title={title} footer={<DraftBar draft={server} />}>
+      <Card title="Network">
+        <View className="gap-4">
+          <Field label="Host">
+            <Input value={draft.network.host} autoCapitalize="none" onChangeText={(v) => set((c) => void (c.network.host = v))} />
+          </Field>
+          <Field label="Port">
+            <Input keyboardType="number-pad" value={String(draft.network.port)} onChangeText={(v) => set((c) => void (c.network.port = Number(v.replace(/\D/g, '')) || 0))} />
+          </Field>
+          <Field label="Allowed origins (CORS)" hint="Comma-separated, or *">
+            <Input value={draft.network.cors.join(', ')} autoCapitalize="none" placeholder="https://example.com" onChangeText={(v) => set((c) => void (c.network.cors = uncsv(v)))} />
+          </Field>
+        </View>
+      </Card>
 
-        <Card title="Sign-in">
-          <Field label="Sign-in page">
+      <Card title="Sign-in">
+        <Field label="Sign-in page">
+          <Select
+            title="Sign-in page"
+            value={draft.signIn.style}
+            options={[
+              { value: 'PROFILES', label: 'Profile pictures' },
+              { value: 'USERNAME', label: 'Username and password' },
+            ]}
+            onChange={(v) => set((c) => void (c.signIn.style = v))}
+          />
+        </Field>
+      </Card>
+
+      <Card title="Library scanning">
+        <View className="gap-4">
+          <FormRow label="Watch folders for changes">
+            <Toggle label="Watch folders" value={draft.scan.watch} onChange={(v) => set((c) => void (c.scan.watch = v))} />
+          </FormRow>
+          <Field label="Rescan interval" hint="e.g. 6h">
+            <Input value={draft.scan.interval ?? ''} placeholder="off" autoCapitalize="none" onChangeText={(v) => set((c) => void (c.scan.interval = v.trim() || null))} />
+          </Field>
+        </View>
+      </Card>
+
+      <Card title="Metadata">
+        <View className="gap-4">
+          <Field label="TMDB API key" hint="themoviedb.org → Settings → API">
+            <Input secureTextEntry autoCapitalize="none" value={draft.metadata.tmdbApiKey ?? ''} onChangeText={(v) => set((c) => void (c.metadata.tmdbApiKey = v.trim() || null))} />
+          </Field>
+          <Field label="Language">
+            <Input autoCapitalize="none" value={draft.metadata.language} onChangeText={(v) => set((c) => void (c.metadata.language = v))} />
+          </Field>
+        </View>
+      </Card>
+
+      <Card title="Transcoding" description={t.vaapi ? `VA-API: ${t.vaapi}` : t.nvenc ? `NVENC: ${t.nvenc}` : [t.vaapiError, t.nvencError].filter(Boolean).join(' · ') || undefined}>
+        <View className="gap-4">
+          <Field label="Encoder">
             <Select
-              title="Sign-in page"
-              value={draft.signIn.style}
+              title="Encoder"
+              value={draft.transcode.hardware}
               options={[
-                { value: 'PROFILES', label: 'Profile pictures' },
-                { value: 'USERNAME', label: 'Username and password' },
+                { value: 'AUTO', label: 'GPU, falling back to CPU' },
+                { value: 'VAAPI', label: 'GPU (VA-API)' },
+                { value: 'NVENC', label: 'NVIDIA (NVENC)' },
+                { value: 'SOFTWARE', label: 'CPU only' },
               ]}
-              onChange={(v) => set((c) => void (c.signIn.style = v))}
+              onChange={(v) => set((c) => void (c.transcode.hardware = v))}
             />
           </Field>
-        </Card>
-
-        <Card title="Library scanning">
-          <View className="gap-4">
-            <FormRow label="Watch folders for changes">
-              <Toggle label="Watch folders" value={draft.scan.watch} onChange={(v) => set((c) => void (c.scan.watch = v))} />
-            </FormRow>
-            <Field label="Rescan interval" hint="e.g. 6h">
-              <Input value={draft.scan.interval ?? ''} placeholder="off" autoCapitalize="none" onChangeText={(v) => set((c) => void (c.scan.interval = v.trim() || null))} />
-            </Field>
-          </View>
-        </Card>
-
-        <Card title="Metadata">
-          <View className="gap-4">
-            <Field label="TMDB API key" hint="themoviedb.org → Settings → API">
-              <Input secureTextEntry autoCapitalize="none" value={draft.metadata.tmdbApiKey ?? ''} onChangeText={(v) => set((c) => void (c.metadata.tmdbApiKey = v.trim() || null))} />
-            </Field>
-            <Field label="Language">
-              <Input autoCapitalize="none" value={draft.metadata.language} onChangeText={(v) => set((c) => void (c.metadata.language = v))} />
-            </Field>
-          </View>
-        </Card>
-
-        <Card title="Transcoding" description={t.vaapi ? `VA-API: ${t.vaapi}` : t.nvenc ? `NVENC: ${t.nvenc}` : [t.vaapiError, t.nvencError].filter(Boolean).join(' · ') || undefined}>
-          <View className="gap-4">
-            <Field label="Encoder">
-              <Select
-                title="Encoder"
-                value={draft.transcode.hardware}
-                options={[
-                  { value: 'AUTO', label: 'GPU, falling back to CPU' },
-                  { value: 'VAAPI', label: 'GPU (VA-API)' },
-                  { value: 'NVENC', label: 'NVIDIA (NVENC)' },
-                  { value: 'SOFTWARE', label: 'CPU only' },
-                ]}
-                onChange={(v) => set((c) => void (c.transcode.hardware = v))}
-              />
-            </Field>
-            <Field label="CUDA device index">
-              <Input keyboardType="number-pad" value={String(draft.transcode.cudaDevice)} onChangeText={(v) => set((c) => void (c.transcode.cudaDevice = Number(v)))} />
-            </Field>
-            <Field label="GPU device">
-              <Input autoCapitalize="none" value={draft.transcode.vaapiDevice} onChangeText={(v) => set((c) => void (c.transcode.vaapiDevice = v))} />
-            </Field>
-          </View>
-        </Card>
-
-        <Card title="Logs" description={data.paths.log}>
-          <Field label="Level">
-            <Select
-              title="Log level"
-              value={draft.log.level}
-              options={['error', 'warn', 'info', 'debug', 'trace'].map((l) => ({ value: l, label: l }))}
-              onChange={(v) => set((c) => void (c.log.level = v))}
-            />
+          <Field label="CUDA device index">
+            <Input keyboardType="number-pad" value={String(draft.transcode.cudaDevice)} onChangeText={(v) => set((c) => void (c.transcode.cudaDevice = Number(v)))} />
           </Field>
-        </Card>
-      </>
-    ),
-  }
+          <Field label="GPU device">
+            <Input autoCapitalize="none" value={draft.transcode.vaapiDevice} onChangeText={(v) => set((c) => void (c.transcode.vaapiDevice = v))} />
+          </Field>
+        </View>
+      </Card>
+
+      <Card title="Logs" description={data.paths.log}>
+        <Field label="Level">
+          <Select
+            title="Log level"
+            value={draft.log.level}
+            options={['error', 'warn', 'info', 'debug', 'trace'].map((l) => ({ value: l, label: l }))}
+            onChange={(v) => set((c) => void (c.log.level = v))}
+          />
+        </Field>
+      </Card>
+    </SettingsPage>
+  )
 }
 
-export function ConfigFile() {
+export function ConfigFile({ title }: { title: string }) {
   const api = useApi()
   const { tokens } = useTheme()
   const { data } = useSettings()
@@ -148,19 +151,24 @@ export function ConfigFile() {
       saved()
     },
   })
-  if (!data) return { body: <ListSkeleton rows={1} height={400} /> }
-  return {
-    footer: (
-      <SaveBar
-        dirty={text !== null && text !== data.raw}
-        error={(save.error as Error | null)?.message}
-        busy={save.isPending}
-        label="Save file"
-        onSave={() => save.mutate()}
-        onDiscard={() => (setText(null), save.reset())}
-      />
-    ),
-    body: (
+  if (!data)
+    return (
+      <SettingsPage title={title}>
+        <ListSkeleton rows={1} height={400} />
+      </SettingsPage>
+    )
+  const footer = (
+    <SaveBar
+      dirty={text !== null && text !== data.raw}
+      error={save.error?.message}
+      busy={save.isPending}
+      label="Save file"
+      onSave={() => save.mutate()}
+      onDiscard={() => (setText(null), save.reset())}
+    />
+  )
+  return (
+    <SettingsPage title={title} footer={footer}>
       <Card title="config.toml" description={data.paths.config}>
         <Squircle radius={12} edge className="bg-canvas">
           <TextInput
@@ -177,8 +185,8 @@ export function ConfigFile() {
           />
         </Squircle>
       </Card>
-    ),
-  }
+    </SettingsPage>
+  )
 }
 
 export function Skipped() {
