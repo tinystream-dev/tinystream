@@ -1027,7 +1027,7 @@ async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
     match key {
         Key::Shell => {
             let data = query::<BrowseShell>(api, json!({})).await?;
-            if data.viewer.is_none() { Err(Error::signed_out()) } else { Ok(data) }
+            if data.viewer.is_none() { api.noticed(Err(Error::signed_out())) } else { Ok(data) }
         },
         Key::Home => query::<BrowseHome>(api, json!({})).await,
         Key::BookHome => query::<BrowseBookHome>(api, json!({})).await,

@@ -454,6 +454,12 @@ impl Runner {
                     }
                     if let Some(api) = api {
                         let proxy = self.proxy.clone();
+                        api.on_signed_out(move || {
+                            let _ = proxy.send_event(UserEvent::Message(Message::Session(
+                                crate::session::Message::Live(generation, crate::api::Live::Unauthorized),
+                            )));
+                        });
+                        let proxy = self.proxy.clone();
                         let task = self.runtime.spawn(async move {
                             api.events(move |event| {
                                 let _ = proxy.send_event(UserEvent::Message(Message::Session(

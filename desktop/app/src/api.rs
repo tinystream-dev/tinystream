@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
@@ -105,6 +105,8 @@ pub struct Api {
     /// For media streams, which last as long as playback: no overall timeout, but one on each read
     /// so a stream that stops sending is noticed (#66).
     streams: Client,
+    /// Told when a request finds the session over; shared by every copy of this `Api`.
+    signed_out: Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl fmt::Debug for Api {
@@ -129,7 +131,7 @@ impl Api {
             .user_agent(concat!("tinystream-desktop/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|_| Error::message("Couldn't start the network client."))?;
-        Ok(Self { origin, token, http, streams })
+        Ok(Self { origin, token, http, streams, signed_out: Arc::default() })
     }
 
     /// Authenticated media requests are restricted to this server's origin.
@@ -172,6 +174,23 @@ impl Api {
         })
     }
 
+    /// Runs `f` whenever a request finds the session over, so the app signs out whichever
+    /// screen asked. The first `f` stays.
+    pub fn on_signed_out(&self, f: impl Fn() + Send + Sync + 'static) {
+        let _ = self.signed_out.set(Box::new(f));
+    }
+
+    /// Passes `result` on, first telling [`Api::on_signed_out`]'s `f` when the session is over.
+    pub fn noticed<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+        if let Err(error) = &result
+            && error.is_unauthorized()
+            && let Some(signed_out) = self.signed_out.get()
+        {
+            signed_out();
+        }
+        result
+    }
+
     pub async fn request<Q: GraphQLQuery>(&self, variables: Q::Variables) -> Result<Q::ResponseData, Error> {
         self.request_data::<Q, Q::ResponseData>(variables).await
     }
@@ -191,6 +210,14 @@ impl Api {
     }
 
     async fn send<Q: GraphQLQuery, T: serde::de::DeserializeOwned>(
+        &self,
+        variables: Q::Variables,
+        page: bool,
+    ) -> Result<T, Error> {
+        self.noticed(self.exchange::<Q, T>(variables, page).await)
+    }
+
+    async fn exchange<Q: GraphQLQuery, T: serde::de::DeserializeOwned>(
         &self,
         variables: Q::Variables,
         page: bool,
@@ -256,11 +283,11 @@ impl Api {
         if let Some(token) = &self.token {
             request = request.bearer_auth(&token.0);
         }
-        match request.send().await {
+        self.noticed(match request.send().await {
             Ok(response) if response.status() == StatusCode::UNAUTHORIZED => Err(Error::signed_out()),
             Ok(response) if !gone(response.status()) => Ok(()),
             _ => Err(Error::unreachable()),
-        }
+        })
     }
 
     pub async fn artwork(&self, id: i64, kind: Option<String>, reset: bool) -> Result<(), Error> {
@@ -379,6 +406,10 @@ impl Api {
     }
 
     async fn post(&self, request: reqwest::RequestBuilder, failed: &str) -> Result<Value, Error> {
+        self.noticed(self.upload(request, failed).await)
+    }
+
+    async fn upload(&self, request: reqwest::RequestBuilder, failed: &str) -> Result<Value, Error> {
         let response = request.send().await.map_err(|_| Error::message(failed))?;
         if response.status() == StatusCode::UNAUTHORIZED {
             return Err(Error::signed_out());
@@ -394,7 +425,7 @@ impl Api {
     pub async fn connection(&self) -> Result<connection::ResponseData, Error> {
         let data = self.request::<Connection>(connection::Variables).await?;
         if self.token.is_some() && data.viewer.is_none() {
-            return Err(Error::signed_out());
+            return self.noticed(Err(Error::signed_out()));
         }
         Ok(data)
     }
@@ -665,7 +696,11 @@ mod transport_tests {
         run(async {
             let (origin, server) = test_support::http(1, |_| test_support::connection(false)).await;
             let api = Api::new(origin, Some(Token("test-session".into()))).unwrap();
+            let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let heard = told.clone();
+            api.clone().on_signed_out(move || heard.store(true, std::sync::atomic::Ordering::SeqCst));
             assert!(matches!(api.connection().await, Err(Error { kind: ErrorKind::Unauthorized, .. })));
+            assert!(told.load(std::sync::atomic::Ordering::SeqCst), "every copy of the Api hears it's signed out");
             let requests = server.await.unwrap();
             assert!(requests[0].0.to_lowercase().contains("authorization: bearer test-session"));
             assert_eq!(requests[0].1["operationName"], "Connection");
