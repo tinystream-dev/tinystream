@@ -8,6 +8,7 @@ use iced_widget::{Column, Element, Renderer, Row, Widget, container, mouse_area,
 use super::controls::{button, icon_button, panel};
 use super::effects::{Entrance, enter};
 use super::icon::{Icon, icon};
+use super::spacing;
 use super::squircle::squircle;
 use super::text::{self as type_, MEDIUM, text, truncate};
 use super::theme::Look;
@@ -68,7 +69,7 @@ pub fn confirm<'a, Message: Clone + 'a>(
     content = content.push(
         container(
             row![button("Cancel", look).plain().on_press(answer(false)).boxed(), go.on_press(answer(true)).boxed()]
-                .spacing(8),
+                .spacing(spacing::S),
         )
         .align_right(Length::Fill)
         .padding(Padding { top: 24.0, ..Padding::ZERO })
@@ -123,7 +124,7 @@ pub fn toasts<'a, Message: Clone + 'a>(
         content = content.push(words.width(Length::Fill).boxed());
         let card = squircle(
             row![content, icon_button(Icon::X, "Dismiss", Some(dismiss(toast.id)), look)]
-                .spacing(8)
+                .spacing(spacing::S)
                 .align_y(Alignment::Center),
             16.0,
             look,
@@ -136,7 +137,7 @@ pub fn toasts<'a, Message: Clone + 'a>(
         .width(Length::Fill);
         enter(container(card).width(Length::Fill.max(384)), Entrance::rise(), look)
     });
-    container(Column::with_children(cards).spacing(8).align_x(Alignment::End).width(384))
+    container(Column::with_children(cards).spacing(spacing::S).align_x(Alignment::End).width(384))
         .align_right(Length::Fill)
         .align_bottom(Length::Fill)
         .padding(20)

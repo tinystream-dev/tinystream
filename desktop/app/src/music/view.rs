@@ -9,6 +9,7 @@ use super::{Message, Music};
 use crate::ui::Look;
 use crate::ui::effects::{self, Ambient};
 use crate::ui::icon::Icon;
+use crate::ui::spacing::control;
 use crate::ui::text::{self as ty, text};
 
 pub fn pill<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
@@ -28,13 +29,13 @@ pub fn pill<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
     let mut line = row![
         art(music, track.cover.as_deref(), 38.0, look),
         title,
-        play(music, 36.0, look),
-        control(Icon::SkipForward, "Next", has_next(music).then_some(Message::Next), false, false, 36.0, look)
+        play(music, control::M, look),
+        control(Icon::SkipForward, "Next", has_next(music).then_some(Message::Next), false, false, control::M, look)
     ]
     .spacing(10)
     .align_y(Alignment::Center);
     if music.player.room.is_none() {
-        line = line.push(control(Icon::X, "Close the player", Some(Message::Dismiss), false, false, 32.0, look));
+        line = line.push(control(Icon::X, "Close the player", Some(Message::Dismiss), false, false, control::S, look));
     }
     let content = container(line).padding([7, 8]);
     let click = crate::ui::pressable::pressable(content, 26.0, look, {
@@ -107,10 +108,10 @@ fn play<'a>(music: &Music, size: f32, look: &Look) -> Element<'a, Message> {
 }
 pub(super) fn transport<'a>(music: &Music, look: &Look) -> Element<'a, Message> {
     row![
-        control(Icon::Shuffle, "Shuffle", Some(Message::Shuffle), music.player.shuffled, false, 36.0, look),
-        control(Icon::SkipBack, "Previous", Some(Message::Previous), false, false, 40.0, look),
-        play(music, 48.0, look),
-        control(Icon::SkipForward, "Next", has_next(music).then_some(Message::Next), false, false, 40.0, look),
+        control(Icon::Shuffle, "Shuffle", Some(Message::Shuffle), music.player.shuffled, false, control::M, look),
+        control(Icon::SkipBack, "Previous", Some(Message::Previous), false, false, control::L, look),
+        play(music, control::XL, look),
+        control(Icon::SkipForward, "Next", has_next(music).then_some(Message::Next), false, false, control::L, look),
         control(
             if music.player.repeat == super::model::Repeat::One { Icon::Repeat1 } else { Icon::Repeat },
             "Repeat",
@@ -225,18 +226,19 @@ fn card_at<'a>(music: &'a Music, look: &Look, cover_size: f32) -> Element<'a, Me
     )
     .on_press(Message::Fullscreen);
     let mut header = row![
-        control(Icon::ChevronDown, "Collapse player", Some(Message::Collapse), false, false, 28.0, look),
+        control(Icon::ChevronDown, "Collapse player", Some(Message::Collapse), false, false, control::XS, look),
         iced_widget::space().width(Fill)
     ];
     if music.player.room.is_none() {
-        header = header.push(control(Icon::X, "Close the player", Some(Message::Dismiss), false, false, 28.0, look));
+        header =
+            header.push(control(Icon::X, "Close the player", Some(Message::Dismiss), false, false, control::XS, look));
     }
     let footer = row![
         volume(music, look),
         iced_widget::space().width(Fill),
-        control(Icon::Captions, "Lyrics", Some(Message::Panel(0)), false, false, 28.0, look),
-        control(Icon::ListMusic, "Queue", Some(Message::Panel(1)), false, false, 28.0, look),
-        control(Icon::Maximize, "Open Now Playing", Some(Message::Fullscreen), false, false, 28.0, look)
+        control(Icon::Captions, "Lyrics", Some(Message::Panel(0)), false, false, control::XS, look),
+        control(Icon::ListMusic, "Queue", Some(Message::Panel(1)), false, false, control::XS, look),
+        control(Icon::Maximize, "Open Now Playing", Some(Message::Fullscreen), false, false, control::XS, look)
     ]
     .align_y(Alignment::Center)
     .spacing(4);
@@ -279,7 +281,7 @@ fn now_playing_at<'a>(music: &'a Music, look: &Look, size: iced_core::Size) -> E
         look,
     );
     let header = row![
-        control(Icon::ChevronDown, "Close Now Playing", Some(Message::Collapse), false, false, 40.0, look),
+        control(Icon::ChevronDown, "Close Now Playing", Some(Message::Collapse), false, false, control::L, look),
         iced_widget::space().width(Fill),
         tabs
     ]
@@ -409,7 +411,7 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
                         28.0,
                         look
                     ),
-                    control(Icon::X, "Remove", Some(Message::Remove(i)), false, false, 28.0, look)
+                    control(Icon::X, "Remove", Some(Message::Remove(i)), false, false, control::XS, look)
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center);

@@ -21,6 +21,7 @@ pub mod overlay;
 pub mod pressable;
 pub mod reveal;
 pub mod select;
+pub mod spacing;
 pub mod squircle;
 pub mod text;
 pub mod theme;

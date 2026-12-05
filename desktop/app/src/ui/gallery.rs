@@ -18,6 +18,7 @@ use super::layout::{empty, page, page_title, poster_grid, section, shelf};
 use super::media::{Poster, avatar, poster};
 use super::numbers::{sparkline, ticker};
 use super::overlay::{self, Toast, confirm, select, toasts};
+use super::spacing;
 use super::squircle::squircle;
 use super::text::{self as type_, MEDIUM, SEMIBOLD, text};
 use super::theme::{Look, Rounded, Style};
@@ -271,7 +272,7 @@ impl Gallery {
                         field("Name", input("sheet-name", &self.name, "", Message::Name, l).boxed(), None, l),
                         button("Save changes", l).primary().on_press(Message::Sheet(false)).boxed()
                     ]
-                    .spacing(24),
+                    .spacing(spacing::XXL),
                     Message::Sheet(false),
                     l,
                 ),
@@ -357,7 +358,7 @@ impl Gallery {
             line(Scale::Md),
             line(Scale::Lg),
             row![icons, tip(text("Rest the pointer here", type_::SM, l.ink_2), "A tip, like the web’s", l)]
-                .spacing(24)
+                .spacing(spacing::XXL)
                 .align_y(Alignment::Center),
             container(
                 button("Sign in with a passkey", l)
@@ -495,7 +496,7 @@ impl Gallery {
             .padding(20)
             .width(320),
         ]
-        .spacing(24)
+        .spacing(spacing::XXL)
         .padding(28);
         let cards = row![
             squircle(
@@ -584,7 +585,7 @@ impl Gallery {
             bar,
             button("Play a page transition", l).on_press(Message::Transition).boxed()
         ]
-        .spacing(24)
+        .spacing(spacing::XXL)
         .boxed()
     }
 
@@ -607,7 +608,7 @@ impl Gallery {
                 container(progress(Some(0.62), l.ok, l)).width(200),
                 sparkline(&values, None, l.info, 160, 40, std::time::Duration::from_secs(1), l),
             ]
-            .spacing(24)
+            .spacing(spacing::XXL)
             .align_y(Alignment::Center),
             row![
                 ticker(&self.count.to_string(), type_::XL2, l),
@@ -616,7 +617,7 @@ impl Gallery {
             .spacing(16)
             .align_y(Alignment::Center),
         ]
-        .spacing(24)
+        .spacing(spacing::XXL)
         .boxed()
     }
 

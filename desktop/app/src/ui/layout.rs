@@ -12,6 +12,7 @@ use super::controls::icon_button;
 use super::icon::Icon;
 use super::text::{self as type_, MEDIUM, SEMIBOLD, text};
 use super::theme::Look;
+use crate::ui::spacing;
 
 /// The space around a page's column.
 pub const PAGE_PADDING: f32 = 40.0;
@@ -35,7 +36,7 @@ pub fn page_title<'a, Message: 'a>(
     let mut heading = Row::new()
         .push(type_::truncate(title, type_::TITLE, look.ink).font(SEMIBOLD).width(Length::Fill).boxed())
         .align_y(Alignment::End)
-        .spacing(16);
+        .spacing(spacing::L);
     if let Some(aside) = aside {
         heading = heading.push(aside);
     }
@@ -49,8 +50,9 @@ pub fn section<'a, Message: 'a>(
     content: impl CoreWidget<Message, Theme, Renderer> + 'a,
     look: &Look,
 ) -> Element<'a, Message> {
-    let mut heading =
-        Row::new().push(text(title, type_::S15, look.ink).font(SEMIBOLD).width(Length::Fill).boxed()).spacing(12);
+    let mut heading = Row::new()
+        .push(text(title, type_::S15, look.ink).font(SEMIBOLD).width(Length::Fill).boxed())
+        .spacing(spacing::M);
     if let Some(aside) = aside {
         heading = heading.push(aside);
     }
@@ -91,7 +93,7 @@ pub fn poster_grid<'a, Message: 'a>(
         let mut rows = Column::new().spacing(28).width(Length::Fill);
         let mut cells = (0..count).map(&card).peekable();
         while cells.peek().is_some() {
-            let mut line = Row::new().spacing(20).width(Length::Fill);
+            let mut line = Row::new().spacing(spacing::XL).width(Length::Fill);
             for _ in 0..columns {
                 line = line.push(match cells.next() {
                     Some(cell) => container(cell).width(Length::Fill).boxed(),
@@ -128,7 +130,7 @@ pub fn virtual_poster_grid<'a, Message: 'a>(
                         space().width(Length::Fill).boxed()
                     }
                 }))
-                .spacing(20)
+                .spacing(spacing::XL)
                 .width(Length::Fill)
                 .boxed()
             })
@@ -152,7 +154,7 @@ pub fn shelf<'a, Message: Clone + 'a>(
     look: &Look,
     inset: f32,
 ) -> Element<'a, Message> {
-    let strip = scrollable(container(Row::with_children(items).spacing(20)).padding(Padding {
+    let strip = scrollable(container(Row::with_children(items).spacing(spacing::XL)).padding(Padding {
         top: 4.0,
         bottom: 12.0,
         left: inset,

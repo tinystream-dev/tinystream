@@ -15,9 +15,9 @@ use iced_wgpu::primitive::Renderer as _;
 use iced_widget::{Element, Renderer, Widget as _, container, image};
 
 use super::backdrop::{self, Backdrop};
-use super::motion;
 use super::text::{SEMIBOLD, inherit};
 use super::theme::Look;
+use super::{motion, spacing};
 
 /// A stable, quiet hue per name, so pictureless people still look distinct.
 pub fn hue(name: &str) -> f32 {
@@ -311,7 +311,7 @@ pub fn poster<'a, Message: Clone + 'a>(card: Poster<'a>, on_press: Message, look
                 }),
                 label
             ]
-            .spacing(4)
+            .spacing(spacing::XS)
             .align_y(Alignment::Center)
             .boxed()
         } else {

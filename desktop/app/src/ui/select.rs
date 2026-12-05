@@ -17,6 +17,7 @@ use super::controls::panel;
 use super::icon::{Icon, icon};
 use super::overlay::{EDGE, fit};
 use super::pressable::{Appearance, Status, pressable};
+use super::spacing;
 use super::squircle::{Outline, Paint, draw_over, draw_under};
 use super::text::{self as type_, inherit};
 use super::theme::Look;
@@ -35,7 +36,7 @@ pub fn select<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
             inherit(chosen.map_or("", |i| labels[i].as_str()).to_owned(), type_::SM).width(Length::Fill),
             icon(Icon::ChevronDown, 16.0).color(look.ink_3),
         ]
-        .spacing(8)
+        .spacing(spacing::S)
         .align_y(Alignment::Center),
     )
     .center_y(36)
