@@ -37,6 +37,12 @@ fn running<T: 'static>() -> Result<Rc<T>, String> {
     running.downcast().map_err(|_| "the extension isn't the one that started".into())
 }
 
+mirror!(notifier::exports::tinystream::ext::notifier::NotificationKind => NotificationKind {
+    Aired, Ready, Invite, Request, RequestApproved, RequestDeclined, Clip, ClipReady, Other,
+});
+mirror!(Level => ui::NoticeLevel { Info, Success, Warning, Error });
+mirror!(Style => ui::ButtonStyle { Normal, Primary, Danger });
+
 /// Reads a form's values, sent as a JSON object.
 pub(crate) fn values<S: Settings>(json: &str) -> Result<S, String> {
     let values: Value = serde_json::from_str(json).map_err(|e| format!("the values aren't JSON: {e}"))?;
@@ -99,23 +105,10 @@ impl<T: Notifier> notifier::exports::tinystream::ext::notifier::Guest for Notifi
         recipient: String,
         n: notifier::exports::tinystream::ext::notifier::Notification,
     ) -> Result<(), String> {
-        use notifier::exports::tinystream::ext::notifier::NotificationKind as Kind;
-
         let to = values::<T::Recipient>(&recipient)?;
-        let kind = match n.kind {
-            Kind::Aired => NotificationKind::Aired,
-            Kind::Ready => NotificationKind::Ready,
-            Kind::Invite => NotificationKind::Invite,
-            Kind::Request => NotificationKind::Request,
-            Kind::RequestApproved => NotificationKind::RequestApproved,
-            Kind::RequestDeclined => NotificationKind::RequestDeclined,
-            Kind::Clip => NotificationKind::Clip,
-            Kind::ClipReady => NotificationKind::ClipReady,
-            Kind::Other => NotificationKind::Other,
-        };
         let notification = Notification {
             user: User::from_id(user),
-            kind,
+            kind: n.kind.into(),
             title: n.title,
             body: n.body,
             image: n.image,
@@ -179,23 +172,11 @@ fn view<A: Action>(view: &View<A>) -> Vec<ui::Node> {
                 Node::List(_) => ui::Component::List,
                 Node::Row(r) => ui::Component::Row(ui::Row { label: r.label.clone(), detail: r.detail.clone() }),
                 Node::Text(t) => ui::Component::Text(t.clone()),
-                Node::Notice(n) => ui::Component::Notice(ui::Notice {
-                    level: match n.level {
-                        Level::Info => ui::NoticeLevel::Info,
-                        Level::Success => ui::NoticeLevel::Success,
-                        Level::Warning => ui::NoticeLevel::Warning,
-                        Level::Error => ui::NoticeLevel::Error,
-                    },
-                    text: n.text.clone(),
-                }),
+                Node::Notice(n) => ui::Component::Notice(ui::Notice { level: n.level.into(), text: n.text.clone() }),
                 Node::Button(b) => ui::Component::Button(ui::Button {
                     label: b.label.clone(),
                     action: b.action.encode(),
-                    style: match b.style {
-                        Style::Normal => ui::ButtonStyle::Normal,
-                        Style::Primary => ui::ButtonStyle::Primary,
-                        Style::Danger => ui::ButtonStyle::Danger,
-                    },
+                    style: b.style.into(),
                 }),
                 Node::Input(i) => ui::Component::Input(ui::Input {
                     field: field(i.field.clone()),

@@ -14,4 +14,5 @@ proc-macro2 = "1"
 quote = "1"
 serde_json = "1"
 syn = { version = "3", features = ["full"] }
+tinystream-ext-protocol = { version = "=0.1.0", path = "../../protocol" }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }

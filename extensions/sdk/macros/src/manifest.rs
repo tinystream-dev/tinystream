@@ -9,6 +9,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use serde_json::{Map, Value, json};
 use syn::{Error, LitByteStr, Result};
+use tinystream_ext_protocol::manifest::{valid_host, valid_id};
 
 const WHERE: &str = "[package.metadata.tinystream] in Cargo.toml";
 
@@ -114,15 +115,7 @@ fn strings(key: &str, value: &toml::Value) -> Result<Vec<String>> {
 }
 
 fn check_id(id: &str) -> Result<()> {
-    let ok = (3..=64).contains(&id.len())
-        && id.split('.').count() >= 2
-        && id.split('.').all(|part| {
-            !part.is_empty()
-                && !part.starts_with('-')
-                && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        });
-
-    if ok {
+    if valid_id(id) {
         Ok(())
     } else {
         Err(fail(format!("the ID {id:?} should look like a reversed domain, like `dev.example.ntfy`, in lowercase")))
@@ -130,19 +123,7 @@ fn check_id(id: &str) -> Result<()> {
 }
 
 fn check_host(key: &str, host: &str) -> Result<()> {
-    let ok = if let Some(setting) = host.strip_prefix("setting:") {
-        !setting.is_empty() && setting.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    } else {
-        let name = host.strip_prefix("*.").unwrap_or(host);
-        !name.is_empty()
-            && name.split('.').all(|label| {
-                !label.is_empty()
-                    && !label.starts_with('-')
-                    && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            })
-    };
-
-    if ok {
+    if valid_host(host) {
         Ok(())
     } else {
         Err(fail(format!(
