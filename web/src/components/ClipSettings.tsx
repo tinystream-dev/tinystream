@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Link2Off, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
 import { type ClipsConfig, request } from '../lib/api'
 
@@ -62,49 +61,32 @@ import { bytes } from '../lib/downloads'
 import { useOrigin } from '../lib/hooks'
 import { Avatar } from './Avatar'
 import { ask, toast, toastError } from './feedback'
-import { Card, Row, useSave, useSettings } from './SettingsKit'
+import { Card, Row, SaveBar, useConfigDraft } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Button, Field, IconButton, Input, Progress, Toggle } from './ui'
 
 /** Settings → Clips: whether clipping is on, and what it takes up. */
 export function ClipSettings() {
-  const { data } = useSettings()
   const { data: admin } = useQuery({ queryKey: ['clips-admin'], queryFn: async () => (await request(ClipStorageQuery)).clipStorage })
   const origin = useOrigin()
   const qc = useQueryClient()
-  const refresh = useSave()
-  const [draft, setDraft] = useState<ClipsConfig | null>(null)
-  useEffect(() => {
-    if (data && !draft) setDraft(structuredClone(data.clips))
-  }, [data, draft])
-  const save = useMutation({
-    mutationFn: () => request(SaveClipsConfig, { clips: draft! }),
-    onSuccess: () => {
-      toast({ title: 'Saved', tone: 'ok' })
-      refresh()
-      void qc.invalidateQueries({ queryKey: ['auth'] })
-    },
-    onError: toastError,
-  })
+  const clips = useConfigDraft(
+    (settings) => settings.clips,
+    (draft) => request(SaveClipsConfig, { clips: draft }),
+    () => void qc.invalidateQueries({ queryKey: ['auth'] }),
+  )
   const reload = () => {
     void qc.invalidateQueries({ queryKey: ['clips-admin'] })
     void qc.invalidateQueries({ queryKey: ['clips'] })
   }
-  if (!data || !draft) return null
-  const set = (change: Partial<ClipsConfig>) => setDraft({ ...draft, ...change })
-  const dirty = JSON.stringify(draft) !== JSON.stringify(data.clips)
+  const draft = clips.draft
+  if (!draft) return null
+  const set = (change: Partial<ClipsConfig>) => clips.set((d) => void Object.assign(d, change))
   const text = (v: string) => v.trim() || null
 
   return (
     <>
-      <Card
-        title="General"
-        aside={
-          <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-            Save
-          </Button>
-        }
-      >
+      <Card title="General">
         <div className="space-y-4">
           <Row label="Enable clipping">
             <Toggle label="Enable clipping" checked={draft.enabled} onChange={(v) => set({ enabled: v })} />
@@ -140,6 +122,7 @@ export function ClipSettings() {
           </div>
         </div>
       </Card>
+      <SaveBar draft={clips} />
 
       {admin && (
         <Card title="Storage" description={`${bytes(admin.bytes)}${admin.dir ? ` in ${admin.dir}` : ''}`}>
