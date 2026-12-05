@@ -5,6 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { relative } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import {
   ArrowDownToLine,
   ChevronRight,
@@ -175,10 +176,10 @@ export function Users() {
   const me = useMe()
   const { tokens } = useTheme()
   const { data: users } = useQuery({
-    queryKey: ['users'],
+    queryKey: keys.users(),
     queryFn: async (): Promise<ManagedUser[]> => (await api.request(UsersQuery)).users.map((u) => ({ ...u, overrides: setOnly(u.overrides) })),
   })
-  const { data: defaults } = useQuery({ queryKey: ['permission-defaults'], queryFn: async () => (await api.request(DefaultsQuery)).permissionDefaults })
+  const { data: defaults } = useQuery({ queryKey: keys.permissionDefaults(), queryFn: async () => (await api.request(DefaultsQuery)).permissionDefaults })
   const { data: settings } = useSettings()
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
@@ -251,9 +252,9 @@ function DefaultsEditor({ defaults, users, libraries, downloads }: { defaults: P
   const qc = useQueryClient()
   const save = useMutation({
     mutationFn: (next: Permissions) => api.request(SetDefaults, { permissions: next }),
-    onMutate: (next) => qc.setQueryData(['permission-defaults'], next),
-    onError: (e) => (toastError(e), void qc.invalidateQueries({ queryKey: ['permission-defaults'] })),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['users'] }),
+    onMutate: (next) => qc.setQueryData(keys.permissionDefaults(), next),
+    onError: (e) => (toastError(e), void qc.invalidateQueries({ queryKey: keys.permissionDefaults() })),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.users() }),
   })
   const members = users.filter((u) => !u.isAdmin)
   // How many people have their own setting, and so won't follow a change here.
@@ -472,7 +473,7 @@ function PersonForm({ person, defaults, libraries, downloads, onClose }: { perso
     mutationFn: (body: UserPatch) => api.request(UpdateUser, { id: person.id, input: body }),
     // Show the change at once; the server's answer replaces it.
     onMutate: (body: UserPatch) => {
-      qc.setQueryData<ManagedUser[]>(['users'], (list) =>
+      qc.setQueryData<ManagedUser[]>(keys.users(), (list) =>
         list?.map((u) => {
           if (u.id !== person.id) return u
           const overrides = body.permissions ?? u.overrides
@@ -488,11 +489,11 @@ function PersonForm({ person, defaults, libraries, downloads, onClose }: { perso
       )
     },
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['users'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.users() }),
   })
   const remove = useMutation({
     mutationFn: () => api.request(DeleteUser, { id: person.id }),
-    onSuccess: () => (onClose(), void qc.invalidateQueries({ queryKey: ['users'] })),
+    onSuccess: () => (onClose(), void qc.invalidateQueries({ queryKey: keys.users() })),
     onError: toastError,
   })
   const setOverrides = (o: Overrides) => update.mutate({ permissions: o })
@@ -632,7 +633,7 @@ function AddPerson({ onAdded }: { onAdded: (id: number) => void }) {
   const create = useMutation({
     mutationFn: async () => (await api.request(CreateUser, { input: { username, password, isAdmin } })).createUser,
     onSuccess: async ({ id }) => {
-      await qc.invalidateQueries({ queryKey: ['users'] })
+      await qc.invalidateQueries({ queryKey: keys.users() })
       onAdded(id)
     },
   })

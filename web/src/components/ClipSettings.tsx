@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Copy, Link2Off, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
@@ -69,7 +70,7 @@ import { Button, Field, IconButton, Input, Progress, Toggle } from './ui'
 /** Settings → Clips: whether clipping is on, and what it takes up. */
 export function ClipSettings() {
   const { data } = useSettings()
-  const { data: admin } = useQuery({ queryKey: ['clips-admin'], queryFn: async () => (await request(ClipStorageQuery)).clipStorage })
+  const { data: admin } = useQuery({ queryKey: keys.clipsAdmin(), queryFn: async () => (await request(ClipStorageQuery)).clipStorage })
   const origin = useOrigin()
   const qc = useQueryClient()
   const refresh = useSave()
@@ -82,13 +83,13 @@ export function ClipSettings() {
     onSuccess: () => {
       toast({ title: 'Saved', tone: 'ok' })
       refresh()
-      void qc.invalidateQueries({ queryKey: ['auth'] })
+      void qc.invalidateQueries({ queryKey: keys.auth() })
     },
     onError: toastError,
   })
   const reload = () => {
-    void qc.invalidateQueries({ queryKey: ['clips-admin'] })
-    void qc.invalidateQueries({ queryKey: ['clips'] })
+    void qc.invalidateQueries({ queryKey: keys.clipsAdmin() })
+    void qc.invalidateQueries({ queryKey: keys.clips() })
   }
   if (!data || !draft) return null
   const set = (change: Partial<ClipsConfig>) => setDraft({ ...draft, ...change })

@@ -4,6 +4,7 @@
 // which also show as a toast.
 
 import { useQueryClient } from '@tanstack/react-query'
+import { invalidate, keys, stale, staleList } from '@tinystream/shared/queryKeys'
 import { useEffect, useRef } from 'react'
 import { graphql } from '../gql'
 import { useFollow } from '../nav'
@@ -66,7 +67,6 @@ export function LiveUpdates() {
 
   useEffect(() => {
     if (!signedIn) return
-    const invalidate = (...keys: unknown[][]) => keys.forEach((queryKey) => void qc.invalidateQueries({ queryKey }))
     // Anything that arrived while disconnected.
     const onConnected = () => { refreshNotifications(qc); void music.refreshFromServer().catch(console.warn) }
     return api.subscribe(
@@ -82,45 +82,23 @@ export function LiveUpdates() {
             break
           case 'LibraryChanged':
           case 'ScanFinished':
-            invalidate(['home'], ['libraries'], ['library', e.library], ['settings'], ['music'], ['books', 'library', e.library], ['books', 'home'], ['books', 'book'])
+            void invalidate(qc, stale.library(e.library))
             break
           case 'MetadataChanged':
-            if (e.status !== 'FETCHING') invalidate(['item', e.titleId], ['home'], ['library'])
+            if (e.status !== 'FETCHING') void invalidate(qc, stale.metadata(e.titleId))
             break
           case 'ConfigChanged':
-            invalidate(['auth'], ['settings'], ['libraries'])
+            void invalidate(qc, stale.config)
             break
           case 'ListChanged':
-            switch (e.list) {
-              case 'DOWNLOADS':
-                invalidate(['downloads'], ['history'], ['attention'])
-                break
-              case 'RENAME_SUGGESTIONS':
-                invalidate(['renames'], ['skipped'])
-                break
-              case 'REQUESTS':
-                invalidate(['requests'], ['attention'])
-                break
-              case 'USERS':
-                // Permissions decide what's on screen, so everything that depends on them goes.
-                invalidate(['auth'], ['users'], ['people'], ['permission-defaults'], ['libraries'], ['requests'])
-                break
-              case 'NOTIFICATIONS':
-                refreshNotifications(qc)
-                break
-              case 'PLAYLISTS':
-                invalidate(['music'])
-                break
-              case 'APPEARANCE':
-                invalidate(['appearance'], ['schemes'], ['appearance-settings'], ['server-appearance'])
-                break
-            }
+            if (e.list === 'NOTIFICATIONS') refreshNotifications(qc)
+            else void invalidate(qc, staleList(e.list))
             break
           case 'ExtensionViewChanged':
-            invalidate(['extension-view', e.extension])
+            void invalidate(qc, [keys.extensionView(e.extension)])
             break
           case 'SeriesChanged':
-            invalidate(['series'], ['wanted'], ['calendar'])
+            void invalidate(qc, stale.series)
             break
           case 'NotificationReceived': {
             const n = e.notification
@@ -129,10 +107,10 @@ export function LiveUpdates() {
             break
           }
           case 'ClipChanged':
-            invalidate(['clips'])
+            void invalidate(qc, stale.clips(e.clipId))
             break
           case 'EpisodesImported':
-            invalidate(['calendar'], ['home'])
+            void invalidate(qc, stale.imported)
             break
         }
       },

@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Play, Shuffle } from 'lucide-react'
 import { type CSSProperties, useState } from 'react'
 import { Empty, Page, Section } from '../components/Page'
@@ -36,7 +37,7 @@ const ArtistQuery = graphql(`
 
 function ArtistPage() {
   const id = Number(Route.useParams().id)
-  const { data: artist, isPending } = useQuery({ queryKey: ['music', 'artist', id], queryFn: async () => (await request(ArtistQuery, { id })).artist })
+  const { data: artist, isPending } = useQuery({ queryKey: keys.music('artist', id), queryFn: async () => (await request(ArtistQuery, { id })).artist })
   useTitle(artist?.name)
   const tint = artist?.coverTint ?? null
   const [all, setAll] = useState(false)

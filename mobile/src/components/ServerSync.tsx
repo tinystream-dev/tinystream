@@ -3,6 +3,7 @@
 // in as they are now (a new picture shows in the switcher too), or that no
 // one is anymore.
 
+import { keys } from '@tinystream/shared/queryKeys'
 import { type Tokens, toRecord } from '@tinystream/shared/theme'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
@@ -16,7 +17,7 @@ export function ServerSync() {
   const { setLook } = useTheme()
   const { data: status } = useStatus()
   const { data: appearance } = useQuery({
-    queryKey: ['appearance', status?.viewer?.id ?? null],
+    queryKey: keys.appearance(status?.viewer?.id ?? null),
     queryFn: async () => (await api.request(AppearanceQuery)).appearance,
     enabled: !!status,
   })

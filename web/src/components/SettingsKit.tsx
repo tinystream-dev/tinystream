@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidate, stale } from '@tinystream/shared/queryKeys'
 import type { ReactNode } from 'react'
 import { settingsQuery } from '../lib/api'
 import { Squircle } from './Squircle'
@@ -12,11 +13,7 @@ export function useSettings() {
 /** Refetches everything that depends on config.toml after a save. */
 export function useSave() {
   const qc = useQueryClient()
-  return () => {
-    void qc.invalidateQueries({ queryKey: ['settings'] })
-    void qc.invalidateQueries({ queryKey: ['libraries'] })
-    void qc.invalidateQueries({ queryKey: ['features'] })
-  }
+  return () => void invalidate(qc, stale.config)
 }
 
 export function Card({ title, description, children, aside }: { title: string; description?: ReactNode; children: ReactNode; aside?: ReactNode }) {

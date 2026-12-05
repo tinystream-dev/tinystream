@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import {
   ArrowDownToLine,
   Blocks,
@@ -973,7 +974,7 @@ function Account() {
   const themes = useThemeSongs()
   const me = useMe()
   const qc = useQueryClient()
-  const { data: keys } = useQuery({ queryKey: ['passkeys'], queryFn: async () => (await request(PasskeysQuery)).viewer?.passkeys ?? [] })
+  const { data: passkeys } = useQuery({ queryKey: keys.passkeys(), queryFn: async () => (await request(PasskeysQuery)).viewer?.passkeys ?? [] })
   const [name, setName] = useState('')
   const [keyError, setKeyError] = useState<string | null>(null)
   const addKey = useMutation({
@@ -985,13 +986,13 @@ function Account() {
     onSuccess: () => {
       setName('')
       setKeyError(null)
-      void qc.invalidateQueries({ queryKey: ['passkeys'] })
+      void qc.invalidateQueries({ queryKey: keys.passkeys() })
     },
     onError: (e) => setKeyError((e as Error).name === 'NotAllowedError' ? 'The passkey prompt was closed.' : (e as Error).message),
   })
   const removeKey = useMutation({
     mutationFn: (id: number) => request(DeletePasskey, { id }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['passkeys'] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.passkeys() }),
   })
 
   const [current, setCurrent] = useState('')
@@ -1014,8 +1015,8 @@ function Account() {
       <AppPasswords />
       <Card title="Passkeys">
         <div className="-mx-2 mb-4 space-y-0.5">
-          {keys?.length === 0 && <p className="px-2 text-sm text-ink-3">No passkeys yet.</p>}
-          {keys?.map((k) => (
+          {passkeys?.length === 0 && <p className="px-2 text-sm text-ink-3">No passkeys yet.</p>}
+          {passkeys?.map((k) => (
             <div key={k.id} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-hover">
               <KeyRound className="size-4 text-ink-3" />
               <div className="min-w-0 flex-1">
@@ -1074,10 +1075,10 @@ function Account() {
 
 function LinkedAccounts() {
   const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['linked-accounts'], queryFn: async () => (await request(LinkedAccountsQuery)).linkedAccounts })
+  const { data } = useQuery({ queryKey: keys.linkedAccounts(), queryFn: async () => (await request(LinkedAccountsQuery)).linkedAccounts })
   const unlink = useMutation({
     mutationFn: (extension: string) => request(UnlinkAccount, { extension }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['linked-accounts'] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.linkedAccounts() }),
   })
   if (!data?.length) return null
   const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
@@ -1107,13 +1108,13 @@ function LinkedAccounts() {
 function Email() {
   const qc = useQueryClient()
   const on = useEmailOn()
-  const { data: saved } = useQuery({ queryKey: ['email'], queryFn: async () => (await request(EmailQuery)).viewer?.email ?? null, enabled: on })
+  const { data: saved } = useQuery({ queryKey: keys.email(), queryFn: async () => (await request(EmailQuery)).viewer?.email ?? null, enabled: on })
   const [draft, setDraft] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const save = useMutation({
     mutationFn: async (email: string | null) => (await request(SetEmail, { email, password })).setEmail,
     onSuccess: (email) => {
-      qc.setQueryData(['email'], email ?? null)
+      qc.setQueryData(keys.email(), email ?? null)
       setDraft(null)
       setPassword('')
     },
@@ -1203,7 +1204,7 @@ function RawConfig() {
 }
 function Skipped() {
   const { data } = useQuery({
-    queryKey: ['skipped'],
+    queryKey: keys.skipped(),
     queryFn: async () => (await request(SkippedQuery)).skippedFiles,
   })
   const { data: settings } = useSettings()

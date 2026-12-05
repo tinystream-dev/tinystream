@@ -4,6 +4,7 @@
 // app takes them on as soon as they're saved.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { SEEDS, type SeedName, TOKENS, type TokenName, type Tokens, type Warning, contrastWarnings, derive, parseColor, toRecord } from '@tinystream/shared/theme'
 import * as Clipboard from 'expo-clipboard'
 import { CircleAlert, Copy, GitFork, Pencil, Pin, PinOff, Plus, Send, Trash2, Upload } from 'lucide-react-native'
@@ -223,9 +224,9 @@ export function Appearance() {
   const api = useApi()
   const me = useMe()
   const { tokens } = useTheme()
-  const { data: schemes } = useQuery({ queryKey: ['schemes'], queryFn: async () => (await api.request(SchemesQuery)).colorSchemes })
-  const { data: mine } = useQuery({ queryKey: ['appearance-settings'], queryFn: async () => (await api.request(SettingsQuery)).appearanceSettings })
-  const { data: server } = useQuery({ queryKey: ['server-appearance'], queryFn: async () => (await api.request(ServerQuery)).serverAppearance })
+  const { data: schemes } = useQuery({ queryKey: keys.schemes(), queryFn: async () => (await api.request(SchemesQuery)).colorSchemes })
+  const { data: mine } = useQuery({ queryKey: keys.appearanceSettings(), queryFn: async () => (await api.request(SettingsQuery)).appearanceSettings })
+  const { data: server } = useQuery({ queryKey: keys.serverAppearance(), queryFn: async () => (await api.request(ServerQuery)).serverAppearance })
   const refresh = useRefresh()
   const save = useMutation({ mutationFn: (input: AppearanceSettingsInput) => api.request(SetAppearance, { input }), onSuccess: refresh, onError: toastError })
   const [editing, setEditing] = useState<Scheme | 'new' | null>(null)

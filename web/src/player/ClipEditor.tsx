@@ -6,6 +6,7 @@
 // room keeps going (the player shrinks it into a corner meanwhile).
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Check, Copy, Download, Link2, Pause, Play, Scissors, Send, TriangleAlert, X } from 'lucide-react'
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Avatar } from '../components/Avatar'
@@ -686,7 +687,7 @@ export function SendTo({ value, onChange }: { value: Person[]; onChange: (p: Per
 /** Follows the render once the clip is made; there's no need to stay. */
 function Rendering({ id, onClose }: { id: number; onClose: () => void }) {
   const { mutate: markRead } = useMarkRead()
-  const { data: clip } = useQuery({ queryKey: ['clip', id], queryFn: () => fetchClip(id) })
+  const { data: clip } = useQuery({ queryKey: keys.clip(id), queryFn: () => fetchClip(id) })
   // Watching it finish here is news enough; no need for a notification too.
   useEffect(
     () => onArrival((n) => n.kind === 'CLIP_READY' && n.link === `/clips?clip=${id}` && markRead([n.id])),

@@ -5,6 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@tinystream/shared/extensions'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ChevronRight, KeyRound, Plus, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
@@ -109,17 +110,17 @@ const tones = { good: 'ok', bad: 'danger', idle: 'quiet' } as const
 
 export function useInstalledExtensions(enabled = true) {
   const api = useApi()
-  return useQuery({ queryKey: ['installed-extensions'], queryFn: () => api.request(InstalledQuery), enabled })
+  return useQuery({ queryKey: keys.installedExtensions(), queryFn: () => api.request(InstalledQuery), enabled })
 }
 
 /** Refetches everything that shows installed extensions. */
 function useRefresh() {
   const qc = useQueryClient()
   return () => {
-    void qc.invalidateQueries({ queryKey: ['installed-extensions'] })
-    void qc.invalidateQueries({ queryKey: ['installed-extension'] })
-    void qc.invalidateQueries({ queryKey: ['extension-contributions'] })
-    void qc.invalidateQueries({ queryKey: ['extension-settings'] })
+    void qc.invalidateQueries({ queryKey: keys.installedExtensions() })
+    void qc.invalidateQueries({ queryKey: keys.installedExtension() })
+    void qc.invalidateQueries({ queryKey: keys.extensionContributions() })
+    void qc.invalidateQueries({ queryKey: keys.extensionSettings() })
   }
 }
 
@@ -342,7 +343,7 @@ export function useExtensionPage(extension: string) {
   const go = useGo()
   const refresh = useRefresh()
   const { tokens } = useTheme()
-  const { data, error } = useQuery({ queryKey: ['installed-extension', extension], queryFn: async () => (await api.request(ExtensionQuery, { extension })).installedExtension })
+  const { data, error } = useQuery({ queryKey: keys.installedExtension(extension), queryFn: async () => (await api.request(ExtensionQuery, { extension })).installedExtension })
   const settings = useExtensionSettings(extension, !!data?.hasSettings)
   const [sheet, setSheet] = useState<'update' | 'uninstall' | null>(null)
   const [removeData, setRemoveData] = useState(false)

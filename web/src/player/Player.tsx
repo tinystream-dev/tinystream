@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router'
+import { invalidate, keys, stale } from '@tinystream/shared/queryKeys'
 import {
   ArrowLeft,
   Camera,
@@ -213,7 +214,7 @@ async function playback(mediaId: number, room: string | null): Promise<Playback>
 }
 
 export const playbackQuery = (mediaId: number, room: string | null) => ({
-  queryKey: ['playback', room, mediaId],
+  queryKey: keys.playback(room, mediaId),
   queryFn: () => playback(mediaId, room),
   staleTime: Infinity,
   gcTime: 0,
@@ -291,7 +292,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
 
   const duration = pb?.media.duration ?? 0
   const { data: directIssue } = useQuery({
-    queryKey: ['direct', mediaId],
+    queryKey: keys.direct(mediaId),
     queryFn: () => directVideo(pb!.media.video),
     enabled: !!pb,
     staleTime: Infinity,
@@ -324,7 +325,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     if (!pb?.media.video) return
     resumeAt.current = videoRef.current?.currentTime ?? null
     forgetFailure(pb.media.video)
-    void qc.invalidateQueries({ queryKey: ['direct', mediaId] })
+    void qc.invalidateQueries({ queryKey: keys.direct(mediaId) })
   }
 
   // In a room, follow its tracks unless we've picked our own.
@@ -404,7 +405,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       const v = pb.media.video
       if (streamPlan.video === 'copy' && f.kind !== 'network' && v) {
         rememberFailure(v, f.kind)
-        qc.setQueryData(['direct', pb.id], f.kind)
+        qc.setQueryData(keys.direct(pb.id), f.kind)
         toast({ title: 'Converting this video', body: `${videoKind(v)} didn’t play directly here: ${f.message}`, tone: 'quiet' })
       } else setFailure(f)
     })
@@ -452,9 +453,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     void request(SaveProgress, { videoId: mediaId, position: v.currentTime, duration })
       .then(() => {
         // So pages behind the player show where we are now.
-        void qc.invalidateQueries({ queryKey: ['home'] })
-        void qc.invalidateQueries({ queryKey: ['item', pb?.title.id] })
-        void qc.invalidateQueries({ queryKey: ['library'] })
+        void invalidate(qc, stale.watched(pb?.title.id))
       })
       .catch(() => {})
   }, [mediaId, duration, qc, pb?.title.id, signedIn])
@@ -597,7 +596,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     try {
       const clip = (await request(TakeScreenshot, { input: { videoId: pb.id, at: v.currentTime, subtitles: subtitle, room: room?.info.code } })).takeScreenshot
       setShot((s) => (s?.key === key ? { key, clip } : s))
-      void qc.invalidateQueries({ queryKey: ['clips'] })
+      void qc.invalidateQueries({ queryKey: keys.clips() })
     } catch (e) {
       setShot((s) => (s?.key === key ? { key, error: (e as Error)?.message ?? String(e) } : s))
     } finally {
@@ -767,7 +766,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
 
   // What's next once the last episode ends.
   const { data: seriesInfo } = useQuery({
-    queryKey: ['series', 'item', pb?.title.id, 'glimpse'],
+    queryKey: keys.series('item', pb?.title.id, 'glimpse'),
     queryFn: async (): Promise<SeriesGlimpse | null> => (await request(ScheduleQuery, { id: pb!.title.id })).title?.series ?? null,
     enabled: !!pb && pb.title.kind === 'SHOW' && !pb.next && ended && signedIn,
   })
@@ -820,7 +819,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     return () => clearTimeout(t)
   }, [resting])
   const { data: details } = useQuery({
-    queryKey: ['overview', pb?.title.id, mediaId],
+    queryKey: keys.overview(pb?.title.id, mediaId),
     queryFn: () => request(OverviewQuery, { id: pb!.title.id, videoId: mediaId }),
     enabled: resting && !room && !!pb,
   })

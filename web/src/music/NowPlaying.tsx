@@ -3,6 +3,7 @@
 // queued, or exactly how the music reaches you.
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef } from 'react'
 import { Segmented } from '../components/ui'
@@ -26,7 +27,7 @@ const TABS: { value: Tab; label: string }[] = [
 
 function Lyrics({ trackId }: { trackId: number }) {
   const { data, isPending } = useQuery({
-    queryKey: ['music', 'lyrics', trackId],
+    queryKey: keys.music('lyrics', trackId),
     queryFn: async () => (await request(LyricsQuery, { trackId })).lyrics,
     staleTime: Infinity,
   })

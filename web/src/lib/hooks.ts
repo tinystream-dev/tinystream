@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { graphql } from '../gql'
 import { type User, request } from './api'
 
@@ -22,7 +23,7 @@ const StatusQuery = graphql(`
 `)
 
 /** Who's signed in, and what this server can do. */
-export const useStatus = () => useQuery({ queryKey: ['auth'], queryFn: () => request(StatusQuery) })
+export const useStatus = () => useQuery({ queryKey: keys.auth(), queryFn: () => request(StatusQuery) })
 
 export function useMe(): User | null {
   return useStatus().data?.viewer ?? null
@@ -61,7 +62,7 @@ const PeopleQuery = graphql(`
 export function usePeople() {
   const me = useMe()
   return useQuery({
-    queryKey: ['people'],
+    queryKey: keys.people(),
     queryFn: async () => (await request(PeopleQuery)).users,
     select: (users) =>
       users.filter((u) => u.id !== me?.id).sort((a, b) => a.username.localeCompare(b.username, undefined, { sensitivity: 'base' })),

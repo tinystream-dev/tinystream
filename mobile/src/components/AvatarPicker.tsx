@@ -3,6 +3,7 @@
 // cropped square by Android's own cropper, then uploaded.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import * as ImagePicker from 'expo-image-picker'
 import { Camera, ImageUp, Trash2 } from 'lucide-react-native'
 import { Pressable, StyleSheet, View } from 'react-native'
@@ -40,8 +41,8 @@ export function AvatarPicker({ user, userId, size = 72 }: { user: { username: st
   const qc = useQueryClient()
   const { tokens } = useTheme()
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['auth'] })
-    void qc.invalidateQueries({ queryKey: ['users'] })
+    void qc.invalidateQueries({ queryKey: keys.auth() })
+    void qc.invalidateQueries({ queryKey: keys.users() })
   }
   const save = useMutation({
     mutationFn: (image: UploadFile) => api.request(SetAvatar, { image, userId }),

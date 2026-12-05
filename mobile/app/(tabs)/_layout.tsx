@@ -2,6 +2,7 @@
 
 import { MusicOverlay } from '../../src/music/NowPlaying'
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { House, Library, type LucideIcon, Music, Search, UserRound } from 'lucide-react-native'
 import { haptic } from '../../modules/haptics'
 import { useSwitcher } from '../../src/components/Switcher'
@@ -40,7 +41,7 @@ function useAttention() {
   const requests = !!features && !!me?.permissions.manageRequests
   const downloads = !!features && !!me?.permissions.downloads
   const { data } = useQuery({
-    queryKey: ['attention', requests, downloads],
+    queryKey: keys.attention(requests, downloads),
     queryFn: () => api.request(AttentionQuery, { requests, downloads }),
     enabled: requests || downloads,
     refetchInterval: 30_000,

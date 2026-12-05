@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { percent } from '@tinystream/shared/books'
 import { language } from '@tinystream/shared/format'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useLocalSearchParams } from 'expo-router'
 import { BookOpen, Check, EllipsisVertical, ExternalLink, RefreshCw, Star, Undo2 } from 'lucide-react-native'
 import { useState } from 'react'
@@ -52,7 +53,7 @@ export default function BookScreen() {
   const [more, setMore] = useState(false)
   const { data: book, isPending, refetch } = useQuery(bookQuery(api, id))
   const { data: library } = useQuery({
-    queryKey: ['books', 'library', book?.library],
+    queryKey: keys.books('library', book?.library),
     queryFn: async () => (await api.request(BooksQuery, { library: book!.library })).books,
     enabled: !!book,
   })
@@ -61,7 +62,7 @@ export default function BookScreen() {
     mutationFn: (finished: boolean) => api.request(SetBookFinished, { id, finished }),
     onSuccess: (r, finished) => {
       patchReading(qc, id, r.setBookFinished.reading ?? null)
-      void qc.invalidateQueries({ queryKey: ['books', 'home'] })
+      void qc.invalidateQueries({ queryKey: keys.books('home') })
       toast({ title: finished ? `Marked ${book?.title} read` : `Marked ${book?.title} not started` })
     },
     onError: toastError,

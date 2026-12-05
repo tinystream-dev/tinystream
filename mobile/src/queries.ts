@@ -3,6 +3,7 @@
 // fragments (packages/shared/fragments.graphql), as web/src/lib/api.ts has them.
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useEffect, useState } from 'react'
 import { graphql } from './gql'
 import type {
@@ -66,7 +67,7 @@ const StatusQuery = graphql(`
 /** Who's signed in, and what this server is and can do. */
 export function useStatus() {
   const api = useApi()
-  return useQuery({ queryKey: ['auth'], queryFn: () => api.request(StatusQuery) })
+  return useQuery({ queryKey: keys.auth(), queryFn: () => api.request(StatusQuery) })
 }
 
 export function useMe(): User | null {
@@ -163,7 +164,7 @@ export type Library = {
 /** The libraries you can see. */
 export function useLibraries() {
   const api = useApi()
-  return useQuery({ queryKey: ['libraries'], queryFn: async (): Promise<Library[]> => (await api.request(LibrariesQuery)).libraries })
+  return useQuery({ queryKey: keys.libraries(), queryFn: async (): Promise<Library[]> => (await api.request(LibrariesQuery)).libraries })
 }
 
 const LibraryQuery = graphql(`
@@ -178,7 +179,7 @@ const LibraryQuery = graphql(`
 
 /** A video library's titles; kept long enough that switching back to one finds it still here. */
 export const libraryQuery = (api: Api, name: string) => ({
-  queryKey: ['library', name],
+  queryKey: keys.library(name),
   queryFn: async (): Promise<Card[]> => (await api.request(LibraryQuery, { name })).library?.titles ?? [],
   gcTime: 30 * 60_000,
 })
@@ -197,7 +198,7 @@ const SettingsQuery = graphql(`
 `)
 
 export const settingsQuery = (api: Api) => ({
-  queryKey: ['settings'],
+  queryKey: keys.settings(),
   queryFn: async (): Promise<Settings & { transcoding: Transcoding }> => {
     const r = await api.request(SettingsQuery)
     return { ...r.settings, transcoding: r.server.transcoding }
@@ -214,7 +215,7 @@ const TitleQuery = graphql(`
 
 /** A title's page; fetched as soon as a finger touches its poster. */
 export const titleQuery = (api: Api, id: number) => ({
-  queryKey: ['item', id],
+  queryKey: keys.item(id),
   queryFn: async (): Promise<Item | null> => (await api.request(TitleQuery, { id })).title,
 })
 
@@ -238,7 +239,7 @@ export function usePeople() {
   const api = useApi()
   const me = useMe()
   return useQuery({
-    queryKey: ['people'],
+    queryKey: keys.people(),
     queryFn: async () => (await api.request(PeopleQuery)).users,
     select: (users) => users.filter((u) => u.id !== me?.id).sort((a, b) => a.username.localeCompare(b.username, undefined, { sensitivity: 'base' })),
   })

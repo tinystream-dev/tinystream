@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { StateBadge } from '../components/downloads'
@@ -44,12 +45,12 @@ function CalendarPage() {
   const start = useMemo(() => new Date(weekStart(new Date()).getTime() + offset * 7 * DAY), [offset])
   const end = new Date(start.getTime() + 7 * DAY)
   const { data } = useQuery({
-    queryKey: ['calendar', start.getTime()],
+    queryKey: keys.calendar(start.getTime()),
     queryFn: () => calendar(start.getTime() / 1000, end.getTime() / 1000),
     refetchInterval: (q) => (q.state.data?.some((e) => e.download) ? 3000 : 60_000),
   })
   const { data: soon } = useQuery({
-    queryKey: ['calendar', 'next'],
+    queryKey: keys.calendar('next'),
     queryFn: () => calendar(Date.now() / 1000 - 12 * 3600, Date.now() / 1000 + 30 * 86400),
     // Quick while the hero is following an episode that's being fetched.
     refetchInterval: (q) => {

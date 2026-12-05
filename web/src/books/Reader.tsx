@@ -4,6 +4,7 @@
 // opens on the same sentence.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ChevronLeft, Focus, List, Minus, Plus, Type } from 'lucide-react'
 import { type CSSProperties, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -403,7 +404,7 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
       createProgressSaver(async (p) => {
         const r = await request(SaveReading, { id: book.id, position: p })
         patchReading(qc, book.id, r.saveReading.reading ?? null)
-        void qc.invalidateQueries({ queryKey: ['books', 'home'] })
+        void qc.invalidateQueries({ queryKey: keys.books('home') })
       }),
     [book.id, qc],
   )

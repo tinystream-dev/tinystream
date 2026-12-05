@@ -5,6 +5,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react-native'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Text, View, type ViewToken } from 'react-native'
@@ -64,12 +65,12 @@ export default function Calendar() {
   const end = start + SPAN * DAY
   const calendar = (from: number, to: number) => api.request(CalendarQuery, { from: Math.floor(from), to: Math.floor(to) }).then((r) => r.calendar)
   const { data, refetch } = useQuery({
-    queryKey: ['calendar', start],
+    queryKey: keys.calendar(start),
     queryFn: () => calendar(start / 1000, end / 1000),
     refetchInterval: (q) => (q.state.data?.some((e) => e.download) ? 3000 : 60_000),
   })
   const { data: soon } = useQuery({
-    queryKey: ['calendar', 'next'],
+    queryKey: keys.calendar('next'),
     queryFn: () => calendar(Date.now() / 1000 - 12 * 3600, Date.now() / 1000 + 30 * 86400),
     refetchInterval: (q) => {
       const t = Date.now()

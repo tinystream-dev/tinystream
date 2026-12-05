@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { airs, duration, shortDate, speed } from '@tinystream/shared/downloads'
 import { remaining, runtime } from '@tinystream/shared/format'
+import { invalidate, keys, stale } from '@tinystream/shared/queryKeys'
 import { useLocalSearchParams } from 'expo-router'
 import { Check, CheckCheck, CircleCheck, EllipsisVertical, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Wand2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
@@ -128,7 +129,7 @@ export default function Title() {
   const motion = useMotion()
   const { tokens } = useTheme()
   const watch = useWatch()
-  const key = ['item', id]
+  const key = keys.item(id)
   const { data: item, error, refetch } = useQuery({
     ...titleQuery(api, id),
     refetchInterval: awaitTint<Item | null>(tintPending),
@@ -160,11 +161,7 @@ export default function Title() {
     if (item) remember(server.id, { id: item.id, title: item.name, poster: item.poster, kind: item.kind === 'SHOW' ? 'show' : 'movie' })
   }, [item, server.id])
 
-  const settle = () => {
-    void qc.invalidateQueries({ queryKey: key })
-    void qc.invalidateQueries({ queryKey: ['home'] })
-    void qc.invalidateQueries({ queryKey: ['library'] })
-  }
+  const settle = () => void invalidate(qc, stale.watched(id))
   /** Marks episodes (by id) watched or not, showing it straight away. */
   const setEpisodes = useMutation({
     mutationFn: ({ ids, watched }: { ids: number[]; watched: boolean }) => api.request(SetWatched, { videoIds: ids, watched }),
@@ -187,7 +184,7 @@ export default function Title() {
   const refresh = useMutation({ mutationFn: () => api.request(RefreshTitle, { id }), onError: toastError })
   const can = me?.permissions
   const { data: downloads } = useQuery({
-    queryKey: ['downloads'],
+    queryKey: keys.downloads(),
     queryFn: async () => (await api.request(DownloadsQuery)).downloads,
     enabled: !!can?.downloads && !!series && 'counts' in series && series.counts.grabbed > 0,
     refetchInterval: 2000,
@@ -698,7 +695,7 @@ function GhostRow({ e, admin, download, onSearch, onLookAgain }: { e: SeriesEpis
 function MoreLikeThis({ item, actionable }: { item: Item; actionable: boolean }) {
   const api = useApi()
   const { data } = useQuery({
-    queryKey: ['discover', 'similar', item.id],
+    queryKey: keys.discover('similar', item.id),
     queryFn: async () => (await api.request(SimilarQuery, { id: item.id })).title?.similar ?? null,
     staleTime: 5 * 60_000,
   })
@@ -736,7 +733,7 @@ function Match({ item, onClose }: { item: Item; onClose: () => void }) {
   const apply = useMutation({
     mutationFn: (c: { provider: Provider; id: string }) => api.request(MatchTitle, { id: item.id, provider: c.provider, providerId: c.id }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['item', item.id] })
+      void qc.invalidateQueries({ queryKey: keys.item(item.id) })
       toast({ title: 'Matched', tone: 'ok' })
       onClose()
     },

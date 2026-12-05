@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowLeft } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Frame } from '../components/Login'
@@ -50,7 +51,7 @@ function InvitePage() {
     return () => window.removeEventListener('hashchange', read)
   }, [])
   const { data, isPending } = useQuery({
-    queryKey: ['invite', token],
+    queryKey: keys.invite(token),
     queryFn: async () => (await request(InviteQuery, { token: token! })).invite,
     enabled: !!token && !me,
     retry: false,
@@ -69,7 +70,7 @@ function InvitePage() {
     try {
       await request(AcceptInvite, { token: token!, username, password })
       history.replaceState(history.state, '', location.pathname)
-      qc.removeQueries({ queryKey: ['invite'] })
+      qc.removeQueries({ queryKey: keys.invite() })
       await qc.invalidateQueries()
       home()
     } catch (err) {

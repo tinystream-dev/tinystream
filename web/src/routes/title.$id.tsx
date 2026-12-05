@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { invalidate, keys, stale } from '@tinystream/shared/queryKeys'
 import { Check, CheckCheck, CircleCheck, Ellipsis, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Users, Wand2 } from 'lucide-react'
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react'
 import { remaining, runtime } from '@tinystream/shared/format'
@@ -122,7 +123,7 @@ const MatchTitle = graphql(`
 
 /** A title's details, cached under ['item', id]; null when it's gone. */
 export const titleQuery = (id: number) => ({
-  queryKey: ['item', id],
+  queryKey: keys.item(id),
   queryFn: async (): Promise<Item | null> => (await request(TitleQuery, { id })).title,
   refetchInterval: awaitTint<Item | null>(tintPending),
 })
@@ -169,12 +170,8 @@ function TitlePage() {
     setSeason(next?.number ?? regular[0]?.number ?? item.seasons[0]?.number ?? null)
   }, [item, season])
 
-  const key = ['item', Number(id)]
-  const settle = () => {
-    void qc.invalidateQueries({ queryKey: key })
-    void qc.invalidateQueries({ queryKey: ['home'] })
-    void qc.invalidateQueries({ queryKey: ['library'] })
-  }
+  const key = keys.item(Number(id))
+  const settle = () => void invalidate(qc, stale.watched(Number(id)))
   /** Marks episodes (by id) watched or not, showing it straight away. */
   const setEpisodes = useMutation({
     mutationFn: ({ ids, watched }: { ids: number[]; watched: boolean }) =>
@@ -219,7 +216,7 @@ function TitlePage() {
   const ambient = titleTint(item)
   const can = me?.permissions
   const { data: downloads } = useQuery({
-    queryKey: ['downloads'],
+    queryKey: keys.downloads(),
     queryFn: async () => (await request(DownloadsQuery)).downloads,
     enabled: !!can?.downloads && !!series && 'counts' in series && series.counts.grabbed > 0,
     refetchInterval: 2000,
@@ -675,7 +672,7 @@ function TitleMenu({ item, watched, canEdit, onWatched, onMatch, onRefresh }: {
 /** Shows like this one from the provider, and what else people here watched. */
 function MoreLikeThis({ item, actionable }: { item: Item; actionable: boolean }) {
   const { data } = useQuery({
-    queryKey: ['discover', 'similar', item.id],
+    queryKey: keys.discover('similar', item.id),
     queryFn: async () => (await request(SimilarQuery, { id: item.id })).title?.similar ?? null,
     staleTime: 5 * 60_000,
   })
@@ -895,7 +892,7 @@ function MatchDialog({ item, onClose }: { item: Item; onClose: () => void }) {
   const apply = useMutation({
     mutationFn: (c: { provider: Provider; id: string }) => request(MatchTitle, { id: item.id, provider: c.provider, providerId: c.id }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['item', item.id] })
+      void qc.invalidateQueries({ queryKey: keys.item(item.id) })
       onClose()
     },
   })

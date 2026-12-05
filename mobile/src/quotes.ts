@@ -3,6 +3,7 @@
 // too, so they're sent and linked with them.
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useMemo } from 'react'
 import { graphql } from './gql'
 import type { QuoteMarkFragment } from './gql/graphql'
@@ -66,7 +67,7 @@ export function useQuotes(book: number): Mark[] {
   const api = useApi()
   const on = useClipsOn()
   const { data } = useQuery({
-    queryKey: ['clips', 'book', book],
+    queryKey: keys.clips('book', book),
     queryFn: async () => ({ clips: (await api.request(BookQuotesQuery, { id: book })).book?.quotes ?? [] }),
     enabled: on,
   })

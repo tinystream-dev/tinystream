@@ -8,6 +8,7 @@
 import { useMusic } from '../music/context'
 import { clock } from '@tinystream/shared/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidate, keys, stale } from '@tinystream/shared/queryKeys'
 import { useRouter } from 'expo-router'
 import {
   ArrowLeft,
@@ -105,7 +106,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
   const video = useRef<VideoViewHandle>(null)
 
   const { data: pb, error: infoError, refetch } = useQuery({
-    queryKey: ['playback', mediaId],
+    queryKey: keys.playback(mediaId),
     queryFn: async (): Promise<Playback> => {
       const r = await api.request(PlaybackQuery, { id: mediaId })
       if (!r.video) throw new Error('This video isn’t here anymore.')
@@ -230,9 +231,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
       .request(SaveProgress, { videoId: mediaId, position: t, duration })
       .then(() => {
         // So pages behind the player show where we are now.
-        void qc.invalidateQueries({ queryKey: ['home'] })
-        void qc.invalidateQueries({ queryKey: ['item'] })
-        void qc.invalidateQueries({ queryKey: ['library'] })
+        void invalidate(qc, stale.watched())
       })
       .catch(() => {})
   }, [api, mediaId, duration, qc])
@@ -386,7 +385,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
       const clip = (await api.request(TakeScreenshot, { input: { videoId: pb.id, at: now.current.time, subtitles: subtitle } })).takeScreenshot
       setShot((s) => (s?.key === key ? { key, clip } : s))
       haptic('success')
-      void qc.invalidateQueries({ queryKey: ['clips'] })
+      void qc.invalidateQueries({ queryKey: keys.clips() })
     } catch (e) {
       setShot((s) => (s?.key === key ? { key, error: (e as Error)?.message ?? String(e) } : s))
       haptic('error')
@@ -418,7 +417,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
 
   // What's next once the last episode ends.
   const { data: seriesInfo } = useQuery({
-    queryKey: ['series', 'item', pb?.title.id, 'glimpse'],
+    queryKey: keys.series('item', pb?.title.id, 'glimpse'),
     queryFn: async (): Promise<SeriesGlimpse | null> => (await api.request(ScheduleQuery, { id: pb!.title.id })).title?.series ?? null,
     enabled: !!pb && pb.title.kind === 'SHOW' && !pb.next && ended,
   })
@@ -571,7 +570,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
     return () => clearTimeout(t)
   }, [resting])
   const { data: details } = useQuery({
-    queryKey: ['overview', pb?.title.id, mediaId],
+    queryKey: keys.overview(pb?.title.id, mediaId),
     queryFn: () => api.request(OverviewQuery, { id: pb!.title.id, videoId: mediaId }),
     enabled: resting && !!pb,
   })

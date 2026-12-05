@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useMemo, useState } from 'react'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { Poster } from '../components/Poster'
@@ -56,7 +57,7 @@ function LibraryPage() {
 }
 
 function VideoLibrary({ name }: { name: string }) {
-  const { data } = useQuery({ queryKey: ['library', name], queryFn: async () => (await request(LibraryQuery, { name })).library?.titles ?? [] })
+  const { data } = useQuery({ queryKey: keys.library(name), queryFn: async () => (await request(LibraryQuery, { name })).library?.titles ?? [] })
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('title')
 

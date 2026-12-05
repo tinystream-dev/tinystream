@@ -5,6 +5,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { mediaOptions, ofMediaType } from '@tinystream/shared/media'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useScrollToTop } from 'expo-router/react-navigation'
 import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import {
@@ -371,7 +372,7 @@ function useCommands(): Command[] {
         const ids = targets.map((d) => d.id)
         if (action === 'pause') await api.request(PauseDownloads, { ids })
         else await api.request(ResumeDownloads, { ids })
-        void qc.invalidateQueries({ queryKey: ['downloads'] })
+        void qc.invalidateQueries({ queryKey: keys.downloads() })
         toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${targets.length} download${targets.length === 1 ? '' : 's'}`, tone: 'ok' })
       } catch (e) {
         toastError(e)
@@ -453,13 +454,13 @@ function Browse({ query }: { query: string }) {
   const allowed = !!features && (manage || !!me?.permissions.request)
 
   const { data, error } = useQuery({
-    queryKey: ['discover', query, library],
+    queryKey: keys.discover(query, library),
     queryFn: async () => (await api.request(DiscoverQuery, { query, library: library || null })).discover,
     enabled: allowed,
     placeholderData: (p) => p,
   })
   const forYou = useQuery({
-    queryKey: ['discover', 'for-you', library],
+    queryKey: keys.discover('for-you', library),
     queryFn: async () => (await api.request(ForYouQuery, { library: library || null })).forYou,
     enabled: !query && !!action && allowed,
     placeholderData: (p) => p,

@@ -5,6 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { bytes, relative } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ArrowRight, Check, ChevronRight, CircleAlert, Plus, RefreshCw, Rss, Trash2, Undo2, Zap } from 'lucide-react-native'
 import { type ReactNode, useMemo, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
@@ -247,7 +248,7 @@ export function Torrents() {
     (s) => s.downloads,
     (downloads) => ({ downloads }),
   )
-  const { data: engine } = useQuery({ queryKey: ['engine', 'path'], queryFn: async () => (await api.request(EngineQuery)).downloadEngine })
+  const { data: engine } = useQuery({ queryKey: keys.engine('path'), queryFn: async () => (await api.request(EngineQuery)).downloadEngine })
   if (!d) return { body: <ListSkeleton rows={4} height={120} /> }
   const kib = (v: number) => (v ? `${v}` : '')
   return {
@@ -815,14 +816,14 @@ export function Renames() {
   const api = useApi()
   const qc = useQueryClient()
   const { tokens } = useTheme()
-  const { data } = useQuery({ queryKey: ['renames'], queryFn: async () => (await api.request(RenameSuggestions)).renameSuggestions })
-  const { data: history } = useQuery({ queryKey: ['history'], queryFn: async () => (await api.request(FileHistory)).fileHistory })
+  const { data } = useQuery({ queryKey: keys.renames(), queryFn: async () => (await api.request(RenameSuggestions)).renameSuggestions })
+  const { data: history } = useQuery({ queryKey: keys.history(), queryFn: async () => (await api.request(FileHistory)).fileHistory })
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [showLow, setShowLow] = useState(false)
   const done = () => {
     setSelected(new Set())
-    void qc.invalidateQueries({ queryKey: ['renames'] })
-    void qc.invalidateQueries({ queryKey: ['history'] })
+    void qc.invalidateQueries({ queryKey: keys.renames() })
+    void qc.invalidateQueries({ queryKey: keys.history() })
   }
   const refresh = useMutation({ mutationFn: () => api.request(RefreshRenames), onSuccess: done, onError: toastError })
   const apply = useMutation({

@@ -2,6 +2,7 @@
 // A music library: its albums, artists, songs and everyone's playlists.
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Plus, Search } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import { Empty, Page, PageTitle } from '../components/Page'
@@ -75,7 +76,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 function Albums({ library }: { library: string }) {
   const [sort, setSort] = useState<AlbumSort>('NAME')
   const { data } = useQuery({
-    queryKey: ['music', 'albums', library, sort],
+    queryKey: keys.music('albums', library, sort),
     queryFn: async () => (await request(AlbumsQuery, { library, sort })).albums,
     placeholderData: (prev) => prev,
   })
@@ -104,7 +105,7 @@ function Albums({ library }: { library: string }) {
 }
 
 function Artists({ library }: { library: string }) {
-  const { data } = useQuery({ queryKey: ['music', 'artists', library], queryFn: async () => (await request(ArtistsQuery, { library })).artists })
+  const { data } = useQuery({ queryKey: keys.music('artists', library), queryFn: async () => (await request(ArtistsQuery, { library })).artists })
   if (!data) return <PosterGridSkeleton />
   if (!data.length) return <Empty title="No artists here yet" />
   return (
@@ -120,7 +121,7 @@ function Songs({ library }: { library: string }) {
   const [q, setQ] = useState('')
   const query = useDeferredValue(q)
   const { data } = useQuery({
-    queryKey: ['music', 'songs', library, query],
+    queryKey: keys.music('songs', library, query),
     queryFn: async () => (await request(SongsQuery, { library, query })).songs,
     placeholderData: (prev) => prev,
   })
@@ -137,7 +138,7 @@ function Songs({ library }: { library: string }) {
 
 export function Playlists() {
   const [making, setMaking] = useState(false)
-  const { data } = useQuery({ queryKey: ['music', 'playlists'], queryFn: async () => (await request(PlaylistsQuery)).playlists })
+  const { data } = useQuery({ queryKey: keys.music('playlists'), queryFn: async () => (await request(PlaylistsQuery)).playlists })
   return (
     <AlbumGrid>
       <button onClick={() => setMaking(true)} className="group min-w-0 text-left outline-none">

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import {
   ArrowDown,
   ArrowUp,
@@ -113,9 +114,9 @@ function DownloadsPage() {
   useTitle('Downloads')
   const [category, setCategory] = useState('')
   const qc = useQueryClient()
-  const { data, dataUpdatedAt } = useQuery({ queryKey: ['downloads'], staleTime: 0, refetchOnMount: 'always', queryFn: async () => (await request(DownloadsQuery)).downloads, refetchInterval: POLL })
+  const { data, dataUpdatedAt } = useQuery({ queryKey: keys.downloads(), staleTime: 0, refetchOnMount: 'always', queryFn: async () => (await request(DownloadsQuery)).downloads, refetchInterval: POLL })
   const { data: engine, dataUpdatedAt: engineAt, isPending: enginePending } = useQuery({
-    queryKey: ['engine'],
+    queryKey: keys.engine(),
     staleTime: 0,
     refetchOnMount: 'always',
     queryFn: async () => (await request(EngineQuery)).downloadEngine,
@@ -137,7 +138,7 @@ function DownloadsPage() {
     },
     onSuccess: (n, action) => toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${n} download${n === 1 ? '' : 's'}`, tone: 'ok' }),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const arrived = useArrived(!!data && !enginePending)
 
@@ -344,7 +345,7 @@ function Group({ season, items, where, stamp }: { season: number; items: Downloa
         items.filter((d) => (action === 'pause' ? d.state === 'DOWNLOADING' || d.state === 'SEEDING' : d.state === 'PAUSED')).map((d) => d.id),
       ),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const del = useDeletion(lead, season)
 
@@ -485,13 +486,13 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
   const act = useMutation({
     mutationFn: (action: Action) => run(action, [d.id]),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const remove = useMutation({
     mutationFn: (files: boolean) => request(RemoveDoc, { ids: [d.id], deleteFiles: files }),
     onSuccess: (_, files) => toast({ title: files ? 'Download deleted' : 'Download removed', body: d.seriesName ?? d.name, tone: 'ok' }),
     onError: toastError,
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.downloads() }),
   })
   const seasons = [...new Set(d.episodes.map((e) => e.season))]
   const del = useDeletion(d, seasons.length === 1 ? seasons[0] : null)

@@ -4,6 +4,7 @@
 // drawn from the views and forms the server sends.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import type { SecretState } from '@tinystream/shared/schema'
 import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@tinystream/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-native'
@@ -61,7 +62,7 @@ type Node = Shown['nodes'][number]
 
 export function useContributions() {
   const api = useApi()
-  return useQuery({ queryKey: ['extension-contributions'], queryFn: async () => (await api.request(ContributionsQuery)).extensionContributions })
+  return useQuery({ queryKey: keys.extensionContributions(), queryFn: async () => (await api.request(ContributionsQuery)).extensionContributions })
 }
 
 /** A form field an extension describes, drawn with the app's own inputs. */
@@ -478,7 +479,7 @@ const KINDS: { kind: NotificationKind; label: string }[] = [
 /** Extensions that deliver your notifications somewhere else too, like ntfy. */
 export function NotificationChannels() {
   const api = useApi()
-  const { data } = useQuery({ queryKey: ['notification-channels'], queryFn: async () => (await api.request(ChannelsQuery)).notificationChannels })
+  const { data } = useQuery({ queryKey: keys.notificationChannels(), queryFn: async () => (await api.request(ChannelsQuery)).notificationChannels })
   if (!data?.length) return null
   return (
     <Card title="Notification channels" description="Get your notifications somewhere else too, besides tinystream.">
@@ -498,7 +499,7 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
   const [recipient, setRecipient] = useState<Values>(channel.recipient as Values)
   const [kinds, setKinds] = useState<NotificationKind[] | null>(channel.kinds ?? null)
   const [error, setError] = useState<string | null>(null)
-  const done = () => void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+  const done = () => void qc.invalidateQueries({ queryKey: keys.notificationChannels() })
   const save = useMutation({
     mutationFn: () => api.request(SaveChannel, { extension: channel.extension, recipient, kinds }),
     onSuccess: () => {

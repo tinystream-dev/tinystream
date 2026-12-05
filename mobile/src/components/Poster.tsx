@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { invalidate, stale } from '@tinystream/shared/queryKeys'
 import { Check, ExternalLink, RefreshCw, Undo2 } from 'lucide-react-native'
 import { memo, useEffect, useState } from 'react'
 import { Text, View } from 'react-native'
@@ -103,11 +104,7 @@ function PosterMenu({ card, done, open, onClose }: { card: Card; done: boolean; 
   const qc = useQueryClient()
   const go = useGo()
   const can = useMe()?.permissions
-  const settle = () => {
-    void qc.invalidateQueries({ queryKey: ['item', card.id] })
-    void qc.invalidateQueries({ queryKey: ['home'] })
-    void qc.invalidateQueries({ queryKey: ['library'] })
-  }
+  const settle = () => void invalidate(qc, stale.watched(card.id))
   const watch = useMutation({
     mutationFn: (watched: boolean) => api.request(SetTitleWatched, { id: card.id, watched }),
     onSuccess: (_, watched) => toast({ title: watched ? `Marked ${card.name} watched` : `Marked ${card.name} not watched`, image: card.poster }),

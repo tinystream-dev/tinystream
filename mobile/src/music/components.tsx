@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useRouter } from 'expo-router'
 import { MoreHorizontal, Star as StarIcon } from 'lucide-react-native'
 import { useState } from 'react'
@@ -35,7 +36,7 @@ export function StarButton({ kind, id, starred }: { kind: 'TRACK' | 'ALBUM' | 'A
     onSuccess: () => {
       const track = player.current()?.track
       if (kind === 'TRACK' && track?.id === id) player.updateTrack({ ...track, starred: !starred })
-      return qc.invalidateQueries({ queryKey: ['music'] })
+      return qc.invalidateQueries({ queryKey: keys.music() })
     },
     onError: toastError,
   })
@@ -122,7 +123,7 @@ export function PlaylistPicker({ tracks, open, close }: { tracks: MusicTrack[]; 
     qc = useQueryClient()
   const [name, setName] = useState('')
   const { data } = useQuery({
-    queryKey: ['music', 'playlists'],
+    queryKey: keys.music('playlists'),
     queryFn: () => api.request(Playlists),
     enabled: open,
   })
@@ -141,7 +142,7 @@ export function PlaylistPicker({ tracks, open, close }: { tracks: MusicTrack[]; 
           name: name.trim(),
           tracks: tracks.map((t) => t.id),
         })
-      await qc.invalidateQueries({ queryKey: ['music'] })
+      await qc.invalidateQueries({ queryKey: keys.music() })
       setName('')
       close()
     } catch (e) {

@@ -5,6 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { mediaLabels } from '@tinystream/shared/media'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Check, Clock, Plus, Send } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { Text, View } from 'react-native'
@@ -219,8 +220,8 @@ function AddForm({ r, onClose }: { r: DiscoverResult; onClose: () => void }) {
         input: { library, provider: r.provider, providerId: r.id, name: r.name, year: r.year, poster: r.poster, overview: r.overview, monitor: chosen, profile: profile || null },
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['discover'] })
-      void qc.invalidateQueries({ queryKey: ['calendar'] })
+      void qc.invalidateQueries({ queryKey: keys.discover() })
+      void qc.invalidateQueries({ queryKey: keys.calendar() })
       onClose()
       toast({ title: `Added ${r.name}`, image: r.poster, tone: 'ok', action: chosen === 'NONE' ? undefined : { label: 'See wanted', run: () => go('wanted') } })
     },
@@ -274,8 +275,8 @@ function RequestForm({ r, onClose }: { r: DiscoverResult; onClose: () => void })
     mutationFn: () =>
       api.request(CreateRequest, { input: { library: r.library, providerId: r.id, name: r.name, year: r.year, poster: r.poster, overview: r.overview, note: note || null } }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['discover'] })
-      void qc.invalidateQueries({ queryKey: ['requests'] })
+      void qc.invalidateQueries({ queryKey: keys.discover() })
+      void qc.invalidateQueries({ queryKey: keys.requests() })
       onClose()
       toast({ title: `Requested ${r.name}`, image: r.poster, tone: 'ok' })
     },

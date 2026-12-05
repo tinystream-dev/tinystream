@@ -4,6 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { airs, countdown, episodeCode, monitorLabels } from '@tinystream/shared/downloads'
+import { keys } from '@tinystream/shared/queryKeys'
 import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
@@ -93,7 +94,7 @@ export type SeriesGlimpse = Pick<Series, 'id' | 'monitor' | 'status' | 'next'>
 export function useItemSeries(itemId: number, enabled: boolean, manage: boolean) {
   const api = useApi()
   return useQuery({
-    queryKey: ['series', 'item', itemId, manage],
+    queryKey: keys.series('item', itemId, manage),
     queryFn: async (): Promise<Series | SeriesGlimpse | null> =>
       manage
         ? ((await api.request(TitleSeriesQuery, { id: itemId })).title?.series ?? null)
@@ -133,9 +134,9 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState(false)
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ['series'] })
-    void qc.invalidateQueries({ queryKey: ['calendar'] })
-    void qc.invalidateQueries({ queryKey: ['wanted'] })
+    void qc.invalidateQueries({ queryKey: keys.series() })
+    void qc.invalidateQueries({ queryKey: keys.calendar() })
+    void qc.invalidateQueries({ queryKey: keys.wanted() })
   }
   const manage = useMutation({
     mutationFn: async (monitor: Monitor) => {
@@ -340,14 +341,14 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         },
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['series'] })
+      void qc.invalidateQueries({ queryKey: keys.series() })
       onClose()
     },
   })
   const remove = useMutation({
     mutationFn: () => api.request(RemoveSeries, { id: series.id }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['series'] })
+      void qc.invalidateQueries({ queryKey: keys.series() })
       onClose()
     },
   })

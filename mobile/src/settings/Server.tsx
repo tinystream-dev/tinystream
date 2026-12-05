@@ -2,6 +2,7 @@
 // The server's own settings (web's Server, RawConfig and Skipped tabs).
 
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { useState } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { toast } from '../components/Feedback'
@@ -183,7 +184,7 @@ export function ConfigFile() {
 
 export function Skipped() {
   const api = useApi()
-  const { data } = useQuery({ queryKey: ['skipped'], queryFn: async () => (await api.request(SkippedQuery)).skippedFiles })
+  const { data } = useQuery({ queryKey: keys.skipped(), queryFn: async () => (await api.request(SkippedQuery)).skippedFiles })
   const { data: settings } = useSettings()
   if (!data) return <ListSkeleton rows={3} />
   const roots = new Map(settings?.libraries.map((l) => [l.name, l.resolvedPath ?? '']))

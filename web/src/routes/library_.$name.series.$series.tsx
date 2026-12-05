@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { keys } from '@tinystream/shared/queryKeys'
 import { BookOpen } from 'lucide-react'
 import { type CSSProperties, useMemo } from 'react'
 import { currentOf, inOrder, percent } from '@tinystream/shared/books'
@@ -19,7 +20,7 @@ export const Route = createFileRoute('/library_/$name/series/$series')({ compone
 function SeriesPage() {
   const { name, series } = Route.useParams()
   const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['books', 'library', name], queryFn: async () => (await request(BooksQuery, { library: name })).books })
+  const { data } = useQuery({ queryKey: keys.books('library', name), queryFn: async () => (await request(BooksQuery, { library: name })).books })
   const books = useMemo(() => inOrder((data ?? []).filter((b) => b.series?.toLowerCase() === series.toLowerCase())), [data, series])
   useTitle(series)
 

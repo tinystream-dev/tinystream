@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@tinystream/shared/extensions'
+import { keys } from '@tinystream/shared/queryKeys'
 import { ChevronRight, FileUp, KeyRound, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { graphql } from '../gql'
@@ -111,17 +112,17 @@ type Signing = ExtensionSigningFieldsFragment
 const tones = { good: 'ok', bad: 'danger', idle: 'quiet' } as const
 
 export function useInstalledExtensions(enabled = true) {
-  return useQuery({ queryKey: ['installed-extensions'], queryFn: () => request(InstalledQuery), enabled })
+  return useQuery({ queryKey: keys.installedExtensions(), queryFn: () => request(InstalledQuery), enabled })
 }
 
 /** Refetches everything that shows installed extensions. */
 function useRefresh() {
   const qc = useQueryClient()
   return () => {
-    void qc.invalidateQueries({ queryKey: ['installed-extensions'] })
-    void qc.invalidateQueries({ queryKey: ['installed-extension'] })
-    void qc.invalidateQueries({ queryKey: ['extension-contributions'] })
-    void qc.invalidateQueries({ queryKey: ['extension-settings'] })
+    void qc.invalidateQueries({ queryKey: keys.installedExtensions() })
+    void qc.invalidateQueries({ queryKey: keys.installedExtension() })
+    void qc.invalidateQueries({ queryKey: keys.extensionContributions() })
+    void qc.invalidateQueries({ queryKey: keys.extensionSettings() })
   }
 }
 
@@ -403,7 +404,7 @@ export function ExtensionPage({ extension }: { extension: string }) {
   const navigate = useNavigate()
   const refresh = useRefresh()
   const { data, error } = useQuery({
-    queryKey: ['installed-extension', extension],
+    queryKey: keys.installedExtension(extension),
     queryFn: async () => (await request(ExtensionQuery, { extension })).installedExtension,
   })
   const [dialog, setDialog] = useState<'update' | 'uninstall' | 'key' | null>(null)

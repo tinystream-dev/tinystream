@@ -4,6 +4,7 @@
 
 import { type QueryClient, useQuery } from '@tanstack/react-query'
 import type { BookDocument } from '@tinystream/shared/books'
+import { keys } from '@tinystream/shared/queryKeys'
 import { graphql } from './gql'
 import type { BookCardFragment, BookDetailFragment } from './gql/graphql'
 import { resolve } from './lib/address'
@@ -24,7 +25,7 @@ export const BooksQuery = graphql(`
 
 /** A book library's books; kept long enough that switching back to one finds it still here. */
 export const booksQuery = (api: Api, library: string) => ({
-  queryKey: ['books', 'library', library],
+  queryKey: keys.books('library', library),
   queryFn: async () => (await api.request(BooksQuery, { library })).books,
   gcTime: 30 * 60_000,
 })
@@ -88,7 +89,7 @@ export const RefreshBook = graphql(`
 `)
 
 export const bookQuery = (api: Api, id: number) => ({
-  queryKey: ['books', 'book', id],
+  queryKey: keys.books('book', id),
   queryFn: async () => (await api.request(BookQuery, { id })).book,
 })
 
@@ -96,7 +97,7 @@ export const bookQuery = (api: Api, id: number) => ({
 export function useBookContent(url: string | undefined) {
   const connection = useConnection()
   return useQuery({
-    queryKey: ['books', 'content', url],
+    queryKey: keys.books('content', url),
     queryFn: async (): Promise<BookDocument> => {
       const res = await fetch(resolve(connection!.origin, url!), { headers: authHeaders(connection!.token) })
       if (!res.ok) throw new Error(res.status === 404 ? "This book can't be read" : `The server said ${res.status}`)
@@ -110,8 +111,8 @@ export function useBookContent(url: string | undefined) {
 
 /** Puts where someone is in a book into everything showing it, without fetching it all again. */
 export function patchReading(qc: QueryClient, id: number, reading: Reading | null) {
-  qc.setQueryData<BookDetail | null>(['books', 'book', id], (b) => (b ? { ...b, reading } : b))
-  qc.setQueriesData<BookCard[]>({ queryKey: ['books', 'library'] }, (list) => list?.map((b) => (b.id === id ? { ...b, reading } : b)))
+  qc.setQueryData<BookDetail | null>(keys.books('book', id), (b) => (b ? { ...b, reading } : b))
+  qc.setQueriesData<BookCard[]>({ queryKey: keys.books('library') }, (list) => list?.map((b) => (b.id === id ? { ...b, reading } : b)))
 }
 
 /** A cover `px` pixels wide. */

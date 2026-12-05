@@ -4,6 +4,7 @@
 // whole words, and the server cuts the text itself.
 
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { Copy, Highlighter, Link2, Send, Trash2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -76,7 +77,7 @@ const HideQuote = graphql(`
 export function useQuotes(book: number): Mark[] {
   const on = useClipsOn()
   const { data } = useQuery({
-    queryKey: ['clips', 'book', book],
+    queryKey: keys.clips('book', book),
     queryFn: async () => ({ clips: (await request(BookQuotesQuery, { id: book })).book?.quotes ?? [] }),
     enabled: on,
   })
@@ -86,7 +87,7 @@ export function useQuotes(book: number): Mark[] {
   )
 }
 
-const refresh = (qc: QueryClient) => void qc.invalidateQueries({ queryKey: ['clips'] })
+const refresh = (qc: QueryClient) => void qc.invalidateQueries({ queryKey: keys.clips() })
 
 /** The marks over each block, by block. */
 export function marksByBlock(doc: BookDocument, marks: Mark[]): Map<number, Mark[]> {

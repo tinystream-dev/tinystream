@@ -4,6 +4,7 @@
 // or half of it, under a bitrate ceiling.
 
 import { useQuery } from '@tanstack/react-query'
+import { keys } from '@tinystream/shared/queryKeys'
 import { graphql } from '../gql'
 import { type Clip, type ClipAllowance, type Playback, type SubtitleTrack, request } from './api'
 import { useClipsOn } from './hooks'
@@ -126,7 +127,7 @@ const RenderingQuery = graphql(`
 export function useRendering(): Clip[] {
   const on = useClipsOn()
   const { data } = useQuery({
-    queryKey: ['clips', 'rendering'],
+    queryKey: keys.clips('rendering'),
     queryFn: async (): Promise<Pick<ClipList, 'clips'>> => ({ clips: (await request(RenderingQuery)).clips }),
     enabled: on,
   })
