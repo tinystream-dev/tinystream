@@ -3,7 +3,7 @@
 
 import { useLocalSearchParams } from 'expo-router'
 import { Scissors } from 'lucide-react-native'
-import type { ReactNode } from 'react'
+import type { ComponentType } from 'react'
 import { Page } from '../../../../src/components/Page'
 import { Soon } from '../../../../src/components/Soon'
 import { Empty } from '../../../../src/components/ui'
@@ -12,33 +12,49 @@ import { Account } from '../../../../src/settings/Account'
 import { Appearance } from '../../../../src/settings/Appearance'
 import { Credits } from '../../../../src/settings/Credits'
 import { Device } from '../../../../src/settings/Device'
-import { Automation, Profiles, Renames, Sources, Torrents } from '../../../../src/settings/Downloads'
+import { Automation } from '../../../../src/settings/downloads/Automation'
+import { Profiles } from '../../../../src/settings/downloads/Profiles'
+import { Renames } from '../../../../src/settings/downloads/Renames'
+import { Sources } from '../../../../src/settings/downloads/Sources'
+import { Torrents } from '../../../../src/settings/downloads/Torrents'
 import { Libraries } from '../../../../src/settings/Libraries'
 import { InstalledExtensions } from '../../../../src/settings/ManageExtensions'
 import { ConfigFile, General, Skipped } from '../../../../src/settings/Server'
 import { Users } from '../../../../src/settings/Users'
-import { ConfigError } from '../../../../src/settings/kit'
+import { SettingsPage } from '../../../../src/settings/kit'
 import { type SectionId, type SectionInfo, useSections } from '../../../../src/settings/sections'
 
-/** Each section's screen: its content, and whatever floats above the tab bar (a Save button). */
-const SCREENS: Record<SectionId, () => { body: ReactNode; footer?: ReactNode }> = {
-  account: () => ({ body: <Account /> }),
-  appearance: () => ({ body: <Appearance /> }),
-  libraries: () => ({ body: <Libraries /> }),
-  music: () => ({ body: <MusicSettings /> }),
-  clips: () => ({ body: <Soon icon={Scissors} title="Clip settings come with clips" body="Set them in tinystream in a browser for now." /> }),
-  skipped: () => ({ body: <Skipped /> }),
+type Screen = ComponentType<{ title: string }>
+
+/** A section that's only content, with nothing to save above the tab bar. */
+const plain = (Content: ComponentType): Screen =>
+  function Plain({ title }) {
+    return (
+      <SettingsPage title={title}>
+        <Content />
+      </SettingsPage>
+    )
+  }
+
+/** Each section's screen; the ones with something to save render their own page. */
+const SCREENS: Record<SectionId, Screen> = {
+  account: plain(Account),
+  appearance: plain(Appearance),
+  libraries: plain(Libraries),
+  music: plain(MusicSettings),
+  clips: plain(() => <Soon icon={Scissors} title="Clip settings come with clips" body="Set them in tinystream in a browser for now." />),
+  skipped: plain(Skipped),
   downloads: Torrents,
-  sources: () => ({ body: <Sources /> }),
-  profiles: () => ({ body: <Profiles /> }),
+  sources: plain(Sources),
+  profiles: plain(Profiles),
   automation: Automation,
-  renames: () => ({ body: <Renames /> }),
+  renames: plain(Renames),
   server: General,
-  users: () => ({ body: <Users /> }),
+  users: plain(Users),
   file: ConfigFile,
-  extensions: () => ({ body: <InstalledExtensions /> }),
-  device: () => ({ body: <Device /> }),
-  credits: () => ({ body: <Credits /> }),
+  extensions: plain(InstalledExtensions),
+  device: plain(Device),
+  credits: plain(Credits),
 }
 
 export default function Section() {
@@ -52,16 +68,6 @@ export default function Section() {
         <Empty title="This isn't something you can change here" />
       </Page>
     )
-  return <Screen id={info.id} title={info.label} />
-}
-
-/** A component of its own, so each section's hooks stay put. */
-function Screen({ id, title }: { id: SectionId; title: string }) {
-  const { body, footer } = SCREENS[id]()
-  return (
-    <Page title={title} footer={footer}>
-      <ConfigError />
-      {body}
-    </Page>
-  )
+  const Screen = SCREENS[info.id]
+  return <Screen title={info.label} />
 }
