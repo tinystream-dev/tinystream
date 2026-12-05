@@ -20,6 +20,7 @@ import { ClipEditor } from './ClipEditor'
 import { ChromeButton, type Hud, HudView, Timeline, VolumeControl } from './controls'
 import { FAILED, type Failure, type Frames, StreamEngine, directVideo, forgetFailure, plan, rememberFailure, videoKind } from './engine'
 import { type RoomContext, RoomButton, RoomNotices, TapToJoin, controlledBy, useRoomSnapshot } from './Room'
+import { useMediaPosition, useMediaSession } from './mediaSession'
 import { SubtitleRenderer } from './subtitles'
 import {
   type AudioChoice,
@@ -705,43 +706,8 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     if (videoRef.current && !room) videoRef.current.playbackRate = rate
   }, [rate, streamPlan, room])
 
-  // The OS's media controls: keyboard media keys, lock screen, headphones.
-  useEffect(() => {
-    if (!pb || !('mediaSession' in navigator)) return
-    const ms = navigator.mediaSession
-    ms.metadata = new MediaMetadata({
-      title: pb.title.kind === 'SHOW' ? [pb.label, pb.name].filter(Boolean).join(' · ') || pb.title.name : pb.title.name,
-      artist: pb.title.kind === 'SHOW' ? pb.title.name : '',
-      artwork: [
-        ...(pb.title.kind === 'SHOW' ? [{ src: pb.still, sizes: '640x360' }] : []),
-        ...(pb.title.backdrop ? [{ src: pb.title.backdrop, sizes: '1280x720' }] : []),
-      ],
-    })
-    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(a, h)
-      } catch {}
-    }
-    set('play', () => void setPlayback(true))
-    set('pause', () => void setPlayback(false))
-    set('seekbackward', (d) => seekBy(-(d.seekOffset ?? 10)))
-    set('seekforward', (d) => seekBy(d.seekOffset ?? 10))
-    set('seekto', (d) => d.seekTime != null && seek(d.seekTime))
-    set('nexttrack', pb.next ? () => goTo(pb.next!.id) : null)
-    set('previoustrack', pb.previous ? () => goTo(pb.previous!.id) : null)
-    return () => {
-      for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack', 'previoustrack'] as const) set(a, null)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pb, seek, seekBy, goTo, setPlayback])
-  useEffect(() => {
-    if (!duration || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return
-    try {
-      navigator.mediaSession.setPositionState({ duration, position: Math.min(time, duration), playbackRate: shownRate })
-    } catch {}
-    // Once every few seconds is plenty; the OS extrapolates in between.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Math.floor(time / 5), duration, shownRate])
+  useMediaSession(pb, { setPlayback, seek, seekBy, goTo })
+  useMediaPosition(time, duration, shownRate)
 
   // What's next once the last episode ends.
   const { data: seriesInfo } = useQuery({
