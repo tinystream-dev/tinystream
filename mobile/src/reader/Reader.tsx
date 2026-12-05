@@ -51,6 +51,7 @@ import { useApi } from '../session'
 import { stored } from '../storage'
 import { useTheme } from '../theme/ThemeProvider'
 import { withAlpha } from '../theme/materials'
+import { fonts } from '../theme/type'
 import { type Line, offsetAt, pointAt } from './hit'
 import { QuoteList, QuoteSheet, SelectionBar, SendSheet, copy, sentTo } from './Quotes'
 
@@ -196,7 +197,7 @@ const BlockView = memo(function BlockView({
   hooks: Hooks
   onJump: (block: number) => void
 }) {
-  const base: TextStyle = { fontFamily: 'Geist', fontSize: size, lineHeight: Math.round(size * 1.65), color: tokens.ink, textAlign: b.c ? 'center' : 'left' }
+  const base: TextStyle = { fontFamily: fonts.sans, fontSize: size, lineHeight: Math.round(size * 1.65), color: tokens.ink, textAlign: b.c ? 'center' : 'left' }
   const spans = (over ? pieces(b, over) : (b.s ?? []).map((span) => ({ span, marks: [] as Over[] }))).map((p, i) => {
     if (p.marks.length === 0) return <SpanView key={i} span={p.span} tokens={tokens} onJump={onJump} />
     const ids = p.marks.flatMap((m) => (m.id !== undefined && m.kind !== 'selection' ? [m.id] : []))
@@ -219,7 +220,7 @@ const BlockView = memo(function BlockView({
         </View>
       )
     case 'pre':
-      return para([base, { fontFamily: 'monospace', fontSize: size * 0.82, lineHeight: Math.round(size * 1.35) }], { marginBottom: size * 0.9 })
+      return para([base, { fontFamily: fonts.mono, fontSize: size * 0.82, lineHeight: Math.round(size * 1.35) }], { marginBottom: size * 0.9 })
     case 'li':
       return (
         <View style={{ flexDirection: 'row', paddingLeft: ((b.l ?? 1) - 1) * size * 1.25, marginBottom: size * 0.4 }}>

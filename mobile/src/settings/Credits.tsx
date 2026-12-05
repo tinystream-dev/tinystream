@@ -11,6 +11,7 @@ import { thirdPartyLicenses } from '../../modules/about'
 import { Sheet } from '../components/Sheet'
 import { Button, Press, Spinner } from '../components/ui'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { Card } from './kit'
 
 const libraries = [
@@ -121,7 +122,7 @@ function Licenses() {
       keyExtractor={(_, i) => String(i)}
       initialNumToRender={4}
       renderItem={({ item }) => (
-        <Text className="text-[11px] leading-4 text-ink-2" style={{ fontFamily: 'monospace' }}>
+        <Text className="text-[11px] leading-4 text-ink-2" style={{ fontFamily: fonts.mono }}>
           {item}
         </Text>
       )}

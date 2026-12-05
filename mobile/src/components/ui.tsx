@@ -41,6 +41,7 @@ import { Squircle } from '../effects/Squircle'
 import { lead, trail, useMotion } from '../effects/motion'
 import { chip as chipShadow } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { Sheet } from './Sheet'
 
 export type PressProps = Omit<PressableProps, 'children' | 'style'> & {
@@ -201,7 +202,7 @@ export const Input = forwardRef<TextInput, TextInputProps>(function Input({ styl
           multiline
             ? { minHeight: 36, paddingVertical: 8, textAlignVertical: 'top' }
             : { height: 36, paddingVertical: 0 },
-          { paddingHorizontal: 12, color: tokens.ink, fontFamily: 'Geist', fontSize: 14 },
+          { paddingHorizontal: 12, color: tokens.ink, fontFamily: fonts.sans, fontSize: 14 },
           style,
         ]}
         {...rest}
@@ -651,7 +652,7 @@ export function Stepper({ value, onChange, step = 1, max = 999, label }: { value
         onChangeText={(t) => setText(t.replace(/\D/g, ''))}
         onBlur={commit}
         onSubmitEditing={commit}
-        style={{ width: 48, textAlign: 'center', color: tokens.ink, fontFamily: 'Geist', fontSize: 14, padding: 0 }}
+        style={{ width: 48, textAlign: 'center', color: tokens.ink, fontFamily: fonts.sans, fontSize: 14, padding: 0 }}
       />
       <Pressable accessibilityLabel="More" hitSlop={6} onPress={() => set(value + step)} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
         <Plus size={16} color={tokens['ink-2']} />

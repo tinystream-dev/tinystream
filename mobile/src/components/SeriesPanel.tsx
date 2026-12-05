@@ -14,6 +14,7 @@ import { useGo } from '../nav'
 import { type Item, type Seeding, type Series, useMe, useNow, useSettings } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { ReleaseSheet, deleteItems, useDeleteDownloaded, useLookForAgain } from './downloads'
 import { ask, toastError } from './Feedback'
 import { Menu } from './Menu'
@@ -419,7 +420,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
               : '{show} {year} {season:00} {episode:00} {title} {group} {quality} {codec} {original}'
           }
         >
-          <Input value={naming} onChangeText={setNaming} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: 'monospace', fontSize: 13 }} />
+          <Input value={naming} onChangeText={setNaming} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: fonts.mono, fontSize: 13 }} />
         </Field>
         {preview && (
           <Squircle radius={10} className="bg-canvas px-3 py-2" style={{ marginTop: -8 }}>
@@ -427,7 +428,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
               <Text className="font-sans text-xs text-danger">{preview.error}</Text>
             ) : (
               preview.samples.map((s) => (
-                <Text key={s} className="text-xs text-ink-2" style={{ fontFamily: 'monospace' }} numberOfLines={1}>
+                <Text key={s} className="text-xs text-ink-2" style={{ fontFamily: fonts.mono }} numberOfLines={1}>
                   {s}
                 </Text>
               ))

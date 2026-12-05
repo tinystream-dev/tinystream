@@ -20,6 +20,7 @@ import type { DetectSourceQuery } from '../gql/graphql'
 import { type ProfileConfig, type Seeding, type SourceConfig, useSettings } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { Card, FormRow, csv, num, uncsv, useDraft, useSaved } from './kit'
 
 const EngineQuery = graphql(`
@@ -793,7 +794,7 @@ function Diff({ from, to, root }: { from: string; to: string; root: string | nul
   let i = 0
   while (i < a.length && i < b.length && a[i] === b[i]) i++
   const cut = a.lastIndexOf('/', i) + 1
-  const mono = { fontFamily: 'monospace', fontSize: 11.5, lineHeight: 17 }
+  const mono = { fontFamily: fonts.mono, fontSize: 11.5, lineHeight: 17 }
   return (
     <View className="min-w-0 flex-1">
       <Text style={mono} className="text-ink-3">

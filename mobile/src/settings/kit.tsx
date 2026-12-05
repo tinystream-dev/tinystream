@@ -16,6 +16,7 @@ import { graphql } from '../gql'
 import type { ConfigPatch } from '../gql/graphql'
 import { type Settings, useMe, useSettings } from '../queries'
 import { useApi } from '../session'
+import { fonts } from '../theme/type'
 
 const SaveSection = graphql(`
   mutation SaveSection($patch: ConfigPatch!) {
@@ -146,7 +147,7 @@ export function ConfigError() {
   return (
     <Squircle radius={16} edge className="gap-2 bg-danger/10 p-4">
       <Text className="font-sans text-sm font-medium text-danger">config.toml has a mistake, so your last edit wasn't applied</Text>
-      <Text className="text-xs leading-5 text-ink-2" style={{ fontFamily: 'monospace' }}>
+      <Text className="text-xs leading-5 text-ink-2" style={{ fontFamily: fonts.mono }}>
         {data.error}
       </Text>
     </Squircle>

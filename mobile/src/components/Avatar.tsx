@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { useTheme } from '../theme/ThemeProvider'
 import { withAlpha } from '../theme/materials'
+import { fonts } from '../theme/type'
 import { Img } from './Img'
 
 type Who = { username: string; avatar?: string | null }
@@ -56,7 +57,7 @@ export function Avatar({ user, size = 32, fallback }: { user: Who; size?: number
         <Img src={url} style={{ width: size, height: size }} onError={() => setBroken(true)} />
       ) : (
         (fallback ?? (
-          <Text style={{ fontFamily: 'Geist', fontWeight: '600', fontSize: Math.round(size * 0.42), color: oklch(0.9, 0.05, h) }}>
+          <Text style={{ fontFamily: fonts.sans, fontWeight: '600', fontSize: Math.round(size * 0.42), color: oklch(0.9, 0.05, h) }}>
             {user.username.slice(0, 1).toUpperCase()}
           </Text>
         ))

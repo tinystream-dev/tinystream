@@ -15,6 +15,7 @@ import { graphql } from '../gql'
 import { useMe } from '../queries'
 import { useApi, useSession } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { ExtensionSections, NotificationChannels } from './Extensions'
 import { Card } from './kit'
 

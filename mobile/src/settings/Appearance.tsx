@@ -21,6 +21,7 @@ import type { AppearanceSettingsInput, ComponentStyle, SchemeChoiceInput, Scheme
 import { useMe } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { Card, FormRow } from './kit'
 
 type Scheme = SchemeFieldsFragment
@@ -507,7 +508,7 @@ function ColorInput({ value, onChange }: { value: string; onChange: (v: string) 
           value={text}
           autoCapitalize="none"
           autoCorrect={false}
-          style={{ fontFamily: 'monospace', fontSize: 12, height: 38 }}
+          style={{ fontFamily: fonts.mono, fontSize: 12, height: 38 }}
           onChangeText={(v) => {
             setText(v)
             if (parseColor(v)) onChange(v.trim())
@@ -583,7 +584,7 @@ function SchemeEditor({ scheme, base, onClose }: { scheme: Scheme | null; base: 
             ) : (
               <View className="flex-row items-center gap-2">
                 <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: tokens?.[n] }} />
-                <Text className="text-xs text-ink-3" style={{ fontFamily: 'monospace', width: 150 }} numberOfLines={1}>
+                <Text className="text-xs text-ink-3" style={{ fontFamily: fonts.mono, width: 150 }} numberOfLines={1}>
                   {tokens?.[n]}
                 </Text>
               </View>
@@ -634,7 +635,7 @@ function ImportForm({ onImported }: { onImported: (s: Scheme) => void }) {
     <View className="gap-4">
       <Text className="font-sans text-lg font-semibold text-ink">Import a colour scheme</Text>
       <Field label="Code" hint="Starts with ts1.">
-        <Input value={code} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: 'monospace', fontSize: 12 }} onChangeText={setCode} />
+        <Input value={code} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: fonts.mono, fontSize: 12 }} onChangeText={setCode} />
       </Field>
       {error && trimmed.length > 4 && <ErrorText>{(error as Error).message}</ErrorText>}
       {shown && (

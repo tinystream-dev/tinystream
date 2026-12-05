@@ -50,6 +50,7 @@ import { prune, recents } from '../../../src/recents'
 import { useApi, useSession } from '../../../src/session'
 import { GUTTER, STACK } from '../../../src/theme/layout'
 import { useTheme } from '../../../src/theme/ThemeProvider'
+import { fonts } from '../../../src/theme/type'
 
 const SearchQuery = graphql(`
   query Search($query: String!) {
@@ -247,7 +248,7 @@ export default function Search() {
               cursorColor={tokens.ink}
               returnKeyType="search"
               autoCorrect={false}
-              style={{ flex: 1, color: tokens.ink, fontFamily: 'Geist', fontSize: 16, padding: 0 }}
+              style={{ flex: 1, color: tokens.ink, fontFamily: fonts.sans, fontSize: 16, padding: 0 }}
             />
             {q.length > 0 && (
               <View style={{ marginRight: -8 }}>

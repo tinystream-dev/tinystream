@@ -17,6 +17,7 @@ import type { ExtensionPackageFieldsFragment, ExtensionSigningFieldsFragment, In
 import { useGo } from '../nav'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { useExtensionSettings } from './Extensions'
 import { Card } from './kit'
 
@@ -186,7 +187,7 @@ export function InstalledExtensions() {
         <Card title="Kept data" description="Uninstalled extensions keep their settings, store and linked accounts, so installing one again brings them back.">
           {data.keptExtensionData.map((id, i) => (
             <View key={id} className={`flex-row items-center gap-4 py-2 ${i > 0 ? 'border-t border-line' : ''}`}>
-              <Text className="min-w-0 flex-1 text-xs text-ink" style={{ fontFamily: 'monospace' }} numberOfLines={1}>
+              <Text className="min-w-0 flex-1 text-xs text-ink" style={{ fontFamily: fonts.mono }} numberOfLines={1}>
                 {id}
               </Text>
               <Button
@@ -452,7 +453,7 @@ export function useExtensionPage(extension: string) {
           ) : (
             <View className="gap-0.5">
               {data.logs.map((l) => (
-                <Text key={l.id} className="text-xs leading-[19px]" style={{ fontFamily: 'monospace' }}>
+                <Text key={l.id} className="text-xs leading-[19px]" style={{ fontFamily: fonts.mono }}>
                   <Text className="text-ink-3">{time(l.at)} </Text>
                   <Text className={levels[l.level]}>{l.message}</Text>
                 </Text>
