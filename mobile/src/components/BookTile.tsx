@@ -30,7 +30,7 @@ export function BookCover({ book, width }: { book: Pick<BookCard, 'cover' | 'tit
     >
       <BookOpen size={16} color={tokens['ink-3']} />
       <View>
-        <Text className="font-sans text-[15px] font-medium leading-5 text-ink-2" numberOfLines={4}>
+        <Text className="font-sans text-body font-medium leading-5 text-ink-2" numberOfLines={4}>
           {book.title}
         </Text>
         {book.authors.length > 0 && (
@@ -88,7 +88,7 @@ export const BookTile = memo(function BookTile({ book, width, name, label }: { b
         </View>
         <ReadingBar book={book} />
       </Tilt>
-      <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>
+      <Text className="font-sans mt-2 text-small font-medium text-ink" numberOfLines={1}>
         {name ?? book.title}
       </Text>
       <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
@@ -127,7 +127,7 @@ export const SeriesTile = memo(function SeriesTile({ library, shelf, width }: { 
           <ReadingBar book={shelf.current} />
         </Tilt>
       </View>
-      <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>
+      <Text className="font-sans mt-2 text-small font-medium text-ink" numberOfLines={1}>
         {shelf.series}
       </Text>
       <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>

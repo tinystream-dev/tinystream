@@ -20,6 +20,7 @@ import { Squircle } from '../effects/Squircle'
 import { useMotion } from '../effects/motion'
 import type { ClipFieldsFragment } from '../gql/graphql'
 import { useTheme } from '../theme/ThemeProvider'
+import { DISABLED_OPACITY, floatShadow } from '../theme/materials'
 import type { Playback } from './plan'
 
 export function ChromeButton({
@@ -47,7 +48,7 @@ export function ChromeButton({
         haptic('press')
         onPress()
       }}
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
     >
       {({ pressed }) => (
         <Squircle
@@ -65,7 +66,7 @@ export function ChromeButton({
 export function SkipPill({ children, onPress }: { children: ReactNode; onPress: () => void }) {
   const motion = useMotion()
   return (
-    <Animated.View style={[motion.pop, { boxShadow: '0px 18px 48px -10px rgba(0, 0, 0, 0.45)', borderRadius: 14 }]}>
+    <Animated.View style={[motion.pop, { boxShadow: floatShadow, borderRadius: 14 }]}>
       <Pressable
         onPress={() => {
           haptic('press')
@@ -95,7 +96,7 @@ export function UpNext({
   const motion = useMotion()
   const { tokens } = useTheme()
   return (
-    <Animated.View style={[motion.pop, { boxShadow: '0px 18px 48px -10px rgba(0, 0, 0, 0.45)', borderRadius: 16 }]}>
+    <Animated.View style={[motion.pop, { boxShadow: floatShadow, borderRadius: 16 }]}>
       <Squircle radius={16} edge className="bg-media-panel/90" style={{ width: 300, padding: 10 }}>
         <View className="flex-row gap-3">
           <Squircle radius={9} className="bg-panel" style={{ width: 104, aspectRatio: 16 / 9 }}>
@@ -144,7 +145,7 @@ export function Finale({ pb, series, onBack }: { pb: Playback; series: SeriesGli
       <Animated.View style={[{ maxWidth: 440, alignItems: 'center' }, motion.rise]}>
         <Text className="font-sans text-xs font-medium uppercase tracking-wide text-media-ink/60">{n?.airAt ? 'You’re all caught up' : 'That’s the last one'}</Text>
         <Text className="font-sans mt-2 text-center text-[28px] font-semibold leading-tight tracking-tight text-media-ink">{pb.title.name}</Text>
-        <Text className="font-sans mt-2 text-center text-[15px] leading-6 text-media-ink/70">
+        <Text className="font-sans mt-2 text-center text-body leading-6 text-media-ink/70">
           {n?.airAt
             ? `${episodeCode(n.season, n.episode)}${n.name ? ` “${n.name}”` : ''} airs ${airs(n.airAt).replace(/^(Today|Tomorrow)/, (w) => w.toLowerCase())}.`
             : series?.status === 'finished'
@@ -159,7 +160,7 @@ export function Finale({ pb, series, onBack }: { pb: Playback; series: SeriesGli
         >
           <Squircle radius={14} className="bg-media-ink" style={{ marginTop: 24, height: 44, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <ArrowLeft size={18} color={tokens['media-shade']} />
-            <Text className="font-sans text-[15px] font-medium text-media-shade">Back to the show</Text>
+            <Text className="font-sans text-body font-medium text-media-shade">Back to the show</Text>
           </Squircle>
         </Pressable>
       </Animated.View>
@@ -193,7 +194,7 @@ export function Resting({
         </Text>
         {line && <Text className="font-sans mt-2.5 text-lg text-media-ink/75">{line}</Text>}
         {overview && (
-          <Text className="font-sans mt-4 text-[15px] leading-6 text-media-ink/60" numberOfLines={4}>
+          <Text className="font-sans mt-4 text-body leading-6 text-media-ink/60" numberOfLines={4}>
             {overview}
           </Text>
         )}
@@ -233,7 +234,7 @@ export function ShotCard({ shot, onPress, style }: { shot: Shot; onPress: () => 
               </View>
               <View className="flex-row items-center gap-2 px-3 py-2">
                 <Camera size={14} color={tokens.highlight} />
-                <Text className="font-sans text-[13px] font-medium text-ink">{clip ? 'Saved to Clips' : 'Taking a screenshot…'}</Text>
+                <Text className="font-sans text-small font-medium text-ink">{clip ? 'Saved to Clips' : 'Taking a screenshot…'}</Text>
               </View>
             </Pressable>
           )}
@@ -250,7 +251,7 @@ export function Failure({ message, onRetry, onConvert }: { message: string; onRe
     <View className="items-center justify-center p-6" style={StyleSheet.absoluteFill}>
       <Animated.View style={[{ maxWidth: 420, width: '100%' }, motion.pop]}>
         <Squircle radius={20} edge className="bg-float" style={{ padding: 20 }}>
-          <Text className="font-sans text-[15px] font-medium text-ink">This video can't play right now</Text>
+          <Text className="font-sans text-body font-medium text-ink">This video can't play right now</Text>
           <Text className="font-sans mt-1.5 text-sm leading-5 text-ink-2">{message}</Text>
           <View className="mt-4 flex-row items-center gap-2">
             <Pressable onPress={onRetry} hitSlop={8}>
@@ -293,7 +294,7 @@ export function PlayerSheet({ open, onClose, children }: { open: boolean; onClos
           landscape
             ? { position: 'absolute', top: 12, bottom: 12, right: Math.max(insets.right, 12), width: Math.min(400, width * 0.5) }
             : { position: 'absolute', left: 8, right: 8, bottom: Math.max(insets.bottom, 8), maxHeight: height * 0.65 },
-          { boxShadow: '0px 18px 48px -10px rgba(0, 0, 0, 0.5)', borderRadius: 22 },
+          { boxShadow: floatShadow, borderRadius: 22 },
           motion.rise,
         ]}
       >
@@ -327,12 +328,12 @@ export function SheetItem({ label, hint, active, disabled, onPress }: { label: s
         haptic('press')
         onPress()
       }}
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
     >
       {({ pressed }) => (
         <Squircle radius={12} className={pressed ? 'bg-press' : active ? 'bg-raised' : ''} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 11, gap: 10 }}>
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: active ? tokens.accent : 'transparent' }} />
-          <Text className="font-sans flex-1 text-[15px] text-ink" numberOfLines={1}>
+          <Text className="font-sans flex-1 text-body text-ink" numberOfLines={1}>
             {label}
           </Text>
           {hint && <Text className="font-sans text-xs text-ink-3">{hint}</Text>}

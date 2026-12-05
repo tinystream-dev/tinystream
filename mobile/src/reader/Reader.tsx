@@ -51,6 +51,7 @@ import { useApi } from '../session'
 import { stored } from '../storage'
 import { useTheme } from '../theme/ThemeProvider'
 import { withAlpha } from '../theme/materials'
+import { fonts } from '../theme/type'
 import { type Line, offsetAt, pointAt } from './hit'
 import { QuoteList, QuoteSheet, SelectionBar, SendSheet, copy, sentTo } from './Quotes'
 
@@ -196,7 +197,7 @@ const BlockView = memo(function BlockView({
   hooks: Hooks
   onJump: (block: number) => void
 }) {
-  const base: TextStyle = { fontFamily: 'Geist', fontSize: size, lineHeight: Math.round(size * 1.65), color: tokens.ink, textAlign: b.c ? 'center' : 'left' }
+  const base: TextStyle = { fontFamily: fonts.sans, fontSize: size, lineHeight: Math.round(size * 1.65), color: tokens.ink, textAlign: b.c ? 'center' : 'left' }
   const spans = (over ? pieces(b, over) : (b.s ?? []).map((span) => ({ span, marks: [] as Over[] }))).map((p, i) => {
     if (p.marks.length === 0) return <SpanView key={i} span={p.span} tokens={tokens} onJump={onJump} />
     const ids = p.marks.flatMap((m) => (m.id !== undefined && m.kind !== 'selection' ? [m.id] : []))
@@ -219,7 +220,7 @@ const BlockView = memo(function BlockView({
         </View>
       )
     case 'pre':
-      return para([base, { fontFamily: 'monospace', fontSize: size * 0.82, lineHeight: Math.round(size * 1.35) }], { marginBottom: size * 0.9 })
+      return para([base, { fontFamily: fonts.mono, fontSize: size * 0.82, lineHeight: Math.round(size * 1.35) }], { marginBottom: size * 0.9 })
     case 'li':
       return (
         <View style={{ flexDirection: 'row', paddingLeft: ((b.l ?? 1) - 1) * size * 1.25, marginBottom: size * 0.4 }}>
@@ -675,7 +676,7 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
             <ArrowLeft size={22} color={tokens.ink} />
           </IconButton>
           <View className="flex-1 px-1">
-            <Text className="font-sans text-[15px] font-semibold text-ink" numberOfLines={1}>
+            <Text className="font-sans text-body font-semibold text-ink" numberOfLines={1}>
               {book.title}
             </Text>
             <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
@@ -693,7 +694,7 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
           <View className="h-full bg-ink-2" style={{ width: `${(position / Math.max(1, doc.length)) * 100}%` }} />
         </View>
         <View className="h-14 flex-row items-center gap-1 px-3">
-          <Text className="font-sans flex-1 text-[13px] text-ink-2">{pct}%</Text>
+          <Text className="font-sans flex-1 text-small text-ink-2">{pct}%</Text>
           <IconButton label="Smaller text" onPress={() => resize(-1)} disabled={size === SIZES[0]}>
             <Minus size={20} color={tokens.ink} />
           </IconButton>
@@ -743,7 +744,7 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
                 className={`flex-row items-baseline gap-3 rounded-xl py-2.5 pr-3 ${here ? 'bg-press' : ''}`}
                 style={{ paddingLeft: 12 + c.depth * 14 }}
               >
-                <Text className={`font-sans flex-1 text-[15px] ${here ? 'font-medium text-ink' : 'text-ink-2'}`} numberOfLines={2}>
+                <Text className={`font-sans flex-1 text-body ${here ? 'font-medium text-ink' : 'text-ink-2'}`} numberOfLines={2}>
                   {c.title}
                 </Text>
                 <Text className="font-sans text-xs text-ink-3">{percent(c.at, doc.length)}%</Text>

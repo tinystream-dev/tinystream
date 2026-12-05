@@ -46,6 +46,15 @@ const REST: Duration = Duration::from_millis(2400);
 const SKIP_FRESH: Duration = Duration::from_secs(6);
 /// How long the HUD shows what a key did.
 const HUD: Duration = Duration::from_millis(700);
+/// How long the controls take to fade out once they're idle.
+const FADE: Duration = Duration::from_millis(300);
+/// How long the frame takes to recede, or come back.
+const RECEDE: Duration = Duration::from_millis(1400);
+/// How long a screenshot's card stays once it's taken, or once it failed.
+const SHOT_SHOWN: Duration = Duration::from_secs(4);
+const SHOT_FAILED: Duration = Duration::from_secs(6);
+/// How long the pointer rests on the timeline before its preview frame is asked for.
+const PREVIEW_DELAY: Duration = Duration::from_millis(60);
 /// Seconds before the next episode starts by itself.
 const COUNTDOWN: u64 = 5;
 /// How often progress is saved while playing.
@@ -550,17 +559,13 @@ impl Player {
             (false, _, Some((true, since))) => since,
             _ => return 0.0,
         };
-        1.0 - crate::ui::motion::progress(hidden, Duration::from_millis(300), Instant::now())
+        1.0 - crate::ui::motion::progress(hidden, FADE, Instant::now())
     }
 
     /// How far the frame has receded behind what's playing, 0 to 1 (`.recede`, over 1.4 s).
     pub fn recede(&self) -> f32 {
         let Some((rested, since)) = self.rested else { return 0.0 };
-        let t = crate::ui::motion::SETTLE.at(crate::ui::motion::progress(
-            since,
-            Duration::from_millis(1400),
-            Instant::now(),
-        ));
+        let t = crate::ui::motion::SETTLE.at(crate::ui::motion::progress(since, RECEDE, Instant::now()));
         if rested { t } else { 1.0 - t }
     }
 
@@ -614,9 +619,9 @@ impl Player {
         self.hud.is_some()
             || self.shot.is_some()
             || self.countdown.is_some()
-            || self.rested.is_some_and(|(_, since)| since.elapsed() < Duration::from_millis(1400))
+            || self.rested.is_some_and(|(_, since)| since.elapsed() < RECEDE)
             || (self.chrome_alpha() > 0.0 && self.chrome_alpha() < 1.0)
-            || self.idle_since.is_some_and(|since| since.elapsed() < IDLE + Duration::from_millis(300))
+            || self.idle_since.is_some_and(|since| since.elapsed() < IDLE + FADE)
             || (self.waiting && self.error.is_none())
             || !self.started
             || self.room.as_ref().is_some_and(Room::animating)
@@ -965,7 +970,7 @@ impl Player {
         self.remember_volume(false);
         if let Some(shot) = &self.shot
             && let Some(done) = shot.done
-            && now.duration_since(done) >= Duration::from_secs(if shot.error.is_some() { 6 } else { 4 })
+            && now.duration_since(done) >= if shot.error.is_some() { SHOT_FAILED } else { SHOT_SHOWN }
         {
             self.shot = None;
         }
@@ -1030,7 +1035,7 @@ impl Player {
         if let Some((step, since)) = self.preview_wanted
             && self.hover.is_some()
             && !self.previews_failed
-            && now.duration_since(since) >= Duration::from_millis(60)
+            && now.duration_since(since) >= PREVIEW_DELAY
             && !self.previews_asked.contains(&step)
         {
             if self.previews.contains_key(&step) {

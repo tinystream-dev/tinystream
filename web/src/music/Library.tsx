@@ -65,7 +65,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       radius={9}
       onClick={onClick}
       aria-pressed={active}
-      className={`h-7.5 px-3 text-[13px] transition-colors ${active ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
+      className={`h-7.5 px-3 text-small transition-colors ${active ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
     >
       {children}
     </Squircle>
@@ -144,14 +144,14 @@ export function Playlists() {
         <Squircle radius={14} className="grid aspect-square place-items-center border border-dashed border-line-strong text-ink-3 transition-colors group-hover:border-ink-3 group-hover:text-ink">
           <Plus className="size-8" />
         </Squircle>
-        <p className="mt-2 text-[13px] font-medium">New playlist</p>
+        <p className="mt-2 text-small font-medium">New playlist</p>
       </button>
       {data?.map((p) => (
         <Link key={p.id} to="/playlist/$id" params={{ id: String(p.id) }} className="group block min-w-0 outline-none">
           <div className="transition-transform duration-200 group-hover:-translate-y-0.5">
             <Mosaic covers={p.covers} size={200} />
           </div>
-          <p className="mt-2 truncate text-[13px] font-medium">{p.name}</p>
+          <p className="mt-2 truncate text-small font-medium">{p.name}</p>
           <p className="truncate text-xs text-ink-3 tabular">
             {p.mine ? '' : `${p.owner.username} · `}
             {p.trackCount} songs{p.trackCount ? `, ${length(p.duration)}` : ''}

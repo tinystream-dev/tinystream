@@ -60,11 +60,11 @@ import { onArrival, useMarkRead } from '../lib/notifications'
 import { ClipPlayer } from './ClipPlayer'
 import { type DirectIssue, StreamEngine, plan } from './engine'
 import { SubtitleRenderer } from './subtitles'
+import { PREVIEW_STEP } from './timing'
 
 /** Where the preview's first stretch starts when nothing says otherwise. */
 const DEFAULT_LENGTH = 30
 const MIN_LENGTH = 0.5
-const PREVIEW_STEP = 10
 const CJK = ['jpn', 'ja', 'chi', 'zho', 'zh', 'kor', 'ko']
 
 type Props = {
@@ -286,11 +286,11 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
           <X className="size-5" />
         </IconButton>
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 text-[15px] font-medium">
+          <p className="flex items-center gap-2 text-body font-medium">
             <Scissors className="size-4 text-highlight" />
             {editing ? 'Edit clip' : 'New clip'}
           </p>
-          <p className="truncate text-[13px] text-ink-3">{source}</p>
+          <p className="truncate text-small text-ink-3">{source}</p>
         </div>
         <Usage you={you} />
       </header>
@@ -355,7 +355,7 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
           <Button variant="plain" size="sm" onClick={setOut}>
             End here <kbd className="font-sans text-2xs text-ink-3">O</kbd>
           </Button>
-          <p className="ml-1 text-[13px] text-ink-2 tabular">
+          <p className="ml-1 text-small text-ink-2 tabular">
             {stamp(start)} – {stamp(end)}
             <span className="ml-2 text-ink">{length(len)}</span>
             {Number.isFinite(max) && <span className="text-ink-3"> of {length(max)} max</span>}
@@ -658,7 +658,7 @@ export function SendTo({ value, onChange }: { value: Person[]; onChange: (p: Per
         {() => (
           <Panel className="max-h-72 w-64 overflow-y-auto p-1.5">
             {people?.map((p) => (
-              <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] hover:bg-hover">
+              <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-small hover:bg-hover">
                 <Checkbox
                   checked={picked.has(p.id)}
                   onChange={(e) => onChange(e.target.checked ? [...value, p] : value.filter((x) => x.id !== p.id))}
@@ -716,7 +716,7 @@ function Rendering({ id, onClose }: { id: number; onClose: () => void }) {
         ) : !done ? (
           <>
             <Progress value={clip.state === 'RENDERING' ? (clip.progress ?? 0) : null} className="mx-auto mt-4 w-64" />
-            <p className="mt-3 text-[13px] text-ink-3">
+            <p className="mt-3 text-small text-ink-3">
               Keep watching if you like; you’ll get a notification when it’s done.
             </p>
           </>

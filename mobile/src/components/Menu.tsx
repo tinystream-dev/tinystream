@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { useTheme } from '../theme/ThemeProvider'
+import { DISABLED_OPACITY } from '../theme/materials'
 import { Sheet } from './Sheet'
 import { Press } from './ui'
 
@@ -45,11 +46,11 @@ export function Menu({
             onClose()
             item.onPress()
           }}
-          style={{ opacity: item.disabled ? 0.4 : 1 }}
+          style={{ opacity: item.disabled ? DISABLED_OPACITY : 1 }}
           contentStyle={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 }}
         >
           {item.icon && <View style={{ width: 18, alignItems: 'center' }}>{item.icon(item.danger ? tokens.danger : tokens['ink-3'])}</View>}
-          <Text className={`font-sans flex-1 text-[15px] ${item.danger ? 'text-danger' : 'text-ink-2'}`} numberOfLines={1}>
+          <Text className={`font-sans flex-1 text-body ${item.danger ? 'text-danger' : 'text-ink-2'}`} numberOfLines={1}>
             {item.label}
           </Text>
         </Press>

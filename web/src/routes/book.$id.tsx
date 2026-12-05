@@ -16,6 +16,7 @@ import { Button, ButtonAnchor, ButtonLink, Progress } from '../components/ui'
 import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
+import { wash } from '../lib/tint'
 
 export const Route = createFileRoute('/book/$id')({ component: BookPage })
 
@@ -88,7 +89,7 @@ function BookPage() {
     <div className="relative">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[40rem] transition-[background] duration-700"
-        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, rgb(${tint} / 0.24), transparent 70%)` : undefined } as CSSProperties}
+        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, ${wash(tint, 0.24)}, transparent 70%)` : undefined } as CSSProperties}
       />
       <Page>
         <div className="relative flex flex-col gap-8 pt-2 sm:flex-row sm:items-end md:pt-10">
@@ -142,9 +143,9 @@ function BookPage() {
 
         {book.description && (
           <div className="mt-10 max-w-[44rem]">
-            <p className={`text-[15px] leading-relaxed whitespace-pre-line text-ink-2 ${long && !more ? 'line-clamp-6' : ''}`}>{book.description}</p>
+            <p className={`text-body leading-relaxed whitespace-pre-line text-ink-2 ${long && !more ? 'line-clamp-6' : ''}`}>{book.description}</p>
             {long && (
-              <button onClick={() => setMore((m) => !m)} className="mt-2 text-[13px] text-ink-3 transition-colors hover:text-ink">
+              <button onClick={() => setMore((m) => !m)} className="mt-2 text-small text-ink-3 transition-colors hover:text-ink">
                 {more ? 'Less' : 'More'}
               </button>
             )}

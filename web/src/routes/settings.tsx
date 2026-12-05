@@ -467,7 +467,7 @@ function LibraryDialog({ library, onClose, onSaved }: { library: ConfigLibrary |
 
   return (
     <Dialog onClose={onClose}>
-      <p className="text-[15px] font-medium">{library ? `Edit ${library.name}` : 'Add a library'}</p>
+      <p className="text-body font-medium">{library ? `Edit ${library.name}` : 'Add a library'}</p>
       <div className="mt-5 space-y-4">
         <Segmented
           value={kind}
@@ -593,7 +593,7 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
           <button
             key={e.path}
             onClick={() => pick(e.path)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover hover:text-ink"
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-small text-ink-2 hover:bg-hover hover:text-ink"
           >
             <Folder className="size-3.5 shrink-0 text-ink-3" />
             <span className="truncate">{e.name}</span>
@@ -1186,7 +1186,7 @@ function RawConfig() {
           value={value}
           onChange={(e) => setText(e.target.value)}
           spellCheck={false}
-          className="block min-h-[26rem] w-full resize-y bg-transparent p-4 font-mono text-[13px] leading-relaxed text-ink outline-none"
+          className="block min-h-[26rem] w-full resize-y bg-transparent p-4 font-mono text-small leading-relaxed text-ink outline-none"
         />
       </Squircle>
       <div className="mt-4 flex items-center justify-end gap-3">

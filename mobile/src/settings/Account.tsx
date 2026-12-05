@@ -15,6 +15,7 @@ import { graphql } from '../gql'
 import { useMe } from '../queries'
 import { useApi, useSession } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { ExtensionSections, NotificationChannels } from './Extensions'
 import { Card } from './kit'
 
@@ -100,7 +101,7 @@ function Copyable({ label, value }: { label: string; value: string }) {
   return (
     <View className="flex-row items-center gap-3">
       <Text className="font-sans w-24 text-sm text-ink-3">{label}</Text>
-      <Text className="min-w-0 flex-1 text-[13px] text-ink" style={{ fontFamily: 'monospace' }} numberOfLines={1}>
+      <Text className="min-w-0 flex-1 text-small text-ink" style={{ fontFamily: fonts.mono }} numberOfLines={1}>
         {value}
       </Text>
       <IconButton label={`Copy ${label.toLowerCase()}`} onPress={() => void Clipboard.setStringAsync(value).then(() => toast({ title: 'Copied', tone: 'ok' }))}>

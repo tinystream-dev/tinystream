@@ -34,7 +34,7 @@ const RefreshTitle = graphql(`
 function Fallback({ title }: { title: string }) {
   return (
     <View className="flex-1 justify-end bg-panel p-3">
-      <Text className="font-sans text-[15px] font-medium leading-5 text-ink-2" numberOfLines={3}>
+      <Text className="font-sans text-body font-medium leading-5 text-ink-2" numberOfLines={3}>
         {title}
       </Text>
     </View>
@@ -79,7 +79,7 @@ export const Poster = memo(function Poster({ card, width, caption }: { card: Car
           </View>
         )}
       </Tilt>
-      <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>
+      <Text className="font-sans mt-2 text-small font-medium text-ink" numberOfLines={1}>
         {card.name}
       </Text>
       <Text className="font-sans text-xs text-ink-3" style={{ fontVariant: ['tabular-nums'] }} numberOfLines={1}>
@@ -125,7 +125,7 @@ function PosterMenu({ card, done, open, onClose }: { card: Card; done: boolean; 
             {card.poster && <Img src={card.poster} style={{ flex: 1 }} />}
           </Squircle>
           <View className="flex-1">
-            <Text className="font-sans text-[15px] font-semibold text-ink" numberOfLines={2}>
+            <Text className="font-sans text-body font-semibold text-ink" numberOfLines={2}>
               {card.name}
             </Text>
             <Text className="font-sans text-xs text-ink-3">{[card.year, card.library].filter(Boolean).join(' · ')}</Text>

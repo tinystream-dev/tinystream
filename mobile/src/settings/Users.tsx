@@ -45,7 +45,7 @@ import { graphql } from '../gql'
 import type { PermissionOverridesInput, UserPatch } from '../gql/graphql'
 import { type Permissions, type User, useMe, useSettings, useStatus } from '../queries'
 import { useApi } from '../session'
-import { withAlpha } from '../theme/materials'
+import { DISABLED_OPACITY, withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Card } from './kit'
 
@@ -289,7 +289,7 @@ function PermissionEditor(props: EditorProps) {
     <Toggle label={label} value={p[key]} onChange={(v) => onChange({ [key]: v })} disabled={disabled} />
   )
   return (
-    <View style={{ opacity: disabled ? 0.45 : 1 }} pointerEvents={disabled ? 'none' : 'auto'}>
+    <View style={{ opacity: disabled ? DISABLED_OPACITY : 1 }} pointerEvents={disabled ? 'none' : 'auto'}>
       <Block title="Watching" first>
         <Setting {...row(LIBRARY_KEYS)} icon={Library} label="Libraries" was={(d) => (d.allLibraries ? 'All libraries' : d.libraries.length ? d.libraries.join(', ') : 'None')} wide>
           <LibraryPicker value={p} libraries={libraries} onChange={onChange} />

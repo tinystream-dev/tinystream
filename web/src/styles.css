@@ -55,6 +55,17 @@
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
+  /* Secondary text: hints, captions, metadata. */
+  --text-small: 13px;
+  /* Body text in lists and panels. */
+  --text-body: 15px;
+
+  /* Things moving into place. */
+  --ease-glide: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --animate-pop: pop 160ms ease-out;
+  --animate-rise: rise 220ms var(--ease-glide);
+  --animate-sheet: sheet 220ms var(--ease-glide);
 }
 
 :root[data-media-tint] {
@@ -409,7 +420,7 @@
 /* Poster → title page: the artwork you clicked grows into place. */
 ::view-transition-group(poster) {
   animation-duration: 420ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-timing-function: var(--ease-glide);
 }
 /*
  * Every other navigation: the old page blurs away as the new one sharpens in,
@@ -459,13 +470,13 @@
 /* Episode still → player: the still grows into the frame the video takes. */
 ::view-transition-group(still) {
   animation-duration: 460ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-timing-function: var(--ease-glide);
 }
 /* Album cover → album page, and the player's cover into Now Playing and back. */
 ::view-transition-group(cover),
 ::view-transition-group(now-playing) {
   animation-duration: 460ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-timing-function: var(--ease-glide);
 }
 /* The music player stays put while pages change under it. */
 ::view-transition-old(music):not(:only-child) {
@@ -503,7 +514,7 @@
 }
 ::view-transition-group(profile) {
   animation-duration: 440ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation-timing-function: var(--ease-glide);
 }
 
 /*
@@ -588,7 +599,7 @@
 }
 @keyframes flick {
   0% {
-    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation-timing-function: var(--ease-glide);
   }
   25% {
     transform: translateX(-6px) scale(1.01);

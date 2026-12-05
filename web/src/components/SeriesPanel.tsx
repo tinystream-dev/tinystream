@@ -183,13 +183,13 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
             </p>
           )}
           {status && (
-            <p className="mt-3 flex items-center gap-2.5 text-[13px] text-ink-2 tabular">
+            <p className="mt-3 flex items-center gap-2.5 text-small text-ink-2 tabular">
               <span className={`size-1.5 shrink-0 rounded-full ${status.tone}`} />
               {status.text}
             </p>
           )}
           {more.length > 0 && <p className="mt-1 pl-4 text-xs text-ink-3 tabular">{more.join(', ')}</p>}
-          <div className="mt-3 flex items-center gap-1 border-t border-line pt-2.5 text-[13px] text-ink-3">
+          <div className="mt-3 flex items-center gap-1 border-t border-line pt-2.5 text-small text-ink-3">
             <span className="min-w-0 flex-1 truncate">{series.effectiveProfile}</span>
             <IconButton label="Search for releases" onClick={() => setSearching(true)} disabled={season === null}>
               <Search className="size-4" />
@@ -317,7 +317,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
 
   return (
     <Dialog onClose={onClose} width="max-w-2xl">
-      <p className="text-[15px] font-medium">{series.name}</p>
+      <p className="text-body font-medium">{series.name}</p>
 
       <div className="mt-6 space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -337,7 +337,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         </div>
 
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Sources</p>
+          <p className="mb-1.5 text-small text-ink-2">Sources</p>
           <div className="flex flex-wrap gap-1.5">
             <Chip on={sources.length === 0} onClick={() => setSources([])}>
               All sources
@@ -371,7 +371,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         </Field>
 
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Episode numbers in releases</p>
+          <p className="mb-1.5 text-small text-ink-2">Episode numbers in releases</p>
           <Segmented
             size="sm"
             value={numbering}
@@ -392,7 +392,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
               : '{show} {year} {season:00} {episode:00} {title} {group} {quality} {codec} {original}'
           }
         >
-          <Input value={naming} onChange={(e) => setNaming(e.target.value)} className="font-mono text-[13px]" />
+          <Input value={naming} onChange={(e) => setNaming(e.target.value)} className="font-mono text-small" />
         </Field>
         {preview && (
           <Squircle radius={10} className="-mt-2 bg-canvas px-3 py-2">
@@ -409,7 +409,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         )}
 
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Seeding</p>
+          <p className="mb-1.5 text-small text-ink-2">Seeding</p>
           <Segmented size="sm" value={seeding} onChange={setSeeding} options={seedingPresets.map((p) => ({ value: p.value, label: p.label }))} />
         </div>
         {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}

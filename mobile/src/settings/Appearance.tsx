@@ -21,6 +21,7 @@ import type { AppearanceSettingsInput, ComponentStyle, SchemeChoiceInput, Scheme
 import { useMe } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { Card, FormRow } from './kit'
 
 type Scheme = SchemeFieldsFragment
@@ -398,7 +399,7 @@ function SchemeRow({ scheme: s, admin, onEdit }: { scheme: Scheme; admin: boolea
       <Menu
         open={menu}
         onClose={() => setMenu(false)}
-        header={<Text className="font-sans px-1 text-[15px] font-semibold text-ink">{s.name}</Text>}
+        header={<Text className="font-sans px-1 text-body font-semibold text-ink">{s.name}</Text>}
         items={[
           s.editable && { label: 'Edit', icon: (c) => <Pencil size={18} color={c} />, onPress: () => onEdit(s) },
           { label: 'Fork', icon: (c) => <GitFork size={18} color={c} />, onPress: () => fork.mutate() },
@@ -433,7 +434,7 @@ function Warnings({ warnings }: { warnings: Warning[] }) {
     <Squircle radius={12} className="gap-1 bg-warn-deep/10 p-3">
       <View className="flex-row items-center gap-2">
         <CircleAlert size={15} color={tokens.warn} />
-        <Text className="font-sans text-[13px] font-medium text-warn">Some colours are hard to read together</Text>
+        <Text className="font-sans text-small font-medium text-warn">Some colours are hard to read together</Text>
       </View>
       {warnings.map((w) => (
         <Text key={`${w.foreground}/${w.background}`} className="font-sans pl-6 text-xs text-ink-2">
@@ -456,7 +457,7 @@ function Preview({ tokens: t }: { tokens: Tokens }) {
   return (
     <Squircle radius={14} edge style={{ backgroundColor: t.canvas, padding: 14, gap: 12 }}>
       <Squircle radius={12} style={{ backgroundColor: t.raised, padding: 12, gap: 2 }}>
-        <Text className="font-sans text-[15px] font-semibold" style={{ color: t.ink }}>
+        <Text className="font-sans text-body font-semibold" style={{ color: t.ink }}>
           Frieren
         </Text>
         <Text className="font-sans text-sm" style={{ color: t['ink-2'] }}>
@@ -507,7 +508,7 @@ function ColorInput({ value, onChange }: { value: string; onChange: (v: string) 
           value={text}
           autoCapitalize="none"
           autoCorrect={false}
-          style={{ fontFamily: 'monospace', fontSize: 12, height: 38 }}
+          style={{ fontFamily: fonts.mono, fontSize: 12, height: 38 }}
           onChangeText={(v) => {
             setText(v)
             if (parseColor(v)) onChange(v.trim())
@@ -560,7 +561,7 @@ function SchemeEditor({ scheme, base, onClose }: { scheme: Scheme | null; base: 
         <Field label="Name">
           <Input value={name} maxLength={48} onChangeText={setName} />
         </Field>
-        <Text className="font-sans text-[13px] text-ink-2">Base colours</Text>
+        <Text className="font-sans text-small text-ink-2">Base colours</Text>
         {SEEDS.map((n) => (
           <View key={n} className="flex-row items-center gap-3">
             <Text className="font-sans flex-1 text-sm text-ink" numberOfLines={1}>
@@ -569,7 +570,7 @@ function SchemeEditor({ scheme, base, onClose }: { scheme: Scheme | null; base: 
             <ColorInput value={seeds[n]} onChange={(v) => parseColor(v)?.a === 1000 && setSeeds((s) => ({ ...s, [n]: v }))} />
           </View>
         ))}
-        <Text className="font-sans mt-2 text-[13px] text-ink-2">All colours</Text>
+        <Text className="font-sans mt-2 text-small text-ink-2">All colours</Text>
         {TOKENS.map((n) => (
           <View key={n} className="flex-row items-center gap-2" style={{ minHeight: 40 }}>
             <View className="min-w-0 flex-1">
@@ -583,7 +584,7 @@ function SchemeEditor({ scheme, base, onClose }: { scheme: Scheme | null; base: 
             ) : (
               <View className="flex-row items-center gap-2">
                 <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: tokens?.[n] }} />
-                <Text className="text-xs text-ink-3" style={{ fontFamily: 'monospace', width: 150 }} numberOfLines={1}>
+                <Text className="text-xs text-ink-3" style={{ fontFamily: fonts.mono, width: 150 }} numberOfLines={1}>
                   {tokens?.[n]}
                 </Text>
               </View>
@@ -634,7 +635,7 @@ function ImportForm({ onImported }: { onImported: (s: Scheme) => void }) {
     <View className="gap-4">
       <Text className="font-sans text-lg font-semibold text-ink">Import a colour scheme</Text>
       <Field label="Code" hint="Starts with ts1.">
-        <Input value={code} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: 'monospace', fontSize: 12 }} onChangeText={setCode} />
+        <Input value={code} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: fonts.mono, fontSize: 12 }} onChangeText={setCode} />
       </Field>
       {error && trimmed.length > 4 && <ErrorText>{(error as Error).message}</ErrorText>}
       {shown && (

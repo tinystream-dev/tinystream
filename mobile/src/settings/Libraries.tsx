@@ -306,7 +306,7 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
           data?.folders.map((e) => (
             <Press key={e.path} feel={null} onPress={() => pick(e.path)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
               <Folder size={15} color={tokens['ink-3']} />
-              <Text className="font-sans flex-1 text-[13px] text-ink-2" numberOfLines={1}>
+              <Text className="font-sans flex-1 text-small text-ink-2" numberOfLines={1}>
                 {e.name}
               </Text>
             </Press>

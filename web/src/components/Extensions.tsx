@@ -528,7 +528,7 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
             <FormInput key={f.name} field={f} value={recipient[f.name] ?? null} onChange={(v) => setRecipient({ ...recipient, [f.name]: v === '' ? null : v })} />
           ))}
           <div>
-            <p className="mb-2 text-[13px] text-ink-2">What it gets</p>
+            <p className="mb-2 text-small text-ink-2">What it gets</p>
             <div className="flex flex-wrap gap-1">
               {KINDS.map((k) => (
                 <Chip key={k.kind} active={picked(k.kind)} onClick={() => pick(k.kind)}>

@@ -13,6 +13,7 @@ import { type Settings, useSettings } from '../queries'
 import { useApi } from '../session'
 import { STACK } from '../theme/layout'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { Card, FormRow, SaveBar, uncsv, useDraft, useSaved } from './kit'
 
 const ReplaceConfig = graphql(`
@@ -173,7 +174,7 @@ export function ConfigFile() {
             scrollEnabled={false}
             textAlignVertical="top"
             selectionColor={tokens.accent}
-            style={{ minHeight: 420, padding: 16, color: tokens.ink, fontFamily: 'monospace', fontSize: 12.5, lineHeight: 20 }}
+            style={{ minHeight: 420, padding: 16, color: tokens.ink, fontFamily: fonts.mono, fontSize: 12.5, lineHeight: 20 }}
           />
         </Squircle>
       </Card>

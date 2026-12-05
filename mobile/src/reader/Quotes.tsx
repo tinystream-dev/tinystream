@@ -61,7 +61,7 @@ export function SelectionBar({
               </Button>
             </>
           )}
-          {canQuote && long && <Text className="font-sans px-2 text-[13px] text-ink-3">Too long to quote</Text>}
+          {canQuote && long && <Text className="font-sans px-2 text-small text-ink-3">Too long to quote</Text>}
           <Button size="sm" onPress={onCopy} icon={<Copy size={16} color={tokens.ink} />}>
             Copy
           </Button>
@@ -106,7 +106,7 @@ export function SendSheet({ open, onClose, onSend }: { open: boolean; onClose: (
             return (
               <Pressable key={p.id} onPress={() => setPicked(on ? picked.filter((id) => id !== p.id) : [...picked, p.id])} className="flex-row items-center gap-3 rounded-xl px-1 py-2.5">
                 <Avatar user={p} size={30} />
-                <Text className="font-sans flex-1 text-[15px] text-ink">{p.username}</Text>
+                <Text className="font-sans flex-1 text-body text-ink">{p.username}</Text>
                 <Checkbox checked={on} />
               </Pressable>
             )
@@ -156,13 +156,13 @@ function QuoteActions({ quote: q, onSend, onClose }: { quote: Quote; onSend: (q:
       {!q.mine && (
         <View className="flex-row items-center gap-2">
           <Avatar user={q.owner} size={20} />
-          <Text className="font-sans text-[13px] text-ink-3">{q.owner.username} sent you this</Text>
+          <Text className="font-sans text-small text-ink-3">{q.owner.username} sent you this</Text>
         </View>
       )}
-      {q.canManage ? <Note quote={q} /> : !!q.name && <Text className="font-sans text-[15px] text-ink">{q.name}</Text>}
+      {q.canManage ? <Note quote={q} /> : !!q.name && <Text className="font-sans text-body text-ink">{q.name}</Text>}
       {q.canManage && canLink && (
         <View className="flex-row items-center gap-3">
-          <Text className="font-sans flex-1 text-[15px] text-ink">Anyone with the link</Text>
+          <Text className="font-sans flex-1 text-body text-ink">Anyone with the link</Text>
           {q.public && q.link && q.linkLive && connection && (
             <IconButton label="Share the link" size={36} onPress={() => void Share.share({ message: resolve(publicUrl ?? connection.origin, q.link!) })}>
               <Share2 size={18} color={tokens.ink} />
@@ -260,7 +260,7 @@ export function QuoteList({ open, doc, marks, onJump, onClose }: { open: boolean
             >
               {!q.mine && <Avatar user={q.owner} size={22} />}
               <View className="flex-1">
-                <Text className="font-sans text-[15px] leading-snug text-ink" numberOfLines={3}>
+                <Text className="font-sans text-body leading-snug text-ink" numberOfLines={3}>
                   {q.quote?.text.replace(/\s+/g, ' ')}
                 </Text>
                 <Text className="font-sans mt-1 text-xs text-ink-3" numberOfLines={1}>

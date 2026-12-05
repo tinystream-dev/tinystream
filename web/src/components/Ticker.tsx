@@ -29,7 +29,7 @@ function Digit({ d }: { d: number }) {
     <span aria-hidden className="relative inline-block overflow-hidden" style={{ height: '1lh' }}>
       <span className="invisible">0</span>
       <span
-        className="absolute inset-x-0 top-0 flex flex-col items-center transition-transform duration-500 ease-[cubic-bezier(.2,.8,.2,1)]"
+        className="absolute inset-x-0 top-0 flex flex-col items-center transition-transform duration-500 ease-[var(--ease-glide)]"
         style={{ transform: `translateY(${-d * 10}%)` }}
       >
         {DIGITS.map((n) => (

@@ -79,12 +79,12 @@ export function ResultCard({
           {r.poster && !broken ? (
             <Img src={r.poster} loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
           ) : (
-            <div className="flex size-full items-end bg-panel p-3 text-[15px] font-medium text-ink-2">{r.name}</div>
+            <div className="flex size-full items-end bg-panel p-3 text-body font-medium text-ink-2">{r.name}</div>
           )}
           <div className="glare" />
           <div className="absolute inset-x-2 bottom-2 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
             {!status && action && (
-              <span className="flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-medium text-canvas">
+              <span className="flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-small font-medium text-canvas">
                 {action === 'add' ? <Plus className="size-4" /> : <Send className="size-3.5" />}
                 {action === 'add' ? 'Add' : 'Request'}
               </span>
@@ -97,7 +97,7 @@ export function ResultCard({
           )}
         </Squircle>
       </div>
-      <p className="mt-2 truncate text-[13px] font-medium text-ink">{r.name}</p>
+      <p className="mt-2 truncate text-small font-medium text-ink">{r.name}</p>
       {r.romaji && <p className="truncate text-xs text-ink-2">{r.romaji}</p>}
       <p className="truncate text-xs text-ink-3 tabular">
         {mediaLabels[r.category]} · {because && r.because ? `Like ${r.because}` : (r.year ?? 'Upcoming')}
@@ -129,11 +129,11 @@ export function ResultCard({
 function TitleDetails({ r, hint }: { r: DiscoverResult; hint: string | null }) {
   return (
     <>
-      <p className="text-[15px] leading-snug font-semibold tracking-tight text-balance">{r.name}</p>
-      {r.romaji && <p className="mt-0.5 text-[13px] text-ink-2">{r.romaji}</p>}
+      <p className="text-body leading-snug font-semibold tracking-tight text-balance">{r.name}</p>
+      {r.romaji && <p className="mt-0.5 text-small text-ink-2">{r.romaji}</p>}
       <p className="mt-0.5 text-xs text-ink-3 tabular">{mediaLabels[r.category]} · {r.year ?? 'Upcoming'}</p>
       {r.because && <p className="mt-2.5 text-xs text-ink-2">Because you watched {r.because}</p>}
-      {r.overview && <p className="mt-2.5 line-clamp-6 text-[13px] leading-relaxed whitespace-pre-line text-ink-2">{r.overview}</p>}
+      {r.overview && <p className="mt-2.5 line-clamp-6 text-small leading-relaxed whitespace-pre-line text-ink-2">{r.overview}</p>}
       {hint && <p className="mt-3 border-t border-line pt-2.5 text-xs text-ink-3">{hint}</p>}
     </>
   )
@@ -187,7 +187,7 @@ function Heading({ r }: { r: DiscoverResult }) {
         <p className="text-[17px] leading-snug font-semibold tracking-tight">{r.name}</p>
         {r.romaji && <p className="text-sm text-ink-2">{r.romaji}</p>}
         <p className="text-sm text-ink-3">{mediaLabels[r.category]} · {r.year ?? 'Upcoming'}</p>
-        {r.overview && <p className="mt-2 line-clamp-4 text-[13px] leading-relaxed text-ink-2">{r.overview}</p>}
+        {r.overview && <p className="mt-2 line-clamp-4 text-small leading-relaxed text-ink-2">{r.overview}</p>}
       </div>
     </div>
   )
@@ -255,7 +255,7 @@ export function AddDialog({ r, onClose }: { r: DiscoverResult; onClose: () => vo
           </p>
         )}
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Download</p>
+          <p className="mb-1.5 text-small text-ink-2">Download</p>
           <MonitorPicker value={chosen} onChange={setMonitor} />
         </div>
         {chosen === 'MISSING' && aired !== undefined && aired >= MANY_EPISODES && (

@@ -23,7 +23,7 @@ import { airs, countdown, duration, episodeCode, useFeatures, useNow } from '../
 import { useMe } from '../lib/hooks'
 import { useTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
-import { titleTint } from '../lib/tint'
+import { titleTint, wash } from '../lib/tint'
 import { Img } from '../components/Img'
 import { Link } from '../components/Link'
 
@@ -142,7 +142,7 @@ function HomePage() {
               <Link
                 to="/library/$name"
                 params={{ name: r.library }}
-                className="text-[13px] text-ink-3 transition-colors hover:text-ink"
+                className="text-small text-ink-3 transition-colors hover:text-ink"
               >
                 See all
               </Link>
@@ -200,7 +200,7 @@ function BookShelves() {
           key={s.library}
           title={`New in ${s.library}`}
           aside={
-            <Link to="/library/$name" params={{ name: s.library }} className="text-[13px] text-ink-3 transition-colors hover:text-ink">
+            <Link to="/library/$name" params={{ name: s.library }} className="text-small text-ink-3 transition-colors hover:text-ink">
               See all
             </Link>
           }
@@ -269,7 +269,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
         <div
           className="ambient absolute inset-0"
           style={{
-            '--ambient': ambient ? `rgb(${ambient} / 0.38)` : 'transparent',
+            '--ambient': ambient ? wash(ambient, 0.38) : 'transparent',
             background: 'radial-gradient(120% 90% at 0% 100%, var(--ambient), transparent 60%)',
           } as CSSProperties}
         />
@@ -277,7 +277,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
         <Link to="/watch/$id" params={{ id: String(v.id) }} aria-label={`${resuming ? 'Resume' : 'Play'} ${v.title.name}`} className="cover absolute inset-0 outline-none" />
         <div className="pointer-events-none relative p-6 md:p-9">
           <Link {...watch} className="pointer-events-auto block">
-            <p className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+            <p className="flex items-center gap-2 text-small font-medium text-ink-2">
               {e.newEpisode ? <Radio className="size-3.5 text-warn" /> : <RotateCcw className="size-3.5" />}
               {label}
             </p>
@@ -303,7 +303,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
               <Link {...watch} className="pointer-events-auto select-none">
                 <Squircle
                   radius={14}
-                  className="inline-flex h-11 items-center gap-2.5 bg-accent px-5 text-[15px] font-medium text-on-accent transition-colors group-hover:bg-accent-hover"
+                  className="inline-flex h-11 items-center gap-2.5 bg-accent px-5 text-body font-medium text-on-accent transition-colors group-hover:bg-accent-hover"
                 >
                   <Play className="size-4.5 fill-current" />
                   {resuming ? 'Resume' : 'Play'}
@@ -314,7 +314,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
                 params={{ id: String(v.title.id) }}
                 className="pointer-events-auto rounded-[15px] outline-none focus-visible:outline-2 focus-visible:outline-glow/70"
               >
-                <Squircle radius={14} edge className="inline-flex h-11 items-center gap-2.5 bg-panel px-5 text-[15px] font-medium text-ink transition-colors hover:bg-float">
+                <Squircle radius={14} edge className="inline-flex h-11 items-center gap-2.5 bg-panel px-5 text-body font-medium text-ink transition-colors hover:bg-float">
                   <Tv className="size-4.5" /> {v.label ? 'Go to show' : 'Go to movie'}
                 </Squircle>
               </Link>
@@ -403,7 +403,7 @@ function ComingUp() {
     <Section
       title="Coming up"
       aside={
-        <Link to="/calendar" className="text-[13px] text-ink-3 transition-colors hover:text-ink">
+        <Link to="/calendar" className="text-small text-ink-3 transition-colors hover:text-ink">
           Calendar
         </Link>
       }

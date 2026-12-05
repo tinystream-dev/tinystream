@@ -16,6 +16,7 @@ import { graphql } from '../gql'
 import type { ConfigPatch } from '../gql/graphql'
 import { type Settings, useMe, useSettings } from '../queries'
 import { useApi } from '../session'
+import { fonts } from '../theme/type'
 
 const SaveSection = graphql(`
   mutation SaveSection($patch: ConfigPatch!) {
@@ -102,7 +103,7 @@ export const uncsv = (s: string) =>
 export function Labeled({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <View className="gap-1.5 px-4 py-3">
-      <Text className="font-sans text-[13px] text-ink-2">{label}</Text>
+      <Text className="font-sans text-small text-ink-2">{label}</Text>
       {children}
       {hint ? typeof hint === 'string' ? <Text className="font-sans text-xs leading-4 text-ink-3">{hint}</Text> : hint : null}
     </View>
@@ -115,7 +116,7 @@ export function Card({ title, description, children, aside }: { title: string; d
     <Squircle radius={16} edge className="bg-raised p-5">
       <View className="mb-4 flex-row items-start gap-4">
         <View className="min-w-0 flex-1">
-          <Text className="font-sans text-[15px] font-semibold tracking-tight text-ink">{title}</Text>
+          <Text className="font-sans text-body font-semibold tracking-tight text-ink">{title}</Text>
           {description ? typeof description === 'string' ? <Text className="font-sans mt-1 text-sm leading-[23px] text-ink-3">{description}</Text> : description : null}
         </View>
         {aside}
@@ -146,7 +147,7 @@ export function ConfigError() {
   return (
     <Squircle radius={16} edge className="gap-2 bg-danger/10 p-4">
       <Text className="font-sans text-sm font-medium text-danger">config.toml has a mistake, so your last edit wasn't applied</Text>
-      <Text className="text-xs leading-5 text-ink-2" style={{ fontFamily: 'monospace' }}>
+      <Text className="text-xs leading-5 text-ink-2" style={{ fontFamily: fonts.mono }}>
         {data.error}
       </Text>
     </Squircle>

@@ -14,6 +14,7 @@ import { useGo } from '../nav'
 import { type Item, type Seeding, type Series, useMe, useNow, useSettings } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
+import { fonts } from '../theme/type'
 import { ReleaseSheet, deleteItems, useDeleteDownloaded, useLookForAgain } from './downloads'
 import { ask, toastError } from './Feedback'
 import { Menu } from './Menu'
@@ -204,7 +205,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
           {status && (
             <View className="mt-3 flex-row items-center gap-2.5">
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: status.tone }} />
-              <Text className="font-sans flex-1 text-[13px] text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
+              <Text className="font-sans flex-1 text-small text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
                 {status.text}
               </Text>
             </View>
@@ -215,7 +216,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
             </Text>
           )}
           <View className="mt-3 flex-row items-center gap-1 border-t border-line pt-2.5">
-            <Text className="font-sans min-w-0 flex-1 text-[13px] text-ink-3" numberOfLines={1}>
+            <Text className="font-sans min-w-0 flex-1 text-small text-ink-3" numberOfLines={1}>
               {series.effectiveProfile}
             </Text>
             <IconButton label="Search for releases" onPress={() => setSearching(true)} disabled={season === null}>
@@ -357,7 +358,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
   return (
     <ScrollView style={{ maxHeight: 620 }} keyboardShouldPersistTaps="handled">
       <View className="gap-5 pb-2">
-        <Text className="font-sans text-[15px] font-medium text-ink">{series.name}</Text>
+        <Text className="font-sans text-body font-medium text-ink">{series.name}</Text>
         <Field label="Quality profile">
           <Select
             title="Quality profile"
@@ -419,7 +420,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
               : '{show} {year} {season:00} {episode:00} {title} {group} {quality} {codec} {original}'
           }
         >
-          <Input value={naming} onChangeText={setNaming} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: 'monospace', fontSize: 13 }} />
+          <Input value={naming} onChangeText={setNaming} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: fonts.mono, fontSize: 13 }} />
         </Field>
         {preview && (
           <Squircle radius={10} className="bg-canvas px-3 py-2" style={{ marginTop: -8 }}>
@@ -427,7 +428,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
               <Text className="font-sans text-xs text-danger">{preview.error}</Text>
             ) : (
               preview.samples.map((s) => (
-                <Text key={s} className="text-xs text-ink-2" style={{ fontFamily: 'monospace' }} numberOfLines={1}>
+                <Text key={s} className="text-xs text-ink-2" style={{ fontFamily: fonts.mono }} numberOfLines={1}>
                   {s}
                 </Text>
               ))

@@ -176,10 +176,10 @@ export default function BookScreen() {
             style={{ marginHorizontal: -10, marginTop: 10, marginBottom: -6 }}
             contentStyle={{ paddingHorizontal: 10, paddingVertical: 6 }}
           >
-            <Text className="font-sans text-[15px] leading-6 text-ink-2" numberOfLines={long && !more ? 7 : undefined}>
+            <Text className="font-sans text-body leading-6 text-ink-2" numberOfLines={long && !more ? 7 : undefined}>
               {book.description}
             </Text>
-            {long && <Text className="font-sans mt-2 text-[13px] text-ink-3">{more ? 'Less' : 'More'}</Text>}
+            {long && <Text className="font-sans mt-2 text-small text-ink-3">{more ? 'Less' : 'More'}</Text>}
           </Press>
         )}
         {book.genres.length > 0 && (

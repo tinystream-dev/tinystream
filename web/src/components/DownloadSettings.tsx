@@ -285,7 +285,7 @@ export function DownloadsSettings() {
           <Input value={d.path ?? ''} placeholder={engine?.downloadPath} onChange={(e) => set((c) => void (c.path = e.target.value.trim() || null))} />
         </Field>
         <div className="mt-5">
-          <p className="mb-1.5 text-[13px] text-ink-2">Import method</p>
+          <p className="mb-1.5 text-small text-ink-2">Import method</p>
           <Segmented
             value={d.import}
             onChange={(v) => set((c) => void (c.import = v))}
@@ -471,7 +471,7 @@ function SourceDialog({ source, onClose }: { source: SourceConfig | null; onClos
 
   return (
     <Dialog onClose={onClose} width="max-w-2xl">
-      <p className="text-[15px] font-medium">{source ? `Edit ${source.name}` : 'Add a source'}</p>
+      <p className="text-body font-medium">{source ? `Edit ${source.name}` : 'Add a source'}</p>
       <div className="mt-5 space-y-4">
         <Field label="Link" hint="A Torznab API URL, an RSS search URL with {query}, or an RSS feed.">
           <div className="flex gap-2">
@@ -692,13 +692,13 @@ function ProfileDialog({ existing, initial, onClose }: { existing: boolean; init
   })
   return (
     <Dialog onClose={onClose} width="max-w-2xl">
-      <p className="text-[15px] font-medium">{existing ? `Edit ${initial.name}` : 'New profile'}</p>
+      <p className="text-body font-medium">{existing ? `Edit ${initial.name}` : 'New profile'}</p>
       <div className="mt-5 space-y-5">
         <Field label="Name">
           <Input autoFocus value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder="1080p subs" />
         </Field>
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Resolutions, best first</p>
+          <p className="mb-1.5 text-small text-ink-2">Resolutions, best first</p>
           <OrderedChips all={RESOLUTIONS} value={p.resolutions} onChange={(resolutions) => set({ resolutions })} label={(x) => x} />
         </div>
         <Field label="Release groups, best first">
@@ -724,7 +724,7 @@ function ProfileDialog({ existing, initial, onClose }: { existing: boolean; init
           </Field>
         </div>
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Codecs, best first</p>
+          <p className="mb-1.5 text-small text-ink-2">Codecs, best first</p>
           <OrderedChips all={CODECS} value={p.codecs} onChange={(codecs) => set({ codecs })} label={(x) => x.toUpperCase()} />
         </div>
         <div className="space-y-3">
@@ -803,7 +803,7 @@ export function AutomationSettings() {
 
       <div className="mt-8" />
       <Card title="Requests">
-        <p className="mb-1.5 text-[13px] text-ink-2">Monitoring for approved requests</p>
+        <p className="mb-1.5 text-small text-ink-2">Monitoring for approved requests</p>
         <MonitorPicker size="sm" value={r.monitor} onChange={(m) => req.set((c) => void (c.monitor = m))} />
       </Card>
       {req.bar}

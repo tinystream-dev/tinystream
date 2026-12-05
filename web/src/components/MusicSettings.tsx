@@ -93,7 +93,7 @@ export function Copyable({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center gap-3 text-sm">
       <span className="w-24 shrink-0 text-ink-3">{label}</span>
-      <code className="min-w-0 flex-1 truncate font-mono text-[13px]">{value}</code>
+      <code className="min-w-0 flex-1 truncate font-mono text-small">{value}</code>
       <IconButton
         label={`Copy ${label.toLowerCase()}`}
         onClick={() => void navigator.clipboard.writeText(value).then(() => toast({ title: 'Copied', tone: 'ok' }))}

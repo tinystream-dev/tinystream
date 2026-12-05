@@ -428,10 +428,10 @@ function TitlePage() {
                   </div>
                 )}
                 {season === 0 && seasonTabs.length === 1 && (
-                  <h2 className="text-[15px] font-semibold">{current?.name ?? 'Specials'}</h2>
+                  <h2 className="text-body font-semibold">{current?.name ?? 'Specials'}</h2>
                 )}
                 {regular.length > 0 && (
-                  <button className="ml-auto h-8 shrink-0 px-3 text-[13px] text-ink-3 transition-colors hover:text-ink" onClick={toggleSeason}>
+                  <button className="ml-auto h-8 shrink-0 px-3 text-small text-ink-3 transition-colors hover:text-ink" onClick={toggleSeason}>
                     {seasonDone ? 'Mark season not watched' : 'Mark season watched'}
                   </button>
                 )}
@@ -504,7 +504,7 @@ function TitlePage() {
               </div>
               {extras.length > 0 && (
                 <>
-                  <h2 className="mt-8 mb-4 text-[15px] font-semibold">Extras</h2>
+                  <h2 className="mt-8 mb-4 text-body font-semibold">Extras</h2>
                   <div className="-mx-3 space-y-0.5">
                     {extras.map((e, i) => (
                       <EpisodeRow key={e.id} e={e} order={5 + regular.length + i} next={next?.video.id === e.id}
@@ -603,7 +603,7 @@ function TitleBar({ item }: { item: Item }) {
           <Squircle radius={6} className="aspect-[2/3] w-7 shrink-0 bg-panel">
             {item.poster && <img src={item.poster} alt="" className="size-full object-cover" />}
           </Squircle>
-          <span className="truncate text-[15px] font-semibold tracking-tight">{item.name}</span>
+          <span className="truncate text-body font-semibold tracking-tight">{item.name}</span>
           {item.year && <span className="shrink-0 text-sm text-ink-3">{item.year}</span>}
         </button>
       </div>
@@ -760,7 +760,7 @@ function EpisodeRow({
           <div className="min-w-0 flex-1 py-0.5 pr-28">
             <p className="flex items-baseline gap-2.5">
               <span className="shrink-0 text-xs text-ink-3 tabular">{e.label}</span>
-              <span className={`truncate text-[15px] font-medium ${e.finished ? 'text-ink-2' : ''}`}>
+              <span className={`truncate text-body font-medium ${e.finished ? 'text-ink-2' : ''}`}>
                 {e.name ?? `Episode ${e.episode}`}
               </span>
               {next && (
@@ -769,7 +769,7 @@ function EpisodeRow({
                 </span>
               )}
             </p>
-            {e.overview && <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-ink-3">{e.overview}</p>}
+            {e.overview && <p className="mt-1 line-clamp-2 text-small leading-relaxed text-ink-3">{e.overview}</p>}
             <p className="mt-1.5 text-xs text-ink-3">
               {progress > 0 ? remaining(e.position, e.duration) : runtime(e.duration)}
             </p>
@@ -842,7 +842,7 @@ function GhostRow({
           <span className="shrink-0 text-xs text-ink-3 tabular">
             S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
           </span>
-          <span className="truncate text-[15px] font-medium text-ink-2">{e.name ?? `Episode ${e.episode}`}</span>
+          <span className="truncate text-body font-medium text-ink-2">{e.name ?? `Episode ${e.episode}`}</span>
         </p>
         <p className="mt-1.5 text-xs text-ink-3">
           {e.airAt ? (upcoming ? `Airs ${airs(e.airAt).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}` : `Aired ${shortDate(e.airAt)}`) : 'Aired'}
@@ -908,7 +908,7 @@ function MatchDialog({ item, onClose }: { item: Item; onClose: () => void }) {
     >
       <div className="w-full max-w-xl animate-[pop_140ms_ease-out]">
         <Panel radius={18} className="p-4">
-          <p className="text-[15px] font-medium">Which one is “{item.name}”?</p>
+          <p className="text-body font-medium">Which one is “{item.name}”?</p>
           <form
             className="mt-4 flex gap-2"
             onSubmit={(e) => {

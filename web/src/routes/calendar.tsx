@@ -25,6 +25,7 @@ import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay, u
 import { useTitle } from '../lib/title'
 import { Img } from '../components/Img'
 import { Link } from '../components/Link'
+import { wash } from '../lib/tint'
 
 export const Route = createFileRoute('/calendar')({ component: CalendarPage })
 
@@ -101,11 +102,11 @@ function CalendarPage() {
           return (
             <div key={t} className={`min-w-0 ${list.length === 0 ? 'hidden md:block' : ''}`}>
               <div className="mb-2 flex items-baseline gap-2 px-1">
-                <span className={`text-[13px] font-medium ${isToday ? 'text-ink' : 'text-ink-3'}`}>
+                <span className={`text-small font-medium ${isToday ? 'text-ink' : 'text-ink-3'}`}>
                   {d.toLocaleDateString(undefined, { weekday: 'short' })}
                 </span>
                 <span
-                  className={`grid size-6 place-items-center rounded-full text-[13px] tabular ${isToday ? 'bg-ink font-semibold text-canvas' : past ? 'text-ink-3' : 'text-ink-2'}`}
+                  className={`grid size-6 place-items-center rounded-full text-small tabular ${isToday ? 'bg-ink font-semibold text-canvas' : past ? 'text-ink-3' : 'text-ink-2'}`}
                 >
                   {d.getDate()}
                 </span>
@@ -171,7 +172,7 @@ function DayCard({ e, now }: { e: CalendarEntry; now: number }) {
           </span>
         </Squircle>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] leading-snug font-medium">{e.show}</p>
+          <p className="truncate text-small leading-snug font-medium">{e.show}</p>
           <p className="truncate text-xs text-ink-3">
             <span className="tabular">{episodeCode(e.season, e.episode)}</span>
             <span className="md:hidden"> · {clockTime(e.airAt)}</span>
@@ -259,7 +260,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
         {ambient && (
           <div
             className="absolute inset-0"
-            style={{ background: `radial-gradient(120% 90% at 0% 100%, rgb(${ambient} / 0.35), transparent 60%)` }}
+            style={{ background: `radial-gradient(120% 90% at 0% 100%, ${wash(ambient, 0.35)}, transparent 60%)` }}
           />
         )}
         <div className="absolute inset-0 bg-linear-to-r from-canvas via-canvas/70 to-transparent" />
@@ -275,7 +276,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
         )}
         <div className="relative flex h-full min-h-52 items-end gap-8 p-6 md:p-8">
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+            <p className="flex items-center gap-2 text-small font-medium text-ink-2">
               {stage === 'ready' ? (
                 <Play className="size-3.5 fill-current text-ok" />
               ) : stage === 'downloading' ? (
@@ -337,7 +338,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
               <p className="text-xs font-medium text-ink-3">Then</p>
               {later.map((l) => (
                 <div key={`${l.seriesId}-${l.season}-${l.episode}`} className="min-w-0">
-                  <p className="truncate text-[13px] font-medium">{l.show}</p>
+                  <p className="truncate text-small font-medium">{l.show}</p>
                   <p className="truncate text-xs text-ink-3 tabular">
                     {episodeCode(l.season, l.episode)} · {airs(l.airAt, now)}
                   </p>

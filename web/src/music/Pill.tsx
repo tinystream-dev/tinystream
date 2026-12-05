@@ -11,6 +11,7 @@ import { Elsewhere, PlayButton, Scrubber, Transport, Volume } from './controls'
 import { ART, NowPlaying, type Tab } from './NowPlaying'
 import { current, music, usePlayer, usePosition } from './player'
 import { Link } from '../components/Link'
+import { wash } from '../lib/tint'
 
 type View = { open: 'pill' | 'card' | 'full'; tab: Tab }
 
@@ -151,7 +152,7 @@ export function MusicPill() {
         className="pointer-events-none fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom)+0.625rem)] left-1/2 z-[44] -translate-x-1/2 [view-transition-name:music] md:bottom-5 md:left-[calc(50%+7.5rem)]"
       >
         <div
-          className={`lift origin-bottom transition-[opacity,transform,translate,scale,filter] duration-[360ms] ease-[cubic-bezier(.2,.8,.2,1)] ${
+          className={`lift origin-bottom transition-[opacity,transform,translate,scale,filter] duration-[360ms] ease-[var(--ease-glide)] ${
             visible ? 'pointer-events-auto opacity-100' : 'pointer-events-none translate-y-6 scale-90 opacity-0 blur-[3px]'
           }`}
           style={{
@@ -169,7 +170,7 @@ export function MusicPill() {
               <div
                 aria-hidden
                 className="pointer-events-none absolute inset-0 transition-opacity duration-700"
-                style={{ background: `radial-gradient(130% 160% at ${card ? '50% 0%' : '0% 50%'}, rgb(${tint} / 0.3), transparent 62%)` }}
+                style={{ background: `radial-gradient(130% 160% at ${card ? '50% 0%' : '0% 50%'}, ${wash(tint, 0.3)}, transparent 62%)` }}
               />
             )}
             <div ref={inner} className="relative w-max shrink-0">
@@ -185,7 +186,7 @@ export function MusicPill() {
                   <div className="mt-4 flex items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[17px] leading-snug font-semibold tracking-tight">{shown.title}</p>
-                      <p className="truncate text-[13px] text-ink-2">
+                      <p className="truncate text-small text-ink-2">
                         <Artists track={shown} />
                         {shown.albumId != null && (
                           <>
@@ -239,7 +240,7 @@ export function MusicPill() {
                 >
                   <Cover src={shown.cover} size={38} round className={`size-[38px] shrink-0 ${open === 'pill' ? '[view-transition-name:now-playing]' : ''}`} />
                   <div className="w-[min(13rem,calc(100vw-13.5rem))] min-w-0">
-                    <p key={shown.id} className="animate-[fade_300ms_ease-out] truncate text-[13px] leading-tight font-medium">
+                    <p key={shown.id} className="animate-[fade_300ms_ease-out] truncate text-small leading-tight font-medium">
                       {error ?? shown.title}
                     </p>
                     <p className="truncate text-xs leading-tight text-ink-3">{remote ? `${remote.paused ? 'Paused' : 'Playing'} on ${remote.client}` : shown.artist}</p>
