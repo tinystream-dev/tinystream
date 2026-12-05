@@ -52,6 +52,7 @@ dependencies = [
  "base64 0.22.1",
  "ring",
  "serde_json",
+ "tinystream-ext-protocol",
  "ureq",
  "wasmparser",
 ]
@@ -670,6 +671,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tinysdk-macros",
+ "tinystream-ext-protocol",
  "url",
  "wit-bindgen",
 ]
@@ -682,6 +684,7 @@ dependencies = [
  "quote",
  "serde_json",
  "syn",
+ "tinystream-ext-protocol",
  "toml",
 ]
 
@@ -694,6 +697,10 @@ dependencies = [
  "displaydoc",
  "zerovec",
 ]
+
+[[package]]
+name = "tinystream-ext-protocol"
+version = "0.1.0"
 
 [[package]]
 name = "toml"
