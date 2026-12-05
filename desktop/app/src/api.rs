@@ -560,13 +560,16 @@ fn gone(status: StatusCode) -> bool {
 
 fn decode<T>(response: Response<T>) -> Result<T, Error> {
     if let Some(errors) = response.errors {
-        let kind = |error: &graphql_client::Error| {
-            match error.extensions.as_ref().and_then(|e| e.get("code")).and_then(Value::as_str) {
-                Some("UNAUTHENTICATED") => ErrorKind::Unauthorized,
-                Some("FORBIDDEN") => ErrorKind::Forbidden,
-                Some("NOT_FOUND") => ErrorKind::NotFound,
-                _ => ErrorKind::Failed,
-            }
+        let kind = |error: &graphql_client::Error| match error
+            .extensions
+            .as_ref()
+            .and_then(|e| e.get("code"))
+            .and_then(Value::as_str)
+        {
+            Some("UNAUTHENTICATED") => ErrorKind::Unauthorized,
+            Some("FORBIDDEN") => ErrorKind::Forbidden,
+            Some("NOT_FOUND") => ErrorKind::NotFound,
+            _ => ErrorKind::Failed,
         };
         // Being signed out matters more than whatever else went wrong alongside it.
         let first = errors.iter().position(|e| kind(e) == ErrorKind::Unauthorized).unwrap_or(0);

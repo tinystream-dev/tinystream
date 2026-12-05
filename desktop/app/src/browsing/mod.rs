@@ -1121,7 +1121,9 @@ async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
             let ids = data
                 .downloads
                 .iter()
-                .filter(|d| if pause { matches!(d.state.as_str(), "DOWNLOADING" | "SEEDING") } else { d.state == "PAUSED" })
+                .filter(
+                    |d| if pause { matches!(d.state.as_str(), "DOWNLOADING" | "SEEDING") } else { d.state == "PAUSED" },
+                )
                 .map(|d| d.id)
                 .collect::<Vec<_>>();
             if pause {
