@@ -132,7 +132,7 @@ function Season({ list, now, onSearch }: { list: WantedEntry[]; now: number; onS
           >
             {first.show}
           </Text>
-          <Text className="font-sans mt-0.5 text-[13px] text-ink-2">
+          <Text className="font-sans mt-0.5 text-small text-ink-2">
             Season {first.season} · {list.length} {list.length === 1 ? 'episode' : 'episodes'}
           </Text>
         </View>
@@ -164,7 +164,7 @@ function Season({ list, now, onSearch }: { list: WantedEntry[]; now: number; onS
               </Text>
               <View className="flex-row items-center gap-2">
                 <View className={`h-[7px] w-[7px] rounded-full ${s.dot}`} />
-                <Text className={`font-sans text-[13px] ${s.ink}`}>{s.text}</Text>
+                <Text className={`font-sans text-small ${s.ink}`}>{s.text}</Text>
               </View>
             </View>
             {(e.airAt || when) && (

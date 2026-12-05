@@ -125,10 +125,10 @@ const variants: Record<Variant, { idle: string; pressed: string; text: string; t
 }
 
 const sizes = {
-  sm: { box: 'h-7 px-2.5 gap-1.5', text: 'text-[13px]', radius: 9 },
+  sm: { box: 'h-7 px-2.5 gap-1.5', text: 'text-small', radius: 9 },
   md: { box: 'h-8 px-3 gap-2', text: 'text-sm', radius: 9 },
-  lg: { box: 'h-11 px-5 gap-2.5', text: 'text-[15px] font-medium', radius: 14 },
-  square: { box: 'h-11 w-11', text: 'text-[15px] font-medium', radius: 14 },
+  lg: { box: 'h-11 px-5 gap-2.5', text: 'text-body font-medium', radius: 14 },
+  square: { box: 'h-11 w-11', text: 'text-body font-medium', radius: 14 },
 }
 
 export function Button({
@@ -180,7 +180,7 @@ export function Button({
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <View>
-      <Text className="font-sans mb-1.5 text-[13px] text-ink-2">{label}</Text>
+      <Text className="font-sans mb-1.5 text-small text-ink-2">{label}</Text>
       {children}
       {hint && <Text className="font-sans mt-1.5 text-xs leading-[19px] text-ink-3">{hint}</Text>}
     </View>
@@ -431,7 +431,7 @@ function SegmentedOption({
           style={{ height: small ? 28 : 32, paddingHorizontal: small ? 10 : 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}
         >
           {typeof children === 'string' ? (
-            <Text className={`font-sans ${small ? 'text-xs' : 'text-[13px]'} ${on ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
+            <Text className={`font-sans ${small ? 'text-xs' : 'text-small'} ${on ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
               {children}
             </Text>
           ) : (
@@ -522,7 +522,7 @@ export function Select<T extends string>({
         <ChevronDown size={16} color={tokens['ink-3']} />
       </Press>
       <Sheet open={open} onClose={() => setOpen(false)} inset={8}>
-        {title && <Text className="font-sans px-3 pb-2 pt-2 text-[15px] font-medium text-ink">{title}</Text>}
+        {title && <Text className="font-sans px-3 pb-2 pt-2 text-body font-medium text-ink">{title}</Text>}
         <ScrollView style={{ maxHeight: 420 }}>
           {options.map((o) => (
             <Press
@@ -538,7 +538,7 @@ export function Select<T extends string>({
               <View style={{ width: 16, opacity: o.value === value ? 1 : 0 }}>
                 <Check size={16} color={tokens.ink} />
               </View>
-              <Text className={`font-sans flex-1 text-[15px] ${o.value === value ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
+              <Text className={`font-sans flex-1 text-body ${o.value === value ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
                 {o.label}
               </Text>
             </Press>
@@ -616,7 +616,7 @@ export function Chip({ on, onPress, children }: { on: boolean; onPress: () => vo
       accessibilityState={{ selected: on }}
       contentStyle={{ height: 30, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? tokens.press : undefined }}
     >
-      {typeof children === 'string' ? <Text className={`font-sans text-[13px] ${on ? 'text-ink' : 'text-ink-2'}`}>{children}</Text> : children}
+      {typeof children === 'string' ? <Text className={`font-sans text-small ${on ? 'text-ink' : 'text-ink-2'}`}>{children}</Text> : children}
     </Press>
   )
 }
@@ -674,7 +674,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   const motion = useMotion()
   return (
     <Animated.View style={motion.fade} className="items-center px-6 py-24">
-      <Text className="font-sans text-center text-[15px] font-medium text-ink">{title}</Text>
+      <Text className="font-sans text-center text-body font-medium text-ink">{title}</Text>
       {typeof children === 'string' ? <Text className="font-sans mt-2 text-center text-sm leading-[23px] text-ink-2">{children}</Text> : children}
     </Animated.View>
   )
@@ -711,7 +711,7 @@ export function Group({
     <View className={className}>
       {(title || aside) && (
         <View className="mb-3 flex-row items-end gap-3">
-          <View className="flex-1">{title && <Text className="font-sans text-[15px] font-semibold tracking-tight text-ink">{title}</Text>}</View>
+          <View className="flex-1">{title && <Text className="font-sans text-body font-semibold tracking-tight text-ink">{title}</Text>}</View>
           {aside}
         </View>
       )}
@@ -766,7 +766,7 @@ export function ListRow({
       {icon && <View style={{ width: 22, alignItems: 'center' }}>{icon}</View>}
       <View className="min-w-0 flex-1">
         {typeof label === 'string' ? (
-          <Text className={`font-sans text-[15px] ${danger ? 'text-danger' : 'text-ink'}`} numberOfLines={1}>
+          <Text className={`font-sans text-body ${danger ? 'text-danger' : 'text-ink'}`} numberOfLines={1}>
             {label}
           </Text>
         ) : (

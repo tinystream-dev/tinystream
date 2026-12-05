@@ -316,7 +316,7 @@ export function Section({ title, aside, children, inset = 0 }: { title: ReactNod
   return (
     <View>
       <View className="mb-3.5 flex-row items-baseline gap-3" style={{ paddingHorizontal: inset }}>
-        {typeof title === 'string' ? <Text className="font-sans flex-1 text-[15px] font-semibold tracking-tight text-ink">{title}</Text> : <View className="flex-1">{title}</View>}
+        {typeof title === 'string' ? <Text className="font-sans flex-1 text-body font-semibold tracking-tight text-ink">{title}</Text> : <View className="flex-1">{title}</View>}
         {aside}
       </View>
       {children}
@@ -334,7 +334,7 @@ export function SectionLink({ label, onPress }: { label: string; onPress: () => 
         onPress()
       }}
     >
-      {({ pressed }) => <Text className={`font-sans text-[13px] ${pressed ? 'text-ink-2' : 'text-ink-3'}`}>{label}</Text>}
+      {({ pressed }) => <Text className={`font-sans text-small ${pressed ? 'text-ink-2' : 'text-ink-3'}`}>{label}</Text>}
     </Pressable>
   )
 }

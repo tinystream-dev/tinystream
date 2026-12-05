@@ -176,7 +176,7 @@ function RequestRow({ r }: { r: MediaRequest }) {
               {r.library && ` · for ${r.library}`}
             </Text>
           </View>
-          {r.note && <Text className="font-sans mt-1.5 text-[13px] text-ink-2">“{r.note}”</Text>}
+          {r.note && <Text className="font-sans mt-1.5 text-small text-ink-2">“{r.note}”</Text>}
           {r.state === 'APPROVED' && progress !== null && (
             <View className="mt-2.5 flex-row items-center gap-3">
               <View className="flex-1">

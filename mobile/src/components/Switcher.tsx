@@ -151,10 +151,10 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
           </View>
         </ConnectionProvider>
         <View className="flex-1">
-          <Text className="font-sans text-[15px] font-medium text-ink" numberOfLines={1}>
+          <Text className="font-sans text-body font-medium text-ink" numberOfLines={1}>
             {server.name}
           </Text>
-          <Text className="font-sans text-[13px] text-ink-2" numberOfLines={1}>
+          <Text className="font-sans text-small text-ink-2" numberOfLines={1}>
             {server.username} · {signedIn ? 'signed in' : 'signed out'}
           </Text>
           <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>

@@ -49,7 +49,7 @@ async function pick(): Promise<UploadFile | null> {
 export function ArtworkSheet({ open, onClose, items }: { open: boolean; onClose: () => void; items: ArtworkTarget[] }) {
   return (
     <Sheet open={open} onClose={onClose} inset={8}>
-      <Text className="font-sans px-3 pb-2 pt-2 text-[15px] font-medium text-ink">Artwork</Text>
+      <Text className="font-sans px-3 pb-2 pt-2 text-body font-medium text-ink">Artwork</Text>
       {items.map((i, n) => (
         <Fragment key={i.label}>
           {n > 0 && <Rule />}
@@ -70,7 +70,7 @@ function Action({ icon, label, disabled, onPress }: { icon: ReactNode; label: st
       contentStyle={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 }}
     >
       <View style={{ width: 18, alignItems: 'center' }}>{icon}</View>
-      <Text className="font-sans flex-1 text-[15px] text-ink-2" numberOfLines={1}>
+      <Text className="font-sans flex-1 text-body text-ink-2" numberOfLines={1}>
         {label}
       </Text>
     </Press>

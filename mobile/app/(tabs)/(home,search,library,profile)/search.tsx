@@ -421,7 +421,7 @@ function CommandList({ commands }: { commands: Command[] }) {
             ) : (
               <View style={{ width: 30, alignItems: 'center' }}>{c.icon && <c.icon size={18} color={tokens['ink-3']} />}</View>
             )}
-            <Text className="font-sans min-w-0 flex-1 text-[15px] text-ink" numberOfLines={1}>
+            <Text className="font-sans min-w-0 flex-1 text-body text-ink" numberOfLines={1}>
               {c.title}
             </Text>
             {c.meta && (
@@ -516,7 +516,7 @@ function Browse({ query }: { query: string }) {
           {data && results.length === 0 && <Empty title={query ? `Nothing called “${query}”${category ? ' of this type' : ''}` : 'No titles of this type'} />}
           {data && (
             <View>
-              {!query && results.length > 0 && <Text className="font-sans mb-4 text-[15px] font-semibold tracking-tight text-ink">Popular right now</Text>}
+              {!query && results.length > 0 && <Text className="font-sans mb-4 text-body font-semibold tracking-tight text-ink">Popular right now</Text>}
               <View className="flex-row flex-wrap" style={{ gap: GAP, rowGap: 20 }}>
                 {results.map((r) => (
                   <ResultCard key={`${r.provider}${r.category}${r.id}`} r={r} width={column} action={action} onPick={() => setPicked(r)} />

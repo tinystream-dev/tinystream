@@ -20,7 +20,7 @@ export default function Read() {
   if (book === null || content.error)
     return (
       <View className="flex-1 items-center justify-center bg-canvas px-8">
-        <Text className="font-sans text-center text-[15px] font-medium text-ink">{book === null ? "This book isn't here anymore" : "This book can't be opened"}</Text>
+        <Text className="font-sans text-center text-body font-medium text-ink">{book === null ? "This book isn't here anymore" : "This book can't be opened"}</Text>
         {content.error && <Text className="font-sans mt-2 text-center text-sm text-ink-2">{(content.error as Error).message}</Text>}
       </View>
     )

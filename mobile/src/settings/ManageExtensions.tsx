@@ -274,7 +274,7 @@ function InstallForm({ updating, onDone }: { updating?: Installed; onDone: () =>
         {pkg.keyChanged && (
           <Press radius={8} feel="tick" onPress={() => setTrust(!trust)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
             <Checkbox checked={trust} />
-            <Text className="font-sans text-[15px] text-ink">{pkg.signing.author ? 'Trust the new key' : 'Install it anyway'}</Text>
+            <Text className="font-sans text-body text-ink">{pkg.signing.author ? 'Trust the new key' : 'Install it anyway'}</Text>
           </Press>
         )}
         <Allowed title={pkg.installedVersion ? 'This update also wants to' : 'Installing it lets it'} items={pkg.asks} none={pkg.installedVersion ? 'Nothing it wasn’t allowed already.' : 'Do nothing beyond keeping a log and timers.'} />
@@ -322,7 +322,7 @@ function Signer({ signing, trust, label, children }: { signing: Signing; trust: 
 function Allowed({ title, items, none }: { title: string; items: readonly string[]; none: string }) {
   return (
     <View>
-      <Text className="font-sans text-[13px] font-medium text-ink-2">{title}</Text>
+      <Text className="font-sans text-small font-medium text-ink-2">{title}</Text>
       {items.length ? (
         items.map((a) => (
           <Text key={a} className="font-sans mt-1.5 text-sm leading-5 text-ink">
@@ -473,7 +473,7 @@ export function useExtensionPage(extension: string) {
             </Text>
             <Press radius={8} feel="tick" onPress={() => setRemoveData(!removeData)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
               <Checkbox checked={removeData} />
-              <Text className="font-sans text-[15px] text-ink">Remove its data too</Text>
+              <Text className="font-sans text-body text-ink">Remove its data too</Text>
             </Press>
             <Button variant="danger-solid" size="lg" disabled={uninstall.isPending} onPress={() => uninstall.mutate()}>
               {removeData ? 'Uninstall and remove data' : 'Uninstall'}

@@ -49,7 +49,7 @@ export function Menu({
           contentStyle={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 }}
         >
           {item.icon && <View style={{ width: 18, alignItems: 'center' }}>{item.icon(item.danger ? tokens.danger : tokens['ink-3'])}</View>}
-          <Text className={`font-sans flex-1 text-[15px] ${item.danger ? 'text-danger' : 'text-ink-2'}`} numberOfLines={1}>
+          <Text className={`font-sans flex-1 text-body ${item.danger ? 'text-danger' : 'text-ink-2'}`} numberOfLines={1}>
             {item.label}
           </Text>
         </Press>

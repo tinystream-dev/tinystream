@@ -231,7 +231,7 @@ function Releases({ seriesId, season, episodes, title }: { seriesId: number; sea
     <View style={{ maxHeight: 640 }}>
       <View className="flex-row items-start gap-3">
         <View className="min-w-0 flex-1">
-          <Text className="font-sans text-[15px] font-medium text-ink" numberOfLines={2}>
+          <Text className="font-sans text-body font-medium text-ink" numberOfLines={2}>
             {title} <Text className="text-ink-3">{what}</Text>
           </Text>
           <Text className="font-sans mt-0.5 text-sm text-ink-3">
@@ -330,7 +330,7 @@ function ReleaseRow({ c, best, done, busy, onGrab }: { c: ReleaseCandidate; best
   const r = c.release
   return (
     <View className="gap-1.5 border-b border-line py-3" style={{ opacity: c.verdict.accepted ? 1 : 0.6 }}>
-      <Text className="font-sans text-[13px] font-medium text-ink" numberOfLines={2}>
+      <Text className="font-sans text-small font-medium text-ink" numberOfLines={2}>
         {r.title}
       </Text>
       <View className="flex-row flex-wrap gap-1">

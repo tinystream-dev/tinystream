@@ -398,7 +398,7 @@ function SchemeRow({ scheme: s, admin, onEdit }: { scheme: Scheme; admin: boolea
       <Menu
         open={menu}
         onClose={() => setMenu(false)}
-        header={<Text className="font-sans px-1 text-[15px] font-semibold text-ink">{s.name}</Text>}
+        header={<Text className="font-sans px-1 text-body font-semibold text-ink">{s.name}</Text>}
         items={[
           s.editable && { label: 'Edit', icon: (c) => <Pencil size={18} color={c} />, onPress: () => onEdit(s) },
           { label: 'Fork', icon: (c) => <GitFork size={18} color={c} />, onPress: () => fork.mutate() },
@@ -433,7 +433,7 @@ function Warnings({ warnings }: { warnings: Warning[] }) {
     <Squircle radius={12} className="gap-1 bg-warn-deep/10 p-3">
       <View className="flex-row items-center gap-2">
         <CircleAlert size={15} color={tokens.warn} />
-        <Text className="font-sans text-[13px] font-medium text-warn">Some colours are hard to read together</Text>
+        <Text className="font-sans text-small font-medium text-warn">Some colours are hard to read together</Text>
       </View>
       {warnings.map((w) => (
         <Text key={`${w.foreground}/${w.background}`} className="font-sans pl-6 text-xs text-ink-2">
@@ -456,7 +456,7 @@ function Preview({ tokens: t }: { tokens: Tokens }) {
   return (
     <Squircle radius={14} edge style={{ backgroundColor: t.canvas, padding: 14, gap: 12 }}>
       <Squircle radius={12} style={{ backgroundColor: t.raised, padding: 12, gap: 2 }}>
-        <Text className="font-sans text-[15px] font-semibold" style={{ color: t.ink }}>
+        <Text className="font-sans text-body font-semibold" style={{ color: t.ink }}>
           Frieren
         </Text>
         <Text className="font-sans text-sm" style={{ color: t['ink-2'] }}>
@@ -560,7 +560,7 @@ function SchemeEditor({ scheme, base, onClose }: { scheme: Scheme | null; base: 
         <Field label="Name">
           <Input value={name} maxLength={48} onChangeText={setName} />
         </Field>
-        <Text className="font-sans text-[13px] text-ink-2">Base colours</Text>
+        <Text className="font-sans text-small text-ink-2">Base colours</Text>
         {SEEDS.map((n) => (
           <View key={n} className="flex-row items-center gap-3">
             <Text className="font-sans flex-1 text-sm text-ink" numberOfLines={1}>
@@ -569,7 +569,7 @@ function SchemeEditor({ scheme, base, onClose }: { scheme: Scheme | null; base: 
             <ColorInput value={seeds[n]} onChange={(v) => parseColor(v)?.a === 1000 && setSeeds((s) => ({ ...s, [n]: v }))} />
           </View>
         ))}
-        <Text className="font-sans mt-2 text-[13px] text-ink-2">All colours</Text>
+        <Text className="font-sans mt-2 text-small text-ink-2">All colours</Text>
         {TOKENS.map((n) => (
           <View key={n} className="flex-row items-center gap-2" style={{ minHeight: 40 }}>
             <View className="min-w-0 flex-1">

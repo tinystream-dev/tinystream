@@ -204,7 +204,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
           {status && (
             <View className="mt-3 flex-row items-center gap-2.5">
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: status.tone }} />
-              <Text className="font-sans flex-1 text-[13px] text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
+              <Text className="font-sans flex-1 text-small text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
                 {status.text}
               </Text>
             </View>
@@ -215,7 +215,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
             </Text>
           )}
           <View className="mt-3 flex-row items-center gap-1 border-t border-line pt-2.5">
-            <Text className="font-sans min-w-0 flex-1 text-[13px] text-ink-3" numberOfLines={1}>
+            <Text className="font-sans min-w-0 flex-1 text-small text-ink-3" numberOfLines={1}>
               {series.effectiveProfile}
             </Text>
             <IconButton label="Search for releases" onPress={() => setSearching(true)} disabled={season === null}>
@@ -357,7 +357,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
   return (
     <ScrollView style={{ maxHeight: 620 }} keyboardShouldPersistTaps="handled">
       <View className="gap-5 pb-2">
-        <Text className="font-sans text-[15px] font-medium text-ink">{series.name}</Text>
+        <Text className="font-sans text-body font-medium text-ink">{series.name}</Text>
         <Field label="Quality profile">
           <Select
             title="Quality profile"

@@ -31,8 +31,9 @@ export default {
   theme: {
     extend: {
       colors: Object.fromEntries([...TOKENS, ...MEDIA].map((name) => [name, color(name)])),
-      fontFamily: { sans: ['Geist'] },
-      fontSize: { '2xs': ['11px', '16px'] },
+      fontFamily: { sans: ['Geist'], mono: ['monospace'] },
+      // `small` for hints, captions and metadata; `body` for text in lists and panels.
+      fontSize: { '2xs': ['11px', '16px'], small: '13px', body: '15px' },
     },
   },
 } satisfies Config
