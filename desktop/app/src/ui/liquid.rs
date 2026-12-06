@@ -24,6 +24,8 @@ pub struct Blob {
     pub radius: f32,
     /// 0 sitting, 1 lifted: lifted glass is clearer, magnifies more and has a wider rim.
     pub lift: f32,
+    /// How much taller than wide it shows what's behind (1 as it is), as it's squeezed.
+    pub stretch: f32,
 }
 
 /// How the glass looks, in logical pixels.
@@ -57,6 +59,8 @@ pub struct Liquid {
     material: Material,
     /// The pointer, relative to where the glass is drawn: its light leans that way.
     pointer: Option<Point>,
+    /// What it may bend, relative to where it's drawn.
+    within: Option<Rectangle>,
     /// Tells this frame's glass apart between preparing and rendering it.
     id: u64,
 }
@@ -73,13 +77,21 @@ impl Liquid {
             blobs: blobs.into_iter().take(MOST).collect(),
             material,
             pointer,
+            within: None,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
+    }
+
+    /// Bends only what's inside `within`, relative to where it's drawn, as when it's clipped to
+    /// it: past it, the pixels at its edge are drawn out instead of what's outside.
+    pub fn within(mut self, within: Rectangle) -> Self {
+        self.within = Some(within);
+        self
     }
 }
 
 /// The uniform block `liquid.wgsl` reads, in its field order.
-const PARAMS: usize = 100;
+const PARAMS: usize = 104;
 
 impl Primitive for Liquid {
     type Pipeline = Pipeline;
@@ -178,9 +190,13 @@ impl Primitive for Liquid {
                 width,
                 height,
             ]);
-            values[64 + i * 4..68 + i * 4].copy_from_slice(&[corner, exponent, blob.lift, 0.0]);
+            values[64 + i * 4..68 + i * 4].copy_from_slice(&[corner, exponent, blob.lift, blob.stretch]);
         }
         values[96] = if m.beyond { 1.0 } else { 0.0 };
+        values[100..104].copy_from_slice(&self.within.map_or([0.0, 0.0, fw, fh], |r| {
+            let (x, y) = ((bounds.x + r.x) * scale, (bounds.y + r.y) * scale);
+            [x, y, x + r.width * scale, y + r.height * scale]
+        }));
         let blur = sigma / down;
         for (buffer, (sigma, vertical)) in slot.params.iter().zip([(0.0, 0.0), (blur, 0.0), (blur, 1.0)]) {
             values[12] = sigma;

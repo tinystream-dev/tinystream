@@ -28,6 +28,10 @@ const TOOLBAR: f32 = 220.0;
 const ROW: f32 = PAD + BAR + 36.0;
 const MENU: Size = Size { width: 232.0, height: 148.0 };
 const LENS: f32 = 104.0;
+/// How much bigger the lens is lifted, as when it's held.
+const LENS_LIFT: f32 = 0.08;
+/// The furthest the lens' middle comes to the stage's sides, lifted.
+const LENS_REACH: f32 = LENS * (1.0 + LENS_LIFT) / 2.0;
 
 /// What's drawn on the glass, in this order.
 pub struct Content<'a, Message> {
@@ -86,6 +90,8 @@ struct State {
     lift: Spring,
     /// Where on the thumb it was grabbed, while it's dragged.
     sliding: Option<f32>,
+    /// How hard the thumb is pressed against the bar's ends.
+    thumb_squeeze: Squeeze,
     /// The toolbar's left and right edges: tucked into the plus button, or out beside it.
     toolbar: [Spring; 2],
     open: bool,
@@ -95,6 +101,8 @@ struct State {
     /// The lens' middle, where on it it was grabbed, and how lifted it is.
     lens: [Spring; 2],
     grab: Option<Vector>,
+    /// How hard the lens is pressed against the stage's sides and its top or bottom.
+    lens_squeeze: [Squeeze; 2],
     lens_lift: Spring,
     /// How pressed (below 0) or hovered (above 0) the plus and more buttons are.
     plus_press: Spring,
@@ -117,12 +125,14 @@ impl State {
             thumb: [Spring::new(rest.x), Spring::new(rest.x + rest.width)],
             lift: Spring::new(0.0),
             sliding: None,
+            thumb_squeeze: Squeeze::new(),
             toolbar: [Spring::new(plus.x), Spring::new(plus.x + plus.width)],
             open: false,
             menu: [Spring::new(BUTTON), Spring::new(BUTTON)],
             menu_open: false,
             lens: [Spring::new(PAD + 300.0), Spring::new(ROW + BUTTON + 34.0 + LENS / 2.0)],
             grab: None,
+            lens_squeeze: [Squeeze::new(); 2],
             lens_lift: Spring::new(0.0),
             plus_press: Spring::new(0.0),
             more_press: Spring::new(0.0),
@@ -140,6 +150,11 @@ impl State {
             .chain(self.menu.iter_mut())
             .chain(self.lens.iter_mut())
             .chain([&mut self.lift, &mut self.lens_lift, &mut self.plus_press, &mut self.more_press])
+            .chain(
+                std::iter::once(&mut self.thumb_squeeze)
+                    .chain(&mut self.lens_squeeze)
+                    .map(|squeeze| &mut squeeze.amount),
+            )
     }
 
     /// Sends the thumb to `tab`: the edge in front leads, the one behind catches up.
@@ -218,12 +233,22 @@ impl State {
         self.lens_lift.step(dt, 0.35, 0.5);
         self.plus_press.step(dt, 0.32, 0.42);
         self.more_press.step(dt, 0.32, 0.42);
+        self.thumb_squeeze.step(dt, self.sliding.is_some());
+        for squeeze in &mut self.lens_squeeze {
+            squeeze.step(dt, self.grab.is_some());
+        }
 
         let mut moving = false;
         for spring in self.thumb.iter_mut().chain(&mut self.toolbar).chain(&mut self.menu).chain(&mut self.lens) {
             moving |= !spring.settle(0.05);
         }
-        for spring in [&mut self.lift, &mut self.lens_lift, &mut self.plus_press, &mut self.more_press] {
+        for spring in
+            [&mut self.lift, &mut self.lens_lift, &mut self.plus_press, &mut self.more_press].into_iter().chain(
+                std::iter::once(&mut self.thumb_squeeze)
+                    .chain(&mut self.lens_squeeze)
+                    .map(|squeeze| &mut squeeze.amount),
+            )
+        {
             moving |= !spring.settle(0.001);
         }
         moving
@@ -272,12 +297,15 @@ impl State {
         let squash = (speed / 2500.0).min(1.0) * 4.0;
         let lift = self.lift.value.max(0.0);
         let (grow_x, grow_y) = (8.0 * lift, 10.0 * lift - squash);
-        let thumb = Rectangle {
-            x: self.thumb[0].value - grow_x,
-            y: PAD + 4.0 - grow_y,
-            width: (self.thumb[1].value - self.thumb[0].value + grow_x * 2.0).max(0.0),
-            height: BAR - 8.0 + grow_y * 2.0,
-        };
+        let thumb = self.thumb_squeeze.apply(
+            Rectangle {
+                x: self.thumb[0].value - grow_x,
+                y: PAD + 4.0 - grow_y,
+                width: (self.thumb[1].value - self.thumb[0].value + grow_x * 2.0).max(0.0),
+                height: BAR - 8.0 + grow_y * 2.0,
+            },
+            0.5,
+        );
 
         let plus = scaled(plus_box(), 1.0 + 0.05 * self.plus_press.value.clamp(-1.6, 1.6));
         let toolbar = Rectangle {
@@ -295,14 +323,26 @@ impl State {
         let menu_radius = BUTTON / 2.0 + (22.0 - BUTTON / 2.0) * opened;
 
         let lift = self.lens_lift.value.max(0.0);
-        let d = LENS * (1.0 + 0.08 * lift);
+        let d = LENS * (1.0 + LENS_LIFT * lift);
         let (vx, vy) = (self.lens[0].velocity, self.lens[1].velocity);
         let (sx, sy) = ((vx.abs() / 3500.0).min(0.2), (vy.abs() / 3500.0).min(0.2));
         let (lw, lh) = (d * (1.0 + sx - sy * 0.6), d * (1.0 + sy - sx * 0.6));
         let lens =
             Rectangle { x: self.lens[0].value - lw / 2.0, y: self.lens[1].value - lh / 2.0, width: lw, height: lh };
+        let [across, down] = self.lens_squeeze;
+        let lens = transpose(down.apply(transpose(across.apply(lens, 0.8)), 0.8));
 
-        Scene { track, thumb, plus, toolbar, menu, menu_radius, opened, lens }
+        Scene {
+            track,
+            thumb,
+            thumb_squeezed: (self.thumb_squeeze.along(), self.thumb_squeeze.across(0.5)),
+            plus,
+            toolbar,
+            menu,
+            menu_radius,
+            opened,
+            lens,
+        }
     }
 }
 
@@ -310,6 +350,8 @@ impl State {
 struct Scene {
     track: Rectangle,
     thumb: Rectangle,
+    /// How much narrower and taller the thumb is for being squeezed.
+    thumb_squeezed: (f32, f32),
     plus: Rectangle,
     toolbar: Rectangle,
     menu: Rectangle,
@@ -317,6 +359,62 @@ struct Scene {
     /// How far the menu has opened, 0 to 1.
     opened: f32,
     lens: Rectangle,
+}
+
+/// How hard something held is pressed against a wall, as a share of its size: it gives like
+/// rubber the further it's pushed, and wobbles back when it's let go.
+#[derive(Debug, Clone, Copy)]
+struct Squeeze {
+    amount: Spring,
+    /// Which side the wall is on: -1 before it, 1 after it.
+    wall: f32,
+}
+
+impl Squeeze {
+    /// Squeezed this hard by pushing as far past the wall as you like.
+    const MOST: f32 = 0.4;
+
+    fn new() -> Self {
+        Self { amount: Spring::new(0.0), wall: 1.0 }
+    }
+
+    /// Pushed `past` the wall: how far past where it can go, below 0 for the wall before it.
+    fn push(&mut self, past: f32) {
+        if past != 0.0 {
+            self.wall = past.signum();
+        }
+        self.amount.target = Self::MOST * (1.0 - (-past.abs() / 90.0).exp());
+    }
+
+    fn step(&mut self, dt: f32, held: bool) {
+        if !held {
+            self.amount.target = 0.0;
+        }
+        let (response, damping) = if held { (0.12, 0.9) } else { (0.42, 0.36) };
+        self.amount.step(dt, response, damping);
+    }
+
+    /// How much taller it is across, fattened by `bulge` times as much as it's squeezed.
+    fn across(&self, bulge: f32) -> f32 {
+        1.0 + bulge * self.amount.value.min(0.6)
+    }
+
+    /// How much shorter it is along the squeeze.
+    fn along(&self) -> f32 {
+        1.0 - self.amount.value.min(0.6)
+    }
+
+    /// `r` squeezed along x against its wall, and fattened across by `bulge` times as much.
+    fn apply(&self, r: Rectangle, bulge: f32) -> Rectangle {
+        let width = r.width * self.along();
+        let x = if self.wall > 0.0 { r.x + r.width - width } else { r.x };
+        let height = r.height * self.across(bulge);
+        Rectangle { x, y: r.center_y() - height / 2.0, width, height }
+    }
+}
+
+fn transpose(r: Rectangle) -> Rectangle {
+    Rectangle { x: r.y, y: r.x, width: r.height, height: r.width }
 }
 
 fn track_width() -> f32 {
@@ -415,18 +513,24 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                     }
                     state.trail = Some((p, now));
                 }
-                let anywhere = cursor.position().map(|c| Point::new(c.x - bounds.x, c.y - bounds.y));
+                // Held things follow the cursor out of the scrollable too, where it only levitates.
+                let anywhere = cursor.observe().position().map(|c| Point::new(c.x - bounds.x, c.y - bounds.y));
+                // Held past where it can go, it's squeezed against the wall instead.
                 if let (Some(grab), Some(p)) = (state.grab, anywhere) {
-                    let width = state.width;
-                    state.lens[0].target = (p.x - grab.x).clamp(LENS / 2.0, width - LENS / 2.0);
-                    state.lens[1].target = (p.y - grab.y).clamp(LENS / 2.0, HEIGHT - LENS / 2.0);
+                    let (x, y) = (p.x - grab.x, p.y - grab.y);
+                    state.lens[0].target = x.clamp(LENS_REACH, state.width - LENS_REACH);
+                    state.lens[1].target = y.clamp(LENS_REACH, HEIGHT - LENS_REACH);
+                    state.lens_squeeze[0].push(x - state.lens[0].target);
+                    state.lens_squeeze[1].push(y - state.lens[1].target);
                 }
                 if let (Some(grab), Some(p)) = (state.sliding, anywhere) {
                     let segment = track_width() / TABS as f32;
                     let half = (segment - 8.0) / 2.0;
-                    let middle = (p.x - grab).clamp(PAD + 4.0 + half, PAD + track_width() - 4.0 - half);
+                    let wanted = p.x - grab;
+                    let middle = wanted.clamp(PAD + 4.0 + half, PAD + track_width() - 4.0 - half);
                     state.thumb[0].target = middle - half;
                     state.thumb[1].target = middle + half;
+                    state.thumb_squeeze.push(wanted - middle);
                 }
                 if was.is_some() || at.is_some() {
                     shell.request_redraw();
@@ -469,8 +573,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                         state.grab = None;
                         let throw = state.throw * 0.14;
                         let width = state.width;
-                        state.lens[0].target = (state.lens[0].target + throw.x).clamp(LENS / 2.0, width - LENS / 2.0);
-                        state.lens[1].target = (state.lens[1].target + throw.y).clamp(LENS / 2.0, HEIGHT - LENS / 2.0);
+                        state.lens[0].target = (state.lens[0].target + throw.x).clamp(LENS_REACH, width - LENS_REACH);
+                        state.lens[1].target = (state.lens[1].target + throw.y).clamp(LENS_REACH, HEIGHT - LENS_REACH);
                     },
                     Part::Thumb => {
                         state.sliding = None;
@@ -516,6 +620,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         let pad = Liquid::SHADOW;
         let area = bounds.expand(pad);
         let shift = |r: Rectangle| Rectangle { x: r.x + pad, y: r.y + pad, ..r };
+        let stage = shift(Rectangle::new(Point::ORIGIN, bounds.size()));
 
         // The bar, toolbar, buttons and lens are one piece of glass, so they melt together.
         let chrome = Material {
@@ -532,15 +637,20 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             beyond: true,
         };
         let blobs = [
-            Blob { bounds: shift(scene.track), radius: BAR / 2.0, lift: 0.0 },
-            Blob { bounds: shift(scene.toolbar), radius: BUTTON / 2.0, lift: 0.0 },
-            Blob { bounds: shift(scene.plus), radius: scene.plus.width / 2.0, lift: 0.0 },
-            Blob { bounds: shift(scene.menu), radius: scene.menu_radius, lift: 0.0 },
-            Blob { bounds: shift(scene.lens), radius: scene.lens.width.min(scene.lens.height) / 2.0, lift: 1.0 },
+            Blob { bounds: shift(scene.track), radius: BAR / 2.0, lift: 0.0, stretch: 1.0 },
+            Blob { bounds: shift(scene.toolbar), radius: BUTTON / 2.0, lift: 0.0, stretch: 1.0 },
+            Blob { bounds: shift(scene.plus), radius: scene.plus.width / 2.0, lift: 0.0, stretch: 1.0 },
+            Blob { bounds: shift(scene.menu), radius: scene.menu_radius, lift: 0.0, stretch: 1.0 },
+            Blob {
+                bounds: shift(scene.lens),
+                radius: scene.lens.width.min(scene.lens.height) / 2.0,
+                lift: 1.0,
+                stretch: 1.0,
+            },
         ];
         let at = pointer.map(|p| Point::new(p.x + pad, p.y + pad));
         renderer.with_layer(*viewport, |renderer| {
-            renderer.draw_primitive(area, Liquid::new(blobs, chrome, at));
+            renderer.draw_primitive(area, Liquid::new(blobs, chrome, at).within(stage));
         });
 
         let children: Vec<_> = self.content.iter().zip(&tree.children).collect();
@@ -609,9 +719,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         // The thumb is glass over the bar and its tabs, so they bend and grow under it as it lifts.
         // It only ever shows the bar's inside: magnified enough as it grows past the bar's edges
         // that they stay out of it (the shader adds 0.14 a lift to the zoom), and never what's past
-        // its own edge.
+        // its own edge. Squeezed, what shows through is squeezed with it.
         let lift = state.lift.value.clamp(0.0, 1.2);
-        let zoom = (scene.thumb.height / (BAR - 6.0) - 0.14 * lift).max(1.0);
+        let (along, across) = scene.thumb_squeezed;
+        let tall = (scene.thumb.height / (BAR - 6.0)).max(1.0 + 0.14 * lift);
+        let wide = (scene.thumb.height / across / (BAR - 6.0)).max(1.0 + 0.14 * lift) * along;
         let thumb = Material {
             merge: 0.0,
             bezel: 12.0,
@@ -622,12 +734,12 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             tint: Color { a: if l.dark { 0.14 } else { 0.45 }, ..Color::WHITE },
             light: 0.7,
             shadow: 0.18 * lift,
-            zoom,
+            zoom: wide - 0.14 * lift,
             beyond: false,
         };
-        let blob = Blob { bounds: shift(scene.thumb), radius: scene.thumb.height / 2.0, lift };
+        let blob = Blob { bounds: shift(scene.thumb), radius: scene.thumb.height / 2.0, lift, stretch: tall / wide };
         renderer.with_layer(*viewport, |renderer| {
-            renderer.draw_primitive(area, Liquid::new([blob], thumb, at));
+            renderer.draw_primitive(area, Liquid::new([blob], thumb, at).within(stage));
         });
     }
 
@@ -707,6 +819,32 @@ mod tests {
         assert!(most > 0.5, "only lifted {most}");
         settle(&mut state);
         assert_eq!(state.lift.value, 0.0);
+    }
+
+    #[test]
+    fn held_past_the_end_the_thumb_squeezes_and_springs_back() {
+        let mut state = State::new(3);
+        state.width = 1000.0;
+        state.sliding = Some(0.0);
+        settle(&mut state);
+        let held = state.scene().thumb;
+        state.thumb_squeeze.push(120.0);
+        settle(&mut state);
+        let squeezed = state.scene().thumb;
+        assert!(squeezed.width < held.width * 0.8, "only {} of {}", squeezed.width, held.width);
+        assert!(squeezed.height > held.height);
+        assert!((squeezed.x + squeezed.width - (held.x + held.width)).abs() < 0.5, "came off the wall");
+
+        state.sliding = None;
+        let start = state.now.expect("stepped");
+        let mut widest = 0.0f32;
+        for frame in 1..=120 {
+            state.step(start + Duration::from_secs_f64(frame as f64 / 120.0), false);
+            widest = widest.max(state.scene().thumb.width);
+        }
+        assert!(widest > rest(3).width, "didn't wobble back past its width");
+        settle(&mut state);
+        assert_eq!(state.scene().thumb, rest(3));
     }
 
     #[test]

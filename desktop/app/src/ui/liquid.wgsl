@@ -36,11 +36,14 @@ struct Params {
     pointer: vec4<f32>,
     // Each box: x, y, width, height in frame pixels.
     boxes: array<vec4<f32>, MOST>,
-    // Each box: how far its corners reach along each side, their exponent, and how lifted it is.
+    // Each box: how far its corners reach along each side, their exponent, how lifted it is, and
+    // how much taller than wide it shows what's behind.
     shapes: array<vec4<f32>, MOST>,
     // 1 where the rim shows what's just past the edge, 0 where it bends only what's under it; the
     // rest is unused.
     beyond: vec4<f32>,
+    // What it may bend, in frame pixels: left, top, right, bottom.
+    within: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -116,16 +119,17 @@ fn rounded(p: vec2<f32>, box: vec4<f32>, shape: vec4<f32>) -> f32 {
 
 struct Field {
     distance: f32,
-    // Blended from the boxes nearest: how lifted the glass is, the middle it magnifies around, and
-    // how thick it is (half its shorter side).
+    // Blended from the boxes nearest: how lifted the glass is, the middle it magnifies around, how
+    // thick it is (half its shorter side) and how much taller it shows what's behind.
     lift: f32,
     middle: vec2<f32>,
     thickness: f32,
+    stretch: f32,
 }
 
 // Every box, melted together: a smooth minimum whose bridge reaches `merge` across gaps.
 fn field(p: vec2<f32>) -> Field {
-    var f = Field(1e9, 0.0, vec2<f32>(0.0), 0.0);
+    var f = Field(1e9, 0.0, vec2<f32>(0.0), 0.0, 1.0);
     let k = max(params.merge, 1e-3);
     for (var i = 0u; i < u32(params.count); i++) {
         let box = params.boxes[i];
@@ -134,7 +138,7 @@ fn field(p: vec2<f32>) -> Field {
         let middle = box.xy + box.zw * 0.5;
         let thickness = min(box.z, box.w) * 0.5;
         if i == 0u {
-            f = Field(d, shape.z, middle, thickness);
+            f = Field(d, shape.z, middle, thickness, shape.w);
             continue;
         }
         let h = clamp(0.5 + 0.5 * (d - f.distance) / k, 0.0, 1.0);
@@ -142,16 +146,22 @@ fn field(p: vec2<f32>) -> Field {
         f.lift = mix(shape.z, f.lift, h);
         f.middle = mix(middle, f.middle, h);
         f.thickness = mix(thickness, f.thickness, h);
+        f.stretch = mix(shape.w, f.stretch, h);
     }
     return f;
 }
 
+// Past what it may bend, the pixels at its edge are drawn out instead.
+fn inside(p: vec2<f32>) -> vec2<f32> {
+    return (clamp(p, params.within.xy + 0.5, params.within.zw - 0.5) - params.region.xy) / params.region.zw;
+}
+
 fn sharp(p: vec2<f32>) -> vec3<f32> {
-    return textureSampleLevel(source, linear, (p - params.region.xy) / params.region.zw, 0.0).rgb;
+    return textureSampleLevel(source, linear, inside(p), 0.0).rgb;
 }
 
 fn soft(p: vec2<f32>) -> vec3<f32> {
-    return textureSampleLevel(blurred, linear, (p - params.region.xy) / params.region.zw, 0.0).rgb;
+    return textureSampleLevel(blurred, linear, inside(p), 0.0).rgb;
 }
 
 fn behind(p: vec2<f32>, frost: f32) -> vec3<f32> {
@@ -191,7 +201,7 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     // Magnified around the middle, then bent outwards through the rim: the rim curves away like a
     // quarter circle and shows what's just past the edge, drawn in and squeezed as it steepens. Or,
     // when it mustn't show past its edge, what's just inside it, stretched out to the edge.
-    let base = f.middle + (p - f.middle) / zoom;
+    let base = f.middle + (p - f.middle) / vec2<f32>(zoom, zoom * f.stretch);
     var c: vec3<f32>;
     var u = 0.0;
     if bezel <= 0.0 || depth >= bezel {
