@@ -53,8 +53,6 @@ pub struct Backdrop {
     pub smoothing: f32,
     /// Shows what's behind a little bigger (above 1) around the middle.
     pub zoom: f32,
-    /// How wide the rim that bends light is, in logical pixels; 0 is flat glass.
-    pub bezel: f32,
     /// Tells this frame's backdrops apart between preparing and rendering them.
     id: u64,
 }
@@ -63,12 +61,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 impl Backdrop {
     pub fn new(blur: f32, saturate: f32, tint: Color, radius: f32, smoothing: f32, zoom: f32) -> Self {
-        Self { blur, saturate, tint, radius, smoothing, zoom, bezel: 0.0, id: NEXT.fetch_add(1, Ordering::Relaxed) }
-    }
-
-    /// Seen through a lens with a rounded rim `bezel` wide.
-    pub fn bezel(self, bezel: f32) -> Self {
-        Self { bezel, ..self }
+        Self { blur, saturate, tint, radius, smoothing, zoom, id: NEXT.fetch_add(1, Ordering::Relaxed) }
     }
 }
 
@@ -95,12 +88,10 @@ impl Primitive for Backdrop {
             width: bounds.width * scale,
             height: bounds.height * scale,
         };
-        let bezel = (self.bezel * scale).min(shape.width.min(shape.height) / 2.0);
-        // A standard deviation in frame pixels, and enough around the region for it to blur from,
-        // past as far as the rim reaches out (at its steepest, 1.2 × tan(90° − asin(1 / 1.5))).
+        // A standard deviation in frame pixels, and enough around the region for it to blur from.
         let sigma = self.blur / 2.0 * scale;
         let down = (sigma / 3.0).floor().clamp(1.0, 8.0);
-        let margin = (sigma * 3.0 + bezel * 1.35).ceil();
+        let margin = (sigma * 3.0).ceil();
         let x0 = ((shape.x - margin).floor()).max(0.0);
         let y0 = ((shape.y - margin).floor()).max(0.0);
         let x1 = ((shape.x + shape.width + margin).ceil()).min(fw);
@@ -120,8 +111,7 @@ impl Primitive for Backdrop {
         slot.resize(device, texels, frame, &pipeline.layout, &pipeline.sampler);
 
         let tint = self.tint;
-        let (corner, exponent) = corner(shape.width, shape.height, self.radius * scale, self.smoothing);
-        let params = |sigma: f32, vertical: f32| -> [f32; 24] {
+        let params = |sigma: f32, vertical: f32| -> [f32; 16] {
             [
                 region[0],
                 region[1],
@@ -139,14 +129,6 @@ impl Primitive for Backdrop {
                 tint.g,
                 tint.b,
                 tint.a,
-                shape.x,
-                shape.y,
-                shape.width,
-                shape.height,
-                corner,
-                exponent,
-                bezel,
-                LIGHT,
             ]
         };
         let blur = sigma / down;
@@ -230,9 +212,6 @@ impl Primitive for Backdrop {
     }
 }
 
-/// How bright a lens' rim catches the light.
-const LIGHT: f32 = 0.5;
-
 /// How far a squircle's corners reach along each side, as `tinystream_squircle` clamps them, and
 /// the exponent of a rounded box (`|x|ⁿ + |y|ⁿ = rⁿ` corners) that follows their curve to within a
 /// third of a pixel, for the shader's distance to the edge.
@@ -313,7 +292,7 @@ impl Slot {
         let params = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("tinystream backdrop params"),
-                size: 96,
+                size: 64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
