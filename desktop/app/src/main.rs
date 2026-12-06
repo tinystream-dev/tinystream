@@ -13,6 +13,7 @@ mod books;
 mod browsing;
 mod chrome;
 mod clips;
+mod gpu_time;
 mod images;
 mod keys;
 mod music;

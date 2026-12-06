@@ -209,10 +209,12 @@ impl Primitive for Liquid {
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
 
+        let timing = crate::gpu_time::span("liquid");
         let pass = |encoder: &mut wgpu::CommandEncoder,
                     view: &wgpu::TextureView,
                     pipeline: &wgpu::RenderPipeline,
-                    group: &wgpu::BindGroup| {
+                    group: &wgpu::BindGroup,
+                    first: bool| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("tinystream liquid"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -225,7 +227,7 @@ impl Primitive for Liquid {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: timing.as_ref().and_then(|timing| timing.writes(first, false)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -235,9 +237,9 @@ impl Primitive for Liquid {
         };
         if slot.frosted {
             let [a, b] = &slot.views;
-            pass(encoder, a, &pipeline.down, &groups.down);
-            pass(encoder, b, &pipeline.blur, &groups.horizontal);
-            pass(encoder, a, &pipeline.blur, &groups.vertical);
+            pass(encoder, a, &pipeline.down, &groups.down, true);
+            pass(encoder, b, &pipeline.blur, &groups.horizontal, false);
+            pass(encoder, a, &pipeline.blur, &groups.vertical, false);
         }
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -249,7 +251,7 @@ impl Primitive for Liquid {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: timing.as_ref().and_then(|timing| timing.writes(!slot.frosted, true)),
             occlusion_query_set: None,
             multiview_mask: None,
         });

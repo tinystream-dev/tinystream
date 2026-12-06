@@ -178,10 +178,12 @@ impl Primitive for Backdrop {
         let Some(slot) = pipeline.prepared.get(&self.id).and_then(|&i| pipeline.slots.get(i)) else { return };
         let (Some([down, horizontal, vertical]), Some(shape)) = (&slot.groups, &slot.shape) else { return };
 
+        let timing = crate::gpu_time::span("backdrop");
         let pass = |encoder: &mut wgpu::CommandEncoder,
                     view: &wgpu::TextureView,
                     pipeline: &wgpu::RenderPipeline,
-                    group: &wgpu::BindGroup| {
+                    group: &wgpu::BindGroup,
+                    first: bool| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("tinystream backdrop"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -194,7 +196,7 @@ impl Primitive for Backdrop {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: timing.as_ref().and_then(|timing| timing.writes(first, false)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -203,9 +205,9 @@ impl Primitive for Backdrop {
             pass.draw(0..3, 0..1);
         };
         let [a, b] = &slot.views;
-        pass(encoder, a, &pipeline.down, down);
-        pass(encoder, b, &pipeline.blur, horizontal);
-        pass(encoder, a, &pipeline.blur, vertical);
+        pass(encoder, a, &pipeline.down, down, true);
+        pass(encoder, b, &pipeline.blur, horizontal, false);
+        pass(encoder, a, &pipeline.blur, vertical, false);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("tinystream backdrop shape"),
@@ -216,7 +218,7 @@ impl Primitive for Backdrop {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: timing.as_ref().and_then(|timing| timing.writes(false, true)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
