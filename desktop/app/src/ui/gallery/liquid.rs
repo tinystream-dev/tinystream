@@ -98,6 +98,9 @@ struct State {
     /// The menu's width and height, from the button's to its own.
     menu: [Spring; 2],
     menu_open: bool,
+    /// Whether the menu's items show: from when it opens until it has mostly closed, so they don't
+    /// come back as it bounces shut.
+    items: bool,
     /// The lens' middle, where on it it was grabbed, and how lifted it is.
     lens: [Spring; 2],
     grab: Option<Vector>,
@@ -130,6 +133,7 @@ impl State {
             open: false,
             menu: [Spring::new(BUTTON), Spring::new(BUTTON)],
             menu_open: false,
+            items: false,
             lens: [Spring::new(PAD + 300.0), Spring::new(ROW + BUTTON + 34.0 + LENS / 2.0)],
             grab: None,
             lens_squeeze: [Squeeze::new(); 2],
@@ -175,6 +179,7 @@ impl State {
 
     fn show_menu(&mut self, open: bool) {
         self.menu_open = open;
+        self.items |= open;
         let size = if open { MENU } else { Size::new(BUTTON, BUTTON) };
         self.menu[0].target = size.width;
         self.menu[1].target = size.height;
@@ -206,6 +211,7 @@ impl State {
             for spring in self.springs() {
                 spring.jump(spring.target);
             }
+            self.items = self.menu_open;
             return false;
         }
 
@@ -236,6 +242,9 @@ impl State {
         self.thumb_squeeze.step(dt, self.sliding.is_some());
         for squeeze in &mut self.lens_squeeze {
             squeeze.step(dt, self.grab.is_some());
+        }
+        if !self.menu_open && self.scene().opened < 0.3 {
+            self.items = false;
         }
 
         let mut moving = false;
@@ -707,7 +716,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             (1.0 - scene.opened * 2.5).max(0.0) * (scene.menu.height / BUTTON).min(1.0),
             scene.menu,
         );
-        if scene.opened > 0.0 {
+        if state.items {
             let inside = Rectangle { x: scene.menu.x + 4.0, width: (scene.menu.width - 8.0).max(0.0), ..scene.menu };
             for i in 0..3 {
                 let item = item_box(&Rectangle::new(scene.menu.position(), MENU), i);
@@ -845,6 +854,24 @@ mod tests {
         assert!(widest > rest(3).width, "didn't wobble back past its width");
         settle(&mut state);
         assert_eq!(state.scene().thumb, rest(3));
+    }
+
+    #[test]
+    fn a_closing_menu_hides_its_items_for_good() {
+        let mut state = State::new(0);
+        state.width = 1000.0;
+        state.show_menu(true);
+        settle(&mut state);
+        assert!(state.items);
+        state.show_menu(false);
+        let start = state.now.expect("stepped");
+        let mut hidden = false;
+        for frame in 1..=240 {
+            state.step(start + Duration::from_secs_f64(frame as f64 / 120.0), false);
+            hidden |= !state.items;
+            assert!(!hidden || !state.items, "the items came back on frame {frame}");
+        }
+        assert!(hidden);
     }
 
     #[test]
