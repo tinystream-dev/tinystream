@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use iced_core::{Color, Point, Rectangle};
+use iced_core::{Color, Point, Rectangle, Size};
 use iced_wgpu::graphics::Viewport;
 use iced_wgpu::primitive::{self, Primitive};
 use iced_wgpu::wgpu;
@@ -26,6 +26,27 @@ pub struct Blob {
     pub lift: f32,
     /// How much taller than wide it shows what's behind (1 as it is), as it's squeezed.
     pub stretch: f32,
+    /// How far its corners smooth into its sides, as a squircle's do (0 for round corners).
+    pub smoothing: f32,
+}
+
+impl Blob {
+    /// A sitting box with corners of `radius`.
+    pub fn new(bounds: Rectangle, radius: f32) -> Self {
+        Self { bounds, radius, lift: 0.0, stretch: 1.0, smoothing: 0.0 }
+    }
+
+    pub fn lift(self, lift: f32) -> Self {
+        Self { lift, ..self }
+    }
+
+    pub fn stretch(self, stretch: f32) -> Self {
+        Self { stretch, ..self }
+    }
+
+    pub fn smoothing(self, smoothing: f32) -> Self {
+        Self { smoothing, ..self }
+    }
 }
 
 /// How the glass looks, in logical pixels.
@@ -53,6 +74,39 @@ pub struct Material {
     pub beyond: bool,
 }
 
+impl From<super::theme::Material> for Material {
+    fn from(m: super::theme::Material) -> Self {
+        Self {
+            merge: 0.0,
+            bezel: m.bezel,
+            refraction: 1.0,
+            dispersion: m.dispersion,
+            blur: m.blur,
+            saturate: m.saturate,
+            tint: m.tint,
+            light: m.light,
+            shadow: 0.0,
+            zoom: 1.0,
+            beyond: true,
+        }
+    }
+}
+
+/// Starts a layer that what's drawn after glass goes in, so iced never merges it into the glass's
+/// layer: inside one layer, glass is drawn last, over everything else in it.
+pub fn seal(renderer: &mut iced_widget::Renderer, clip: Rectangle) {
+    use iced_core::Renderer as _;
+    renderer.with_layer(clip, |renderer| {
+        renderer.fill_quad(
+            iced_core::renderer::Quad {
+                bounds: Rectangle::new(clip.position(), Size::new(1.0, 1.0)),
+                ..iced_core::renderer::Quad::default()
+            },
+            Color::TRANSPARENT,
+        );
+    });
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Liquid {
     blobs: Vec<Blob>,
@@ -61,6 +115,8 @@ pub struct Liquid {
     pointer: Option<Point>,
     /// What it may bend, relative to where it's drawn.
     within: Option<Rectangle>,
+    /// The size its boxes were laid out in, when it can be drawn at another.
+    laid_out: Option<Size>,
     /// Tells this frame's glass apart between preparing and rendering it.
     id: u64,
 }
@@ -78,6 +134,7 @@ impl Liquid {
             material,
             pointer,
             within: None,
+            laid_out: None,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
     }
@@ -86,6 +143,13 @@ impl Liquid {
     /// it: past it, the pixels at its edge are drawn out instead of what's outside.
     pub fn within(mut self, within: Rectangle) -> Self {
         self.within = Some(within);
+        self
+    }
+
+    /// Its boxes were laid out for drawing it at `size`: drawn bigger or smaller, as when it's
+    /// scaled, everything in it is scaled to fit.
+    pub fn laid_out(mut self, size: Size) -> Self {
+        self.laid_out = Some(size);
         self
     }
 }
@@ -149,8 +213,10 @@ impl Primitive for Liquid {
         slot.frosted = sigma > 0.0;
         slot.resize(device, frame, texels, &pipeline.layout, &pipeline.sampler);
 
-        let pointer =
-            self.pointer.map_or([0.0, 0.0, 0.0], |p| [(bounds.x + p.x) * scale, (bounds.y + p.y) * scale, 0.6]);
+        // Frame pixels per logical pixel of what's inside, which is scaled with the glass.
+        let inner = scale * self.laid_out.filter(|size| size.width > 0.0).map_or(1.0, |size| bounds.width / size.width);
+        let (left, top) = (bounds.x * scale, bounds.y * scale);
+        let pointer = self.pointer.map_or([0.0, 0.0, 0.0], |p| [left + p.x * inner, top + p.y * inner, 0.6]);
         let mut values = [0.0f32; PARAMS];
         values[..24].copy_from_slice(&[
             region[0],
@@ -168,8 +234,8 @@ impl Primitive for Liquid {
             0.0,
             0.0,
             self.blobs.len() as f32,
-            m.merge * scale,
-            m.bezel * scale,
+            m.merge * inner,
+            m.bezel * inner,
             m.refraction,
             m.dispersion,
             if slot.frosted { 1.0 } else { 0.0 },
@@ -182,20 +248,15 @@ impl Primitive for Liquid {
         values[28..32].copy_from_slice(&[pointer[0], pointer[1], pointer[2], scale]);
         for (i, blob) in self.blobs.iter().enumerate() {
             let b = blob.bounds;
-            let (width, height) = (b.width.max(0.0) * scale, b.height.max(0.0) * scale);
-            let (corner, exponent) = backdrop::corner(width, height, blob.radius * scale, 0.0);
-            values[32 + i * 4..36 + i * 4].copy_from_slice(&[
-                (bounds.x + b.x) * scale,
-                (bounds.y + b.y) * scale,
-                width,
-                height,
-            ]);
+            let (width, height) = (b.width.max(0.0) * inner, b.height.max(0.0) * inner);
+            let (corner, exponent) = backdrop::corner(width, height, blob.radius * inner, blob.smoothing);
+            values[32 + i * 4..36 + i * 4].copy_from_slice(&[left + b.x * inner, top + b.y * inner, width, height]);
             values[64 + i * 4..68 + i * 4].copy_from_slice(&[corner, exponent, blob.lift, blob.stretch]);
         }
         values[96] = if m.beyond { 1.0 } else { 0.0 };
         values[100..104].copy_from_slice(&self.within.map_or([0.0, 0.0, fw, fh], |r| {
-            let (x, y) = ((bounds.x + r.x) * scale, (bounds.y + r.y) * scale);
-            [x, y, x + r.width * scale, y + r.height * scale]
+            let (x, y) = (left + r.x * inner, top + r.y * inner);
+            [x, y, x + r.width * inner, y + r.height * inner]
         }));
         let blur = sigma / down;
         for (buffer, (sigma, vertical)) in slot.params.iter().zip([(0.0, 0.0), (blur, 0.0), (blur, 1.0)]) {

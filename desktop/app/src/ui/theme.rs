@@ -20,13 +20,16 @@ pub enum Style {
 }
 
 /// A glass material: what's behind is blurred and saturated, then tinted, and bent by a rounded
-/// rim `bezel` wide (0 for flat, frosted glass).
+/// rim `bezel` wide (0 for flat, frosted glass), which splits colours by `dispersion` of its bend
+/// and catches the light by `light`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Material {
     pub blur: f32,
     pub saturate: f32,
     pub tint: Color,
     pub bezel: f32,
+    pub dispersion: f32,
+    pub light: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -274,6 +277,8 @@ impl Look {
             saturate: 1.8,
             tint: self.float.scale_alpha(0.45),
             bezel: 18.0,
+            dispersion: 0.1,
+            light: 0.5,
         })
     }
 
@@ -284,6 +289,8 @@ impl Look {
             saturate: 1.8,
             tint: self.canvas.scale_alpha(0.62),
             bezel: 0.0,
+            dispersion: 0.0,
+            light: 0.0,
         })
     }
 

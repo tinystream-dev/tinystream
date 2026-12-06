@@ -646,16 +646,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             beyond: true,
         };
         let blobs = [
-            Blob { bounds: shift(scene.track), radius: BAR / 2.0, lift: 0.0, stretch: 1.0 },
-            Blob { bounds: shift(scene.toolbar), radius: BUTTON / 2.0, lift: 0.0, stretch: 1.0 },
-            Blob { bounds: shift(scene.plus), radius: scene.plus.width / 2.0, lift: 0.0, stretch: 1.0 },
-            Blob { bounds: shift(scene.menu), radius: scene.menu_radius, lift: 0.0, stretch: 1.0 },
-            Blob {
-                bounds: shift(scene.lens),
-                radius: scene.lens.width.min(scene.lens.height) / 2.0,
-                lift: 1.0,
-                stretch: 1.0,
-            },
+            Blob::new(shift(scene.track), BAR / 2.0),
+            Blob::new(shift(scene.toolbar), BUTTON / 2.0),
+            Blob::new(shift(scene.plus), scene.plus.width / 2.0),
+            Blob::new(shift(scene.menu), scene.menu_radius),
+            Blob::new(shift(scene.lens), scene.lens.width.min(scene.lens.height) / 2.0).lift(1.0),
         ];
         let at = pointer.map(|p| Point::new(p.x + pad, p.y + pad));
         renderer.with_layer(*viewport, |renderer| {
@@ -746,7 +741,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             zoom: wide - 0.14 * lift,
             beyond: false,
         };
-        let blob = Blob { bounds: shift(scene.thumb), radius: scene.thumb.height / 2.0, lift, stretch: tall / wide };
+        let blob = Blob::new(shift(scene.thumb), scene.thumb.height / 2.0).lift(lift).stretch(tall / wide);
         renderer.with_layer(*viewport, |renderer| {
             renderer.draw_primitive(area, Liquid::new([blob], thumb, at).within(stage));
         });

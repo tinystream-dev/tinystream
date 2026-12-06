@@ -15,8 +15,9 @@ use iced_wgpu::primitive::Renderer as _;
 use iced_widget::canvas::{self, Cache, Frame, Path};
 use iced_widget::{Element, Renderer};
 
-use super::backdrop::{self, Backdrop};
+use super::backdrop;
 use super::fill::Fill;
+use super::liquid::{self, Blob, Liquid};
 use super::theme::{Look, Material};
 
 /// The outline of a `size` box at `origin`, as `squirclePath` draws it.
@@ -88,8 +89,16 @@ pub struct Outline {
     pub smoothing: f32,
 }
 
-/// Draws what's under a squircle's content: its lift, and its fill or material.
-pub fn draw_under(renderer: &mut Renderer, outline: Outline, paint: &Paint, look: &Look, viewport: &Rectangle) {
+/// Draws what's under a squircle's content: its lift, and its fill or material, whose light leans
+/// towards the `cursor`.
+pub fn draw_under(
+    renderer: &mut Renderer,
+    outline: Outline,
+    paint: &Paint,
+    look: &Look,
+    viewport: &Rectangle,
+    cursor: mouse::Cursor,
+) {
     let Outline { bounds, radius, smoothing } = outline;
     if bounds.width <= 0.0 || bounds.height <= 0.0 {
         return;
@@ -103,11 +112,13 @@ pub fn draw_under(renderer: &mut Renderer, outline: Outline, paint: &Paint, look
             lift(renderer, bounds, radius, look, true);
         }
         match (paint.material, glass) {
-            (Some(material), true) => renderer.draw_primitive(
-                bounds,
-                Backdrop::new(material.blur, material.saturate, material.tint, radius, smoothing, 1.0)
-                    .bezel(material.bezel),
-            ),
+            (Some(material), true) => {
+                // A little room around it for the edge's antialiasing.
+                let area = bounds.expand(2.0);
+                let blob = Blob::new(Rectangle::new(Point::new(2.0, 2.0), bounds.size()), radius).smoothing(smoothing);
+                let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
+                renderer.draw_primitive(area, Liquid::new([blob], material.into(), pointer).laid_out(area.size()));
+            },
             (material, _) => {
                 let fill = if material.is_some() { Some(look.solid_material()) } else { paint.fill };
                 if let Some(fill) = fill.filter(|c| c.a > 0.0) {
@@ -118,6 +129,9 @@ pub fn draw_under(renderer: &mut Renderer, outline: Outline, paint: &Paint, look
     });
     if paint.lift && glass {
         renderer.with_layer(*viewport, |renderer| lift(renderer, bounds, radius, look, false));
+    }
+    if glass {
+        liquid::seal(renderer, *viewport);
     }
 }
 
@@ -288,7 +302,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Squircle<'_, Message> {
         let bounds = layout.bounds();
         let radius = if self.exact { self.radius } else { self.look.radius(self.radius) };
         let smoothing = self.smoothing.unwrap_or(self.look.corners().1);
-        draw_under(renderer, Outline { bounds, radius, smoothing }, &self.paint, &self.look, viewport);
+        draw_under(renderer, Outline { bounds, radius, smoothing }, &self.paint, &self.look, viewport, cursor);
         let (layout, tree) = layout.iter(&tree.children).next().expect("content");
         renderer.with_layer(*viewport, |renderer| {
             self.content.draw(tree, renderer, theme, style, layout, cursor, viewport);
