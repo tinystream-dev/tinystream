@@ -529,6 +529,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             light: 0.55,
             shadow: 0.22,
             zoom: 1.0,
+            beyond: true,
         };
         let blobs = [
             Blob { bounds: shift(scene.track), radius: BAR / 2.0, lift: 0.0 },
@@ -606,7 +607,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         }
 
         // The thumb is glass over the bar and its tabs, so they bend and grow under it as it lifts.
+        // It only ever shows the bar's inside: magnified enough as it grows past the bar's edges
+        // that they stay out of it (the shader adds 0.14 a lift to the zoom), and never what's past
+        // its own edge.
         let lift = state.lift.value.clamp(0.0, 1.2);
+        let zoom = (scene.thumb.height / (BAR - 6.0) - 0.14 * lift).max(1.0);
         let thumb = Material {
             merge: 0.0,
             bezel: 12.0,
@@ -617,7 +622,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             tint: Color { a: if l.dark { 0.14 } else { 0.45 }, ..Color::WHITE },
             light: 0.7,
             shadow: 0.18 * lift,
-            zoom: 1.0,
+            zoom,
+            beyond: false,
         };
         let blob = Blob { bounds: shift(scene.thumb), radius: scene.thumb.height / 2.0, lift };
         renderer.with_layer(*viewport, |renderer| {
