@@ -294,6 +294,11 @@ impl Look {
         })
     }
 
+    /// A liquid glass thumb's tint at rest, which clears as it lifts.
+    pub fn thumb_tint(&self) -> Color {
+        Color { a: if self.dark { 0.14 } else { 0.45 }, ..Color::WHITE }
+    }
+
     /// What's under a material that can't blur: the same shape, solid enough to read.
     pub fn solid_material(&self) -> Color {
         if self.style == Style::Glass { self.float.scale_alpha(0.96) } else { self.float }

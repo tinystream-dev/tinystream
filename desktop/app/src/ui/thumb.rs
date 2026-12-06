@@ -35,6 +35,11 @@ impl Thumb {
         self.edges[1].target = right;
     }
 
+    /// Where it's going.
+    pub fn target(&self) -> (f32, f32) {
+        (self.edges[0].target, self.edges[1].target)
+    }
+
     pub fn held(&self) -> bool {
         self.grab.is_some()
     }

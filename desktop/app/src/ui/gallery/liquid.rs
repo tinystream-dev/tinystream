@@ -12,10 +12,9 @@ use iced_core::{
     Color, Event, Length, Point, Rectangle, Renderer as _, Size, Theme, Transformation, Vector, Widget, mouse,
     renderer, window,
 };
-use iced_wgpu::primitive::Renderer as _;
 use iced_widget::{Element, Renderer};
 
-use crate::ui::liquid::{Blob, Liquid, Material};
+use crate::ui::liquid::{self, Blob, Liquid, Material};
 use crate::ui::motion::Spring;
 use crate::ui::theme::Look;
 use crate::ui::thumb::{Squeeze, Thumb};
@@ -535,9 +534,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             Blob::new(shift(scene.lens), scene.lens.width.min(scene.lens.height) / 2.0).lift(1.0),
         ];
         let at = pointer.map(|p| Point::new(p.x + pad, p.y + pad));
-        renderer.with_layer(*viewport, |renderer| {
-            renderer.draw_primitive(area, Liquid::new(blobs, chrome, at).within(stage));
-        });
+        liquid::draw(renderer, *viewport, area, Liquid::new(blobs, chrome, at).within(stage));
 
         let children: Vec<_> = self.content.iter().zip(&tree.children).collect();
         let place = |renderer: &mut Renderer, i: usize, middle: Point, scale: f32, clip: Rectangle| {
@@ -603,11 +600,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         }
 
         // The thumb is glass over the bar and its tabs, so they bend and grow under it as it lifts.
-        let tint = Color { a: if l.dark { 0.14 } else { 0.45 }, ..Color::WHITE };
-        let (blob, thumb) = state.thumb.glass(shift(scene.thumb), BAR - 6.0, tint);
-        renderer.with_layer(*viewport, |renderer| {
-            renderer.draw_primitive(area, Liquid::new([blob], thumb, at).within(stage));
-        });
+        let (blob, thumb) = state.thumb.glass(shift(scene.thumb), BAR - 6.0, l.thumb_tint());
+        liquid::draw(renderer, *viewport, area, Liquid::new([blob], thumb, at).within(stage));
     }
 
     fn mouse_interaction(

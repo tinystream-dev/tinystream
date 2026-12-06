@@ -107,6 +107,15 @@ pub fn seal(renderer: &mut iced_widget::Renderer, clip: Rectangle) {
     });
 }
 
+/// Draws `glass` over `bounds` in a layer of its own clipped to `clip`, sealed so that nothing
+/// drawn after it ends up under it.
+pub fn draw(renderer: &mut iced_widget::Renderer, clip: Rectangle, bounds: Rectangle, glass: Liquid) {
+    use iced_core::Renderer as _;
+    use iced_wgpu::primitive::Renderer as _;
+    renderer.with_layer(clip, |renderer| renderer.draw_primitive(bounds, glass));
+    seal(renderer, clip);
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Liquid {
     blobs: Vec<Blob>,

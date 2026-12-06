@@ -16,10 +16,12 @@ use iced_widget::canvas::{LineCap, Path, Stroke};
 use iced_widget::{Element, Renderer, Row, Widget, column, container, row, space, text_input, tooltip};
 
 use super::icon::{Icon, icon};
+use super::liquid::{self, Liquid};
 use super::pressable::{Appearance, Status, pressable};
 use super::squircle::{Keyed, Paint, squircle};
 use super::text::{self as type_, MEDIUM, inherit, text};
-use super::theme::{Look, Rounded};
+use super::theme::{Look, Rounded, Style};
+use super::thumb::Thumb;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Variant {
@@ -483,15 +485,19 @@ pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str
     });
     let on = options.iter().position(|(option, _)| *option == value);
     let row = Row::with_children(choices);
-    squircle(Segments { row, on, look: l }, 11.0, look).fill(look.raised).edge().padding(2).boxed()
+    let messages = options.iter().map(|(option, _)| message(*option)).collect();
+    squircle(Segments { row, on, messages, look: l }, 11.0, look).fill(look.raised).edge().padding(2).boxed()
 }
 
 /// The choices of a `Segmented`, with the thumb under the chosen one. The thumb's leading edge
 /// springs toward the new choice and the trailing edge catches up, as the web's and the mobile
-/// app's do.
+/// app's do. On Glass, the thumb is liquid glass over the choices, which lifts off as it slides
+/// and can be dragged to a choice.
 struct Segments<'a, Message> {
     row: Row<Element<'a, Message>>,
     on: Option<usize>,
+    /// What choosing each choice sends.
+    messages: Vec<Message>,
     look: Look,
 }
 
@@ -503,12 +509,27 @@ struct Slide {
     to: Option<usize>,
     start: Option<Instant>,
     now: Option<Instant>,
+    /// On Glass, the thumb, relative to the choices, and when it last moved.
+    glass: Option<Thumb>,
+    then: Option<Instant>,
 }
 
 /// A slide's length: the trailing edge starts 50ms late and takes 420ms.
 const SLIDE: Duration = Duration::from_millis(470);
 
 impl<Message> Segments<'_, Message> {
+    /// Whether the thumb is liquid glass.
+    fn liquid(&self) -> bool {
+        self.look.style == Style::Glass && super::backdrop::available()
+    }
+
+    /// Where the liquid thumb rests under the chosen choice, relative to the choices.
+    fn rest(&self, row: Layout, choices: &[Tree]) -> Option<(f32, f32)> {
+        let choice = row.iter(choices).nth(self.on?)?.0.bounds();
+        let x = choice.x - row.bounds().x;
+        Some((x, x + choice.width))
+    }
+
     /// The thumb's bounds now: between the two choices, each edge eased on its own curve.
     fn thumb(&self, slide: &Slide, row: Layout, choices: &[Tree]) -> Option<Rectangle> {
         let choice = |i: Option<usize>| row.iter(choices).nth(i?).map(|(layout, _)| layout.bounds());
@@ -536,7 +557,7 @@ impl<Message> Segments<'_, Message> {
 
 impl<Message> iced_core::widget::Meta for Segments<'_, Message> {}
 
-impl<Message> CoreWidget<Message, Theme, Renderer> for Segments<'_, Message> {
+impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Segments<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Slide>()
     }
@@ -588,19 +609,71 @@ impl<Message> CoreWidget<Message, Theme, Renderer> for Segments<'_, Message> {
         shell: &mut iced_core::Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let liquid = self.liquid();
         let (row, row_tree) = layout.iter_mut(&mut tree.children).next().expect("a row");
-        self.row.update(row_tree, event, row, cursor, renderer, shell, viewport);
-        if let Event::Window(window::Event::RedrawRequested(now)) = event {
-            let slide = tree.state.downcast_mut::<Slide>();
-            if slide.from != slide.to {
-                let start = *slide.start.get_or_insert(*now);
-                slide.now = Some(*now);
-                if now.saturating_duration_since(start) < SLIDE {
+        let slide = tree.state.downcast_mut::<Slide>();
+        if liquid && let Some((left, right)) = self.rest(row, &row_tree.children) {
+            let thumb = slide.glass.get_or_insert_with(|| Thumb::new(left, right));
+            if !thumb.held() && thumb.target() != (left, right) {
+                thumb.go(left, right);
+                shell.request_redraw();
+            }
+            let track = row.bounds();
+            let shape = thumb.bounds(0.0, track.height) + Vector::new(track.x, track.y);
+            match event {
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                    if cursor.position().is_some_and(|p| shape.contains(p)) =>
+                {
+                    thumb.hold(cursor.position().map_or(0.0, |p| p.x - track.x));
+                    shell.capture_event();
                     shell.request_redraw();
-                } else {
-                    slide.from = slide.to;
-                    slide.start = None;
-                }
+                    return;
+                },
+                Event::Mouse(mouse::Event::CursorMoved { .. }) if thumb.held() => {
+                    // Followed out of a scrollable too, where the cursor only levitates.
+                    if let Some(p) = cursor.observe().position() {
+                        thumb.drag(p.x - track.x, 0.0, track.width);
+                        shell.request_redraw();
+                    }
+                },
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if thumb.held() => {
+                    // Let go, it goes to the choice its middle was over.
+                    let middle = track.x + thumb.let_go();
+                    let choices: Vec<_> = row.iter(&row_tree.children).map(|(layout, _)| layout.bounds()).collect();
+                    let chosen = choices.iter().position(|choice| middle < choice.x + choice.width);
+                    let chosen = chosen.unwrap_or(choices.len().saturating_sub(1));
+                    match self.messages.get(chosen) {
+                        Some(message) if Some(chosen) != self.on => shell.publish(message.clone()),
+                        _ => thumb.go(left, right),
+                    }
+                    shell.capture_event();
+                    shell.request_redraw();
+                    return;
+                },
+                Event::Window(window::Event::RedrawRequested(now)) => {
+                    let dt = slide.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
+                    if thumb.step(dt, self.look.reduce_motion) {
+                        slide.then = Some(*now);
+                        shell.request_redraw();
+                    } else {
+                        slide.then = None;
+                    }
+                },
+                _ => {},
+            }
+        }
+        self.row.update(row_tree, event, row, cursor, renderer, shell, viewport);
+        if !liquid
+            && let Event::Window(window::Event::RedrawRequested(now)) = event
+            && slide.from != slide.to
+        {
+            let start = *slide.start.get_or_insert(*now);
+            slide.now = Some(*now);
+            if now.saturating_duration_since(start) < SLIDE {
+                shell.request_redraw();
+            } else {
+                slide.from = slide.to;
+                slide.start = None;
             }
         }
     }
@@ -617,7 +690,22 @@ impl<Message> CoreWidget<Message, Theme, Renderer> for Segments<'_, Message> {
     ) {
         use iced_core::Renderer as _;
         let (row, row_tree) = layout.iter(&tree.children).next().expect("a row");
-        if let Some(thumb) = self.thumb(tree.state.downcast_ref::<Slide>(), row, &row_tree.children) {
+        let slide = tree.state.downcast_ref::<Slide>();
+        if self.liquid() {
+            // The choices, then the thumb over them, bending them.
+            self.row.draw(row_tree, renderer, theme, style, row, cursor, viewport);
+            if let Some(thumb) = &slide.glass {
+                let track = row.bounds();
+                let pad = Liquid::SHADOW;
+                let area = track.expand(pad);
+                let shape = thumb.bounds(0.0, track.height) + Vector::new(pad, pad);
+                let (blob, material) = thumb.glass(shape, track.height + 2.0, self.look.thumb_tint());
+                let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
+                liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer));
+            }
+            return;
+        }
+        if let Some(thumb) = self.thumb(slide, row, &row_tree.children) {
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: thumb,
@@ -640,6 +728,20 @@ impl<Message> CoreWidget<Message, Theme, Renderer> for Segments<'_, Message> {
         renderer: &Renderer,
     ) -> mouse::Interaction {
         let (row, row_tree) = layout.iter(&tree.children).next().expect("a row");
+        if self.liquid()
+            && let Some(thumb) = &tree.state.downcast_ref::<Slide>().glass
+        {
+            let track = row.bounds();
+            if thumb.held() {
+                return mouse::Interaction::Grabbing;
+            }
+            if cursor
+                .position()
+                .is_some_and(|p| (thumb.bounds(0.0, track.height) + Vector::new(track.x, track.y)).contains(p))
+            {
+                return mouse::Interaction::Grab;
+            }
+        }
         self.row.mouse_interaction(row_tree, row, cursor, viewport, renderer)
     }
 
@@ -977,13 +1079,14 @@ mod tests {
             choice.translation = Vector::new(x, 0.0);
         }
         let row = Layout::new(Size::new(190.0, 32.0));
-        let segments = Segments::<()> { row: Row::new(), on: Some(to), look: Look::default() };
+        let segments = Segments::<()> { row: Row::new(), on: Some(to), messages: Vec::new(), look: Look::default() };
         let start = Instant::now();
         let slide = Slide {
             from: Some(from),
             to: Some(to),
             start: elapsed.map(|_| start),
             now: elapsed.map(|ms| start + Duration::from_millis(ms)),
+            ..Slide::default()
         };
         let thumb = segments.thumb(&slide, row, &choices).expect("a thumb");
         (thumb.x, thumb.x + thumb.width)
