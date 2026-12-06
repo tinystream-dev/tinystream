@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Anything that can be pressed: a squircle that changes with the pointer, takes keyboard focus
-//! (Tab, then Enter or Space) and shows the web's focus ring while focused.
+//! (Tab, then Enter or Space) and shows the web's focus ring while focused. On Glass, it swells
+//! under the pointer and squishes when pressed, on a spring.
+
+use std::time::Instant;
 
 use iced_core::keyboard::{self, key};
 use iced_core::layout::{self, Layout};
 use iced_core::widget::operation::Focusable;
 use iced_core::widget::{self, Operation, Tree, tree};
 use iced_core::{
-    Color, Event, Length, Padding, Rectangle, Renderer as _, Size, Theme, Vector, Widget, mouse, overlay, renderer,
-    touch, window,
+    Color, Event, Length, Padding, Rectangle, Renderer as _, Size, Theme, Transformation, Vector, Widget, mouse,
+    overlay, renderer, touch, window,
 };
 use iced_widget::{Element, Renderer};
 
+use super::motion::Spring;
 use super::squircle::{Outline, Paint, draw_over, draw_under};
-use super::theme::Look;
+use super::theme::{Look, Style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -108,10 +112,18 @@ impl<'a, Message> Pressable<'a, Message> {
     }
 }
 
-#[derive(Default)]
 struct State {
     pressed: bool,
     focused: bool,
+    /// On Glass, how swollen (above 0) or squished (below 0) it is, and when that last moved.
+    bounce: Spring,
+    then: Option<Instant>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { pressed: false, focused: false, bounce: Spring::new(0.0), then: None }
+    }
 }
 
 impl Focusable for State {
@@ -238,6 +250,26 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         } else {
             Status::Active
         };
+        if self.look.style == Style::Glass && !self.look.reduce_motion {
+            let state = tree.state.downcast_mut::<State>();
+            state.bounce.target = match status {
+                Status::Pressed => -1.0,
+                Status::Hovered => 1.0,
+                _ => 0.0,
+            };
+            if let Event::Window(window::Event::RedrawRequested(now)) = event {
+                let dt = state.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
+                state.bounce.step(dt, 0.32, 0.42);
+                state.then = Some(*now);
+                if state.bounce.settle(0.002) {
+                    state.then = None;
+                } else {
+                    shell.request_redraw();
+                }
+            } else if state.bounce.target != state.bounce.value {
+                shell.request_redraw();
+            }
+        }
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
             self.status = Some(status);
         } else if self.status.is_some_and(|current| current != status) {
@@ -264,20 +296,35 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         }
         let radius = if self.scaled { self.look.radius(self.radius) } else { self.radius };
         let smoothing = self.smoothing.unwrap_or(self.look.corners().1);
-        draw_under(renderer, Outline { bounds, radius, smoothing }, &appearance.paint, &self.look, viewport, cursor);
-        let (layout, tree) = layout.iter(&tree.children).next().expect("content");
-        renderer.with_layer(*viewport, |renderer| {
-            self.content.draw(
-                tree,
-                renderer,
-                theme,
-                &renderer::Style { text_color: appearance.ink },
-                layout,
-                cursor,
-                viewport,
-            );
-        });
-        draw_over(renderer, Outline { bounds, radius, smoothing }, &appearance.paint, &self.look, viewport);
+        let draw = |renderer: &mut Renderer| {
+            let outline = Outline { bounds, radius, smoothing };
+            draw_under(renderer, outline, &appearance.paint, &self.look, viewport, cursor);
+            let (layout, tree) = layout.iter(&tree.children).next().expect("content");
+            renderer.with_layer(*viewport, |renderer| {
+                self.content.draw(
+                    tree,
+                    renderer,
+                    theme,
+                    &renderer::Style { text_color: appearance.ink },
+                    layout,
+                    cursor,
+                    viewport,
+                );
+            });
+            draw_over(renderer, outline, &appearance.paint, &self.look, viewport);
+        };
+        // About 3 pixels either way, and no more than 4%, so big rows don't lurch.
+        let bounce = state.bounce.value * (3.0 / bounds.width.max(bounds.height).max(1.0)).min(0.04);
+        if bounce.abs() < 1e-4 {
+            return draw(renderer);
+        }
+        let center = bounds.center();
+        renderer.with_transformation(
+            Transformation::translate(center.x, center.y)
+                * Transformation::scale(1.0 + bounce)
+                * Transformation::translate(-center.x, -center.y),
+            draw,
+        );
     }
 
     fn mouse_interaction(
