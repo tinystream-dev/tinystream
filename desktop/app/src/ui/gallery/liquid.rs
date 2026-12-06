@@ -564,12 +564,12 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                 );
             });
         };
-        let everywhere = Rectangle::new(Point::ORIGIN, bounds.size());
-
+        // Content is clipped to its own glass, never to the whole stage: iced merges a layer into
+        // the one below when their clips match, and the glass would then cover what's inside it.
         let segment = scene.track.width / TABS as f32;
         for i in 0..TABS {
             let middle = Point::new(scene.track.x + segment * (i as f32 + 0.5), scene.track.center_y());
-            place(renderer, i, middle, 1.0, everywhere);
+            place(renderer, i, middle, 1.0, scene.track);
         }
 
         // The toolbar's buttons are uncovered as it slides out, never inside the plus button.
@@ -585,8 +585,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         let opened = ((plus_box().x - scene.toolbar.x) / (plus_box().x - PAD)).clamp(0.0, 1.0);
         let press = scene.plus.width / BUTTON;
         let plus = Point::new(scene.plus.center_x(), scene.plus.center_y());
-        place(renderer, PLUS, plus, (1.0 - opened * 1.6).max(0.0) * press, everywhere);
-        place(renderer, CLOSE, plus, (opened * 1.6 - 0.6).clamp(0.0, 1.0) * press, everywhere);
+        place(renderer, PLUS, plus, (1.0 - opened * 1.6).max(0.0) * press, scene.plus);
+        place(renderer, CLOSE, plus, (opened * 1.6 - 0.6).clamp(0.0, 1.0) * press, scene.plus);
 
         let more = Point::new(scene.menu.x + scene.menu.width - BUTTON / 2.0, scene.menu.y + BUTTON / 2.0);
         place(
@@ -594,7 +594,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
             MORE,
             more,
             (1.0 - scene.opened * 2.5).max(0.0) * (scene.menu.height / BUTTON).min(1.0),
-            everywhere,
+            scene.menu,
         );
         if scene.opened > 0.0 {
             let inside = Rectangle { x: scene.menu.x + 4.0, width: (scene.menu.width - 8.0).max(0.0), ..scene.menu };
