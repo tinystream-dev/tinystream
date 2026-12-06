@@ -47,8 +47,6 @@ pub struct Material {
     pub shadow: f32,
     /// Shows what's behind a little bigger (above 1) around the middle.
     pub zoom: f32,
-    /// Whether the rim shows what's just past the edge; otherwise it only bends what's under it.
-    pub beyond: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,7 +77,7 @@ impl Liquid {
 }
 
 /// The uniform block `liquid.wgsl` reads, in its field order.
-const PARAMS: usize = 100;
+const PARAMS: usize = 96;
 
 impl Primitive for Liquid {
     type Pipeline = Pipeline;
@@ -180,7 +178,6 @@ impl Primitive for Liquid {
             ]);
             values[64 + i * 4..68 + i * 4].copy_from_slice(&[corner, exponent, blob.lift, 0.0]);
         }
-        values[96] = if m.beyond { 1.0 } else { 0.0 };
         let blur = sigma / down;
         for (buffer, (sigma, vertical)) in slot.params.iter().zip([(0.0, 0.0), (blur, 0.0), (blur, 1.0)]) {
             values[12] = sigma;
