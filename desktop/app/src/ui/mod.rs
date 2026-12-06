@@ -12,6 +12,7 @@ pub mod fill;
 pub mod gallery;
 pub mod icon;
 pub mod layout;
+pub mod liquid;
 pub mod logo;
 pub mod media;
 pub mod modal;

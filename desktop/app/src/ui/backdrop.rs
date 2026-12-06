@@ -234,7 +234,7 @@ const LIGHT: f32 = 0.5;
 /// How far a squircle's corners reach along each side, as `tinystream_squircle` clamps them, and
 /// the exponent of a rounded box (`|x|ⁿ + |y|ⁿ = rⁿ` corners) that follows their curve to within a
 /// third of a pixel, for the shader's distance to the edge.
-fn corner(width: f32, height: f32, radius: f32, smoothing: f32) -> (f32, f32) {
+pub(super) fn corner(width: f32, height: f32, radius: f32, smoothing: f32) -> (f32, f32) {
     let most = width.min(height) / 2.0;
     let radius = radius.min(most);
     if radius <= 0.0 {
