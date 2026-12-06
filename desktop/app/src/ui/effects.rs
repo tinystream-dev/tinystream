@@ -32,16 +32,16 @@ pub struct Entrance {
 }
 
 impl Entrance {
-    /// `pop`: menus and popovers, from just above and a little small.
+    /// `pop`: menus and popovers, from just above and a little small. Glass springs into place,
+    /// overshooting a little, as liquid glass does.
     pub fn pop(look: &Look) -> Self {
         let (y, scale) = look.pop();
-        Self {
-            from: Vector::new(0.0, y),
-            scale,
-            duration: Duration::from_millis(140),
-            curve: motion::EASE_OUT,
-            delay: Duration::ZERO,
-        }
+        let (duration, curve) = if look.style == super::theme::Style::Glass {
+            (Duration::from_millis(380), motion::SPRING)
+        } else {
+            (Duration::from_millis(140), motion::EASE_OUT)
+        };
+        Self { from: Vector::new(0.0, y), scale, duration, curve, delay: Duration::ZERO }
     }
 
     /// `rise`: toasts, from below.
@@ -160,11 +160,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Enter<'_, Message> {
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let t = self.entrance.curve.at(self.t(tree.state.downcast_ref::<Since>()));
+        let progress = self.t(tree.state.downcast_ref::<Since>());
         let (layout, tree) = layout.iter(&tree.children).next().expect("content");
-        if t >= 1.0 {
+        if progress >= 1.0 {
             return self.content.draw(tree, renderer, theme, style, layout, cursor, viewport);
         }
+        // Curves that overshoot go past 1 before the entrance is over.
+        let t = self.entrance.curve.at(progress);
         let scale = motion::lerp(self.entrance.scale, 1.0, t);
         let offset = self.entrance.from * (1.0 - t);
         // Scaled around the middle, as CSS transforms are.
