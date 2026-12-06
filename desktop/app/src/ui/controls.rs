@@ -377,6 +377,13 @@ pub fn toggle<'a, Message: Clone + 'a>(
     look: &Look,
 ) -> Element<'a, Message> {
     let l = *look;
+    if l.style == Style::Glass && super::backdrop::available() {
+        let knob = Knob { on, toggle: message(!on), look: l };
+        return pressable(knob, 10.0, look, move |_| Appearance { paint: Paint::NONE, ink: l.ink })
+            .round()
+            .on_press(message(!on))
+            .boxed();
+    }
     let knob = container(space().width(16).height(16)).style(move |_| container::Style {
         background: Some((if on { l.on_accent } else { l.ink_2 }).into()),
         border: Border::default().rounded(8),
@@ -390,6 +397,172 @@ pub fn toggle<'a, Message: Clone + 'a>(
     .round()
     .on_press(message(!on))
     .boxed()
+}
+
+/// A Glass toggle's track and knob: the knob is liquid glass, solid at rest and clearing as it
+/// lifts while it slides over, and it can be dragged across.
+struct Knob<Message> {
+    on: bool,
+    toggle: Message,
+    look: Look,
+}
+
+#[derive(Default)]
+struct KnobState {
+    thumb: Option<Thumb>,
+    /// When it last moved.
+    then: Option<Instant>,
+    /// Where it was grabbed, and whether it's been dragged since.
+    grabbed: Option<f32>,
+    dragged: bool,
+}
+
+impl<Message> Knob<Message> {
+    const SIZE: Size = Size { width: 34.0, height: 20.0 };
+
+    /// Where the knob rests, across the track.
+    fn rest(on: bool) -> (f32, f32) {
+        if on { (16.0, 32.0) } else { (2.0, 18.0) }
+    }
+
+    /// How far over it is, from off (0) to on (1).
+    fn over(thumb: &Thumb) -> f32 {
+        let (left, right) = thumb.target();
+        let middle = thumb.bounds(2.0, 16.0).center_x().max(left.min(right));
+        ((middle - 10.0) / 14.0).clamp(0.0, 1.0)
+    }
+}
+
+impl<Message> iced_core::widget::Meta for Knob<Message> {}
+
+impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Knob<Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<KnobState>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(KnobState::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(Self::SIZE.width), Length::Fixed(Self::SIZE.height))
+    }
+
+    fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) {
+        tree.size = layout::atomic(limits, Self::SIZE.width, Self::SIZE.height);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        shell: &mut iced_core::Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let state = tree.state.downcast_mut::<KnobState>();
+        let (left, right) = Self::rest(self.on);
+        let thumb = state.thumb.get_or_insert_with(|| Thumb::new(left, right));
+        if !thumb.held() && thumb.target() != (left, right) {
+            thumb.go(left, right);
+            shell.request_redraw();
+        }
+        let shape = thumb.bounds(2.0, 16.0) + Vector::new(bounds.x, bounds.y);
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if cursor.position().is_some_and(|p| shape.expand(2.0).contains(p)) =>
+            {
+                let x = cursor.position().map_or(0.0, |p| p.x - bounds.x);
+                thumb.hold(x);
+                state.grabbed = Some(x);
+                state.dragged = false;
+                shell.capture_event();
+                shell.request_redraw();
+            },
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if thumb.held() => {
+                if let Some(p) = cursor.observe().position() {
+                    let x = p.x - bounds.x;
+                    state.dragged |= state.grabbed.is_some_and(|from| (x - from).abs() > 2.0);
+                    thumb.drag(x, 2.0, 32.0);
+                    shell.request_redraw();
+                }
+            },
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if thumb.held() => {
+                // Tapped, it toggles; dragged, it's on if it was let go past the middle.
+                let on = if state.dragged { thumb.let_go() > 17.0 } else { !self.on };
+                if !state.dragged {
+                    thumb.let_go();
+                }
+                state.grabbed = None;
+                if on == self.on {
+                    thumb.go(left, right);
+                } else {
+                    shell.publish(self.toggle.clone());
+                }
+                shell.capture_event();
+                shell.request_redraw();
+            },
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                let dt = state.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
+                if thumb.step(dt, self.look.reduce_motion) {
+                    state.then = Some(*now);
+                    shell.request_redraw();
+                } else {
+                    state.then = None;
+                }
+            },
+            _ => {},
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let l = &self.look;
+        let thumb = tree.state.downcast_ref::<KnobState>().thumb.unwrap_or_else(|| {
+            let (left, right) = Self::rest(self.on);
+            Thumb::new(left, right)
+        });
+        // The track takes the accent as the knob comes over, and the knob its colour on it.
+        let over = Self::over(&thumb);
+        let mix = |a: Color, b: Color| super::theme::mix(b, a, over);
+        renderer.fill_quad(
+            renderer::Quad { bounds, border: Border::default().rounded(10), ..renderer::Quad::default() },
+            mix(l.press, l.accent),
+        );
+        let pad = Liquid::SHADOW;
+        let area = bounds.expand(pad);
+        let shape = thumb.bounds(2.0, 16.0) + Vector::new(pad, pad);
+        let (blob, material) = thumb.glass(shape, 18.0, mix(l.ink_2, l.on_accent));
+        let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
+        liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer));
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        match &tree.state.downcast_ref::<KnobState>().thumb {
+            Some(thumb) if thumb.held() => mouse::Interaction::Grabbing,
+            _ if cursor.is_over(layout.bounds()) => mouse::Interaction::Pointer,
+            _ => mouse::Interaction::None,
+        }
+    }
 }
 
 /// A checkbox.
