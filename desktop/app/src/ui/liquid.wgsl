@@ -38,6 +38,9 @@ struct Params {
     boxes: array<vec4<f32>, MOST>,
     // Each box: how far its corners reach along each side, their exponent, and how lifted it is.
     shapes: array<vec4<f32>, MOST>,
+    // 1 where the rim shows what's just past the edge, 0 where it bends only what's under it; the
+    // rest is unused.
+    beyond: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -185,9 +188,9 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     let zoom = params.zoom + 0.14 * lift;
     let frost = params.frost * (1.0 - lift);
 
-    // Magnified around the middle, then bent through the rim: the rim curves away like a quarter
-    // circle and stretches what's just inside the edge out to it, more as it steepens. It never
-    // shows what's past the edge, which it doesn't cover.
+    // Magnified around the middle, then bent outwards through the rim: the rim curves away like a
+    // quarter circle and shows what's just past the edge, drawn in and squeezed as it steepens. Or,
+    // when it mustn't show past its edge, what's just inside it, stretched out to the edge.
     let base = f.middle + (p - f.middle) / zoom;
     var c: vec3<f32>;
     var u = 0.0;
@@ -196,8 +199,10 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     } else {
         u = 1.0 - depth / bezel;
         let incidence = asin(min(u, 0.999));
-        let reach = tan(incidence - asin(sin(incidence) / 1.5)) * bezel * 1.2 * params.refraction;
-        let bend = depth * reach / (depth + reach + 1e-4);
+        var bend = tan(incidence - asin(sin(incidence) / 1.5)) * bezel * 1.2 * params.refraction;
+        if params.beyond.x <= 0.0 {
+            bend = depth * bend / (depth + bend + 1e-4);
+        }
         let out = normal * bend;
         let split = params.dispersion;
         c = vec3<f32>(
