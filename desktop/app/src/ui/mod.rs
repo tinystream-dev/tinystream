@@ -25,6 +25,7 @@ pub mod select;
 pub mod squircle;
 pub mod text;
 pub mod theme;
+pub mod thumb;
 pub mod tilt;
 pub mod video;
 pub mod visible;

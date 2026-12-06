@@ -18,6 +18,7 @@ use iced_widget::{Element, Renderer};
 use crate::ui::liquid::{Blob, Liquid, Material};
 use crate::ui::motion::Spring;
 use crate::ui::theme::Look;
+use crate::ui::thumb::{Squeeze, Thumb};
 
 pub const HEIGHT: f32 = 440.0;
 const PAD: f32 = 28.0;
@@ -85,13 +86,7 @@ struct State {
     now: Option<Instant>,
     width: f32,
     tab: usize,
-    /// The thumb's left and right edges, and how far it's lifted off the bar.
-    thumb: [Spring; 2],
-    lift: Spring,
-    /// Where on the thumb it was grabbed, while it's dragged.
-    sliding: Option<f32>,
-    /// How hard the thumb is pressed against the bar's ends.
-    thumb_squeeze: Squeeze,
+    thumb: Thumb,
     /// The toolbar's left and right edges: tucked into the plus button, or out beside it.
     toolbar: [Spring; 2],
     open: bool,
@@ -125,10 +120,7 @@ impl State {
             now: None,
             width: 0.0,
             tab,
-            thumb: [Spring::new(rest.x), Spring::new(rest.x + rest.width)],
-            lift: Spring::new(0.0),
-            sliding: None,
-            thumb_squeeze: Squeeze::new(),
+            thumb: Thumb::new(rest.x, rest.x + rest.width),
             toolbar: [Spring::new(plus.x), Spring::new(plus.x + plus.width)],
             open: false,
             menu: [Spring::new(BUTTON), Spring::new(BUTTON)],
@@ -148,25 +140,19 @@ impl State {
     }
 
     fn springs(&mut self) -> impl Iterator<Item = &mut Spring> {
-        self.thumb
+        self.toolbar
             .iter_mut()
-            .chain(self.toolbar.iter_mut())
             .chain(self.menu.iter_mut())
             .chain(self.lens.iter_mut())
-            .chain([&mut self.lift, &mut self.lens_lift, &mut self.plus_press, &mut self.more_press])
-            .chain(
-                std::iter::once(&mut self.thumb_squeeze)
-                    .chain(&mut self.lens_squeeze)
-                    .map(|squeeze| &mut squeeze.amount),
-            )
+            .chain([&mut self.lens_lift, &mut self.plus_press, &mut self.more_press])
+            .chain(self.lens_squeeze.iter_mut().map(|squeeze| &mut squeeze.amount))
     }
 
     /// Sends the thumb to `tab`: the edge in front leads, the one behind catches up.
     fn slide(&mut self, tab: usize) {
         self.tab = tab;
         let to = rest(tab);
-        self.thumb[0].target = to.x;
-        self.thumb[1].target = to.x + to.width;
+        self.thumb.go(to.x, to.x + to.width);
     }
 
     fn toggle(&mut self) {
@@ -189,8 +175,7 @@ impl State {
     fn step(&mut self, now: Instant, still: bool) -> bool {
         let dt = self.now.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
         self.now = Some(now);
-        let speed = (self.thumb[0].velocity + self.thumb[1].velocity).abs() / 2.0;
-        self.lift.target = if self.sliding.is_some() { 1.0 } else { (speed / 700.0).min(1.0) };
+        let mut moving = self.thumb.step(dt, still);
         self.lens_lift.target = match (self.grab, self.pressed) {
             (Some(_), _) => 1.0,
             _ if self.hovering(Part::Lens) => 0.3,
@@ -215,18 +200,6 @@ impl State {
             return false;
         }
 
-        // The thumb's edges: the one in front quick and bouncy, the one behind slower.
-        let right = self.thumb[1].target > self.thumb[1].value;
-        let (lead, trail) = ((0.3, 0.62), (0.46, 0.82));
-        let (l, r) = if right { (trail, lead) } else { (lead, trail) };
-        if self.sliding.is_some() {
-            self.thumb[0].step(dt, 0.18, 0.9);
-            self.thumb[1].step(dt, 0.18, 0.9);
-        } else {
-            self.thumb[0].step(dt, l.0, l.1);
-            self.thumb[1].step(dt, r.0, r.1);
-        }
-        self.lift.step(dt, 0.4, 0.6);
         // The toolbar's far edge travels furthest, so it's slower: the bar stretches out of the
         // button and the gap between them pinches off.
         self.toolbar[0].step(dt, 0.55, 0.66);
@@ -239,7 +212,6 @@ impl State {
         self.lens_lift.step(dt, 0.35, 0.5);
         self.plus_press.step(dt, 0.32, 0.42);
         self.more_press.step(dt, 0.32, 0.42);
-        self.thumb_squeeze.step(dt, self.sliding.is_some());
         for squeeze in &mut self.lens_squeeze {
             squeeze.step(dt, self.grab.is_some());
         }
@@ -247,16 +219,12 @@ impl State {
             self.items = false;
         }
 
-        let mut moving = false;
-        for spring in self.thumb.iter_mut().chain(&mut self.toolbar).chain(&mut self.menu).chain(&mut self.lens) {
+        for spring in self.toolbar.iter_mut().chain(&mut self.menu).chain(&mut self.lens) {
             moving |= !spring.settle(0.05);
         }
-        for spring in
-            [&mut self.lift, &mut self.lens_lift, &mut self.plus_press, &mut self.more_press].into_iter().chain(
-                std::iter::once(&mut self.thumb_squeeze)
-                    .chain(&mut self.lens_squeeze)
-                    .map(|squeeze| &mut squeeze.amount),
-            )
+        for spring in [&mut self.lens_lift, &mut self.plus_press, &mut self.more_press]
+            .into_iter()
+            .chain(self.lens_squeeze.iter_mut().map(|squeeze| &mut squeeze.amount))
         {
             moving |= !spring.settle(0.001);
         }
@@ -302,19 +270,7 @@ impl State {
     fn scene(&self) -> Scene {
         let track = Rectangle::new(Point::new(PAD, PAD), Size::new(track_width(), BAR));
 
-        let speed = (self.thumb[0].velocity + self.thumb[1].velocity).abs() / 2.0;
-        let squash = (speed / 2500.0).min(1.0) * 4.0;
-        let lift = self.lift.value.max(0.0);
-        let (grow_x, grow_y) = (8.0 * lift, 10.0 * lift - squash);
-        let thumb = self.thumb_squeeze.apply(
-            Rectangle {
-                x: self.thumb[0].value - grow_x,
-                y: PAD + 4.0 - grow_y,
-                width: (self.thumb[1].value - self.thumb[0].value + grow_x * 2.0).max(0.0),
-                height: BAR - 8.0 + grow_y * 2.0,
-            },
-            0.5,
-        );
+        let thumb = self.thumb.bounds(PAD + 4.0, BAR - 8.0);
 
         let plus = scaled(plus_box(), 1.0 + 0.05 * self.plus_press.value.clamp(-1.6, 1.6));
         let toolbar = Rectangle {
@@ -341,17 +297,7 @@ impl State {
         let [across, down] = self.lens_squeeze;
         let lens = transpose(down.apply(transpose(across.apply(lens, 0.8)), 0.8));
 
-        Scene {
-            track,
-            thumb,
-            thumb_squeezed: (self.thumb_squeeze.along(), self.thumb_squeeze.across(0.5)),
-            plus,
-            toolbar,
-            menu,
-            menu_radius,
-            opened,
-            lens,
-        }
+        Scene { track, thumb, plus, toolbar, menu, menu_radius, opened, lens }
     }
 }
 
@@ -359,8 +305,6 @@ impl State {
 struct Scene {
     track: Rectangle,
     thumb: Rectangle,
-    /// How much narrower and taller the thumb is for being squeezed.
-    thumb_squeezed: (f32, f32),
     plus: Rectangle,
     toolbar: Rectangle,
     menu: Rectangle,
@@ -368,58 +312,6 @@ struct Scene {
     /// How far the menu has opened, 0 to 1.
     opened: f32,
     lens: Rectangle,
-}
-
-/// How hard something held is pressed against a wall, as a share of its size: it gives like
-/// rubber the further it's pushed, and wobbles back when it's let go.
-#[derive(Debug, Clone, Copy)]
-struct Squeeze {
-    amount: Spring,
-    /// Which side the wall is on: -1 before it, 1 after it.
-    wall: f32,
-}
-
-impl Squeeze {
-    /// Squeezed this hard by pushing as far past the wall as you like.
-    const MOST: f32 = 0.4;
-
-    fn new() -> Self {
-        Self { amount: Spring::new(0.0), wall: 1.0 }
-    }
-
-    /// Pushed `past` the wall: how far past where it can go, below 0 for the wall before it.
-    fn push(&mut self, past: f32) {
-        if past != 0.0 {
-            self.wall = past.signum();
-        }
-        self.amount.target = Self::MOST * (1.0 - (-past.abs() / 90.0).exp());
-    }
-
-    fn step(&mut self, dt: f32, held: bool) {
-        if !held {
-            self.amount.target = 0.0;
-        }
-        let (response, damping) = if held { (0.12, 0.9) } else { (0.42, 0.36) };
-        self.amount.step(dt, response, damping);
-    }
-
-    /// How much taller it is across, fattened by `bulge` times as much as it's squeezed.
-    fn across(&self, bulge: f32) -> f32 {
-        1.0 + bulge * self.amount.value.min(0.6)
-    }
-
-    /// How much shorter it is along the squeeze.
-    fn along(&self) -> f32 {
-        1.0 - self.amount.value.min(0.6)
-    }
-
-    /// `r` squeezed along x against its wall, and fattened across by `bulge` times as much.
-    fn apply(&self, r: Rectangle, bulge: f32) -> Rectangle {
-        let width = r.width * self.along();
-        let x = if self.wall > 0.0 { r.x + r.width - width } else { r.x };
-        let height = r.height * self.across(bulge);
-        Rectangle { x, y: r.center_y() - height / 2.0, width, height }
-    }
 }
 
 fn transpose(r: Rectangle) -> Rectangle {
@@ -468,7 +360,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
     fn diff(&mut self, tree: &mut Tree) {
         tree.diff_children(&mut self.content);
         let state = tree.state.downcast_mut::<State>();
-        if state.tab != self.tab && state.sliding.is_none() {
+        if state.tab != self.tab && !state.thumb.held() {
             state.slide(self.tab);
         }
     }
@@ -532,14 +424,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                     state.lens_squeeze[0].push(x - state.lens[0].target);
                     state.lens_squeeze[1].push(y - state.lens[1].target);
                 }
-                if let (Some(grab), Some(p)) = (state.sliding, anywhere) {
-                    let segment = track_width() / TABS as f32;
-                    let half = (segment - 8.0) / 2.0;
-                    let wanted = p.x - grab;
-                    let middle = wanted.clamp(PAD + 4.0 + half, PAD + track_width() - 4.0 - half);
-                    state.thumb[0].target = middle - half;
-                    state.thumb[1].target = middle + half;
-                    state.thumb_squeeze.push(wanted - middle);
+                if let Some(p) = anywhere {
+                    state.thumb.drag(p.x, PAD + 4.0, PAD + track_width() - 4.0);
                 }
                 if was.is_some() || at.is_some() {
                     shell.request_redraw();
@@ -558,10 +444,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                         state.grab = Some(Vector::new(p.x - state.lens[0].value, p.y - state.lens[1].value));
                         state.throw = Vector::ZERO;
                     },
-                    Some(Part::Thumb) => {
-                        let middle = (state.thumb[0].value + state.thumb[1].value) / 2.0;
-                        state.sliding = Some(p.x - middle);
-                    },
+                    Some(Part::Thumb) => state.thumb.hold(p.x),
                     Some(Part::Item(_)) => state.show_menu(false),
                     Some(Part::More) => state.show_menu(true),
                     Some(Part::Plus | Part::Tab(_) | Part::Tool) => {},
@@ -586,9 +469,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                         state.lens[1].target = (state.lens[1].target + throw.y).clamp(LENS_REACH, HEIGHT - LENS_REACH);
                     },
                     Part::Thumb => {
-                        state.sliding = None;
                         let segment = track_width() / TABS as f32;
-                        let middle = (state.thumb[0].target + state.thumb[1].target) / 2.0;
+                        let middle = state.thumb.let_go();
                         let tab = (((middle - PAD) / segment) as usize).min(TABS - 1);
                         state.slide(tab);
                         if tab != self.tab {
@@ -721,27 +603,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         }
 
         // The thumb is glass over the bar and its tabs, so they bend and grow under it as it lifts.
-        // It only ever shows the bar's inside: magnified enough as it grows past the bar's edges
-        // that they stay out of it (the shader adds 0.14 a lift to the zoom), and never what's past
-        // its own edge. Squeezed, what shows through is squeezed with it.
-        let lift = state.lift.value.clamp(0.0, 1.2);
-        let (along, across) = scene.thumb_squeezed;
-        let tall = (scene.thumb.height / (BAR - 6.0)).max(1.0 + 0.14 * lift);
-        let wide = (scene.thumb.height / across / (BAR - 6.0)).max(1.0 + 0.14 * lift) * along;
-        let thumb = Material {
-            merge: 0.0,
-            bezel: 12.0,
-            refraction: 1.2,
-            dispersion: 0.14,
-            blur: 0.0,
-            saturate: 1.2,
-            tint: Color { a: if l.dark { 0.14 } else { 0.45 }, ..Color::WHITE },
-            light: 0.7,
-            shadow: 0.18 * lift,
-            zoom: wide - 0.14 * lift,
-            beyond: false,
-        };
-        let blob = Blob::new(shift(scene.thumb), scene.thumb.height / 2.0).lift(lift).stretch(tall / wide);
+        let tint = Color { a: if l.dark { 0.14 } else { 0.45 }, ..Color::WHITE };
+        let (blob, thumb) = state.thumb.glass(shift(scene.thumb), BAR - 6.0, tint);
         renderer.with_layer(*viewport, |renderer| {
             renderer.draw_primitive(area, Liquid::new([blob], thumb, at).within(stage));
         });
@@ -756,7 +619,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         _renderer: &Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<State>();
-        if state.grab.is_some() || state.sliding.is_some() {
+        if state.grab.is_some() || state.thumb.held() {
             return mouse::Interaction::Grabbing;
         }
         match cursor.position_in(layout.bounds()).and_then(|p| state.hit(p)) {
@@ -805,7 +668,7 @@ mod tests {
         let scene = state.scene();
         assert_eq!(scene.toolbar.x, PAD);
         assert_eq!(scene.menu.width, MENU.width);
-        assert_eq!(state.thumb[0].value, rest(3).x);
+        assert_eq!(scene.thumb, rest(3));
     }
 
     #[test]
@@ -818,37 +681,11 @@ mod tests {
         let mut most = 0.0f32;
         for frame in 1..=60 {
             state.step(start + Duration::from_secs_f64(frame as f64 / 120.0), false);
-            most = most.max(state.lift.value);
+            most = most.max(state.thumb.lift());
         }
         assert!(most > 0.5, "only lifted {most}");
         settle(&mut state);
-        assert_eq!(state.lift.value, 0.0);
-    }
-
-    #[test]
-    fn held_past_the_end_the_thumb_squeezes_and_springs_back() {
-        let mut state = State::new(3);
-        state.width = 1000.0;
-        state.sliding = Some(0.0);
-        settle(&mut state);
-        let held = state.scene().thumb;
-        state.thumb_squeeze.push(120.0);
-        settle(&mut state);
-        let squeezed = state.scene().thumb;
-        assert!(squeezed.width < held.width * 0.8, "only {} of {}", squeezed.width, held.width);
-        assert!(squeezed.height > held.height);
-        assert!((squeezed.x + squeezed.width - (held.x + held.width)).abs() < 0.5, "came off the wall");
-
-        state.sliding = None;
-        let start = state.now.expect("stepped");
-        let mut widest = 0.0f32;
-        for frame in 1..=120 {
-            state.step(start + Duration::from_secs_f64(frame as f64 / 120.0), false);
-            widest = widest.max(state.scene().thumb.width);
-        }
-        assert!(widest > rest(3).width, "didn't wobble back past its width");
-        settle(&mut state);
-        assert_eq!(state.scene().thumb, rest(3));
+        assert_eq!(state.thumb.lift(), 0.0);
     }
 
     #[test]
