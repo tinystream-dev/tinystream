@@ -537,15 +537,16 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Knob<Message> {
         // The track takes the accent as the knob comes over, and the knob its colour on it.
         let over = Self::over(&thumb);
         let mix = |a: Color, b: Color| super::theme::mix(b, a, over);
-        renderer.fill_quad(
-            renderer::Quad { bounds, border: Border::default().rounded(10), ..renderer::Quad::default() },
-            mix(l.press, l.accent),
-        );
         let pad = Liquid::SHADOW;
         let area = bounds.expand(pad);
+        let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
+        if let (Some(off), Some(on)) = (l.glass_fill(l.press), l.glass_fill(l.accent)) {
+            let track = liquid::Blob::new(Rectangle::new(Point::new(pad, pad), bounds.size()), 10.0);
+            let material = super::theme::Material { tint: mix(off.tint, on.tint), ..off };
+            liquid::draw(renderer, *viewport, area, Liquid::new([track], material.into(), pointer));
+        }
         let shape = thumb.bounds(2.0, 16.0) + Vector::new(pad, pad);
         let (blob, material) = thumb.glass(shape, 18.0, mix(l.ink_2, l.on_accent));
-        let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
         liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer));
     }
 

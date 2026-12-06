@@ -326,7 +326,11 @@ impl Gallery {
         let cells = tinystream_theme::TOKENS.iter().map(|&name| {
             let color = l.token(name).expect("a token");
             column![
-                squircle(space().width(Length::Fill).height(44), 10.0, l).fill(color).edge().width(Length::Fill),
+                squircle(space().width(Length::Fill).height(44), 10.0, l)
+                    .fill(color)
+                    .solid()
+                    .edge()
+                    .width(Length::Fill),
                 text(name, type_::XS2, l.ink_3),
             ]
             .spacing(6)

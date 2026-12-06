@@ -48,10 +48,13 @@ pub struct Paint {
     pub lift: bool,
     /// A ring around it, for keyboard focus.
     pub ring: Option<Color>,
+    /// Filled with exactly its fill, even on Glass, where fills are otherwise glass.
+    pub solid: bool,
 }
 
 impl Paint {
-    pub const NONE: Paint = Paint { fill: None, material: None, edge: false, dashed: false, lift: false, ring: None };
+    pub const NONE: Paint =
+        Paint { fill: None, material: None, edge: false, dashed: false, lift: false, ring: None, solid: false };
 
     pub fn fill(color: Color) -> Self {
         Self { fill: Some(color), ..Self::NONE }
@@ -106,12 +109,13 @@ pub fn draw_under(
     // Glass reads back what's already drawn behind it, which mustn't include its own shadow, so
     // that goes on afterwards: around the whole box rather than tucked under it, as quads leave
     // their shadow out from under themselves.
-    let glass = paint.material.is_some() && backdrop::available();
+    let material = paint.material.or_else(|| paint.fill.filter(|_| !paint.solid).and_then(|c| look.glass_fill(c)));
+    let glass = material.is_some() && backdrop::available();
     renderer.with_layer(*viewport, |renderer| {
         if paint.lift && !glass {
             lift(renderer, bounds, radius, look, true);
         }
-        match (paint.material, glass) {
+        match (material, glass) {
             (Some(material), true) => {
                 // A little room around it for the edge's antialiasing.
                 let area = bounds.expand(2.0);
@@ -119,8 +123,8 @@ pub fn draw_under(
                 let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
                 renderer.draw_primitive(area, Liquid::new([blob], material.into(), pointer).laid_out(area.size()));
             },
-            (material, _) => {
-                let fill = if material.is_some() { Some(look.solid_material()) } else { paint.fill };
+            _ => {
+                let fill = if paint.material.is_some() { Some(look.solid_material()) } else { paint.fill };
                 if let Some(fill) = fill.filter(|c| c.a > 0.0) {
                     renderer.draw_primitive(Fill::bounds(bounds), Fill::new(fill, radius, smoothing));
                 }
@@ -222,6 +226,12 @@ impl<'a, Message> Squircle<'a, Message> {
 
     pub fn edge(mut self) -> Self {
         self.paint.edge = true;
+        self
+    }
+
+    /// Filled with exactly its fill, even on Glass.
+    pub fn solid(mut self) -> Self {
+        self.paint.solid = true;
         self
     }
 

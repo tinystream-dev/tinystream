@@ -294,6 +294,23 @@ impl Look {
         })
     }
 
+    /// On Glass, what a surface filled with `fill` is made of: liquid glass that neutral surfaces
+    /// show through, and that coloured ones keep their colour in.
+    pub fn glass_fill(&self, fill: Color) -> Option<Material> {
+        if self.style != Style::Glass || fill.a <= 0.0 {
+            return None;
+        }
+        let neutral = [self.canvas, self.raised, self.panel, self.float, self.hover, self.press].contains(&fill);
+        Some(Material {
+            blur: 0.0,
+            saturate: 1.5,
+            tint: fill.scale_alpha(if neutral { 0.3 } else { 0.9 }),
+            bezel: 14.0,
+            dispersion: 0.12,
+            light: 0.75,
+        })
+    }
+
     /// A liquid glass thumb's tint at rest, which clears as it lifts.
     pub fn thumb_tint(&self) -> Color {
         Color { a: if self.dark { 0.14 } else { 0.45 }, ..Color::WHITE }
