@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use async_graphql::{Context, InputObject, Object, Upload};
 use axum::extract::{Path, State};
-use axum::http::header;
-use axum::response::IntoResponse;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use webauthn_rs::prelude::Uuid;
 
 use super::auth::{Passkey, passkeys};
@@ -323,16 +323,32 @@ impl UserMutation {
     }
 }
 
-pub async fn avatar(State(state): State<Arc<AppState>>, _: User, Path(id): Path<i64>) -> ApiResult<impl IntoResponse> {
-    avatar_image(&state, id).await
+pub async fn avatar(
+    State(state): State<Arc<AppState>>,
+    _: User,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    avatar_image(&state, id, &headers).await
 }
 
-pub(super) async fn avatar_image(state: &AppState, id: i64) -> ApiResult<impl IntoResponse + use<>> {
-    let (mime, data): (String, Vec<u8>) = sqlx::query_as("SELECT mime, data FROM avatars WHERE user_id = ?")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| ApiError::not_found("picture"))?;
+pub(super) async fn avatar_image(state: &AppState, id: i64, headers: &HeaderMap) -> ApiResult<Response> {
+    const CACHE: &str = "private, max-age=31536000, immutable";
+    let (mime, data, updated_at): (String, Vec<u8>, i64) =
+        sqlx::query_as("SELECT mime, data, updated_at FROM avatars WHERE user_id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("picture"))?;
 
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=31536000, immutable".into())], data))
+    let etag = format!("\"av-{id}-{updated_at}\"");
+
+    if super::etag_matches(headers, &etag) {
+        return Ok(
+            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())]).into_response()
+        );
+    }
+
+    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
+        .into_response())
 }

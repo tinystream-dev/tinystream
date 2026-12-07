@@ -3,9 +3,11 @@
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::http::header;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
@@ -15,19 +17,69 @@ use crate::tint::Source;
 
 const CACHE: &str = "private, max-age=604800, immutable";
 
-async fn serve_file(path: &FsPath) -> ApiResult<Response> {
-    let data = tokio::fs::read(path).await.map_err(|_| ApiError::not_found("image"))?;
-    let mime = served_type(path, &data);
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into())], data).into_response())
+#[derive(Deserialize, Default)]
+pub(super) struct SizeQuery {
+    pub size: Option<u32>,
 }
 
-fn serve_upload(data: Vec<u8>) -> ApiResult<Response> {
+async fn serve_file(state: &AppState, path: &FsPath, size: Option<u32>, headers: &HeaderMap) -> ApiResult<Response> {
+    let file = crate::music::art::scaled(state, path.to_path_buf(), size).await;
+    let meta = tokio::fs::metadata(&file).await.map_err(|_| ApiError::not_found("image"))?;
+    let etag = super::file_etag(&meta);
+
+    if super::etag_matches(headers, &etag) {
+        return Ok(
+            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())]).into_response()
+        );
+    }
+
+    let data = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found("image"))?;
+    let mime = served_type(&file, &data);
+
+    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
+        .into_response())
+}
+
+async fn serve_upload(state: &AppState, data: Vec<u8>, size: Option<u32>, headers: &HeaderMap) -> ApiResult<Response> {
     let mime = image_type(&data).map_err(ApiError::bad_request)?;
+    let hash = hex::encode(&Sha256::digest(&data)[..12]);
 
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE)], data).into_response())
+    if size.is_some() && mime != "image/gif" {
+        let ext = match mime {
+            "image/png" => "png",
+            "image/webp" => "webp",
+            _ => "jpg",
+        };
+        let dir = state.paths.cache_dir().join("uploads");
+        let cached = dir.join(format!("{hash}.{ext}"));
+
+        if !cached.exists() {
+            let _ = tokio::fs::create_dir_all(&dir).await;
+            let tmp = cached.with_extension("part");
+
+            if tokio::fs::write(&tmp, &data).await.is_ok() {
+                let _ = tokio::fs::rename(&tmp, &cached).await;
+            }
+        }
+
+        if cached.exists() {
+            return serve_file(state, &cached, size, headers).await;
+        }
+    }
+
+    let etag = format!("\"{}\"", &hash[..16]);
+
+    if super::etag_matches(headers, &etag) {
+        return Ok(
+            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())]).into_response()
+        );
+    }
+
+    Ok(([(header::CONTENT_TYPE, mime.into()), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
+        .into_response())
 }
 
-async fn serve_remote(state: &AppState, url: &str) -> ApiResult<Response> {
+async fn serve_remote(state: &AppState, url: &str, size: Option<u32>, headers: &HeaderMap) -> ApiResult<Response> {
     let dir = state.paths.cache_dir().join("images");
 
     let file = super::image_cache::remote(&state.http, &dir, url).await.map_err(|e| {
@@ -35,7 +87,7 @@ async fn serve_remote(state: &AppState, url: &str) -> ApiResult<Response> {
         if e.is::<reqwest::Error>() { ApiError::not_found("image") } else { ApiError::from(e) }
     })?;
 
-    serve_file(&file).await
+    serve_file(state, &file, size, headers).await
 }
 
 /// Where `item_art` gets the picture from, without fetching it.
@@ -64,6 +116,8 @@ pub async fn item(
     State(state): State<Arc<AppState>>,
     user: User,
     Path((id, kind)): Path<(i64, String)>,
+    Query(q): Query<SizeQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let library: String = sqlx::query_scalar("SELECT library FROM items WHERE id = ?")
         .bind(id)
@@ -72,10 +126,16 @@ pub async fn item(
         .ok_or_else(|| ApiError::not_found("image"))?;
 
     user.can_access(&state, &library).await?;
-    item_art(&state, id, &kind).await
+    item_art(&state, id, &kind, q.size, &headers).await
 }
 
-pub(super) async fn item_art(state: &AppState, id: i64, kind: &str) -> ApiResult<Response> {
+pub(super) async fn item_art(
+    state: &AppState,
+    id: i64,
+    kind: &str,
+    size: Option<u32>,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
     let (path, poster, backdrop, custom_poster, custom_backdrop): (
         String,
         Option<String>,
@@ -95,20 +155,22 @@ pub(super) async fn item_art(state: &AppState, id: i64, kind: &str) -> ApiResult
     };
 
     if let Some(data) = custom {
-        return serve_upload(data);
+        return serve_upload(state, data, size, headers).await;
     }
 
     if let Some(local) = local_art(FsPath::new(&path), names) {
-        return serve_file(&local).await;
+        return serve_file(state, &local, size, headers).await;
     }
 
-    serve_remote(state, &remote.ok_or_else(|| ApiError::not_found("image"))?).await
+    serve_remote(state, &remote.ok_or_else(|| ApiError::not_found("image"))?, size, headers).await
 }
 
 pub async fn season(
     State(state): State<Arc<AppState>>,
     user: User,
     Path((id, number)): Path<(i64, i64)>,
+    Query(q): Query<SizeQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let (library, poster): (String, Option<String>) = sqlx::query_as(
         "SELECT i.library, s.poster FROM seasons s JOIN items i ON i.id = s.item_id WHERE s.item_id = ? AND s.number = ?",
@@ -120,10 +182,16 @@ pub async fn season(
     .ok_or_else(|| ApiError::not_found("image"))?;
 
     user.can_access(&state, &library).await?;
-    serve_remote(&state, &poster.ok_or_else(|| ApiError::not_found("image"))?).await
+    serve_remote(&state, &poster.ok_or_else(|| ApiError::not_found("image"))?, q.size, &headers).await
 }
 
-pub async fn still(State(state): State<Arc<AppState>>, user: User, Path(id): Path<i64>) -> ApiResult<Response> {
+pub async fn still(
+    State(state): State<Arc<AppState>>,
+    user: User,
+    Path(id): Path<i64>,
+    Query(q): Query<SizeQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let library: String =
         sqlx::query_scalar("SELECT i.library FROM media m JOIN items i ON i.id = m.item_id WHERE m.id = ?")
             .bind(id)
@@ -132,10 +200,15 @@ pub async fn still(State(state): State<Arc<AppState>>, user: User, Path(id): Pat
             .ok_or_else(|| ApiError::not_found("image"))?;
 
     user.can_access(&state, &library).await?;
-    episode_still(&state, id).await
+    episode_still(&state, id, q.size, &headers).await
 }
 
-pub(super) async fn episode_still(state: &AppState, id: i64) -> ApiResult<Response> {
+pub(super) async fn episode_still(
+    state: &AppState,
+    id: i64,
+    size: Option<u32>,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
     let (path, still, custom): (String, Option<String>, Option<Vec<u8>>) =
         sqlx::query_as("SELECT path, still, still_override FROM media WHERE id = ?")
             .bind(id)
@@ -144,15 +217,15 @@ pub(super) async fn episode_still(state: &AppState, id: i64) -> ApiResult<Respon
             .ok_or_else(|| ApiError::not_found("image"))?;
 
     if let Some(data) = custom {
-        return serve_upload(data);
+        return serve_upload(state, data, size, headers).await;
     }
 
     if let Some(local) = local_still(FsPath::new(&path)) {
-        return serve_file(&local).await;
+        return serve_file(state, &local, size, headers).await;
     }
 
     if let Some(url) = still
-        && let Ok(res) = serve_remote(state, &url).await
+        && let Ok(res) = serve_remote(state, &url, size, headers).await
     {
         return Ok(res);
     }
@@ -162,5 +235,5 @@ pub(super) async fn episode_still(state: &AppState, id: i64) -> ApiResult<Respon
         ApiError::not_found("image")
     })?;
 
-    serve_file(&thumb).await
+    serve_file(state, &thumb, size, headers).await
 }

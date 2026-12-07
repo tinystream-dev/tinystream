@@ -139,6 +139,17 @@ pub(crate) fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
     raw.split(',').map(str::trim).any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == etag)
 }
 
+pub(crate) fn file_etag(meta: &std::fs::Metadata) -> String {
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    format!("\"{mtime:x}-{:x}\"", meta.len())
+}
+
 fn compressible(status: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
     if !status.is_success() || status == StatusCode::NO_CONTENT || status == StatusCode::PARTIAL_CONTENT {
         return false;

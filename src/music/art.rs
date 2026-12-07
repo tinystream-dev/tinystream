@@ -1,13 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use sha2::{Digest, Sha256};
+use tokio::sync::Mutex as AsyncMutex;
 
 use super::catalog::Album;
 use crate::library::local_art;
 use crate::library::music::{COVER_NAMES, embedded_cover};
 use crate::state::AppState;
+
+static SCALING: LazyLock<Mutex<HashMap<PathBuf, Weak<AsyncMutex<()>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn scale_lock(file: &Path) -> Arc<AsyncMutex<()>> {
+    let mut locks = SCALING.lock().unwrap_or_else(|e| e.into_inner());
+    locks.retain(|_, lock| lock.strong_count() > 0);
+
+    if let Some(lock) = locks.get(file).and_then(Weak::upgrade) {
+        return lock;
+    }
+
+    let lock = Arc::new(AsyncMutex::new(()));
+    locks.insert(file.to_path_buf(), Arc::downgrade(&lock));
+    lock
+}
 
 fn mtime(path: &Path) -> i64 {
     std::fs::metadata(path)
@@ -74,21 +92,34 @@ pub async fn track_cover(state: &AppState, path: &Path, embedded_art: bool, albu
     album_cover(state, album?).await
 }
 
-/// `original` made `size` pixels wide, unless it's that small already.
+/// `original` made `size` pixels wide, unless it's that small already or an animated GIF.
 pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> PathBuf {
-    let Some(size) = size.filter(|&s| (16..2048).contains(&s)) else { return original };
+    let Some(size) = size.filter(|&s| (16..=2048).contains(&s)) else { return original };
+
+    if original.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("gif")) {
+        return original;
+    }
+
     let size = size.next_multiple_of(8);
-    let file = state.paths.cache_dir().join("covers").join(format!("{}-{size}.jpg", key(&original)));
+    let file = state.paths.cache_dir().join("scaled").join(format!("{}-{size}.jpg", key(&original)));
 
     if file.exists() {
         return file;
     }
 
+    let lock = scale_lock(&file);
+    let _guard = lock.lock().await;
+
+    if file.exists() {
+        return file;
+    }
+
+    let orig_len = tokio::fs::metadata(&original).await.map(|m| m.len()).unwrap_or(u64::MAX);
     let o = original.clone();
     let jpeg = tokio::task::spawn_blocking(move || crate::media::thumb::picture(&o, size as i32)).await;
 
     match jpeg {
-        Ok(Ok(bytes)) => {
+        Ok(Ok(Some(bytes))) if (bytes.len() as u64) < orig_len => {
             let tmp = file.with_extension("part");
             let _ = tokio::fs::create_dir_all(file.parent().unwrap_or(&file)).await;
 
@@ -98,6 +129,7 @@ pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> P
 
             original
         },
+        Ok(Ok(_)) => original,
         Ok(Err(e)) => {
             tracing::debug!("scaling {}: {e:#}", original.display());
             original

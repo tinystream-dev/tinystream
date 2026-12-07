@@ -7,7 +7,7 @@ use std::sync::Arc;
 use async_graphql::{Context, Enum, InputObject, Object, SimpleObject};
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rand::RngCore;
 use serde::Deserialize;
@@ -1354,12 +1354,29 @@ pub(super) struct CoverQuery {
     pub size: Option<u32>,
 }
 
-pub(super) async fn image(state: &AppState, file: Option<PathBuf>, size: Option<u32>) -> ApiResult<Response> {
+pub(super) async fn image(
+    state: &AppState,
+    file: Option<PathBuf>,
+    size: Option<u32>,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
+    const CACHE: &str = "private, max-age=86400";
     let file = file.ok_or_else(|| ApiError::not_found("cover"))?;
     let file = art::scaled(state, file, size).await;
+    let meta = tokio::fs::metadata(&file).await.map_err(|_| ApiError::not_found("cover"))?;
+    let etag = super::file_etag(&meta);
+
+    if super::etag_matches(headers, &etag) {
+        return Ok(
+            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())]).into_response()
+        );
+    }
+
     let data = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found("cover"))?;
     let mime = served_type(&file, &data);
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=86400".into())], data).into_response())
+
+    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
+        .into_response())
 }
 
 async fn tint(state: &Arc<AppState>, file: Option<PathBuf>) -> Option<String> {
@@ -1392,9 +1409,10 @@ pub async fn track_cover(
     user: User,
     Path(id): Path<i64>,
     Query(q): Query<CoverQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let t = visible_track(&state, &user, id).await?;
-    image(&state, track_cover_file(&state, &t).await, q.size).await
+    image(&state, track_cover_file(&state, &t).await, q.size, &headers).await
 }
 
 pub async fn album_cover(
@@ -1402,9 +1420,10 @@ pub async fn album_cover(
     user: User,
     Path(id): Path<i64>,
     Query(q): Query<CoverQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let a = visible_album(&state, &user, id).await?;
-    image(&state, art::album_cover(&state, &a).await, q.size).await
+    image(&state, art::album_cover(&state, &a).await, q.size, &headers).await
 }
 
 pub async fn artist_cover(
@@ -1412,7 +1431,8 @@ pub async fn artist_cover(
     user: User,
     Path(id): Path<i64>,
     Query(q): Query<CoverQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let r = visible_artist(&state, &user, id).await?;
-    image(&state, artist_cover_file(&state, &r).await?, q.size).await
+    image(&state, artist_cover_file(&state, &r).await?, q.size, &headers).await
 }

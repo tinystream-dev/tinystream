@@ -1524,7 +1524,7 @@ pub async fn poster(State(state): State<Arc<AppState>>, user: User, Path(id): Pa
 async fn serve_poster(state: &AppState, r: &Row, cache: &str) -> ApiResult<Response> {
     if r.quote.is_some() {
         let b = catalog::by_path(&state.db, &r.source_path).await?.ok_or_else(|| ApiError::not_found("picture"))?;
-        return super::music::image(state, books::cover_file(state, &b).await, Some(600)).await;
+        return super::music::image(state, books::cover_file(state, &b).await, Some(600), &HeaderMap::new()).await;
     }
 
     let file = clips::file(state, r.owner_id, r.id)?.with_extension("jpg");
