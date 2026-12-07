@@ -166,13 +166,14 @@ fn compressible(status: StatusCode, _: Version, headers: &HeaderMap, _: &Extensi
     let mime = ct.split(';').next().unwrap_or("").trim();
 
     (mime.starts_with("text/") && mime != "text/event-stream")
+        || mime.ends_with("+json")
+        || mime.ends_with("+xml")
         || matches!(
             mime,
             "application/json"
                 | "application/javascript"
                 | "application/wasm"
                 | "application/xml"
-                | "image/svg+xml"
                 | "font/ttf"
                 | "font/otf"
         )
@@ -301,6 +302,7 @@ mod tests {
         for ct in [
             "application/json",
             "application/json; charset=utf-8",
+            "application/graphql-response+json",
             "text/html; charset=utf-8",
             "text/css",
             "text/x-ssa; charset=utf-8",
