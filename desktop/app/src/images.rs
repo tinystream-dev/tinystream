@@ -4,12 +4,15 @@
 //! disk is shown at once and fetched again behind it, so a changed picture still turns up; one
 //! that hasn't changed is left alone.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::time::Instant;
 
 use iced_widget::image::Handle;
+use reqwest::StatusCode;
+use reqwest::header::{ETAG, IF_NONE_MATCH};
 
 use crate::api::Api;
 
@@ -105,9 +108,47 @@ pub async fn cached(api: &Api, path: &str) -> Option<Vec<u8>> {
     tokio::fs::read(file(api, path)?).await.ok()
 }
 
+/// Where a picture's ETag is kept on disk, next to the cached bytes.
+fn etag_file(api: &Api, path: &str) -> Option<PathBuf> {
+    Some(file(api, path)?.with_extension("etag"))
+}
+
+/// Ask the server for a display-sized copy of its own artwork when no `size` was requested yet.
+fn sized_path(path: &str) -> Cow<'_, str> {
+    if !path.starts_with("/api/") || path.contains("size=") {
+        return Cow::Borrowed(path);
+    }
+    let size = if path.starts_with("/api/images/item/") && path.contains("/backdrop") {
+        1280
+    } else if path.starts_with("/api/images/")
+        || path.starts_with("/api/music/") && path.contains("/cover")
+        || path.starts_with("/api/books/") && path.contains("/cover")
+    {
+        480
+    } else {
+        return Cow::Borrowed(path);
+    };
+    let sep = if path.contains('?') { '&' } else { '?' };
+    Cow::Owned(format!("{path}{sep}size={size}"))
+}
+
 /// `path` from the server, saved to disk for next time.
 pub async fn fetch(api: &Api, path: &str) -> Option<Vec<u8>> {
-    let mut response = api.image(path).ok()?.send().await.ok()?.error_for_status().ok()?;
+    fetch_conditional(api, path, None).await
+}
+
+async fn fetch_conditional(api: &Api, path: &str, if_none_match: Option<&str>) -> Option<Vec<u8>> {
+    let target = sized_path(path);
+    let mut req = api.image(&target).ok()?;
+    if let Some(etag) = if_none_match {
+        req = req.header(IF_NONE_MATCH, etag);
+    }
+    let mut response = req.send().await.ok()?;
+    if response.status() == StatusCode::NOT_MODIFIED {
+        return None;
+    }
+    response = response.error_for_status().ok()?;
+    let etag = response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
         if bytes.len() + chunk.len() > LIMIT {
@@ -120,6 +161,9 @@ pub async fn fetch(api: &Api, path: &str) -> Option<Vec<u8>> {
             let _ = tokio::fs::create_dir_all(dir).await;
         }
         let _ = tokio::fs::write(&file, &bytes).await;
+        if let Some(etag) = etag {
+            let _ = tokio::fs::write(file.with_extension("etag"), etag).await;
+        }
     }
     Some(bytes)
 }
@@ -127,7 +171,11 @@ pub async fn fetch(api: &Api, path: &str) -> Option<Vec<u8>> {
 /// `path` from the server, unless it's what's on disk already: the picture shown stays as it is.
 pub async fn changed(api: &Api, path: &str) -> Option<Vec<u8>> {
     let shown = cached(api, path).await;
-    fetch(api, path).await.filter(|bytes| shown.as_ref() != Some(bytes))
+    let etag = match etag_file(api, path) {
+        Some(f) if shown.is_some() => tokio::fs::read_to_string(f).await.ok(),
+        _ => None,
+    };
+    fetch_conditional(api, path, etag.as_deref()).await.filter(|bytes| shown.as_ref() != Some(bytes))
 }
 
 /// How tall a poster or cover is kept: several times what the biggest one is shown at.
@@ -240,5 +288,14 @@ mod tests {
     #[test]
     fn invalid_images_are_missing() {
         assert!(crate::test_support::run(decode(b"not an image".to_vec())).is_none());
+    }
+
+    #[test]
+    fn server_artwork_requests_display_sizes() {
+        assert_eq!(sized_path("/api/images/item/1/poster?v=1"), "/api/images/item/1/poster?v=1&size=480");
+        assert_eq!(sized_path("/api/images/item/1/backdrop?v=1"), "/api/images/item/1/backdrop?v=1&size=1280");
+        assert_eq!(sized_path("/api/music/albums/2/cover"), "/api/music/albums/2/cover?size=480");
+        assert_eq!(sized_path("/api/music/albums/2/cover?size=200"), "/api/music/albums/2/cover?size=200");
+        assert_eq!(sized_path("https://image.tmdb.org/t/p/w500/x.jpg"), "https://image.tmdb.org/t/p/w500/x.jpg");
     }
 }
