@@ -52,9 +52,12 @@ pub fn button_style(look: &Look, variant: Variant) -> impl Fn(Status) -> Appeara
         let disabled = status == Status::Disabled;
         let glass = look.style == Style::Glass && !disabled;
         let (fill, material, ink, edge) = match (variant, status) {
-            (Variant::Primary, Status::Hovered) => {
-                (Some(look.accent_hover), glass.then(|| look.tinted_glass(look.accent_hover)).flatten(), look.on_accent, false)
-            },
+            (Variant::Primary, Status::Hovered) => (
+                Some(look.accent_hover),
+                glass.then(|| look.tinted_glass(look.accent_hover)).flatten(),
+                look.on_accent,
+                false,
+            ),
             (Variant::Primary, Status::Pressed) => {
                 let c = look.accent.scale_alpha(0.85);
                 (Some(c), glass.then(|| look.tinted_glass(c)).flatten(), look.on_accent, false)
@@ -89,12 +92,7 @@ pub fn button_style(look: &Look, variant: Variant) -> impl Fn(Status) -> Appeara
             (Variant::Danger, _) => (None, None, look.danger, false),
         };
         Appearance {
-            paint: Paint {
-                fill: fill.map(|c| fade(c, disabled)),
-                material,
-                edge: edge && !disabled,
-                ..Paint::NONE
-            },
+            paint: Paint { fill: fill.map(|c| fade(c, disabled)), material, edge: edge && !disabled, ..Paint::NONE },
             ink: fade(ink, disabled),
         }
     }
@@ -213,7 +211,8 @@ impl<'a, Message: Clone + 'a> Button<'a, Message> {
         let inner = container(content).center_y(Length::Fill);
         let inner = if b.width == Length::Fill { inner.center_x(Length::Fill) } else { inner };
         let pill = b.look.style == Style::Glass && b.radius.is_none();
-        let radius = if pill { height / 2.0 } else { b.radius.unwrap_or(if b.scale == Scale::Lg { 14.0 } else { 9.0 }) };
+        let radius =
+            if pill { height / 2.0 } else { b.radius.unwrap_or(if b.scale == Scale::Lg { 14.0 } else { 9.0 }) };
         let widget = pressable(inner, radius, &b.look, button_style(&b.look, b.variant))
             .width(b.width)
             .height(height)
@@ -232,17 +231,18 @@ pub fn icon_button<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let l = *look;
     let pill = l.style == Style::Glass;
-    let button = pressable(container(icon(glyph, 16.0)).center(32), if pill { 16.0 } else { 8.0 }, look, move |status| {
-        let disabled = status == Status::Disabled;
-        let (fill, ink) = match status {
-            Status::Hovered => (Some(l.hover), l.ink),
-            Status::Pressed => (Some(l.press), l.ink),
-            _ => (None, if pill { l.ink.scale_alpha(0.82) } else { l.ink_2 }),
-        };
-        let material = (!disabled).then_some(fill).flatten().and_then(|c| l.control_glass(c));
-        Appearance { paint: Paint { fill, material, ..Paint::NONE }, ink: fade(ink, disabled) }
-    })
-    .on_press_maybe(message);
+    let button =
+        pressable(container(icon(glyph, 16.0)).center(32), if pill { 16.0 } else { 8.0 }, look, move |status| {
+            let disabled = status == Status::Disabled;
+            let (fill, ink) = match status {
+                Status::Hovered => (Some(l.hover), l.ink),
+                Status::Pressed => (Some(l.press), l.ink),
+                _ => (None, if pill { l.ink.scale_alpha(0.82) } else { l.ink_2 }),
+            };
+            let material = (!disabled).then_some(fill).flatten().and_then(|c| l.control_glass(c));
+            Appearance { paint: Paint { fill, material, ..Paint::NONE }, ink: fade(ink, disabled) }
+        })
+        .on_press_maybe(message);
     let button = if pill { button.round().boxed() } else { button.boxed() };
     tip(button, label, look)
 }
@@ -254,9 +254,8 @@ pub fn tip<'a, Message: 'a>(
     look: &Look,
 ) -> Element<'a, Message> {
     let glass = look.style == Style::Glass;
-    let bubble = squircle(text(label, type_::XS, look.ink), if glass { 10.0 } else { 0.0 }, look)
-        .padding([4, 8])
-        .paint(Paint {
+    let bubble =
+        squircle(text(label, type_::XS, look.ink), if glass { 10.0 } else { 0.0 }, look).padding([4, 8]).paint(Paint {
             fill: Some(look.float),
             material: look.material().map(|mut m| {
                 m.bezel = 8.0;
@@ -463,9 +462,9 @@ struct KnobState {
 }
 
 impl<Message> Knob<Message> {
-    const SIZE: Size = Size { width: 44.0, height: 24.0 };
     const INSET: f32 = 2.0;
     const KNOB: f32 = 20.0;
+    const SIZE: Size = Size { width: 44.0, height: 24.0 };
 
     /// Where the knob rests, across the track.
     fn rest(on: bool) -> (f32, f32) {
@@ -677,10 +676,7 @@ pub fn menu_item<'a, Message: Clone + 'a>(
         } else {
             l.ink_2
         };
-        Appearance {
-            paint: Paint { fill: (hovered || active).then_some(l.hover), ..Paint::NONE },
-            ink,
-        }
+        Appearance { paint: Paint { fill: (hovered || active).then_some(l.hover), ..Paint::NONE }, ink }
     })
     .width(Length::Fill)
     .padding([6, 10])

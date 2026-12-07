@@ -51,8 +51,7 @@ pub struct Paint {
 }
 
 impl Paint {
-    pub const NONE: Paint =
-        Paint { fill: None, material: None, edge: false, dashed: false, lift: false, ring: None };
+    pub const NONE: Paint = Paint { fill: None, material: None, edge: false, dashed: false, lift: false, ring: None };
 
     pub fn fill(color: Color) -> Self {
         Self { fill: Some(color), ..Self::NONE }
@@ -117,8 +116,7 @@ pub fn draw_under(
                 // Room around the glass for its shadow and edge antialiasing.
                 let pad = if material.shadow > 0.0 { Liquid::SHADOW } else { 2.0 };
                 let area = bounds.expand(pad);
-                let blob =
-                    Blob::new(Rectangle::new(Point::new(pad, pad), bounds.size()), radius).smoothing(smoothing);
+                let blob = Blob::new(Rectangle::new(Point::new(pad, pad), bounds.size()), radius).smoothing(smoothing);
                 let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
                 renderer.draw_primitive(area, Liquid::new([blob], material.into(), pointer).laid_out(area.size()));
             },

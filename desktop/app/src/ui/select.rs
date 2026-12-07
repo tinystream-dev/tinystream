@@ -128,7 +128,8 @@ struct State {
 struct Morph {
     /// Current menu rectangle, springing between the trigger and the open menu.
     rect: [Spring; 4],
-    /// Whether the menu items are drawn (latched off while closing so they don't flicker on bounce).
+    /// Whether the menu items are drawn (latched off while closing so they don't flicker on
+    /// bounce).
     items: bool,
     then: Option<Instant>,
 }
@@ -136,12 +137,7 @@ struct Morph {
 impl Morph {
     fn from(anchor: Rectangle) -> Self {
         Self {
-            rect: [
-                Spring::new(anchor.x),
-                Spring::new(anchor.y),
-                Spring::new(anchor.width),
-                Spring::new(anchor.height),
-            ],
+            rect: [Spring::new(anchor.x), Spring::new(anchor.y), Spring::new(anchor.width), Spring::new(anchor.height)],
             items: true,
             then: None,
         }
@@ -521,8 +517,8 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
             let radius = self.anchor_radius + (self.look.radius(12.0) - self.anchor_radius) * opened;
             let pad = Liquid::SHADOW;
             let area = rect.expand(pad);
-            let blob = Blob::new(Rectangle::new(Point::new(pad, pad), rect.size()), radius)
-                .smoothing(self.look.corners().1);
+            let blob =
+                Blob::new(Rectangle::new(Point::new(pad, pad), rect.size()), radius).smoothing(self.look.corners().1);
             let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
             liquid::draw(renderer, viewport, area, Liquid::new([blob], material.into(), pointer));
             if morph.items
@@ -634,5 +630,35 @@ mod tests {
         assert_eq!(state.key(&keyboard::Key::Character("c".into()), &labels), (true, None));
         assert_eq!(state.key(&keyboard::Key::Named(Named::Enter), &labels), (true, Some(2)));
         assert!(!state.open);
+    }
+
+    #[test]
+    fn glass_menu_morphs_open_and_latches_items_shut() {
+        let anchor = Rectangle::new(Point::new(100.0, 100.0), Size::new(36.0, 36.0));
+        let full = Rectangle::new(Point::new(100.0, 144.0), Size::new(224.0, 156.0));
+        let mut morph = Morph::from(anchor);
+        let start = Instant::now();
+        let mut now = start;
+        for frame in 1..=240 {
+            now = start + Duration::from_secs_f64(frame as f64 / 120.0);
+            if !morph.step(now, true, anchor, full) {
+                break;
+            }
+        }
+        assert!(morph.items);
+        assert!((morph.bounds().height - full.height).abs() < 1.0);
+
+        let mut hidden = false;
+        let close_start = now;
+        for frame in 1..=240 {
+            let t = close_start + Duration::from_secs_f64(frame as f64 / 120.0);
+            let moving = morph.step(t, false, anchor, full);
+            hidden |= !morph.items;
+            assert!(!hidden || !morph.items, "items came back on frame {frame}");
+            if !moving {
+                break;
+            }
+        }
+        assert!(hidden);
     }
 }
