@@ -33,16 +33,17 @@ pub fn select<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
 ) -> Element<'a, Message> {
     let labels: Vec<_> = options.iter().map(label).collect();
     let chosen = value.as_ref().and_then(|v| options.iter().position(|o| o == v));
+    let glass = look.style == Style::Glass;
     let content = container(
         row![
             inherit(chosen.map_or("", |i| labels[i].as_str()).to_owned(), type_::SM).width(Length::Fill),
-            icon(Icon::ChevronDown, 16.0).color(look.ink_3),
+            icon(Icon::ChevronDown, 16.0).color(if glass { look.ink.scale_alpha(0.72) } else { look.ink_3 }),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
     )
     .center_y(36)
-    .padding([0, 12])
+    .padding([0, if glass { 14 } else { 12 }])
     .boxed();
     Select {
         options: Cow::Borrowed(options),
@@ -117,6 +118,8 @@ struct Select<'a, T: Clone, Message> {
 #[derive(Default)]
 struct State {
     focused: bool,
+    /// Only keyboard focus shows a focus ring, not mouse clicks.
+    focus_ring: bool,
     open: bool,
     active: usize,
     typed: String,
@@ -199,10 +202,12 @@ impl Focusable for State {
 
     fn focus(&mut self) {
         self.focused = true;
+        self.focus_ring = true;
     }
 
     fn unfocus(&mut self) {
         self.focused = false;
+        self.focus_ring = false;
         self.open = false;
     }
 }
@@ -304,10 +309,12 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
             {
                 if cursor.is_over(layout.bounds()) {
                     state.focused = true;
+                    state.focus_ring = false;
                     state.open = !state.open;
                     shell.capture_event();
                 } else {
                     state.focused = false;
+                    state.focus_ring = false;
                     state.open = false;
                 }
                 shell.request_redraw();
@@ -339,13 +346,14 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
-        let glass_button = self.menu_width.is_some() && self.look.style == Style::Glass;
+        let glass = self.look.style == Style::Glass;
         let shape = Outline {
             bounds: layout.bounds(),
-            radius: if glass_button { layout.bounds().height / 2.0 } else { self.look.radius(9.0) },
-            smoothing: if glass_button { 0.0 } else { self.look.corners().1 },
+            radius: if glass { layout.bounds().height / 2.0 } else { self.look.radius(9.0) },
+            smoothing: if glass { 0.0 } else { self.look.corners().1 },
         };
         let hovered = cursor.is_over(layout.bounds());
+        let active = hovered || state.open;
         let paint = Paint {
             fill: if self.menu_width.is_none() {
                 Some(self.look.raised)
@@ -354,9 +362,19 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
             } else {
                 None
             },
-            material: if glass_button && hovered { self.look.control_glass(self.look.hover) } else { None },
+            material: if glass {
+                if self.menu_width.is_none() {
+                    self.look.control_glass(if active { self.look.float } else { self.look.panel })
+                } else if active {
+                    self.look.control_glass(self.look.hover)
+                } else {
+                    None
+                }
+            } else {
+                None
+            },
             edge: self.menu_width.is_none(),
-            ring: state.focused.then_some(self.look.focus),
+            ring: (state.focused && state.focus_ring && !state.open).then_some(self.look.focus),
             ..Paint::NONE
         };
         draw_under(renderer, shape, &paint, &self.look, viewport, cursor);
@@ -471,7 +489,7 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
             m.target(placed.bounds());
             state.morph = Some(m);
         }
-        let anchor_radius = if self.menu_width.is_some() { anchor.height / 2.0 } else { l.radius(9.0) };
+        let anchor_radius = anchor.height / 2.0;
         vec![overlay::Element::new(Box::new(Menu {
             content,
             tree: popup,
