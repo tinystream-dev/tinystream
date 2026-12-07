@@ -434,18 +434,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "axum-frontend"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "989ffd1bd81884c021d4b53b2c8f9c079bdcaa98398b616b4785afcfd1583739"
-dependencies = [
- "axum",
- "rust-embed",
- "tower",
- "tower-http",
-]
-
-[[package]]
 name = "axum-macros"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3526,7 +3514,6 @@ version = "8.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42ffa149f6aa81b58a5b3011d01a857c4ed12c7a732d2c51947a4c7c692185f0"
 dependencies = [
- "mime_guess",
  "sha2 0.11.0",
  "walkdir",
 ]
@@ -4480,7 +4467,6 @@ dependencies = [
  "async-graphql-axum",
  "async-stream",
  "axum",
- "axum-frontend",
  "base64 0.22.1",
  "bytes",
  "chacha20poly1305",
