@@ -348,7 +348,13 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
                         fill: (active || matches!(status, Status::Hovered | Status::Pressed)).then_some(l.hover),
                         ..Paint::NONE
                     },
-                    ink: if active || chosen { l.ink } else { l.ink_2 },
+                    ink: if active || chosen {
+                        l.ink
+                    } else if l.style == super::theme::Style::Glass {
+                        l.ink.scale_alpha(0.86)
+                    } else {
+                        l.ink_2
+                    },
                 },
             )
             .width(Length::Fill)

@@ -50,21 +50,51 @@ pub fn button_style(look: &Look, variant: Variant) -> impl Fn(Status) -> Appeara
     let look = *look;
     move |status| {
         let disabled = status == Status::Disabled;
-        let (fill, ink, edge) = match (variant, status) {
-            (Variant::Primary, Status::Hovered) => (Some(look.accent_hover), look.on_accent, false),
-            (Variant::Primary, Status::Pressed) => (Some(look.accent.scale_alpha(0.85)), look.on_accent, false),
-            (Variant::Primary, _) => (Some(look.accent), look.on_accent, false),
-            (Variant::Quiet, Status::Hovered) => (Some(look.float), look.ink, true),
-            (Variant::Quiet, _) => (Some(look.panel), look.ink, true),
-            (Variant::Plain, Status::Hovered) => (Some(look.hover), look.ink, false),
-            (Variant::Plain, Status::Pressed) => (Some(look.press), look.ink, false),
-            (Variant::Plain, _) => (None, look.ink_2, false),
-            (Variant::Danger, Status::Hovered) => (Some(look.danger.scale_alpha(0.1)), look.danger, false),
-            (Variant::Danger, Status::Pressed) => (Some(look.danger.scale_alpha(0.15)), look.danger, false),
-            (Variant::Danger, _) => (None, look.danger, false),
+        let glass = look.style == Style::Glass && !disabled;
+        let (fill, material, ink, edge) = match (variant, status) {
+            (Variant::Primary, Status::Hovered) => {
+                (Some(look.accent_hover), glass.then(|| look.tinted_glass(look.accent_hover)).flatten(), look.on_accent, false)
+            },
+            (Variant::Primary, Status::Pressed) => {
+                let c = look.accent.scale_alpha(0.85);
+                (Some(c), glass.then(|| look.tinted_glass(c)).flatten(), look.on_accent, false)
+            },
+            (Variant::Primary, _) => {
+                (Some(look.accent), glass.then(|| look.tinted_glass(look.accent)).flatten(), look.on_accent, false)
+            },
+            (Variant::Quiet, Status::Hovered) => {
+                (Some(look.float), glass.then(|| look.control_glass(look.float)).flatten(), look.ink, true)
+            },
+            (Variant::Quiet, Status::Pressed) => {
+                (Some(look.press), glass.then(|| look.control_glass(look.press)).flatten(), look.ink, true)
+            },
+            (Variant::Quiet, _) => {
+                (Some(look.panel), glass.then(|| look.control_glass(look.panel)).flatten(), look.ink, true)
+            },
+            (Variant::Plain, Status::Hovered) => {
+                (Some(look.hover), glass.then(|| look.control_glass(look.hover)).flatten(), look.ink, false)
+            },
+            (Variant::Plain, Status::Pressed) => {
+                (Some(look.press), glass.then(|| look.control_glass(look.press)).flatten(), look.ink, false)
+            },
+            (Variant::Plain, _) => (None, None, look.ink_2, false),
+            (Variant::Danger, Status::Hovered) => {
+                let c = look.danger.scale_alpha(if glass { 0.24 } else { 0.1 });
+                (Some(c), glass.then(|| look.tinted_glass(c)).flatten(), look.danger, false)
+            },
+            (Variant::Danger, Status::Pressed) => {
+                let c = look.danger.scale_alpha(if glass { 0.34 } else { 0.15 });
+                (Some(c), glass.then(|| look.tinted_glass(c)).flatten(), look.danger, false)
+            },
+            (Variant::Danger, _) => (None, None, look.danger, false),
         };
         Appearance {
-            paint: Paint { fill: fill.map(|c| fade(c, disabled)), edge: edge && !disabled, ..Paint::NONE },
+            paint: Paint {
+                fill: fill.map(|c| fade(c, disabled)),
+                material,
+                edge: edge && !disabled,
+                ..Paint::NONE
+            },
             ink: fade(ink, disabled),
         }
     }
@@ -182,17 +212,14 @@ impl<'a, Message: Clone + 'a> Button<'a, Message> {
         });
         let inner = container(content).center_y(Length::Fill);
         let inner = if b.width == Length::Fill { inner.center_x(Length::Fill) } else { inner };
-        pressable(
-            inner,
-            b.radius.unwrap_or(if b.scale == Scale::Lg { 14.0 } else { 9.0 }),
-            &b.look,
-            button_style(&b.look, b.variant),
-        )
-        .width(b.width)
-        .height(height)
-        .padding([0.0, pad])
-        .on_press_maybe(b.on_press)
-        .boxed()
+        let pill = b.look.style == Style::Glass && b.radius.is_none();
+        let radius = if pill { height / 2.0 } else { b.radius.unwrap_or(if b.scale == Scale::Lg { 14.0 } else { 9.0 }) };
+        let widget = pressable(inner, radius, &b.look, button_style(&b.look, b.variant))
+            .width(b.width)
+            .height(height)
+            .padding([0.0, pad])
+            .on_press_maybe(b.on_press);
+        if pill { widget.round().boxed() } else { widget.boxed() }
     }
 }
 
@@ -204,15 +231,19 @@ pub fn icon_button<'a, Message: Clone + 'a>(
     look: &Look,
 ) -> Element<'a, Message> {
     let l = *look;
-    let button = pressable(container(icon(glyph, 16.0)).center(32), 8.0, look, move |status| {
+    let pill = l.style == Style::Glass;
+    let button = pressable(container(icon(glyph, 16.0)).center(32), if pill { 16.0 } else { 8.0 }, look, move |status| {
+        let disabled = status == Status::Disabled;
         let (fill, ink) = match status {
             Status::Hovered => (Some(l.hover), l.ink),
             Status::Pressed => (Some(l.press), l.ink),
-            _ => (None, l.ink_2),
+            _ => (None, if pill { l.ink.scale_alpha(0.82) } else { l.ink_2 }),
         };
-        Appearance { paint: Paint { fill, ..Paint::NONE }, ink: fade(ink, status == Status::Disabled) }
+        let material = (!disabled).then_some(fill).flatten().and_then(|c| l.control_glass(c));
+        Appearance { paint: Paint { fill, material, ..Paint::NONE }, ink: fade(ink, disabled) }
     })
     .on_press_maybe(message);
+    let button = if pill { button.round().boxed() } else { button.boxed() };
     tip(button, label, look)
 }
 
@@ -379,7 +410,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
     let l = *look;
     if l.style == Style::Glass && super::backdrop::available() {
         let knob = Knob { on, toggle: message(!on), look: l };
-        return pressable(knob, 10.0, look, move |_| Appearance { paint: Paint::NONE, ink: l.ink })
+        return pressable(knob, 12.0, look, move |_| Appearance { paint: Paint::NONE, ink: l.ink })
             .round()
             .on_press(message(!on))
             .boxed();
@@ -418,18 +449,26 @@ struct KnobState {
 }
 
 impl<Message> Knob<Message> {
-    const SIZE: Size = Size { width: 34.0, height: 20.0 };
+    const SIZE: Size = Size { width: 44.0, height: 24.0 };
+    const INSET: f32 = 2.0;
+    const KNOB: f32 = 20.0;
 
     /// Where the knob rests, across the track.
     fn rest(on: bool) -> (f32, f32) {
-        if on { (16.0, 32.0) } else { (2.0, 18.0) }
+        if on {
+            (Self::SIZE.width - Self::INSET - Self::KNOB, Self::SIZE.width - Self::INSET)
+        } else {
+            (Self::INSET, Self::INSET + Self::KNOB)
+        }
     }
 
     /// How far over it is, from off (0) to on (1).
     fn over(thumb: &Thumb) -> f32 {
         let (left, right) = thumb.target();
-        let middle = thumb.bounds(2.0, 16.0).center_x().max(left.min(right));
-        ((middle - 10.0) / 14.0).clamp(0.0, 1.0)
+        let middle = thumb.bounds(Self::INSET, Self::KNOB).center_x().max(left.min(right));
+        let start = Self::INSET + Self::KNOB / 2.0;
+        let span = Self::SIZE.width - 2.0 * Self::INSET - Self::KNOB;
+        ((middle - start) / span).clamp(0.0, 1.0)
     }
 }
 
@@ -470,7 +509,7 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Knob<Message> {
             thumb.go(left, right);
             shell.request_redraw();
         }
-        let shape = thumb.bounds(2.0, 16.0) + Vector::new(bounds.x, bounds.y);
+        let shape = thumb.bounds(Self::INSET, Self::KNOB) + Vector::new(bounds.x, bounds.y);
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if cursor.position().is_some_and(|p| shape.expand(2.0).contains(p)) =>
@@ -486,13 +525,13 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Knob<Message> {
                 if let Some(p) = cursor.observe().position() {
                     let x = p.x - bounds.x;
                     state.dragged |= state.grabbed.is_some_and(|from| (x - from).abs() > 2.0);
-                    thumb.drag(x, 2.0, 32.0);
+                    thumb.drag(x, Self::INSET, Self::SIZE.width - Self::INSET);
                     shell.request_redraw();
                 }
             },
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if thumb.held() => {
                 // Tapped, it toggles; dragged, it's on if it was let go past the middle.
-                let on = if state.dragged { thumb.let_go() > 17.0 } else { !self.on };
+                let on = if state.dragged { thumb.let_go() > Self::SIZE.width / 2.0 } else { !self.on };
                 if !state.dragged {
                     thumb.let_go();
                 }
@@ -541,7 +580,7 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Knob<Message> {
         let area = bounds.expand(pad);
         let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
         if let (Some(off), Some(on)) = (l.control_glass(l.press), l.tinted_glass(l.accent)) {
-            let track = liquid::Blob::new(Rectangle::new(Point::new(pad, pad), bounds.size()), 10.0);
+            let track = liquid::Blob::new(Rectangle::new(Point::new(pad, pad), bounds.size()), Self::SIZE.height / 2.0);
             let material = super::theme::Material {
                 tint: mix(off.tint, on.tint),
                 light: off.light + (on.light - off.light) * over,
@@ -549,8 +588,8 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Knob<Message> {
             };
             liquid::draw(renderer, *viewport, area, Liquid::new([track], material.into(), pointer));
         }
-        let shape = thumb.bounds(2.0, 16.0) + Vector::new(pad, pad);
-        let (blob, material) = thumb.glass(shape, 18.0, mix(l.ink_2, l.on_accent));
+        let shape = thumb.bounds(Self::INSET, Self::KNOB) + Vector::new(pad, pad);
+        let (blob, material) = thumb.glass(shape, Self::SIZE.height - 2.0, mix(l.ink_2, l.on_accent));
         liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer));
     }
 
@@ -579,13 +618,18 @@ pub fn checkbox<'a, Message: Clone + 'a>(on: bool, message: Option<Message>, loo
         space().width(12).height(12).boxed()
     };
     pressable(container(check).center(16), 5.0, look, move |status| {
+        let disabled = status == Status::Disabled;
         let fill = match (on, status) {
             (true, Status::Hovered | Status::Pressed) => l.accent_hover,
             (true, _) => l.accent,
             (false, Status::Hovered | Status::Pressed) => l.float,
             (false, _) => l.press,
         };
-        Appearance { paint: Paint::fill(fade(fill, status == Status::Disabled)), ink: l.on_accent }
+        let material = if !disabled && on { l.tinted_glass(fill) } else { None };
+        Appearance {
+            paint: Paint { fill: Some(fade(fill, disabled)), material, edge: !on && !disabled, ..Paint::NONE },
+            ink: l.on_accent,
+        }
     })
     .round()
     .on_press_maybe(message)
@@ -612,9 +656,16 @@ pub fn menu_item<'a, Message: Clone + 'a>(
     }
     pressable(content, 8.0, look, move |status| {
         let hovered = matches!(status, Status::Hovered | Status::Pressed);
+        let ink = if hovered || active {
+            l.ink
+        } else if l.style == Style::Glass {
+            l.ink.scale_alpha(0.86)
+        } else {
+            l.ink_2
+        };
         Appearance {
             paint: Paint { fill: (hovered || active).then_some(l.hover), ..Paint::NONE },
-            ink: if hovered || active { l.ink } else { l.ink_2 },
+            ink,
         }
     })
     .width(Length::Fill)
@@ -631,16 +682,30 @@ pub fn chip<'a, Message: Clone + 'a>(
     look: &Look,
 ) -> Element<'a, Message> {
     let l = *look;
-    pressable(container(inherit(label.as_ref().to_owned(), type_::S13)).center_y(30), 9.0, look, move |status| {
-        let hovered = matches!(status, Status::Hovered | Status::Pressed);
-        Appearance {
-            paint: Paint { fill: if active { Some(l.press) } else { hovered.then_some(l.hover) }, ..Paint::NONE },
-            ink: if active || hovered { l.ink } else { l.ink_2 },
-        }
-    })
+    let pill = l.style == Style::Glass;
+    let widget = pressable(
+        container(inherit(label.as_ref().to_owned(), type_::S13)).center_y(30),
+        if pill { 15.0 } else { 9.0 },
+        look,
+        move |status| {
+            let hovered = matches!(status, Status::Hovered | Status::Pressed);
+            let fill = if active { Some(l.press) } else { hovered.then_some(l.hover) };
+            let material = if active {
+                l.control_glass(l.float)
+            } else if hovered {
+                l.control_glass(l.hover)
+            } else {
+                None
+            };
+            Appearance {
+                paint: Paint { fill, material, ..Paint::NONE },
+                ink: if active || hovered { l.ink } else { l.ink_2 },
+            }
+        },
+    )
     .padding([0, 12])
-    .on_press(message)
-    .boxed()
+    .on_press(message);
+    if pill { widget.round().boxed() } else { widget.boxed() }
 }
 
 /// `<Segmented>`: mutually exclusive choices, the chosen one lifted on a thumb that slides over.
@@ -651,12 +716,19 @@ pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str
     look: &Look,
 ) -> Element<'a, Message> {
     let l = *look;
+    let glass = l.style == Style::Glass;
     let choices = options.iter().map(|(option, label)| {
         let (option, on) = (*option, *option == value);
         let content = container(inherit(label.as_ref().to_owned(), type_::S13)).center_y(32).padding([0, 12]);
-        pressable(content, 9.0, &l, move |status| Appearance {
-            paint: Paint::NONE,
-            ink: if on || matches!(status, Status::Hovered | Status::Pressed) { l.ink } else { l.ink_2 },
+        pressable(content, 9.0, &l, move |status| {
+            let ink = if on || matches!(status, Status::Hovered | Status::Pressed) {
+                l.ink
+            } else if glass {
+                l.ink.scale_alpha(0.78)
+            } else {
+                l.ink_2
+            };
+            Appearance { paint: Paint::NONE, ink }
         })
         .on_press(message(option))
         .boxed()
@@ -664,7 +736,16 @@ pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str
     let on = options.iter().position(|(option, _)| *option == value);
     let row = Row::with_children(choices);
     let messages = options.iter().map(|(option, _)| message(*option)).collect();
-    squircle(Segments { row, on, messages, look: l }, 11.0, look).fill(look.raised).edge().padding(2).boxed()
+    if glass {
+        squircle(Segments { row, on, messages, look: l }, 19.0, look)
+            .round()
+            .fill(look.raised)
+            .material(look.control_glass(look.canvas))
+            .padding(3)
+            .boxed()
+    } else {
+        squircle(Segments { row, on, messages, look: l }, 11.0, look).fill(look.raised).edge().padding(2).boxed()
+    }
 }
 
 /// The choices of a `Segmented`, with the thumb under the chosen one. The thumb's leading edge
@@ -879,7 +960,8 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Segments<'_, Messa
                 let shape = thumb.bounds(0.0, track.height) + Vector::new(pad, pad);
                 let (blob, material) = thumb.glass(shape, track.height + 2.0, self.look.thumb_tint());
                 let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
-                liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer));
+                let within = Rectangle::new(Point::new(pad, pad), track.size());
+                liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer).within(within));
             }
             return;
         }
