@@ -5,7 +5,7 @@ import type { Card } from '../lib/api'
 import { useFetching } from '../lib/refreshing'
 import { useTilt } from '../lib/tilt'
 import { Squircle } from './Squircle'
-import { Img } from './Img'
+import { Img, POSTER_WIDTH, sizedImage } from './Img'
 import { Link } from './Link'
 
 /** Initials on a quiet surface, for titles without artwork. */
@@ -90,7 +90,7 @@ export function Poster({ card, caption }: { card: Card; caption?: string }) {
           <div className="refreshable size-full" style={{ '--blur': '12px', '--scale': 1.08 } as CSSProperties}>
             {card.poster && !broken ? (
               <Img
-                src={card.poster}
+                src={sizedImage(card.poster, POSTER_WIDTH)}
                 loading="lazy"
                 decoding="async"
                 onError={() => setBroken(true)}

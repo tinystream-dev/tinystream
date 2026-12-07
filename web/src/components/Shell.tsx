@@ -35,6 +35,7 @@ import { speed, useFeatures } from '../lib/downloads'
 import { useClipsOn } from '../lib/hooks'
 import { prune, recents } from '../lib/recents'
 import { Avatar } from './Avatar'
+import { POSTER_WIDTH, sizedImage } from './Img'
 import { Feedback, toast, toastError } from './feedback'
 import { Logo } from './Logo'
 import { NotificationsMenu, PriorityPill, setInboxOpen } from './Notifications'
@@ -120,10 +121,16 @@ function FinishedPulse({ n }: { n: number }) {
 const TransfersQuery = graphql(`
   query Transfers {
     downloadEngine {
-      ...EngineFields
+      downloadRate
+      killSwitch
     }
     downloads {
-      ...DownloadFields
+      id
+      state
+      size
+      live {
+        done
+      }
     }
   }
 `)
@@ -211,7 +218,11 @@ function useTransfers(admin: boolean) {
     queryKey: ['downloads', 'transfers'],
     queryFn: () => request(TransfersQuery),
     enabled,
-    refetchInterval: 3000,
+    refetchInterval: (q) => {
+      const d = q.state.data
+      const busy = (d?.downloadEngine.downloadRate ?? 0) > 0 || d?.downloads.some((x) => x.state === 'DOWNLOADING')
+      return busy ? 3000 : 60_000
+    },
   })
   const engine = data?.downloadEngine
   const downloads = data?.downloads
@@ -750,7 +761,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
           group: 'Titles',
           title: c.name,
           meta: c.kind === 'SHOW' ? `Show · ${c.library}` : `Movie${c.year ? ` · ${c.year}` : ''}`,
-          image: c.poster,
+          image: sizedImage(c.poster, POSTER_WIDTH),
           icon: c.kind === 'SHOW' ? <Tv /> : <Film />,
           go: () => void navigate({ to: '/title/$id', params: { id: String(c.id) } }),
         })),
@@ -812,7 +823,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
           group: 'Recent',
           title: r.title,
           meta: r.kind === 'show' ? 'Show' : 'Movie',
-          image: r.poster,
+          image: sizedImage(r.poster, POSTER_WIDTH),
           icon: r.kind === 'show' ? <Tv /> : <Film />,
           go: () => void navigate({ to: '/title/$id', params: { id: String(r.id) } }),
         })),

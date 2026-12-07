@@ -24,7 +24,7 @@ import { useMe } from '../lib/hooks'
 import { useTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
 import { titleTint } from '../lib/tint'
-import { Img } from '../components/Img'
+import { BACKDROP_WIDTH, CARD_WIDTH, Img, sizedImage } from '../components/Img'
 import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/')({ component: HomePage })
@@ -261,7 +261,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
       <Squircle radius={22} edge className="relative overflow-hidden bg-raised">
         {image && !broken && (
           <Img
-            src={image}
+            src={sizedImage(image, BACKDROP_WIDTH)}
             onError={() => setBroken(true)}
             className="absolute inset-0 size-full object-cover opacity-60 transition-transform duration-700 ease-out group-hover:scale-[1.015]"
           />
@@ -345,7 +345,7 @@ function ContinueCard({ entry }: { entry: ContinueEntry }) {
       <Squircle radius={16} edge className="aspect-video overflow-hidden rounded-2xl bg-raised" data-morph>
         {image && !broken ? (
           <Img
-            src={image}
+            src={sizedImage(image, CARD_WIDTH)}
             loading="lazy"
             onError={() => setBroken(true)}
             className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.02]"
@@ -436,7 +436,7 @@ function ComingCard({ e, now }: { e: CalendarEntry; now: number }) {
     <Squircle radius={16} edge className="aspect-video overflow-hidden bg-raised">
       {image && !broken ? (
         <Img
-          src={image}
+          src={sizedImage(image, CARD_WIDTH)}
           loading="lazy"
           onError={() => setBroken(true)}
           className="size-full object-cover opacity-80 transition-transform duration-500 ease-out group-hover:scale-[1.02]"

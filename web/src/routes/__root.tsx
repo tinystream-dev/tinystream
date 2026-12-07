@@ -6,6 +6,7 @@ import { type ReactNode, useEffect } from 'react'
 import { Feedback } from '../components/feedback'
 import { Login } from '../components/Login'
 import { Scrollbars } from '../components/Scrollbars'
+import { BACKDROP_WIDTH, POSTER_WIDTH, STILL_WIDTH, sizedImage } from '../components/Img'
 import { Shell } from '../components/Shell'
 import { graphql } from '../gql'
 import { type Clip, type Item, subscribe } from '../lib/api'
@@ -158,8 +159,8 @@ function useLiveUpdates(enabled: boolean) {
               ])
                 .then(() => {
                   const item = qc.getQueryData<Item | null>(['item', id])
-                  const stills = item?.seasons.flatMap((s) => s.episodes.map((x) => x.still)).slice(0, 12) ?? []
-                  return preload([item?.poster, item?.backdrop, ...stills])
+                  const stills = item?.seasons.flatMap((s) => s.episodes.map((x) => sizedImage(x.still, STILL_WIDTH))).slice(0, 12) ?? []
+                  return preload([sizedImage(item?.poster, POSTER_WIDTH), sizedImage(item?.backdrop, BACKDROP_WIDTH), ...stills])
                 })
                 .finally(() => stopFetching(id))
             }

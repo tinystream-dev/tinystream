@@ -1427,7 +1427,7 @@ export type NamingPreviewQuery = { series: { namingPreview: { samples: Array<str
 export type TransfersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type TransfersQuery = { downloadEngine: { version: string, downloadRate: number, uploadRate: number, active: number, killSwitch: string | null, listening: string | null, listenError: string | null, slowHours: boolean, downloadPath: string }, downloads: Array<{ category: MediaCategory, id: number, name: string, seriesId: number | null, seriesName: string | null, poster: string | null, source: string | null, size: number | null, savePath: string, state: DownloadState, importState: ImportState, importError: string | null, importMode: string | null, error: string | null, addedAt: number, finishedAt: number | null, importedAt: number | null, title: { id: number } | null, episodes: Array<{ season: number, episode: number }>, requestedBy: { username: string } | null, live: { stage: TorrentStage, paused: boolean, progress: number, downloadRate: number, uploadRate: number, done: number, uploaded: number, ratio: number, peers: number, seeds: number, seedingSeconds: number, eta: number | null, pieces: Array<number> } | null, seedGoal: { ratio: number | null, seconds: number | null } }> };
+export type TransfersQuery = { downloadEngine: { downloadRate: number, killSwitch: string | null }, downloads: Array<{ id: number, state: DownloadState, size: number | null, live: { done: number } | null }> };
 
 export type SignOutMutationVariables = Exact<{ [key: string]: never; }>;
 
@@ -2223,7 +2223,7 @@ export type MatchCandidatesQuery = { title: { matchCandidates: { query: string, 
 export type TitleDownloadsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type TitleDownloadsQuery = { downloads: Array<{ category: MediaCategory, id: number, name: string, seriesId: number | null, seriesName: string | null, poster: string | null, source: string | null, size: number | null, savePath: string, state: DownloadState, importState: ImportState, importError: string | null, importMode: string | null, error: string | null, addedAt: number, finishedAt: number | null, importedAt: number | null, title: { id: number } | null, episodes: Array<{ season: number, episode: number }>, requestedBy: { username: string } | null, live: { stage: TorrentStage, paused: boolean, progress: number, downloadRate: number, uploadRate: number, done: number, uploaded: number, ratio: number, peers: number, seeds: number, seedingSeconds: number, eta: number | null, pieces: Array<number> } | null, seedGoal: { ratio: number | null, seconds: number | null } }> };
+export type TitleDownloadsQuery = { downloads: Array<{ id: number, state: DownloadState, seriesId: number | null, episodes: Array<{ season: number, episode: number }>, live: { stage: TorrentStage, progress: number, downloadRate: number, eta: number | null } | null }> };
 
 export type SetWatchedMutationVariables = Exact<{
   videoIds: Array<number> | number;
@@ -5374,71 +5374,19 @@ export const NamingPreviewDocument = new TypedDocumentString(`
 export const TransfersDocument = new TypedDocumentString(`
     query Transfers {
   downloadEngine {
-    ...EngineFields
+    downloadRate
+    killSwitch
   }
   downloads {
-    ...DownloadFields
-  }
-}
-    fragment DownloadFields on Download {
-  category
-  id
-  name
-  seriesId
-  seriesName
-  title {
     id
-  }
-  poster
-  episodes {
-    season
-    episode
-  }
-  source
-  size
-  savePath
-  state
-  importState
-  importError
-  importMode
-  error
-  addedAt
-  finishedAt
-  importedAt
-  requestedBy {
-    username
-  }
-  live {
-    stage
-    paused
-    progress
-    downloadRate
-    uploadRate
-    done
-    uploaded
-    ratio
-    peers
-    seeds
-    seedingSeconds
-    eta
-    pieces
-  }
-  seedGoal {
-    ratio
-    seconds
+    state
+    size
+    live {
+      done
+    }
   }
 }
-fragment EngineFields on DownloadEngine {
-  version
-  downloadRate
-  uploadRate
-  active
-  killSwitch
-  listening
-  listenError
-  slowHours
-  downloadPath
-}`) as unknown as TypedDocumentString<TransfersQuery, TransfersQueryVariables>;
+    `) as unknown as TypedDocumentString<TransfersQuery, TransfersQueryVariables>;
 export const SignOutDocument = new TypedDocumentString(`
     mutation SignOut {
   signOut
@@ -8558,57 +8506,22 @@ export const MatchCandidatesDocument = new TypedDocumentString(`
 export const TitleDownloadsDocument = new TypedDocumentString(`
     query TitleDownloads {
   downloads {
-    ...DownloadFields
+    id
+    state
+    seriesId
+    episodes {
+      season
+      episode
+    }
+    live {
+      stage
+      progress
+      downloadRate
+      eta
+    }
   }
 }
-    fragment DownloadFields on Download {
-  category
-  id
-  name
-  seriesId
-  seriesName
-  title {
-    id
-  }
-  poster
-  episodes {
-    season
-    episode
-  }
-  source
-  size
-  savePath
-  state
-  importState
-  importError
-  importMode
-  error
-  addedAt
-  finishedAt
-  importedAt
-  requestedBy {
-    username
-  }
-  live {
-    stage
-    paused
-    progress
-    downloadRate
-    uploadRate
-    done
-    uploaded
-    ratio
-    peers
-    seeds
-    seedingSeconds
-    eta
-    pieces
-  }
-  seedGoal {
-    ratio
-    seconds
-  }
-}`) as unknown as TypedDocumentString<TitleDownloadsQuery, TitleDownloadsQueryVariables>;
+    `) as unknown as TypedDocumentString<TitleDownloadsQuery, TitleDownloadsQueryVariables>;
 export const SetWatchedDocument = new TypedDocumentString(`
     mutation SetWatched($videoIds: [Int!]!, $watched: Boolean!) {
   setWatched(videoIds: $videoIds, watched: $watched) {
