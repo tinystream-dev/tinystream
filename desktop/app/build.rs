@@ -29,34 +29,53 @@ fn main() {
     }
 
     let shared = fs::read_to_string(fragments).expect("shared fragments");
-    let mut shared = graphql_parser::parse_query::<String>(&shared).expect("valid shared fragments");
+    let shared = graphql_parser::parse_query::<String>(&shared).expect("valid shared fragments");
     let operations = queries.map(|query| fs::read_to_string(query).expect("operations")).join("\n");
-    // Every request carries the whole document, and the server turns away fragments nothing uses.
     let parsed = graphql_parser::parse_query::<String>(&operations).expect("valid operations");
-    let mut used = Vec::new();
-    for definition in &parsed.definitions {
-        spreads(definition_selections(definition), &mut used);
-    }
-    let mut seen = 0;
-    while seen < used.len() {
-        let name = used[seen].clone();
-        seen += 1;
-        if let Some(fragment) =
-            shared.definitions.iter().find(|d| matches!(d, Definition::Fragment(f) if f.name == name))
-        {
-            spreads(definition_selections(fragment), &mut used);
+
+    // Collect every fragment (shared and desktop-local) so each generated operation carries only
+    // itself and the fragments it actually spreads — otherwise every request sends every operation
+    // in the app and trips the server's query complexity limit.
+    let mut all_fragments = Vec::new();
+    for def in shared.definitions.into_iter().chain(parsed.definitions.iter().cloned()) {
+        if let Definition::Fragment(fragment) = def {
+            all_fragments.push(fragment);
         }
     }
-    shared.definitions.retain(|d| matches!(d, Definition::Fragment(f) if used.contains(&f.name)));
-    let document = format!("{operations}\n{shared}");
-    let mut options = GraphQLClientCodegenOptions::new(CodegenMode::Cli);
-    options.set_module_visibility(syn::parse_str("pub").expect("public visibility"));
-    options.set_variables_derives("Clone, Deserialize".into());
-    options.set_response_derives("Clone, Serialize".into());
-    options.set_fragments_other_variant(true);
-    let generated = generate_module_token_stream_from_string(&document, &PathBuf::from(schema), options)
-        .expect("operations match the shared schema");
-    fs::write(output.join("graphql.rs"), generated.to_string().replace(" ; ", ";\n").replace(" } ", " }\n"))
+
+    let schema_path = PathBuf::from(schema);
+    let mut generated = String::new();
+    for definition in &parsed.definitions {
+        if !matches!(definition, Definition::Operation(_)) {
+            continue;
+        }
+        let mut used = Vec::new();
+        spreads(definition_selections(definition), &mut used);
+        let mut seen = 0;
+        while seen < used.len() {
+            let name = used[seen].clone();
+            seen += 1;
+            if let Some(fragment) = all_fragments.iter().find(|f| f.name == name) {
+                spreads(&fragment.selection_set, &mut used);
+            }
+        }
+        let mut document = format!("{definition}\n");
+        for fragment in &all_fragments {
+            if used.contains(&fragment.name) {
+                let _ = writeln!(document, "{fragment}");
+            }
+        }
+        let mut options = GraphQLClientCodegenOptions::new(CodegenMode::Cli);
+        options.set_module_visibility(syn::parse_str("pub").expect("public visibility"));
+        options.set_variables_derives("Clone, Deserialize".into());
+        options.set_response_derives("Clone, Serialize".into());
+        options.set_fragments_other_variant(true);
+        let tokens = generate_module_token_stream_from_string(&document, &schema_path, options)
+            .expect("operations match the shared schema");
+        generated.push_str(&tokens.to_string());
+        generated.push('\n');
+    }
+    fs::write(output.join("graphql.rs"), generated.replace(" ; ", ";\n").replace(" } ", " }\n"))
         .expect("write generated API types");
 }
 
