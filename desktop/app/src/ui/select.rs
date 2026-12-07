@@ -9,17 +9,20 @@ use iced_core::layout::{self, Layout};
 use iced_core::widget::operation::Focusable;
 use iced_core::widget::{Operation, Tree, tree};
 use iced_core::{
-    Alignment, Event, Length, Rectangle, Renderer as _, Size, Theme, Vector, Widget, keyboard, mouse, overlay, renderer,
+    Alignment, Event, Length, Point, Rectangle, Renderer as _, Size, Theme, Transformation, Vector, Widget, keyboard,
+    mouse, overlay, renderer, window,
 };
 use iced_widget::{Column, Element, Renderer, Widget as _, container, row, scrollable, space};
 
 use super::controls::panel;
 use super::icon::{Icon, icon};
+use super::liquid::{self, Blob, Liquid};
+use super::motion::Spring;
 use super::overlay::{EDGE, fit};
 use super::pressable::{Appearance, Status, pressable};
 use super::squircle::{Outline, Paint, draw_over, draw_under};
 use super::text::{self as type_, inherit};
-use super::theme::Look;
+use super::theme::{Look, Style};
 
 pub fn select<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
     value: Option<T>,
@@ -118,6 +121,79 @@ struct State {
     active: usize,
     typed: String,
     typed_at: Option<Instant>,
+    /// On Glass, the menu morphing from/to its trigger button.
+    morph: Option<Morph>,
+}
+
+struct Morph {
+    /// Current menu rectangle, springing between the trigger and the open menu.
+    rect: [Spring; 4],
+    /// Whether the menu items are drawn (latched off while closing so they don't flicker on bounce).
+    items: bool,
+    then: Option<Instant>,
+}
+
+impl Morph {
+    fn from(anchor: Rectangle) -> Self {
+        Self {
+            rect: [
+                Spring::new(anchor.x),
+                Spring::new(anchor.y),
+                Spring::new(anchor.width),
+                Spring::new(anchor.height),
+            ],
+            items: true,
+            then: None,
+        }
+    }
+
+    fn target(&mut self, to: Rectangle) {
+        self.rect[0].target = to.x;
+        self.rect[1].target = to.y;
+        self.rect[2].target = to.width;
+        self.rect[3].target = to.height;
+    }
+
+    fn bounds(&self) -> Rectangle {
+        Rectangle {
+            x: self.rect[0].value,
+            y: self.rect[1].value,
+            width: self.rect[2].value.max(1.0),
+            height: self.rect[3].value.max(1.0),
+        }
+    }
+
+    fn opened(&self, anchor: Rectangle, full: Rectangle) -> f32 {
+        let dw = (full.width - anchor.width).abs();
+        let dh = (full.height - anchor.height).abs();
+        if dh >= dw && dh > 1.0 {
+            ((self.rect[3].value - anchor.height) / (full.height - anchor.height)).clamp(0.0, 1.0)
+        } else if dw > 1.0 {
+            ((self.rect[2].value - anchor.width) / (full.width - anchor.width)).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+
+    fn step(&mut self, now: Instant, open: bool, anchor: Rectangle, full: Rectangle) -> bool {
+        let dt = self.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
+        self.then = Some(now);
+        self.target(if open { full } else { anchor });
+        self.rect[0].step(dt, 0.38, 0.72);
+        self.rect[1].step(dt, 0.42, 0.7);
+        self.rect[2].step(dt, 0.38, 0.72);
+        self.rect[3].step(dt, 0.46, 0.66);
+        if open {
+            self.items = true;
+        } else if self.opened(anchor, full) < 0.3 {
+            self.items = false;
+        }
+        let mut moving = false;
+        for spring in &mut self.rect {
+            moving |= !spring.settle(0.15);
+        }
+        moving
+    }
 }
 
 impl Focusable for State {
@@ -267,16 +343,22 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
-        let shape =
-            Outline { bounds: layout.bounds(), radius: self.look.radius(9.0), smoothing: self.look.corners().1 };
+        let glass_button = self.menu_width.is_some() && self.look.style == Style::Glass;
+        let shape = Outline {
+            bounds: layout.bounds(),
+            radius: if glass_button { layout.bounds().height / 2.0 } else { self.look.radius(9.0) },
+            smoothing: if glass_button { 0.0 } else { self.look.corners().1 },
+        };
+        let hovered = cursor.is_over(layout.bounds());
         let paint = Paint {
             fill: if self.menu_width.is_none() {
                 Some(self.look.raised)
-            } else if cursor.is_over(layout.bounds()) {
+            } else if hovered {
                 Some(self.look.hover)
             } else {
                 None
             },
+            material: if glass_button && hovered { self.look.control_glass(self.look.hover) } else { None },
             edge: self.menu_width.is_none(),
             ring: state.focused.then_some(self.look.focus),
             ..Paint::NONE
@@ -325,7 +407,9 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
         let state = tree.state.downcast_mut::<State>();
-        if !state.open {
+        let morphing = self.look.style == Style::Glass && !self.look.reduce_motion && super::backdrop::available();
+        if !state.open && (!morphing || state.morph.is_none()) {
+            state.morph = None;
             return vec![];
         }
         let l = self.look;
@@ -350,7 +434,7 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
                     },
                     ink: if active || chosen {
                         l.ink
-                    } else if l.style == super::theme::Style::Glass {
+                    } else if l.style == Style::Glass {
                         l.ink.scale_alpha(0.86)
                     } else {
                         l.ink_2
@@ -364,18 +448,17 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         });
         let anchor = layout.bounds();
         let position = anchor.position() + translation;
+        let anchor_at = Rectangle::new(position, anchor.size());
         let menu_width = self.menu_width.unwrap_or(anchor.width).min(window.width - 2.0 * EDGE);
         let below = (window.height - position.y - anchor.height - 8.0).max(0.0);
         let above = (position.y - 8.0).max(0.0);
         let height = (self.options.len() as f32 * 36.0 + 12.0).min(320.0).min(below.max(above));
-        let mut content = panel(
-            scrollable(Column::with_children(choices)).id("select-options").height((height - 12.0).max(0.0)),
-            12.0,
-            &l,
-        )
-        .padding(6)
-        .width(menu_width)
-        .boxed();
+        let list = scrollable(Column::with_children(choices)).id("select-options").height((height - 12.0).max(0.0));
+        let mut content = if morphing {
+            container(list).padding(6).width(menu_width).boxed()
+        } else {
+            panel(list, 12.0, &l).padding(6).width(menu_width).boxed()
+        };
         let popup = &mut tree.children[1];
         popup.diff::<Message, Theme, Renderer>(&mut content);
         content.layout(popup, renderer, &layout::Limits::new(Size::ZERO, Size::new(menu_width, height)));
@@ -386,13 +469,23 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         } else {
             position.x + anchor.width - menu_width
         };
-        let placed = Layout::new(popup.size).move_to(iced_core::Point::new(fit(x, menu_width, window.width), y));
+        let placed = Layout::new(popup.size).move_to(Point::new(fit(x, menu_width, window.width), y));
+        if morphing && state.open && state.morph.is_none() {
+            let mut m = Morph::from(anchor_at);
+            m.target(placed.bounds());
+            state.morph = Some(m);
+        }
+        let anchor_radius = if self.menu_width.is_some() { anchor.height / 2.0 } else { l.radius(9.0) };
         vec![overlay::Element::new(Box::new(Menu {
             content,
             tree: popup,
             state,
             layout: placed,
+            anchor: anchor_at,
+            anchor_radius,
             window,
+            look: l,
+            morphing,
             labels: &self.labels,
             options,
             change,
@@ -405,7 +498,11 @@ struct Menu<'a, T, Message> {
     tree: &'a mut Tree,
     state: &'a mut State,
     layout: Layout,
+    anchor: Rectangle,
+    anchor_radius: f32,
     window: Size,
+    look: Look,
+    morphing: bool,
     labels: &'a [String],
     options: &'a [T],
     change: &'a dyn Fn(T) -> Message,
@@ -413,7 +510,41 @@ struct Menu<'a, T, Message> {
 
 impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, T, Message> {
     fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, cursor: mouse::Cursor) {
-        self.content.draw(self.tree, renderer, theme, style, self.layout, cursor, &Rectangle::with_size(self.window));
+        let viewport = Rectangle::with_size(self.window);
+        if self.morphing
+            && let Some(morph) = &self.state.morph
+            && let Some(material) = self.look.material()
+        {
+            let full = self.layout.bounds();
+            let rect = morph.bounds();
+            let opened = morph.opened(self.anchor, full);
+            let radius = self.anchor_radius + (self.look.radius(12.0) - self.anchor_radius) * opened;
+            let pad = Liquid::SHADOW;
+            let area = rect.expand(pad);
+            let blob = Blob::new(Rectangle::new(Point::new(pad, pad), rect.size()), radius)
+                .smoothing(self.look.corners().1);
+            let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
+            liquid::draw(renderer, viewport, area, Liquid::new([blob], material.into(), pointer));
+            if morph.items
+                && let Some(clip) = rect.intersection(&viewport)
+            {
+                let scale = 0.94 + 0.06 * opened;
+                let pivot = rect.center();
+                let shift = Vector::new(rect.x - full.x, rect.y - full.y);
+                renderer.with_layer(clip, |renderer| {
+                    renderer.with_transformation(
+                        Transformation::translate(pivot.x, pivot.y)
+                            * Transformation::scale(scale)
+                            * Transformation::translate(-pivot.x + shift.x, -pivot.y + shift.y),
+                        |renderer| {
+                            self.content.draw(self.tree, renderer, theme, style, self.layout, cursor, &clip);
+                        },
+                    );
+                });
+            }
+            return;
+        }
+        self.content.draw(self.tree, renderer, theme, style, self.layout, cursor, &viewport);
     }
 
     fn update(
@@ -423,6 +554,20 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
         renderer: &Renderer,
         shell: &mut iced_core::Shell<'_, Message>,
     ) {
+        if self.morphing
+            && let Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(morph) = &mut self.state.morph
+        {
+            let moving = morph.step(*now, self.state.open, self.anchor, self.layout.bounds());
+            if moving {
+                shell.request_redraw();
+            } else if !self.state.open {
+                self.state.morph = None;
+            }
+        }
+        if !self.state.open {
+            return;
+        }
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
             && !modifiers.command()
             && !modifiers.alt()
@@ -461,6 +606,9 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
     }
 
     fn mouse_interaction(&self, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+        if !self.state.open {
+            return mouse::Interaction::None;
+        }
         self.content.mouse_interaction(self.tree, self.layout, cursor, &self.layout.bounds(), renderer)
     }
 }

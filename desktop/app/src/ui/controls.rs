@@ -253,24 +253,38 @@ pub fn tip<'a, Message: 'a>(
     label: &'a str,
     look: &Look,
 ) -> Element<'a, Message> {
-    let bubble = squircle(text(label, type_::XS, look.ink), 0.0, look).padding([4, 8]).paint(Paint {
-        fill: Some(look.float),
-        material: look.material(),
-        ..Paint::NONE
-    });
+    let glass = look.style == Style::Glass;
+    let bubble = squircle(text(label, type_::XS, look.ink), if glass { 10.0 } else { 0.0 }, look)
+        .padding([4, 8])
+        .paint(Paint {
+            fill: Some(look.float),
+            material: look.material().map(|mut m| {
+                m.bezel = 8.0;
+                m.blur = 10.0;
+                m
+            }),
+            ..Paint::NONE
+        });
+    let bubble = if glass { bubble.round() } else { bubble };
     let l = *look;
     let radius = look.rounded(Rounded::Md);
     tooltip(content, bubble, tooltip::Position::Bottom)
         .gap(6)
         .delay(Duration::from_millis(500))
-        .style(move |_| container::Style {
-            border: Border { color: l.line_strong, width: 1.0, radius: radius.into() },
-            shadow: iced_core::Shadow {
-                color: l.shade.scale_alpha(0.45),
-                offset: Vector::new(0.0, 6.0),
-                blur_radius: 16.0,
-            },
-            ..container::Style::default()
+        .style(move |_| {
+            if glass {
+                container::Style::default()
+            } else {
+                container::Style {
+                    border: Border { color: l.line_strong, width: 1.0, radius: radius.into() },
+                    shadow: iced_core::Shadow {
+                        color: l.shade.scale_alpha(0.45),
+                        offset: Vector::new(0.0, 6.0),
+                        blur_radius: 16.0,
+                    },
+                    ..container::Style::default()
+                }
+            }
         })
         .boxed()
 }
