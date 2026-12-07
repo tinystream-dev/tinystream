@@ -48,13 +48,11 @@ pub struct Paint {
     pub lift: bool,
     /// A ring around it, for keyboard focus.
     pub ring: Option<Color>,
-    /// Filled with exactly its fill, even on Glass, where fills are otherwise glass.
-    pub solid: bool,
 }
 
 impl Paint {
     pub const NONE: Paint =
-        Paint { fill: None, material: None, edge: false, dashed: false, lift: false, ring: None, solid: false };
+        Paint { fill: None, material: None, edge: false, dashed: false, lift: false, ring: None };
 
     pub fn fill(color: Color) -> Self {
         Self { fill: Some(color), ..Self::NONE }
@@ -109,17 +107,18 @@ pub fn draw_under(
     // Glass reads back what's already drawn behind it, which mustn't include its own shadow, so
     // that goes on afterwards: around the whole box rather than tucked under it, as quads leave
     // their shadow out from under themselves.
-    let material = paint.material.or_else(|| paint.fill.filter(|_| !paint.solid).and_then(|c| look.glass_fill(c)));
-    let glass = material.is_some() && backdrop::available();
+    let glass = paint.material.is_some() && backdrop::available();
     renderer.with_layer(*viewport, |renderer| {
         if paint.lift && !glass {
             lift(renderer, bounds, radius, look, true);
         }
-        match (material, glass) {
+        match (paint.material, glass) {
             (Some(material), true) => {
-                // A little room around it for the edge's antialiasing.
-                let area = bounds.expand(2.0);
-                let blob = Blob::new(Rectangle::new(Point::new(2.0, 2.0), bounds.size()), radius).smoothing(smoothing);
+                // Room around the glass for its shadow and edge antialiasing.
+                let pad = if material.shadow > 0.0 { Liquid::SHADOW } else { 2.0 };
+                let area = bounds.expand(pad);
+                let blob =
+                    Blob::new(Rectangle::new(Point::new(pad, pad), bounds.size()), radius).smoothing(smoothing);
                 let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
                 renderer.draw_primitive(area, Liquid::new([blob], material.into(), pointer).laid_out(area.size()));
             },
@@ -163,13 +162,15 @@ fn lift(renderer: &mut Renderer, bounds: Rectangle, radius: f32, look: &Look, tu
 /// Draws what's over a squircle's content: the lit (or dashed) edge, and the focus ring.
 pub fn draw_over(renderer: &mut Renderer, outline: Outline, paint: &Paint, look: &Look, viewport: &Rectangle) {
     let Outline { bounds, radius, smoothing } = outline;
-    if !(paint.edge || paint.dashed || paint.ring.is_some()) || bounds.width <= 1.0 || bounds.height <= 1.0 {
+    // Liquid glass draws its own lit rim, so the solid edge outline would double up on it.
+    let edge = paint.edge && !(paint.material.is_some() && backdrop::available());
+    if !(edge || paint.dashed || paint.ring.is_some()) || bounds.width <= 1.0 || bounds.height <= 1.0 {
         return;
     }
     renderer.with_layer(*viewport, |renderer| {
         let inside =
             Rectangle { x: bounds.x + 0.5, y: bounds.y + 0.5, width: bounds.width - 1.0, height: bounds.height - 1.0 };
-        if paint.edge || paint.dashed {
+        if edge || paint.dashed {
             let (color, gradient) = if paint.dashed { (look.line_strong, [1.0; 3]) } else { (look.glow, look.edge()) };
             renderer.draw_primitive(
                 Fill::bounds(inside),
@@ -226,12 +227,6 @@ impl<'a, Message> Squircle<'a, Message> {
 
     pub fn edge(mut self) -> Self {
         self.paint.edge = true;
-        self
-    }
-
-    /// Filled with exactly its fill, even on Glass.
-    pub fn solid(mut self) -> Self {
-        self.paint.solid = true;
         self
     }
 

@@ -85,7 +85,7 @@ impl From<super::theme::Material> for Material {
             saturate: m.saturate,
             tint: m.tint,
             light: m.light,
-            shadow: 0.0,
+            shadow: m.shadow,
             zoom: 1.0,
             beyond: true,
         }

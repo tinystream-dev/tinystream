@@ -436,21 +436,6 @@ impl Ambient {
     }
 }
 
-/// On Glass, what's behind everything: soft glows of the scheme's colours, for the glass to bend.
-pub fn wallpaper<'a, Message: 'a>(look: &Look) -> Element<'a, Message> {
-    let glow = |color: Color, size, center| {
-        ambient::<Message>(Ambient { color: color.scale_alpha(0.5), size, center, reach: 0.9 })
-    };
-    let glows = iced_widget::Stack::with_children([
-        glow(look.highlight, (0.6, 0.65), (0.08, 0.0)),
-        glow(look.info, (0.55, 0.75), (1.0, 0.4)),
-        glow(look.social, (0.7, 0.6), (0.3, 1.0)),
-    ])
-    .width(Length::Fill)
-    .height(Length::Fill);
-    iced_widget::Widget::boxed(glows)
-}
-
 /// An ambient glow filling its space.
 pub fn ambient<'a, Message: 'a>(glow: Ambient) -> Element<'a, Message> {
     iced_widget::Widget::boxed(Glow(glow))

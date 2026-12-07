@@ -162,11 +162,6 @@ fn screen(app: &App) -> Element<'_, Message> {
 /// over it, and whatever overlay is open.
 fn chrome<'a>(app: &'a App, base: Element<'a, Message>, focus: bool, look: &Look) -> Element<'a, Message> {
     let canvas = look.canvas;
-    let base = if look.style == crate::ui::Style::Glass {
-        iced_widget::Stack::with_children([crate::ui::effects::wallpaper(look), base]).width(Fill).height(Fill).boxed()
-    } else {
-        base
-    };
     let mut layers = vec![
         container(base)
             .style(move |_| container::Style { background: Some(canvas.into()), ..container::Style::default() })

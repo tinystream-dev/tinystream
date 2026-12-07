@@ -328,7 +328,6 @@ impl Gallery {
             column![
                 squircle(space().width(Length::Fill).height(44), 10.0, l)
                     .fill(color)
-                    .solid()
                     .edge()
                     .width(Length::Fill),
                 text(name, type_::XS2, l.ink_3),

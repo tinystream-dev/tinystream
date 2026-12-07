@@ -30,6 +30,7 @@ pub struct Material {
     pub bezel: f32,
     pub dispersion: f32,
     pub light: f32,
+    pub shadow: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -226,7 +227,7 @@ impl Look {
         match self.style {
             Style::Layered => [0.14, 0.07, 0.045],
             Style::Flat => [0.1, 0.1, 0.1],
-            Style::Glass => [0.26, 0.1, 0.16],
+            Style::Glass => [0.16, 0.07, 0.09],
         }
     }
 
@@ -270,44 +271,55 @@ impl Look {
         }
     }
 
-    /// `.material`: floating panels. Only Glass is see-through.
+    /// `.material`: floating chrome (panels, menus, dialogs, pills). Only Glass is see-through.
     pub fn material(&self) -> Option<Material> {
         (self.style == Style::Glass).then(|| Material {
-            blur: 12.0,
-            saturate: 1.8,
-            tint: self.float.scale_alpha(0.45),
-            bezel: 18.0,
+            blur: 14.0,
+            saturate: 1.6,
+            tint: self.canvas.scale_alpha(if self.dark { 0.44 } else { 0.52 }),
+            bezel: 16.0,
             dispersion: 0.1,
-            light: 0.5,
+            light: 0.52,
+            shadow: 0.22,
         })
     }
 
     /// `.material-bar`: bars over the page.
     pub fn material_bar(&self) -> Option<Material> {
         (self.style == Style::Glass).then(|| Material {
-            blur: 32.0,
-            saturate: 1.8,
+            blur: 28.0,
+            saturate: 1.6,
             tint: self.canvas.scale_alpha(0.62),
             bezel: 0.0,
             dispersion: 0.0,
             light: 0.0,
+            shadow: 0.0,
         })
     }
 
-    /// On Glass, what a surface filled with `fill` is made of: liquid glass that neutral surfaces
-    /// show through, and that coloured ones keep their colour in.
-    pub fn glass_fill(&self, fill: Color) -> Option<Material> {
-        if self.style != Style::Glass || fill.a <= 0.0 {
-            return None;
-        }
-        let neutral = [self.canvas, self.raised, self.panel, self.float, self.hover, self.press].contains(&fill);
-        Some(Material {
-            blur: 0.0,
-            saturate: 1.5,
-            tint: fill.scale_alpha(if neutral { 0.3 } else { 0.9 }),
-            bezel: 14.0,
-            dispersion: 0.12,
-            light: 0.75,
+    /// Interactive control glass (buttons, segmented tracks, chips, hover pills).
+    pub fn control_glass(&self, tint: Color) -> Option<Material> {
+        (self.style == Style::Glass && tint.a > 0.0).then(|| Material {
+            blur: 8.0,
+            saturate: 1.4,
+            tint: tint.scale_alpha(if self.dark { 0.42 } else { 0.5 }),
+            bezel: 9.0,
+            dispersion: 0.08,
+            light: 0.45,
+            shadow: 0.16,
+        })
+    }
+
+    /// Coloured jewel glass (primary actions, active toggle track, checked controls).
+    pub fn tinted_glass(&self, color: Color) -> Option<Material> {
+        (self.style == Style::Glass && color.a > 0.0).then(|| Material {
+            blur: 4.0,
+            saturate: 1.3,
+            tint: color.scale_alpha(0.84),
+            bezel: 8.0,
+            dispersion: 0.06,
+            light: 0.36,
+            shadow: 0.18,
         })
     }
 
