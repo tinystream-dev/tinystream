@@ -178,10 +178,12 @@ impl Morph {
         let dt = self.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
         self.then = Some(now);
         self.target(if open { full } else { anchor });
-        self.rect[0].step(dt, 0.38, 0.72);
-        self.rect[1].step(dt, 0.42, 0.7);
-        self.rect[2].step(dt, 0.38, 0.72);
-        self.rect[3].step(dt, 0.46, 0.66);
+        // The near edge pulls away faster while the far edge trails, stretching a liquid neck
+        // out of the trigger before pinching off.
+        self.rect[0].step(dt, 0.36, 0.72);
+        self.rect[1].step(dt, 0.36, 0.72);
+        self.rect[2].step(dt, 0.42, 0.7);
+        self.rect[3].step(dt, 0.5, 0.64);
         if open {
             self.items = true;
         } else if self.opened(anchor, full) < 0.3 {
@@ -347,6 +349,11 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
     ) {
         let state = tree.state.downcast_ref::<State>();
         let glass = self.look.style == Style::Glass;
+        // While a Glass menu is morphing, the overlay draws both the trigger and the menu as one
+        // melted piece of glass so they bridge and pinch off cleanly.
+        if glass && !self.look.reduce_motion && super::backdrop::available() && state.morph.is_some() {
+            return;
+        }
         let shape = Outline {
             bounds: layout.bounds(),
             radius: if glass { layout.bounds().height / 2.0 } else { self.look.radius(9.0) },
@@ -463,9 +470,10 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         let anchor = layout.bounds();
         let position = anchor.position() + translation;
         let anchor_at = Rectangle::new(position, anchor.size());
+        let gap = if morphing { 12.0 } else { 8.0 };
         let menu_width = self.menu_width.unwrap_or(anchor.width).min(window.width - 2.0 * EDGE);
-        let below = (window.height - position.y - anchor.height - 8.0).max(0.0);
-        let above = (position.y - 8.0).max(0.0);
+        let below = (window.height - position.y - anchor.height - gap).max(0.0);
+        let above = (position.y - gap).max(0.0);
         let height = (self.options.len() as f32 * 36.0 + 12.0).min(320.0).min(below.max(above));
         let list = scrollable(Column::with_children(choices)).id("select-options").height((height - 12.0).max(0.0));
         let mut content = if morphing {
@@ -473,10 +481,10 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         } else {
             panel(list, 12.0, &l).padding(6).width(menu_width).boxed()
         };
-        let popup = &mut tree.children[1];
+        let [trigger_tree, popup] = tree.children.as_mut_slice() else { unreachable!() };
         popup.diff::<Message, Theme, Renderer>(&mut content);
         content.layout(popup, renderer, &layout::Limits::new(Size::ZERO, Size::new(menu_width, height)));
-        let y = if below >= height { position.y + anchor.height + 8.0 } else { (position.y - height - 8.0).max(0.0) };
+        let y = if below >= height { position.y + anchor.height + gap } else { (position.y - height - gap).max(0.0) };
         // Starts under the anchor's left edge, or ends under its right one when there's no room.
         let x = if position.x + menu_width + EDGE <= window.width {
             position.x
@@ -490,9 +498,13 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
             state.morph = Some(m);
         }
         let anchor_radius = anchor.height / 2.0;
+        let trigger_layout = Layout::new(trigger_tree.size).move_to(position);
         vec![overlay::Element::new(Box::new(Menu {
             content,
             tree: popup,
+            trigger: &self.content,
+            trigger_tree,
+            trigger_layout,
             state,
             layout: placed,
             anchor: anchor_at,
@@ -507,22 +519,25 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
     }
 }
 
-struct Menu<'a, T, Message> {
-    content: Element<'a, Message>,
-    tree: &'a mut Tree,
-    state: &'a mut State,
+struct Menu<'a, 'b, T, Message> {
+    content: Element<'b, Message>,
+    tree: &'b mut Tree,
+    trigger: &'b Element<'a, Message>,
+    trigger_tree: &'b Tree,
+    trigger_layout: Layout,
+    state: &'b mut State,
     layout: Layout,
     anchor: Rectangle,
     anchor_radius: f32,
     window: Size,
     look: Look,
     morphing: bool,
-    labels: &'a [String],
-    options: &'a [T],
-    change: &'a dyn Fn(T) -> Message,
+    labels: &'b [String],
+    options: &'b [T],
+    change: &'b dyn Fn(T) -> Message,
 }
 
-impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, T, Message> {
+impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, '_, T, Message> {
     fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, cursor: mouse::Cursor) {
         let viewport = Rectangle::with_size(self.window);
         if self.morphing
@@ -533,12 +548,29 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
             let rect = morph.bounds();
             let opened = morph.opened(self.anchor, full);
             let radius = self.anchor_radius + (self.look.radius(12.0) - self.anchor_radius) * opened;
+            let combined = self.anchor.union(&rect);
             let pad = Liquid::SHADOW;
-            let area = rect.expand(pad);
-            let blob =
-                Blob::new(Rectangle::new(Point::new(pad, pad), rect.size()), radius).smoothing(self.look.corners().1);
+            let area = combined.expand(pad);
+            let shift = |r: Rectangle| Rectangle { x: r.x - area.x, y: r.y - area.y, ..r };
+            let trigger_blob = Blob::new(shift(self.anchor), self.anchor_radius);
+            let menu_blob = Blob::new(shift(rect), radius).smoothing(self.look.corners().1);
+            let mut glass: liquid::Material = material.into();
+            glass.merge = 20.0;
             let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
-            liquid::draw(renderer, viewport, area, Liquid::new([blob], material.into(), pointer));
+            liquid::draw(renderer, viewport, area, Liquid::new([trigger_blob, menu_blob], glass, pointer));
+            if let Some(clip) = self.anchor.intersection(&viewport) {
+                renderer.with_layer(clip, |renderer| {
+                    self.trigger.draw(
+                        self.trigger_tree,
+                        renderer,
+                        theme,
+                        &renderer::Style { text_color: self.look.ink },
+                        self.trigger_layout,
+                        cursor,
+                        &clip,
+                    );
+                });
+            }
             if morph.items
                 && let Some(clip) = rect.intersection(&viewport)
             {
