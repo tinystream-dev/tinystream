@@ -17,7 +17,7 @@ import { ArtworkSheet, type ArtworkTarget } from '../../../../src/components/Art
 import { DiscoverShelf } from '../../../../src/components/Discover'
 import { ReleaseSheet, StateBadge, useLookForAgain } from '../../../../src/components/downloads'
 import { toast, toastError } from '../../../../src/components/Feedback'
-import { Img } from '../../../../src/components/Img'
+import { BACKDROP_WIDTH, Img, POSTER_WIDTH, STILL_WIDTH, sizedImage } from '../../../../src/components/Img'
 import { Ambient, Shade } from '../../../../src/components/media'
 import { Menu } from '../../../../src/components/Menu'
 import { Page, Section, usePageScroll } from '../../../../src/components/Page'
@@ -461,13 +461,13 @@ function Hero({ item }: { item: Item }) {
   return (
     <View style={{ height: HERO + 40 }}>
       <Animated.View style={[{ position: 'absolute', top: 0, left: 0, width, height: HERO }, drift]}>
-        {item.backdrop && !broken && <Img src={item.backdrop} style={{ flex: 1, opacity: 0.5 }} transition={600} onError={() => setBroken(true)} />}
+        {item.backdrop && !broken && <Img src={sizedImage(item.backdrop, BACKDROP_WIDTH)} style={{ flex: 1, opacity: 0.5 }} transition={600} onError={() => setBroken(true)} />}
         <Shade to="top" stops={[1, 0.35, 0]} />
       </Animated.View>
       <Ambient tint={titleTint(item)} alpha={0.28} at="15% 0%" size="90% 70%" />
       <Animated.View style={[{ position: 'absolute', left: 20, right: 20, bottom: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 16 }, fade]}>
         <Tilt gyro max={6} radius={16} style={{ width: 124, aspectRatio: 2 / 3 }}>
-          <View className="flex-1 bg-panel">{item.poster && <Img src={item.poster} style={{ flex: 1 }} />}</View>
+          <View className="flex-1 bg-panel">{item.poster && <Img src={sizedImage(item.poster, POSTER_WIDTH)} style={{ flex: 1 }} />}</View>
         </Tilt>
         <View className="min-w-0 flex-1 pb-1">
           <Text className="font-sans text-[28px] font-semibold leading-tight tracking-tight text-ink" numberOfLines={4}>
@@ -575,7 +575,7 @@ function EpisodeRow({
           <Squircle radius={14} edge={next} className={pressed ? 'bg-press' : next ? 'bg-raised' : ''} style={{ flexDirection: 'row', gap: 12, padding: 12 }}>
             <Squircle radius={10} edge className="bg-panel" style={{ width: 128, aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' }}>
               {e.still && !broken ? (
-                <Img src={e.still} style={{ position: 'absolute', inset: 0, opacity: e.finished ? 0.45 : 1 }} onError={() => setBroken(true)} />
+                <Img src={sizedImage(e.still, STILL_WIDTH)} style={{ position: 'absolute', inset: 0, opacity: e.finished ? 0.45 : 1 }} onError={() => setBroken(true)} />
               ) : (
                 <Text className="font-sans text-sm text-ink-3">{e.episode}</Text>
               )}

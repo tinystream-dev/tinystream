@@ -11,7 +11,7 @@ import { useGo } from '../nav'
 import { type Card, titleQuery, useMe } from '../queries'
 import { useApi } from '../session'
 import { toast, toastError } from './Feedback'
-import { Img } from './Img'
+import { Img, POSTER_WIDTH, sizedImage } from './Img'
 import { Menu } from './Menu'
 
 const SetTitleWatched = graphql(`
@@ -63,7 +63,7 @@ export const Poster = memo(function Poster({ card, width, caption }: { card: Car
         onLongPress={() => setMenu(true)}
       >
         <View className="flex-1 bg-raised">
-          {card.poster && !broken ? <Img src={card.poster} style={{ flex: 1 }} onError={() => setBroken(true)} /> : <Fallback title={card.name} />}
+          {card.poster && !broken ? <Img src={sizedImage(card.poster, POSTER_WIDTH)} style={{ flex: 1 }} onError={() => setBroken(true)} /> : <Fallback title={card.name} />}
         </View>
         {card.progress !== null && !done && (
           <View className="absolute bottom-2 left-2 right-2 h-1 overflow-hidden rounded-full bg-media-shade/50">
@@ -120,7 +120,7 @@ function PosterMenu({ card, done, open, onClose }: { card: Card; done: boolean; 
       header={
         <View className="flex-row items-center gap-3 px-1">
           <Squircle radius={8} className="bg-panel" style={{ width: 40, aspectRatio: 2 / 3 }}>
-            {card.poster && <Img src={card.poster} style={{ flex: 1 }} />}
+            {card.poster && <Img src={sizedImage(card.poster, POSTER_WIDTH)} style={{ flex: 1 }} />}
           </Squircle>
           <View className="flex-1">
             <Text className="font-sans text-[15px] font-semibold text-ink" numberOfLines={2}>

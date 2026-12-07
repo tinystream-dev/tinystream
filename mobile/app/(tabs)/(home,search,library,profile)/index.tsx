@@ -11,7 +11,7 @@ import { useState } from 'react'
 import { Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { Bell } from '../../../src/components/Bell'
-import { Img } from '../../../src/components/Img'
+import { BACKDROP_WIDTH, CARD_WIDTH, Img, sizedImage } from '../../../src/components/Img'
 import { MismatchBanner } from '../../../src/components/MismatchBanner'
 import { Page, Section, SectionLink } from '../../../src/components/Page'
 import { Poster } from '../../../src/components/Poster'
@@ -270,7 +270,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
   return (
     <Tilt gyro max={4} radius={22} style={{ minHeight: 280 }} onPress={() => watch(v.id)}>
       <View className="flex-1 bg-raised">
-        {image && !broken && <Img src={image} style={[{ position: 'absolute', inset: 0, opacity: 0.6 }]} onError={() => setBroken(true)} />}
+        {image && !broken && <Img src={sizedImage(image, BACKDROP_WIDTH)} style={[{ position: 'absolute', inset: 0, opacity: 0.6 }]} onError={() => setBroken(true)} />}
         <Ambient tint={titleTint(v.title)} />
         <Shade to="top" stops={[0.95, 0.55, 0]} />
         <View className="flex-1 justify-end p-5" style={{ minHeight: 280 }}>
@@ -317,7 +317,7 @@ function ContinueCard({ entry }: { entry: ContinueEntry }) {
   const progress = v.duration && !entry.upNext ? entry.position / v.duration : 0
   return (
     <Tilt max={4} radius={16} style={{ width: 280, aspectRatio: 16 / 9 }} onPress={() => watch(v.id)}>
-      <View className="flex-1 bg-panel">{image && !broken && <Img src={image} style={{ flex: 1 }} onError={() => setBroken(true)} />}</View>
+      <View className="flex-1 bg-panel">{image && !broken && <Img src={sizedImage(image, CARD_WIDTH)} style={{ flex: 1 }} onError={() => setBroken(true)} />}</View>
       <Shade to="top" media stops={[0.75, 0.1, 0]} />
       {entry.newEpisode && (
         <Tag dot={tokens.warn} style={{ position: 'absolute', top: 10, left: 10 }}>
@@ -378,7 +378,7 @@ function ComingCard({ e, now }: { e: CalendarEntry; now: number }) {
         : airs(e.airAt, now)
   return (
     <Tilt max={4} radius={16} style={{ width: 260, aspectRatio: 16 / 9 }} onPress={e.title ? () => go(`title/${e.title!.id}`) : undefined}>
-      <View className="flex-1 bg-panel">{image && !broken && <Img src={image} style={{ flex: 1, opacity: 0.8 }} onError={() => setBroken(true)} />}</View>
+      <View className="flex-1 bg-panel">{image && !broken && <Img src={sizedImage(image, CARD_WIDTH)} style={{ flex: 1, opacity: 0.8 }} onError={() => setBroken(true)} />}</View>
       <Shade to="top" media stops={[0.85, 0.2, 0]} />
       <Tag color={dl ? tokens.info : undefined} style={{ position: 'absolute', top: 10, left: 10 }}>
         {badge}
