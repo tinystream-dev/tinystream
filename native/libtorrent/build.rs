@@ -26,12 +26,30 @@ fn main() {
 
     let defines = defines.join(" ");
 
+    let patches = ["patches/abort-utp-on-shutdown.patch"];
+
+    for patch in patches {
+        println!("cargo::rerun-if-changed={patch}");
+    }
+
+    let applied = patches.map(|patch| fs::read_to_string(patch).unwrap()).concat();
+
     let url = format!(
         "https://github.com/arvidn/libtorrent/releases/download/v{VERSION}/libtorrent-rasterbar-{VERSION}.tar.gz"
     );
 
-    b.once(&defines, |b| {
+    b.once(&format!("{defines}\n{applied}"), |b| {
         b.fetch(&url, &[]);
+
+        for patch in patches {
+            b.exec(
+                b.cmd("git")
+                    .env("GIT_CEILING_DIRECTORIES", b.src.parent().unwrap())
+                    .args(["apply", "--whitespace=nowarn"])
+                    .arg(fs::canonicalize(patch).unwrap()),
+            );
+        }
+
         compile(&b.src, &boost, &openssl.0, &b.prefix.join("lib"));
     });
 
