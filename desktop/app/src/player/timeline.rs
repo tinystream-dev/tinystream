@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The player's bars: the timeline (`Timeline`), split into chapters, with what's buffered and a
-//! knob under the pointer, and the volume slider (`VolumeControl`'s range input).
+//! knob under the pointer, and the volume slider (`VolumeControl`'s range input). On Glass, the
+//! knob is a liquid glass lens over the track that lifts while it's held.
+
+use std::time::Instant;
 
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{Tree, tree};
-use iced_core::{Border, Color, Event, Length, Rectangle, Size, Theme, Widget, mouse, renderer};
+use iced_core::{Border, Color, Event, Length, Point, Rectangle, Size, Theme, Widget, mouse, renderer, window};
 use iced_widget::Renderer;
 
 use super::Hover;
+use crate::ui::liquid::{self, Blob, Liquid, Material};
+use crate::ui::motion::Spring;
+use crate::ui::thumb::Thumb;
+use crate::ui::{Look, Style, backdrop};
 
 type OnHover<Message> = Box<dyn Fn(Option<(f32, f32, f32)>) -> Message>;
 
@@ -24,6 +31,8 @@ pub struct Bar<Message> {
     hover: Option<OnHover<Message>>,
     press: Box<dyn Fn(f32) -> Message>,
     release: Option<Box<dyn Fn(f32) -> Message>>,
+    /// Whether the knob is liquid glass, and whether it moves on springs.
+    glass: Option<bool>,
 }
 
 /// The timeline for `duration` seconds, at `shown`, with `chapters` as (start, end) seconds.
@@ -56,6 +65,7 @@ pub fn timeline<Message>(
         })),
         press: Box::new(move |at| on_drag(f64::from(at) * duration)),
         release: Some(Box::new(move |at| on_seek(f64::from(at) * duration))),
+        glass: None,
     }
 }
 
@@ -70,18 +80,104 @@ pub fn volume<Message>(value: f64, ink: Color, on_change: impl Fn(f64) -> Messag
         hover: None,
         press: Box::new(move |at| on_change(f64::from(at))),
         release: None,
+        glass: None,
     }
 }
 
-#[derive(Default)]
+/// How wide and tall the glass knob is.
+const KNOB: Size = Size { width: 28.0, height: 18.0 };
+
 struct State {
     hovered: bool,
     dragging: bool,
+    /// The glass knob's edges, relative to the bar, how much of it shows, and when it last moved.
+    knob: Option<Thumb>,
+    shown: Spring,
+    then: Option<Instant>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { hovered: false, dragging: false, knob: None, shown: Spring::new(0.0), then: None }
+    }
 }
 
 impl<Message> Bar<Message> {
     fn at(&self, bounds: Rectangle, x: f32) -> f32 {
         ((x - bounds.x) / bounds.width).clamp(0.0, 1.0)
+    }
+
+    /// On Glass, the knob is a lens of liquid glass.
+    pub fn look(mut self, look: &Look) -> Self {
+        self.glass = (look.style == Style::Glass).then_some(look.reduce_motion);
+        self
+    }
+
+    /// Moves the glass knob on to where the value is, or where it's held; whether it's still moving.
+    fn step(&self, state: &mut State, width: f32, now: Instant) -> bool {
+        let Some(still) = self.glass else { return false };
+        let middle = self.value * width;
+        let half = KNOB.width / 2.0;
+        let knob = state.knob.get_or_insert_with(|| Thumb::new(middle - half, middle + half));
+        if !knob.held() {
+            knob.go(middle - half, middle + half);
+        }
+        state.shown.target = if state.hovered || state.dragging { 1.0 } else { 0.0 };
+        let dt = state.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
+        let mut moving = knob.step(dt, still);
+        if still {
+            state.shown.jump(state.shown.target);
+        } else {
+            state.shown.step(dt, 0.3, 0.6);
+            moving |= !state.shown.settle(0.002);
+        }
+        state.then = moving.then_some(now);
+        moving
+    }
+}
+
+impl<Message> Bar<Message> {
+    /// The knob, `shown` as much as it shows, as a lens that magnifies the track under it.
+    fn draw_glass(
+        &self,
+        renderer: &mut Renderer,
+        knob: &Thumb,
+        shown: f32,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if shown <= 0.02 {
+            return;
+        }
+        // Grows out of its middle as it shows.
+        let full = knob.bounds((bounds.height - KNOB.height) / 2.0, KNOB.height);
+        let (width, height) = (full.width * shown, full.height * shown);
+        let at = Rectangle {
+            x: full.center_x() - width / 2.0,
+            y: full.center_y() - height / 2.0,
+            width,
+            height,
+        };
+        let pad = Liquid::SHADOW;
+        let area = bounds.expand(pad);
+        let lift = knob.lift();
+        let blob = Blob::new(Rectangle { x: at.x + pad, y: at.y + pad, ..at }, at.height / 2.0).lift(lift);
+        let material = Material {
+            merge: 0.0,
+            bezel: (at.height * 0.32).min(8.0),
+            refraction: 1.1,
+            dispersion: 0.14,
+            blur: 0.0,
+            saturate: 1.25,
+            tint: self.ink.scale_alpha(0.08 + 0.1 * (1.0 - lift.min(1.0))),
+            light: 0.75,
+            shadow: 0.12 + 0.12 * lift,
+            zoom: 1.25,
+            beyond: false,
+        };
+        let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
+        liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer));
     }
 }
 
@@ -117,7 +213,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Bar<Message> {
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
         match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                if self.step(state, bounds.width, *now) {
+                    shell.request_redraw();
+                }
+            },
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                if let Some(knob) = state.knob.as_mut().filter(|_| state.dragging) {
+                    knob.drag(position.x - bounds.x, 0.0, bounds.width);
+                    shell.request_redraw();
+                }
                 let over = cursor.is_over(bounds);
                 if over || state.dragging {
                     let at = self.at(bounds, position.x);
@@ -138,6 +243,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Bar<Message> {
             },
             Event::Mouse(mouse::Event::CursorLeft) if state.hovered && !state.dragging => {
                 state.hovered = false;
+                shell.request_redraw();
                 if let Some(hover) = &self.hover {
                     shell.publish(hover(None));
                 }
@@ -145,12 +251,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Bar<Message> {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let Some(position) = cursor.position_over(bounds) {
                     state.dragging = true;
+                    if let Some(knob) = &mut state.knob {
+                        let half = KNOB.width / 2.0;
+                        let x = position.x - bounds.x;
+                        knob.go(x - half, x + half);
+                        knob.hold(x);
+                        shell.request_redraw();
+                    }
                     shell.publish((self.press)(self.at(bounds, position.x)));
                     shell.capture_event();
                 }
             },
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.dragging => {
                 state.dragging = false;
+                if let Some(knob) = &mut state.knob {
+                    knob.let_go();
+                    shell.request_redraw();
+                }
                 if let (Some(release), Some(position)) = (&self.release, cursor.position()) {
                     shell.publish(release(self.at(bounds, position.x)));
                 }
@@ -173,8 +290,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Bar<Message> {
         _theme: &Theme,
         _style: &renderer::Style,
         layout: Layout,
-        _cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
     ) {
         use iced_core::Renderer as _;
 
@@ -207,7 +324,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Bar<Message> {
             }
             renderer.fill_quad(quad(x, along(self.value), track, y), self.ink);
         }
-        if active {
+        if self.glass.is_some() && backdrop::available() {
+            if let Some(knob) = &state.knob {
+                self.draw_glass(renderer, knob, state.shown.value, bounds, cursor, viewport);
+            }
+        } else if active {
             let x = bounds.x + self.value * bounds.width;
             let knob = renderer::Quad {
                 bounds: Rectangle { x: x - 7.0, y: bounds.center_y() - 7.0, width: 14.0, height: 14.0 },

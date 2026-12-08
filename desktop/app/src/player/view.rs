@@ -382,7 +382,8 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
         &chapters,
         ink.scale_alpha(alpha),
         (Message::Hover, Message::Drag, Message::Seek),
-    );
+    )
+    .look(look);
 
     let mut buttons = Row::new().spacing(4).align_y(Alignment::Center);
     buttons = buttons.push(chrome_button(
@@ -553,7 +554,7 @@ fn volume_control<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a
     group = group.push(chrome_button((glyph, 20.0, false), "Mute (m)", Some(Message::Mute), false, alpha, look));
     if player.volume_open {
         let value = if player.muted { 0.0 } else { player.volume };
-        let slider = timeline::volume(value, look.media_ink.scale_alpha(alpha), Message::Volume);
+        let slider = timeline::volume(value, look.media_ink.scale_alpha(alpha), Message::Volume).look(look);
         group =
             group.push(container(slider.boxed()).width(80).padding(Padding { right: 4.0, ..Padding::ZERO }).boxed());
     }
