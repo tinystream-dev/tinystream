@@ -23,20 +23,33 @@ pub(super) struct SizeQuery {
 }
 
 async fn serve_file(state: &AppState, path: &FsPath, size: Option<u32>, headers: &HeaderMap) -> ApiResult<Response> {
+    file_image(state, path, size, headers, CACHE, "image").await
+}
+
+/// A picture on disk, `size` pixels wide if asked, answering `If-None-Match` from the file it
+/// serves.
+pub(super) async fn file_image(
+    state: &AppState,
+    path: &FsPath,
+    size: Option<u32>,
+    headers: &HeaderMap,
+    cache: &'static str,
+    what: &'static str,
+) -> ApiResult<Response> {
     let file = crate::music::art::scaled(state, path.to_path_buf(), size).await;
-    let meta = tokio::fs::metadata(&file).await.map_err(|_| ApiError::not_found("image"))?;
+    let meta = tokio::fs::metadata(&file).await.map_err(|_| ApiError::not_found(what))?;
     let etag = super::file_etag(&meta);
 
     if super::etag_matches(headers, &etag) {
         return Ok(
-            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())]).into_response()
+            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, cache.into())]).into_response()
         );
     }
 
-    let data = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found("image"))?;
+    let data = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found(what))?;
     let mime = served_type(&file, &data);
 
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
+    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, cache.into()), (header::ETAG, etag)], data)
         .into_response())
 }
 

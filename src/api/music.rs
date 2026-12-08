@@ -21,7 +21,6 @@ use crate::auth::User;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
-use crate::library::served_type;
 use crate::media::audio::{self, Format, Transcode};
 use crate::music::catalog::{self, Album, AlbumFilter, AlbumOrder, Artist, Kind, Playlist, Track, UserData};
 use crate::music::queue::{self, Playing, Repeat};
@@ -1362,21 +1361,7 @@ pub(super) async fn image(
 ) -> ApiResult<Response> {
     const CACHE: &str = "private, max-age=86400";
     let file = file.ok_or_else(|| ApiError::not_found("cover"))?;
-    let file = art::scaled(state, file, size).await;
-    let meta = tokio::fs::metadata(&file).await.map_err(|_| ApiError::not_found("cover"))?;
-    let etag = super::file_etag(&meta);
-
-    if super::etag_matches(headers, &etag) {
-        return Ok(
-            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())]).into_response()
-        );
-    }
-
-    let data = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found("cover"))?;
-    let mime = served_type(&file, &data);
-
-    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
-        .into_response())
+    super::images::file_image(state, &file, size, headers, CACHE, "cover").await
 }
 
 async fn tint(state: &Arc<AppState>, file: Option<PathBuf>) -> Option<String> {
