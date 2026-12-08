@@ -333,6 +333,39 @@ impl Look {
         })
     }
 
+    /// Glass over video and artwork, as the player's chrome is: darkened by the media shade so
+    /// media ink reads on it whatever's playing.
+    pub fn media_glass(&self) -> Option<Material> {
+        (self.style == Style::Glass).then(|| Material {
+            blur: 16.0,
+            saturate: 1.5,
+            tint: self.media_shade.scale_alpha(0.46),
+            bezel: 18.0,
+            dispersion: 0.12,
+            light: 0.5,
+            shadow: 0.24,
+        })
+    }
+
+    /// The look of what's drawn on media glass: media ink, and the tokens made from it, in place
+    /// of the scheme's.
+    pub fn on_media(&self) -> Look {
+        let ink = self.media_ink;
+        Look {
+            canvas: self.media_shade,
+            panel: self.media_panel,
+            float: self.media_panel,
+            ink,
+            ink_2: ink.scale_alpha(0.72),
+            ink_3: ink.scale_alpha(0.5),
+            line: ink.scale_alpha(0.1),
+            line_strong: ink.scale_alpha(0.18),
+            hover: ink.scale_alpha(0.1),
+            press: ink.scale_alpha(0.16),
+            ..*self
+        }
+    }
+
     /// A liquid glass thumb's tint at rest, which clears as it lifts.
     pub fn thumb_tint(&self) -> Color {
         Color { a: if self.dark { 0.14 } else { 0.45 }, ..Color::WHITE }
