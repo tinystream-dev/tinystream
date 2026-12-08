@@ -226,8 +226,8 @@ function DownloadsPage() {
 
 /** Live totals over a rolling graph of the last minute and a half. */
 function Traffic({ engine, stamp, downloads }: { engine: EngineOverview; stamp: number; downloads: Download[] }) {
-  const down = record('engine-down', engine.downloadRate, stamp)
-  const up = record('engine-up', engine.uploadRate, stamp)
+  const down = record('engine-down', engine.downloadRate, stamp, POLL)
+  const up = record('engine-up', engine.uploadRate, stamp, POLL)
   const max = Math.max(1, ...down, ...up)
   const peers = downloads.reduce((n, d) => n + (d.live && !d.live.paused ? d.live.peers : 0), 0)
   const shared = downloads.reduce((n, d) => n + (d.live?.uploaded ?? 0), 0)
@@ -514,7 +514,7 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
   // moves continuously instead of jumping every poll.
   const predicted =
     progress !== null && l && d.size ? Math.min(1, (l.done + l.downloadRate * (POLL / 1000)) / d.size) : progress
-  const rates = downloading && l ? record(`dl${d.id}`, l.downloadRate, stamp) : []
+  const rates = downloading && l ? record(`dl${d.id}`, l.downloadRate, stamp, POLL) : []
   const eps = d.episodes
   const label =
     eps.length === 0 ? null : eps.length === 1 ? episodeCode(eps[0].season, eps[0].episode) : `${eps.length} episodes`
