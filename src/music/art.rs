@@ -106,9 +106,15 @@ pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> P
 
     let size = size.next_multiple_of(8);
     let file = state.paths.cache_dir().join("scaled").join(format!("{}-{size}.jpg", key(&original)));
+    // Marks an original that scaling wouldn't make any smaller, so it isn't decoded again.
+    let keep = file.with_extension("orig");
 
     if file.exists() {
         return file;
+    }
+
+    if keep.exists() {
+        return original;
     }
 
     let lock = scale_lock(&file);
@@ -116,6 +122,10 @@ pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> P
 
     if file.exists() {
         return file;
+    }
+
+    if keep.exists() {
+        return original;
     }
 
     let orig_len = tokio::fs::metadata(&original).await.map(|m| m.len()).unwrap_or(u64::MAX);
@@ -133,7 +143,11 @@ pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> P
 
             original
         },
-        Ok(Ok(_)) => original,
+        Ok(Ok(_)) => {
+            let _ = tokio::fs::create_dir_all(file.parent().unwrap_or(&file)).await;
+            let _ = tokio::fs::write(&keep, []).await;
+            original
+        },
         Ok(Err(e)) => {
             tracing::debug!("scaling {}: {e:#}", original.display());
             original
