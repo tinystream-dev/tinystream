@@ -136,7 +136,26 @@ pub(crate) fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
         return false;
     };
 
-    raw.split(',').map(str::trim).any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == etag)
+    if raw.trim() == "*" {
+        return true;
+    }
+
+    // Entity-tags may hold commas, so tags are read quote to quote; a `W/` before one is skipped
+    // over.
+    let mut rest = raw;
+
+    while let Some(open) = rest.find('"') {
+        let Some(len) = rest[open + 1..].find('"') else { return false };
+        let end = open + len + 2;
+
+        if &rest[open..end] == etag {
+            return true;
+        }
+
+        rest = &rest[end..];
+    }
+
+    false
 }
 
 pub(crate) fn file_etag(meta: &std::fs::Metadata) -> String {
@@ -348,5 +367,9 @@ mod tests {
 
         h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("*"));
         assert!(etag_matches(&h, "\"anything\""));
+
+        h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"old,*,tag\""));
+        assert!(!etag_matches(&h, "\"abc\""));
+        assert!(etag_matches(&h, "\"old,*,tag\""));
     }
 }
