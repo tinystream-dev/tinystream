@@ -273,14 +273,21 @@ impl Look {
 
     /// `.material`: floating chrome (panels, menus, dialogs, pills). Only Glass is see-through.
     pub fn material(&self) -> Option<Material> {
-        (self.style == Style::Glass).then(|| Material {
-            blur: 14.0,
-            saturate: 1.6,
-            tint: self.canvas.scale_alpha(if self.dark { 0.44 } else { 0.52 }),
-            bezel: 16.0,
-            dispersion: 0.1,
-            light: 0.52,
-            shadow: 0.22,
+        (self.style == Style::Glass).then(|| {
+            let tint = if self.dark {
+                mix(self.glow, self.canvas, 0.07).scale_alpha(0.46)
+            } else {
+                self.canvas.scale_alpha(0.52)
+            };
+            Material {
+                blur: 14.0,
+                saturate: 1.6,
+                tint,
+                bezel: 16.0,
+                dispersion: 0.1,
+                light: 0.56,
+                shadow: if self.dark { 0.18 } else { 0.22 },
+            }
         })
     }
 
@@ -299,14 +306,17 @@ impl Look {
 
     /// Interactive control glass (buttons, segmented tracks, chips, hover pills).
     pub fn control_glass(&self, tint: Color) -> Option<Material> {
-        (self.style == Style::Glass && tint.a > 0.0).then(|| Material {
-            blur: 8.0,
-            saturate: 1.4,
-            tint: tint.scale_alpha(if self.dark { 0.42 } else { 0.5 }),
-            bezel: 9.0,
-            dispersion: 0.08,
-            light: 0.45,
-            shadow: 0.16,
+        (self.style == Style::Glass && tint.a > 0.0).then(|| {
+            let body = if self.dark { mix(self.glow, tint, 0.09).scale_alpha(0.46) } else { tint.scale_alpha(0.5) };
+            Material {
+                blur: 8.0,
+                saturate: 1.4,
+                tint: body,
+                bezel: 9.0,
+                dispersion: 0.08,
+                light: 0.5,
+                shadow: if self.dark { 0.12 } else { 0.16 },
+            }
         })
     }
 

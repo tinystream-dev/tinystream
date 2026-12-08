@@ -178,11 +178,11 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     let f = field(p);
     let coverage = clamp(0.5 - f.distance, 0.0, 1.0);
 
-    // A soft shadow under the whole shape, a little below it.
-    let below = field(p - vec2<f32>(0.0, 5.0 * scale)).distance;
-    let reach = 16.0 * scale;
+    // A soft shadow below the shape, falling off wide so it doesn't hug the top/sides as a black line.
+    let below = field(p - vec2<f32>(0.0, 7.0 * scale)).distance;
+    let reach = 22.0 * scale;
     let fall = 1.0 - clamp(max(below, 0.0) / reach, 0.0, 1.0);
-    let shade = params.shadow * fall * fall * (1.0 - coverage);
+    let shade = params.shadow * fall * fall * fall * (1.0 - coverage);
     if coverage <= 0.0 {
         return vec4<f32>(0.0, 0.0, 0.0, shade);
     }
@@ -230,17 +230,24 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     ), vec3<f32>(0.0), vec3<f32>(1.0));
     let tint = params.tint.a * (1.0 - 0.7 * lift);
     c = mix(c, params.tint.rgb, tint);
+    // Subtle internal-reflection lift in the curved bevel so bent dark-mode edges catch the light.
+    c = clamp(c + c * (0.22 * u * u), vec3<f32>(0.0), vec3<f32>(1.0));
 
-    // Lit from the top left, leaning towards the pointer when there is one; the light catches
-    // the rim where it faces it, and again where it leaves on the far side.
+    // Lit from the top left, leaning towards the pointer when there is one: two directional
+    // crescents (primary catchlight and far-side caustic) across the curved bevel, plus a gentle
+    // volumetric dome sheen so the glass reads as curved thickness even on a flat dark canvas.
     let towards = params.pointer.xy - p;
     let lean = params.pointer.z * clamp(1.0 - length(towards) / (600.0 * scale), 0.0, 1.0);
     let light = normalize(mix(vec2<f32>(-0.7071, -0.7071), normalize(towards + vec2<f32>(1e-4)), lean));
     let facing = dot(normal, light);
-    let rim = 1.0 - smoothstep(0.0, max(bezel * 0.1, 1.2 * scale), depth);
-    let fresnel = u * u * u * u;
-    let shine = params.light
-        * (rim * (0.18 + 0.82 * max(facing, 0.0) + 0.4 * max(-facing, 0.0)) + fresnel * (0.12 + 0.2 * abs(facing)));
+    let key = pow(max(facing, 0.0), 1.6);
+    let back = pow(max(-facing, 0.0), 2.0);
+    let edge = 1.0 - smoothstep(0.0, max(bezel * 0.22, 2.0 * scale), depth);
+    let bevel_glow = u * u * (0.35 + 0.65 * u);
+    let spec = edge * (0.04 + 0.76 * key + 0.36 * back) + bevel_glow * (0.04 + 0.26 * key + 0.14 * back);
+    let dome = clamp(dot(normalize(p - f.middle + vec2<f32>(1e-4)), light) * 0.5 + 0.5, 0.0, 1.0);
+    let sheen = 0.045 * dome * (1.0 - u * 0.5);
+    let shine = params.light * (spec + sheen);
     c = mix(c, vec3<f32>(1.0), clamp(shine, 0.0, 1.0));
 
     return vec4<f32>(c * coverage, coverage + shade);
