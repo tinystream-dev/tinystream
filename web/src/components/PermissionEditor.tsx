@@ -29,7 +29,7 @@ import { graphql } from '../gql'
 import type { PermissionOverridesInput } from '../gql/graphql'
 import { type Permissions, request } from '../lib/api'
 import { Squircle } from './Squircle'
-import { Tip, Toggle } from './ui'
+import { Tip, Toggle, ToggleChip } from './ui'
 
 const DefaultsQuery = graphql(`
   query PermissionDefaults {
@@ -376,16 +376,16 @@ function LibraryPicker({
     <div className="flex flex-wrap items-center gap-1.5">
       {all && (
         <>
-          <Chip on={value.allLibraries} onClick={() => onChange({ allLibraries: !value.allLibraries, libraries: value.allLibraries ? libraries : value.libraries })}>
+          <ToggleChip on={value.allLibraries} onClick={() => onChange({ allLibraries: !value.allLibraries, libraries: value.allLibraries ? libraries : value.libraries })}>
             All
-          </Chip>
+          </ToggleChip>
           <span className="mx-1 h-4 w-px bg-line-strong" />
         </>
       )}
       {libraries.map((l) => {
         const on = value.allLibraries || value.libraries.includes(l)
         return (
-          <Chip
+          <ToggleChip
             key={l}
             on={on}
             soft={value.allLibraries}
@@ -396,24 +396,10 @@ function LibraryPicker({
             }}
           >
             {l}
-          </Chip>
+          </ToggleChip>
         )
       })}
     </div>
-  )
-}
-
-function Chip({ on, soft, onClick, children }: { on: boolean; soft?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <Squircle
-      as="button"
-      radius={8}
-      aria-pressed={on}
-      onClick={onClick}
-      className={`h-7 px-2.5 text-xs transition-colors ${on ? (soft ? 'bg-ink/75 text-canvas' : 'bg-ink text-canvas') : 'bg-panel text-ink-2 hover:text-ink'}`}
-    >
-      {children}
-    </Squircle>
   )
 }
 

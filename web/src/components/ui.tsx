@@ -695,15 +695,16 @@ export function Dialog({
   )
 }
 
-/** A filter or sort to pick, in a row of them. */
-export function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+/** One of several choices that can be on at the same time (for a single choice, use `Segmented`). */
+export function ToggleChip({ on, soft, onClick, children }: { on: boolean; soft?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <Squircle
       as="button"
-      radius={9}
+      type="button"
+      radius={8}
       onClick={onClick}
-      aria-pressed={active}
-      className={`h-7.5 px-3 text-[13px] transition-colors ${active ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
+      aria-pressed={on}
+      className={`flex h-7 items-center gap-1.5 px-2.5 text-xs transition-colors ${on ? (soft ? 'bg-ink/75 text-canvas' : 'bg-ink text-canvas') : 'bg-panel text-ink-2 hover:text-ink'}`}
     >
       {children}
     </Squircle>
@@ -719,11 +720,15 @@ export function Segmented<T extends string>({
   options,
   onChange,
   size = 'md',
+  fill = false,
+  disabled = false,
 }: {
   value: T
   options: { value: T; label: ReactNode; title?: string }[]
   onChange: (v: T) => void
   size?: 'sm' | 'md'
+  fill?: boolean
+  disabled?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const index = options.findIndex((o) => o.value === value)
@@ -751,15 +756,15 @@ export function Segmented<T extends string>({
   const trail = '420ms cubic-bezier(0.65, 0, 0.25, 1) 50ms'
   const transition = !thumb?.dir ? 'none' : thumb.dir > 0 ? `left ${trail}, right ${lead}` : `left ${lead}, right ${trail}`
   return (
-    <Squircle radius={11} edge className="inline-flex bg-raised p-0.5">
-      <div ref={ref} className="relative flex">
+    <Squircle radius={11} edge className={`${fill ? 'flex w-full' : 'inline-flex'} bg-raised p-0.5 ${disabled ? 'opacity-40' : ''}`}>
+      <div ref={ref} className={`relative flex ${fill ? 'flex-1' : ''}`}>
         <div
           aria-hidden
           className="absolute inset-y-0 bg-float shadow-(--shadow-chip)"
           style={thumb ? { left: thumb.left, right: thumb.right, borderRadius: Math.round(9 * corners.scale), transition } : { display: 'none' }}
         />
         {options.map((o, i) => (
-          <SegmentedOption key={o.value} on={i === index} placed={!!thumb} tip={o.title} size={size} onClick={() => onChange(o.value)}>
+          <SegmentedOption key={o.value} on={i === index} placed={!!thumb} tip={o.title} size={size} fill={fill} disabled={disabled} onClick={() => onChange(o.value)}>
             {o.label}
           </SegmentedOption>
         ))}
@@ -773,6 +778,8 @@ function SegmentedOption({
   placed,
   tip: label,
   size,
+  fill,
+  disabled,
   onClick,
   children,
 }: {
@@ -780,6 +787,8 @@ function SegmentedOption({
   placed: boolean
   tip?: string
   size: 'sm' | 'md'
+  fill: boolean
+  disabled: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -787,10 +796,12 @@ function SegmentedOption({
   return (
     <Squircle
       as="button"
+      type="button"
       radius={9}
       aria-pressed={on}
+      disabled={disabled}
       onClick={onClick}
-      className={`flex items-center gap-1.5 whitespace-nowrap transition-[color,scale] duration-200 active:scale-[0.96] ${size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]'} ${on ? 'text-ink' : 'text-ink-2 hover:text-ink'} ${on && !placed ? 'bg-float shadow-(--shadow-chip)' : ''}`}
+      className={`flex items-center justify-center gap-1.5 whitespace-nowrap transition-[color,scale] duration-200 active:scale-[0.96] disabled:pointer-events-none ${fill ? 'flex-1' : ''} ${size === 'sm' ? (fill ? 'h-7 px-1 text-xs' : 'h-7 px-2.5 text-xs') : 'h-8 px-3 text-[13px]'} ${on ? 'text-ink' : 'text-ink-2 hover:text-ink'} ${on && !placed ? 'bg-float shadow-(--shadow-chip)' : ''}`}
       {...props}
     >
       {children}

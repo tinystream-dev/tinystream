@@ -1095,17 +1095,15 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
               {(close) => (
                 <Panel className="w-64 p-1.5">
                   <p className="px-2.5 pt-1.5 pb-1 text-xs text-ink-3">Speed</p>
-                  <div className="mb-1.5 flex gap-0.5 px-1">
-                    {[0.75, 1, 1.25, 1.5, 2].map((r) => (
-                      <button
-                        key={r}
-                        onClick={() => changeRate(r)}
-                        disabled={!controls}
-                        className={`h-7 flex-1 rounded-lg text-xs tabular transition-colors disabled:opacity-40 ${shownRate === r ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-hover'}`}
-                      >
-                        {r}×
-                      </button>
-                    ))}
+                  <div className="mb-1.5 px-1">
+                    <Segmented
+                      size="sm"
+                      fill
+                      disabled={!controls}
+                      value={String(shownRate)}
+                      onChange={(v) => changeRate(Number(v))}
+                      options={[0.75, 1, 1.25, 1.5, 2].map((r) => ({ value: String(r), label: <span className="tabular">{r}×</span> }))}
+                    />
                   </div>
                   <div className="my-1 h-px bg-line" />
                   <p className="px-2.5 pt-1.5 text-xs leading-relaxed text-ink-3">{streamPlan.describe}</p>

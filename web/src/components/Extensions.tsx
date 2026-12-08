@@ -12,7 +12,7 @@ import { request } from '../lib/api'
 import { ask, toast, toastError } from './feedback'
 import { Card, Row } from './SettingsKit'
 import { Squircle } from './Squircle'
-import { Button, Chip, Field, Input, Select, Toggle } from './ui'
+import { Button, Field, Input, Select, Toggle, ToggleChip } from './ui'
 
 export const ContributionsQuery = graphql(`
   query ExtensionContributions {
@@ -529,11 +529,11 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
           ))}
           <div>
             <p className="mb-2 text-[13px] text-ink-2">What it gets</p>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {KINDS.map((k) => (
-                <Chip key={k.kind} active={picked(k.kind)} onClick={() => pick(k.kind)}>
+                <ToggleChip key={k.kind} on={picked(k.kind)} onClick={() => pick(k.kind)}>
                   {k.label}
-                </Chip>
+                </ToggleChip>
               ))}
             </div>
           </div>
