@@ -713,7 +713,8 @@ export function ToggleChip({ on, soft, onClick, children }: { on: boolean; soft?
 
 /**
  * A row of mutually exclusive choices, the chosen one lifted. The lift slides
- * over to a new choice, its leading edge first, so it stretches on the way.
+ * over to a new choice, its leading edge first, so it stretches on the way,
+ * and can be held and dragged directly to another choice.
  */
 export function Segmented<T extends string>({
   value,
@@ -733,6 +734,9 @@ export function Segmented<T extends string>({
   const ref = useRef<HTMLDivElement>(null)
   const index = options.findIndex((o) => o.value === value)
   const [thumb, setThumb] = useState<{ left: number; right: number; index: number; dir: number } | null>(null)
+  const [drag, setDrag] = useState<{ left: number; right: number; over: number } | null>(null)
+  const [settling, setSettling] = useState(false)
+  const hold = useRef<{ id: number; grab: number; width: number; startX: number; moved: boolean; over: number } | null>(null)
   const corners = useCorners()
 
   useLayoutEffect(() => {
@@ -752,19 +756,111 @@ export function Segmented<T extends string>({
     return () => ro.disconnect()
   }, [index])
 
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const row = ref.current
+    if (disabled || e.button !== 0 || !row || !thumb) return
+    const rect = row.getBoundingClientRect()
+    const x = e.clientX - rect.left
+    const rightEdge = rect.width - thumb.right
+    if (x < thumb.left || x > rightEdge) return
+    const width = rightEdge - thumb.left
+    hold.current = { id: e.pointerId, grab: x - (thumb.left + width / 2), width, startX: x, moved: false, over: index }
+    row.setPointerCapture(e.pointerId)
+    setSettling(false)
+    setDrag({ left: thumb.left, right: thumb.right, over: index })
+  }
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const row = ref.current
+    const h = hold.current
+    if (!row || !h || h.id !== e.pointerId) return
+    const rect = row.getBoundingClientRect()
+    const x = e.clientX - rect.left
+    if (!h.moved && Math.abs(x - h.startX) > 3) h.moved = true
+    const half = h.width / 2
+    const wanted = x - h.grab
+    const clamped = Math.max(half, Math.min(rect.width - half, wanted))
+    const past = wanted - clamped
+    const squeeze = 0.25 * (1 - Math.exp(-Math.abs(past) / 90))
+    const w = h.width * (1 - squeeze)
+    const left = past > 0 ? rect.width - w : past < 0 ? 0 : clamped - half
+    const right = rect.width - left - w
+    let over = options.length - 1
+    for (let i = 0; i < options.length; i++) {
+      const child = row.children[i + 1] as HTMLElement | undefined
+      if (child && clamped < child.offsetLeft + child.offsetWidth) {
+        over = i
+        break
+      }
+    }
+    h.over = over
+    setDrag({ left, right, over })
+  }
+
+  const finish = (e: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
+    const row = ref.current
+    const h = hold.current
+    if (!h || h.id !== e.pointerId) return
+    hold.current = null
+    if (row?.hasPointerCapture(e.pointerId)) row.releasePointerCapture(e.pointerId)
+    setDrag(null)
+    if (h.moved) setSettling(true)
+    if (commit && h.moved && h.over !== index && options[h.over]) onChange(options[h.over].value)
+  }
+
   const lead = '340ms cubic-bezier(0.3, 1.35, 0.5, 1)'
   const trail = '420ms cubic-bezier(0.65, 0, 0.25, 1) 50ms'
-  const transition = !thumb?.dir ? 'none' : thumb.dir > 0 ? `left ${trail}, right ${lead}` : `left ${lead}, right ${trail}`
+  const snap = '260ms cubic-bezier(0.3, 1.25, 0.5, 1)'
+  const transition = drag
+    ? 'transform 160ms ease-out'
+    : thumb?.dir
+      ? thumb.dir > 0
+        ? `left ${trail}, right ${lead}, transform 200ms ease-out`
+        : `left ${lead}, right ${trail}, transform 200ms ease-out`
+      : settling
+        ? `left ${snap}, right ${snap}, transform 200ms ease-out`
+        : 'transform 200ms ease-out'
+  const shown = drag ?? thumb
+  const active = drag ? drag.over : index
   return (
     <Squircle radius={11} edge className={`${fill ? 'flex w-full' : 'inline-flex'} bg-raised p-0.5 ${disabled ? 'opacity-40' : ''}`}>
-      <div ref={ref} className={`relative flex ${fill ? 'flex-1' : ''}`}>
+      <div
+        ref={ref}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(e) => finish(e, true)}
+        onPointerCancel={(e) => finish(e, false)}
+        className={`relative flex select-none ${fill ? 'flex-1' : ''} ${drag ? '!cursor-grabbing' : ''}`}
+      >
         <div
           aria-hidden
-          className="absolute inset-y-0 bg-float shadow-(--shadow-chip)"
-          style={thumb ? { left: thumb.left, right: thumb.right, borderRadius: Math.round(9 * corners.scale), transition } : { display: 'none' }}
+          onTransitionEnd={() => setSettling(false)}
+          className="pointer-events-none absolute inset-y-0 bg-float shadow-(--shadow-chip)"
+          style={
+            shown
+              ? {
+                  left: shown.left,
+                  right: shown.right,
+                  borderRadius: Math.round(9 * corners.scale),
+                  transform: drag ? 'scale(1.03)' : 'scale(1)',
+                  transition,
+                }
+              : { display: 'none' }
+          }
         />
         {options.map((o, i) => (
-          <SegmentedOption key={o.value} on={i === index} placed={!!thumb} tip={o.title} size={size} fill={fill} disabled={disabled} onClick={() => onChange(o.value)}>
+          <SegmentedOption
+            key={o.value}
+            on={i === active}
+            selected={i === index}
+            dragging={!!drag}
+            placed={!!thumb}
+            tip={o.title}
+            size={size}
+            fill={fill}
+            disabled={disabled}
+            onClick={() => onChange(o.value)}
+          >
             {o.label}
           </SegmentedOption>
         ))}
@@ -775,6 +871,8 @@ export function Segmented<T extends string>({
 
 function SegmentedOption({
   on,
+  selected,
+  dragging,
   placed,
   tip: label,
   size,
@@ -784,6 +882,8 @@ function SegmentedOption({
   children,
 }: {
   on: boolean
+  selected: boolean
+  dragging: boolean
   placed: boolean
   tip?: string
   size: 'sm' | 'md'
@@ -798,10 +898,10 @@ function SegmentedOption({
       as="button"
       type="button"
       radius={9}
-      aria-pressed={on}
+      aria-pressed={selected}
       disabled={disabled}
       onClick={onClick}
-      className={`flex items-center justify-center gap-1.5 whitespace-nowrap transition-[color,scale] duration-200 active:scale-[0.96] disabled:pointer-events-none ${fill ? 'flex-1' : ''} ${size === 'sm' ? (fill ? 'h-7 px-1 text-xs' : 'h-7 px-2.5 text-xs') : 'h-8 px-3 text-[13px]'} ${on ? 'text-ink' : 'text-ink-2 hover:text-ink'} ${on && !placed ? 'bg-float shadow-(--shadow-chip)' : ''}`}
+      className={`flex items-center justify-center gap-1.5 whitespace-nowrap transition-[color,scale] duration-200 active:scale-[0.96] disabled:pointer-events-none ${fill ? 'flex-1' : ''} ${size === 'sm' ? (fill ? 'h-7 px-1 text-xs' : 'h-7 px-2.5 text-xs') : 'h-8 px-3 text-[13px]'} ${on ? 'text-ink' : 'text-ink-2 hover:text-ink'} ${selected && !placed ? 'bg-float shadow-(--shadow-chip)' : ''} ${dragging ? '!cursor-grabbing' : selected && !disabled ? '!cursor-grab touch-pan-y' : ''}`}
       {...props}
     >
       {children}
