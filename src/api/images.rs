@@ -55,10 +55,10 @@ async fn serve_upload(state: &AppState, data: Vec<u8>, size: Option<u32>, header
 
         if !cached.exists() {
             let _ = tokio::fs::create_dir_all(&dir).await;
-            let tmp = cached.with_extension("part");
+            let tmp = cached.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
 
-            if tokio::fs::write(&tmp, &data).await.is_ok() {
-                let _ = tokio::fs::rename(&tmp, &cached).await;
+            if tokio::fs::write(&tmp, &data).await.is_err() || tokio::fs::rename(&tmp, &cached).await.is_err() {
+                let _ = tokio::fs::remove_file(&tmp).await;
             }
         }
 

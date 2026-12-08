@@ -64,9 +64,13 @@ async fn embedded(state: &AppState, track: &Path) -> Option<PathBuf> {
 
     let file = dir.join(format!("{k}.{ext}"));
     tokio::fs::create_dir_all(&dir).await.ok()?;
-    let tmp = file.with_extension("part");
-    tokio::fs::write(&tmp, data).await.ok()?;
-    tokio::fs::rename(&tmp, &file).await.ok()?;
+    let tmp = file.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
+
+    if tokio::fs::write(&tmp, data).await.is_err() || tokio::fs::rename(&tmp, &file).await.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return None;
+    }
+
     Some(file)
 }
 
