@@ -113,7 +113,8 @@ impl<Message> Bar<Message> {
         self
     }
 
-    /// Moves the glass knob on to where the value is, or where it's held; whether it's still moving.
+    /// Moves the glass knob on to where the value is, or where it's held; whether it's still
+    /// moving.
     fn step(&self, state: &mut State, width: f32, now: Instant) -> bool {
         let Some(still) = self.glass else { return false };
         let middle = self.value * width;
@@ -153,12 +154,7 @@ impl<Message> Bar<Message> {
         // Grows out of its middle as it shows.
         let full = knob.bounds((bounds.height - KNOB.height) / 2.0, KNOB.height);
         let (width, height) = (full.width * shown, full.height * shown);
-        let at = Rectangle {
-            x: full.center_x() - width / 2.0,
-            y: full.center_y() - height / 2.0,
-            width,
-            height,
-        };
+        let at = Rectangle { x: full.center_x() - width / 2.0, y: full.center_y() - height / 2.0, width, height };
         let pad = Liquid::SHADOW;
         let area = bounds.expand(pad);
         let lift = knob.lift();

@@ -55,13 +55,7 @@ pub struct Dock<'a, Message> {
 
 /// The dock, with `timeline` over its row, `alpha` shown.
 pub fn dock<'a, Message: 'a>(timeline: Element<'a, Message>, alpha: f32, look: &Look) -> Dock<'a, Message> {
-    Dock {
-        children: vec![timeline, space().boxed()],
-        lens: Vec::new(),
-        anchor: None,
-        look: *look,
-        alpha,
-    }
+    Dock { children: vec![timeline, space().boxed()], lens: Vec::new(), anchor: None, look: *look, alpha }
 }
 
 impl<'a, Message: 'a> Dock<'a, Message> {
@@ -285,13 +279,21 @@ impl<Message> Widget<Message, Theme, Renderer> for Dock<'_, Message> {
             let width = child.size().width;
             if width.is_fill() {
                 let width = share * f32::from(width.fill_factor());
-                child.layout(tree, renderer, &layout::Limits::new(Size::new(width, 0.0), Size::new(width, f32::INFINITY)));
+                child.layout(
+                    tree,
+                    renderer,
+                    &layout::Limits::new(Size::new(width, 0.0), Size::new(width, f32::INFINITY)),
+                );
             }
         }
         let row = tree.children[FIRST..].iter().map(|tree| tree.size.height).fold(0.0, f32::max);
 
         let timeline = &mut tree.children[TIMELINE];
-        self.children[TIMELINE].layout(timeline, renderer, &layout::Limits::new(Size::ZERO, Size::new(inner, f32::INFINITY)));
+        self.children[TIMELINE].layout(
+            timeline,
+            renderer,
+            &layout::Limits::new(Size::ZERO, Size::new(inner, f32::INFINITY)),
+        );
         let height = PADDING.top + timeline.size.height + ROWS + row + PADDING.bottom;
         let dock = Rectangle {
             x: MARGIN,
@@ -356,7 +358,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Dock<'_, Message> {
         let bounds = layout.bounds();
         let origin = Vector::new(bounds.x, bounds.y);
         let ready = tree.state.downcast_ref::<State>().ready();
-        for (i, (child, (layout, tree))) in self.children.iter_mut().zip(layout.iter_mut(&mut tree.children)).enumerate()
+        for (i, (child, (layout, tree))) in
+            self.children.iter_mut().zip(layout.iter_mut(&mut tree.children)).enumerate()
         {
             if i == MENU && !ready {
                 continue;
@@ -469,12 +472,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Dock<'_, Message> {
             let full = lens.bounds(top, height);
             let scale = state.shown.value * (1.0 + 0.05 * state.bounce.value);
             let (width, tall) = (full.width * scale, full.height * scale);
-            let at = Rectangle {
-                x: full.center_x() - width / 2.0,
-                y: full.center_y() - tall / 2.0,
-                width,
-                height: tall,
-            };
+            let at =
+                Rectangle { x: full.center_x() - width / 2.0, y: full.center_y() - tall / 2.0, width, height: tall };
             let tint = Color { a: 0.12 * self.alpha, ..l.media_ink };
             let (blob, material) = lens.glass(local(offset(at, origin)), height, tint);
             liquid::draw(renderer, *viewport, area, Liquid::new([blob], material, pointer).within(local(dock)));
@@ -530,7 +529,8 @@ mod tests {
     fn state() -> State {
         let mut state = State::new();
         state.dock = Rectangle::new(Point::new(16.0, 500.0), Size::new(800.0, 86.0));
-        state.items = (0..4).map(|i| Rectangle::new(Point::new(30.0 + 44.0 * i as f32, 536.0), Size::new(40.0, 40.0))).collect();
+        state.items =
+            (0..4).map(|i| Rectangle::new(Point::new(30.0 + 44.0 * i as f32, 536.0), Size::new(40.0, 40.0))).collect();
         state
     }
 

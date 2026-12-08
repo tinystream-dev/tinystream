@@ -460,7 +460,11 @@ fn controls<'a>(player: &'a Player, alpha: f32, docked: bool, look: &Look) -> El
     if let Some(next) = pb.and_then(|pb| pb.next.as_ref()) {
         items.push((button((Icon::SkipForward, 18.0, true), "Next (n)", Message::Go(next.id), false), true, None));
     }
-    items.push((button((Icon::RotateCcw, 20.0, false), "Back 10 seconds (j)", Message::SeekBy(-10.0), false), true, None));
+    items.push((
+        button((Icon::RotateCcw, 20.0, false), "Back 10 seconds (j)", Message::SeekBy(-10.0), false),
+        true,
+        None,
+    ));
     items.push((
         button((Icon::RotateCw, 20.0, false), "Forward 10 seconds (l)", Message::SeekBy(10.0), false),
         true,
