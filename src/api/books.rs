@@ -387,10 +387,11 @@ pub async fn cover(
     user: User,
     Path(id): Path<i64>,
     Query(q): Query<CoverQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let b = visible(&state, &user, id).await?;
     let file = cover_file(&state, &b).await;
-    super::music::image(&state, file, q.size).await
+    super::music::image(&state, file, q.size, &headers).await
 }
 
 pub async fn content(
@@ -402,7 +403,7 @@ pub async fn content(
     let b = visible(&state, &user, id).await?;
     let etag = format!("\"{}-{}-{}\"", b.id, b.mtime, b.size);
 
-    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+    if super::etag_matches(&headers, &etag) {
         return Ok(StatusCode::NOT_MODIFIED.into_response());
     }
 

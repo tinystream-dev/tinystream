@@ -35,7 +35,7 @@ use async_graphql::http::{ALL_WEBSOCKET_PROTOCOLS, GraphiQLSource};
 use async_graphql_axum::{GraphQLProtocol, GraphQLResponse, GraphQLWebSocket};
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{FromRequestParts, Request, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode, Version, header};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
@@ -43,6 +43,7 @@ use axum::{Json, Router};
 use schema::{AppSchema, Session};
 use serde_json::json;
 use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{Predicate, SizeAbove};
 
 use crate::auth::{throttle, token_from, user_from_token};
 use crate::state::AppState;
@@ -92,7 +93,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/listen/{code}/tracks/{id}/stream", get(listen::stream))
         .route("/listen/{code}/tracks/{id}/cover", get(listen::cover))
         .route("/listen/{code}/avatars/{user}", get(listen::avatar))
-        .route("/books/{id}/content", get(books::content).layer(CompressionLayer::new()))
+        .route("/books/{id}/content", get(books::content))
         .route("/books/{id}/files/{*name}", get(books::resource))
         .route("/books/{id}/cover", get(books::cover))
         .route("/books/{id}/file", get(books::file))
@@ -125,7 +126,76 @@ pub fn router(state: Arc<AppState>) -> Router {
         get(|| async { "tinystream is running. This build has no web UI (built without the `web-ui` feature)." }),
     );
 
-    app.layer(middleware::from_fn_with_state(state, cors)).layer(middleware::from_fn(isolation))
+    let compression = CompressionLayer::new().compress_when(SizeAbove::new(256).and(compressible));
+
+    app.layer(compression).layer(middleware::from_fn_with_state(state, cors)).layer(middleware::from_fn(isolation))
+}
+
+pub(crate) fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
+    let Some(raw) = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+
+    if raw.trim() == "*" {
+        return true;
+    }
+
+    // Entity-tags may hold commas, so tags are read quote to quote; a `W/` before one is skipped
+    // over.
+    let mut rest = raw;
+
+    while let Some(open) = rest.find('"') {
+        let Some(len) = rest[open + 1..].find('"') else { return false };
+        let end = open + len + 2;
+
+        if &rest[open..end] == etag {
+            return true;
+        }
+
+        rest = &rest[end..];
+    }
+
+    false
+}
+
+pub(crate) fn file_etag(meta: &std::fs::Metadata) -> String {
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    format!("\"{mtime:x}-{:x}\"", meta.len())
+}
+
+fn compressible(status: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
+    if !status.is_success() || status == StatusCode::NO_CONTENT || status == StatusCode::PARTIAL_CONTENT {
+        return false;
+    }
+
+    if headers.contains_key(header::CONTENT_ENCODING) {
+        return false;
+    }
+
+    let Some(ct) = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+
+    let mime = ct.split(';').next().unwrap_or("").trim();
+
+    (mime.starts_with("text/") && mime != "text/event-stream")
+        || mime.ends_with("+json")
+        || mime.ends_with("+xml")
+        || matches!(
+            mime,
+            "application/json"
+                | "application/javascript"
+                | "application/wasm"
+                | "application/xml"
+                | "font/ttf"
+                | "font/otf"
+        )
 }
 
 async fn session(state: &AppState, headers: HeaderMap, ip: Option<IpAddr>) -> Session {
@@ -232,4 +302,74 @@ async fn cors(State(state): State<Arc<AppState>>, req: Request, next: Next) -> R
     h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("3600"));
     h.append(header::VARY, HeaderValue::from_static("origin"));
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok_with(ct: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
+        h
+    }
+
+    #[test]
+    fn compresses_text_api_and_web_assets_but_not_media() {
+        let ext = Extensions::new();
+
+        for ct in [
+            "application/json",
+            "application/json; charset=utf-8",
+            "application/graphql-response+json",
+            "text/html; charset=utf-8",
+            "text/css",
+            "text/x-ssa; charset=utf-8",
+            "text/xml; charset=utf-8",
+            "application/javascript",
+            "application/wasm",
+            "image/svg+xml",
+            "font/ttf",
+            "font/otf",
+        ] {
+            assert!(compressible(StatusCode::OK, Version::HTTP_11, &ok_with(ct), &ext), "{ct}");
+        }
+
+        for ct in [
+            "video/mp4",
+            "audio/flac",
+            "audio/mpeg",
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "font/woff2",
+            "text/event-stream",
+            "application/octet-stream",
+        ] {
+            assert!(!compressible(StatusCode::OK, Version::HTTP_11, &ok_with(ct), &ext), "{ct}");
+        }
+
+        assert!(!compressible(StatusCode::PARTIAL_CONTENT, Version::HTTP_11, &ok_with("application/json"), &ext));
+        assert!(!compressible(StatusCode::NOT_MODIFIED, Version::HTTP_11, &ok_with("text/html"), &ext));
+        assert!(!compressible(StatusCode::SWITCHING_PROTOCOLS, Version::HTTP_11, &ok_with("text/plain"), &ext));
+    }
+
+    #[test]
+    fn etag_matching_handles_strong_weak_lists_and_wildcard() {
+        let mut h = HeaderMap::new();
+        h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"abc\""));
+        assert!(etag_matches(&h, "\"abc\""));
+        assert!(!etag_matches(&h, "\"def\""));
+
+        h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("W/\"abc\", \"xyz\""));
+        assert!(etag_matches(&h, "\"abc\""));
+        assert!(etag_matches(&h, "\"xyz\""));
+
+        h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("*"));
+        assert!(etag_matches(&h, "\"anything\""));
+
+        h.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"old,*,tag\""));
+        assert!(!etag_matches(&h, "\"abc\""));
+        assert!(etag_matches(&h, "\"old,*,tag\""));
+    }
 }

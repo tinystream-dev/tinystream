@@ -8,16 +8,19 @@ const SAMPLES = 60
 /**
  * Recent samples of a number, kept outside React so they survive re-renders
  * and navigation. `stamp` (e.g. a query's dataUpdatedAt) makes recording
- * idempotent, so it's safe to call while rendering.
+ * idempotent, so it's safe to call while rendering. With `every` (how often
+ * a sample is due), a late one fills the samples it missed, so the series
+ * keeps spanning the same time when polling slows down.
  */
 const series = new Map<string, { stamp: number; values: number[] }>()
 
-export function record(key: string, value: number, stamp: number) {
+export function record(key: string, value: number, stamp: number, every?: number) {
   let s = series.get(key)
   if (!s) series.set(key, (s = { stamp: -1, values: [] }))
   if (s.stamp !== stamp) {
+    const due = every && s.stamp >= 0 ? Math.min(SAMPLES, Math.max(1, Math.round((stamp - s.stamp) / every))) : 1
     s.stamp = stamp
-    s.values = [...s.values, value].slice(-SAMPLES)
+    s.values = [...s.values, ...Array<number>(due).fill(value)].slice(-SAMPLES)
   }
   return s.values
 }

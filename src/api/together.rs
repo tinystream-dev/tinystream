@@ -7,7 +7,7 @@ use async_graphql::{Context, InputObject, Object};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use futures::{SinkExt, StreamExt};
 use rand::seq::IndexedRandom;
 use serde::Deserialize;
@@ -488,20 +488,22 @@ pub async fn preview(
 pub async fn still(
     State(state): State<Arc<AppState>>,
     Path((code, id)): Path<(String, i64)>,
+    Query(q): Query<images::SizeQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let (room, _) = enter(&state, &code, &headers).await?;
     room_media(&state, &room, id).await?;
-    images::episode_still(&state, id).await
+    images::episode_still(&state, id, q.size, &headers).await
 }
 
 pub async fn art(
     State(state): State<Arc<AppState>>,
     Path((code, kind)): Path<(String, String)>,
+    Query(q): Query<images::SizeQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let (room, _) = enter(&state, &code, &headers).await?;
-    images::item_art(&state, room.info().item_id, &kind).await
+    images::item_art(&state, room.info().item_id, &kind, q.size, &headers).await
 }
 
 pub async fn avatar(
@@ -515,7 +517,7 @@ pub async fn avatar(
         return Err(ApiError::not_found("picture"));
     }
 
-    Ok(users::avatar_image(&state, user_id).await?.into_response())
+    users::avatar_image(&state, user_id, &headers).await
 }
 
 #[cfg(test)]

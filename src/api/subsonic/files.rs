@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use axum::extract::Request;
+use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -140,7 +141,7 @@ pub async fn cover_art(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
         None => None,
     };
 
-    let res = image(state, file, size).await.map_err(|_| Failure::not_found("cover art"))?;
+    let res = image(state, file, size, &HeaderMap::new()).await.map_err(|_| Failure::not_found("cover art"))?;
     Ok(Reply::Raw(res))
 }
 
@@ -153,7 +154,7 @@ pub async fn avatar(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
         .await?
         .ok_or_else(|| Failure::not_found("user"))?;
 
-    let res = users::avatar_image(state, id).await.map_err(|_| Failure::not_found("avatar"))?;
+    let res = users::avatar_image(state, id, &HeaderMap::new()).await.map_err(|_| Failure::not_found("avatar"))?;
     Ok(Reply::Raw(res.into_response()))
 }
 

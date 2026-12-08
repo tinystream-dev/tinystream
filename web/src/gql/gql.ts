@@ -111,7 +111,7 @@ type Documents = {
     "\n  mutation RefreshSeriesSchedule($id: Int!) {\n    refreshSeriesSchedule(id: $id) {\n      id\n    }\n  }\n": typeof types.RefreshSeriesScheduleDocument,
     "\n  mutation RemoveSeries($id: Int!) {\n    removeSeries(id: $id)\n  }\n": typeof types.RemoveSeriesDocument,
     "\n  query NamingPreview($id: Int!, $file: String!) {\n    series(id: $id) {\n      namingPreview(file: $file) {\n        samples\n        error\n      }\n    }\n  }\n": typeof types.NamingPreviewDocument,
-    "\n  query Transfers {\n    downloadEngine {\n      ...EngineFields\n    }\n    downloads {\n      ...DownloadFields\n    }\n  }\n": typeof types.TransfersDocument,
+    "\n  query Transfers {\n    downloadEngine {\n      downloadRate\n      killSwitch\n    }\n    downloads {\n      id\n      state\n      size\n      live {\n        done\n      }\n    }\n  }\n": typeof types.TransfersDocument,
     "\n  mutation SignOut {\n    signOut\n  }\n": typeof types.SignOutDocument,
     "\n  query Search($query: String!) {\n    musicSearch(query: $query, limit: 5) {\n      artists {\n        id\n        name\n        cover\n        albumCount\n      }\n      albums {\n        id\n        name\n        artist\n        cover\n        year\n      }\n      tracks {\n        ...MusicTrack\n      }\n    }\n    search(query: $query) {\n      titles {\n        ...Card\n      }\n      videos {\n        id\n        label\n        name\n        title {\n          name\n        }\n      }\n    }\n  }\n": typeof types.SearchDocument,
     "\n  query RecentTitles($ids: [Int!]!) {\n    titles(ids: $ids) {\n      id\n    }\n  }\n": typeof types.RecentTitlesDocument,
@@ -225,7 +225,7 @@ type Documents = {
     "\n  query Title($id: Int!) {\n    title(id: $id) {\n      ...TitleDetail\n    }\n  }\n": typeof types.TitleDocument,
     "\n  query Similar($id: Int!) {\n    title(id: $id) {\n      similar {\n        recommendations {\n          ...DiscoverResultFields\n        }\n        alsoWatched {\n          ...Card\n        }\n      }\n    }\n  }\n": typeof types.SimilarDocument,
     "\n  query MatchCandidates($id: Int!, $query: String, $provider: Provider) {\n    title(id: $id) {\n      matchCandidates(query: $query, provider: $provider) {\n        query\n        results {\n          provider\n          id\n          name\n          year\n          poster\n          overview\n        }\n      }\n    }\n  }\n": typeof types.MatchCandidatesDocument,
-    "\n  query TitleDownloads {\n    downloads {\n      ...DownloadFields\n    }\n  }\n": typeof types.TitleDownloadsDocument,
+    "\n  query TitleDownloads {\n    downloads {\n      id\n      state\n      seriesId\n      episodes {\n        season\n        episode\n      }\n      live {\n        stage\n        progress\n        downloadRate\n        eta\n      }\n    }\n  }\n": typeof types.TitleDownloadsDocument,
     "\n  mutation SetWatched($videoIds: [Int!]!, $watched: Boolean!) {\n    setWatched(videoIds: $videoIds, watched: $watched) {\n      id\n    }\n  }\n": typeof types.SetWatchedDocument,
     "\n  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {\n    setTitleWatched(id: $id, watched: $watched) {\n      id\n    }\n  }\n": typeof types.SetTitleWatchedDocument,
     "\n  mutation RefreshTitle($id: Int!) {\n    refreshTitle(id: $id) {\n      id\n    }\n  }\n": typeof types.RefreshTitleDocument,
@@ -330,7 +330,7 @@ const documents: Documents = {
     "\n  mutation RefreshSeriesSchedule($id: Int!) {\n    refreshSeriesSchedule(id: $id) {\n      id\n    }\n  }\n": types.RefreshSeriesScheduleDocument,
     "\n  mutation RemoveSeries($id: Int!) {\n    removeSeries(id: $id)\n  }\n": types.RemoveSeriesDocument,
     "\n  query NamingPreview($id: Int!, $file: String!) {\n    series(id: $id) {\n      namingPreview(file: $file) {\n        samples\n        error\n      }\n    }\n  }\n": types.NamingPreviewDocument,
-    "\n  query Transfers {\n    downloadEngine {\n      ...EngineFields\n    }\n    downloads {\n      ...DownloadFields\n    }\n  }\n": types.TransfersDocument,
+    "\n  query Transfers {\n    downloadEngine {\n      downloadRate\n      killSwitch\n    }\n    downloads {\n      id\n      state\n      size\n      live {\n        done\n      }\n    }\n  }\n": types.TransfersDocument,
     "\n  mutation SignOut {\n    signOut\n  }\n": types.SignOutDocument,
     "\n  query Search($query: String!) {\n    musicSearch(query: $query, limit: 5) {\n      artists {\n        id\n        name\n        cover\n        albumCount\n      }\n      albums {\n        id\n        name\n        artist\n        cover\n        year\n      }\n      tracks {\n        ...MusicTrack\n      }\n    }\n    search(query: $query) {\n      titles {\n        ...Card\n      }\n      videos {\n        id\n        label\n        name\n        title {\n          name\n        }\n      }\n    }\n  }\n": types.SearchDocument,
     "\n  query RecentTitles($ids: [Int!]!) {\n    titles(ids: $ids) {\n      id\n    }\n  }\n": types.RecentTitlesDocument,
@@ -444,7 +444,7 @@ const documents: Documents = {
     "\n  query Title($id: Int!) {\n    title(id: $id) {\n      ...TitleDetail\n    }\n  }\n": types.TitleDocument,
     "\n  query Similar($id: Int!) {\n    title(id: $id) {\n      similar {\n        recommendations {\n          ...DiscoverResultFields\n        }\n        alsoWatched {\n          ...Card\n        }\n      }\n    }\n  }\n": types.SimilarDocument,
     "\n  query MatchCandidates($id: Int!, $query: String, $provider: Provider) {\n    title(id: $id) {\n      matchCandidates(query: $query, provider: $provider) {\n        query\n        results {\n          provider\n          id\n          name\n          year\n          poster\n          overview\n        }\n      }\n    }\n  }\n": types.MatchCandidatesDocument,
-    "\n  query TitleDownloads {\n    downloads {\n      ...DownloadFields\n    }\n  }\n": types.TitleDownloadsDocument,
+    "\n  query TitleDownloads {\n    downloads {\n      id\n      state\n      seriesId\n      episodes {\n        season\n        episode\n      }\n      live {\n        stage\n        progress\n        downloadRate\n        eta\n      }\n    }\n  }\n": types.TitleDownloadsDocument,
     "\n  mutation SetWatched($videoIds: [Int!]!, $watched: Boolean!) {\n    setWatched(videoIds: $videoIds, watched: $watched) {\n      id\n    }\n  }\n": types.SetWatchedDocument,
     "\n  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {\n    setTitleWatched(id: $id, watched: $watched) {\n      id\n    }\n  }\n": types.SetTitleWatchedDocument,
     "\n  mutation RefreshTitle($id: Int!) {\n    refreshTitle(id: $id) {\n      id\n    }\n  }\n": types.RefreshTitleDocument,
@@ -840,7 +840,7 @@ export function graphql(source: "\n  query NamingPreview($id: Int!, $file: Strin
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Transfers {\n    downloadEngine {\n      ...EngineFields\n    }\n    downloads {\n      ...DownloadFields\n    }\n  }\n"): typeof import('./graphql').TransfersDocument;
+export function graphql(source: "\n  query Transfers {\n    downloadEngine {\n      downloadRate\n      killSwitch\n    }\n    downloads {\n      id\n      state\n      size\n      live {\n        done\n      }\n    }\n  }\n"): typeof import('./graphql').TransfersDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1296,7 +1296,7 @@ export function graphql(source: "\n  query MatchCandidates($id: Int!, $query: St
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query TitleDownloads {\n    downloads {\n      ...DownloadFields\n    }\n  }\n"): typeof import('./graphql').TitleDownloadsDocument;
+export function graphql(source: "\n  query TitleDownloads {\n    downloads {\n      id\n      state\n      seriesId\n      episodes {\n        season\n        episode\n      }\n      live {\n        stage\n        progress\n        downloadRate\n        eta\n      }\n    }\n  }\n"): typeof import('./graphql').TitleDownloadsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

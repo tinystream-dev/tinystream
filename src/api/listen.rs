@@ -6,7 +6,7 @@ use async_graphql::{Context, InputObject, Object};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use futures::{SinkExt, StreamExt};
 use rand::seq::IndexedRandom;
 use serde::Deserialize;
@@ -452,7 +452,7 @@ pub async fn cover(
 ) -> ApiResult<Response> {
     let (room, _) = enter(&state, &code, &headers).await?;
     let t = room_track(&state, &room, id).await?;
-    image(&state, track_cover_file(&state, &t).await, q.size).await
+    image(&state, track_cover_file(&state, &t).await, q.size, &headers).await
 }
 
 pub async fn avatar(
@@ -466,5 +466,5 @@ pub async fn avatar(
         return Err(ApiError::not_found("picture"));
     }
 
-    Ok(users::avatar_image(&state, user_id).await?.into_response())
+    users::avatar_image(&state, user_id, &headers).await
 }

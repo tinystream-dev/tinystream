@@ -42,7 +42,7 @@ repository = "https://github.com/phrolova/tinystream"
 
 [features]
 default = ["web-ui", "metadata", "torrent", "extensions"]
-web-ui = ["dep:axum-frontend", "dep:rust-embed"]
+web-ui = ["dep:rust-embed"]
 metadata = []
 torrent = ["metadata", "dep:libtorrent-sys"]
 smtp = ["dep:lettre"]
@@ -62,7 +62,6 @@ argon2 = "0.5"
 async-stream = "0.3"
 chacha20poly1305 = "0.10"
 axum = { version = "0.8", features = ["macros", "ws"] }
-axum-frontend = { version = "0.1", optional = true }
 base64 = "0.22"
 bytes = "1"
 chardetng = "1"

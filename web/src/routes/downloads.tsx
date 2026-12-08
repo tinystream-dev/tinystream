@@ -98,6 +98,7 @@ import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib
 import { useMe } from '../lib/hooks'
 import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
 import { useTitle } from '../lib/title'
+import { POSTER_WIDTH, sizedImage } from '../components/Img'
 import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/downloads')({ component: DownloadsPage })
@@ -113,13 +114,23 @@ function DownloadsPage() {
   useTitle('Downloads')
   const [category, setCategory] = useState('')
   const qc = useQueryClient()
-  const { data, dataUpdatedAt } = useQuery({ queryKey: ['downloads'], staleTime: 0, refetchOnMount: 'always', queryFn: async () => (await request(DownloadsQuery)).downloads, refetchInterval: POLL })
+  const { data, dataUpdatedAt } = useQuery({
+    queryKey: ['downloads'],
+    staleTime: 0,
+    refetchOnMount: 'always',
+    queryFn: async () => (await request(DownloadsQuery)).downloads,
+    refetchInterval: (q) =>
+      q.state.data?.some((d) => d.state === 'DOWNLOADING' || d.state === 'SEEDING') ? POLL : 30_000,
+  })
   const { data: engine, dataUpdatedAt: engineAt, isPending: enginePending } = useQuery({
     queryKey: ['engine'],
     staleTime: 0,
     refetchOnMount: 'always',
     queryFn: async () => (await request(EngineQuery)).downloadEngine,
-    refetchInterval: POLL,
+    refetchInterval: (q) => {
+      const e = q.state.data
+      return e && (e.active > 0 || e.downloadRate > 0 || e.uploadRate > 0) ? POLL : 30_000
+    },
   })
   const filtered = ofMediaType(data ?? [], category)
   const active = filtered.filter((d) => d.state === 'DOWNLOADING' || (d.state === 'PAUSED' && !d.finishedAt))
@@ -215,8 +226,8 @@ function DownloadsPage() {
 
 /** Live totals over a rolling graph of the last minute and a half. */
 function Traffic({ engine, stamp, downloads }: { engine: EngineOverview; stamp: number; downloads: Download[] }) {
-  const down = record('engine-down', engine.downloadRate, stamp)
-  const up = record('engine-up', engine.uploadRate, stamp)
+  const down = record('engine-down', engine.downloadRate, stamp, POLL)
+  const up = record('engine-up', engine.uploadRate, stamp, POLL)
   const max = Math.max(1, ...down, ...up)
   const peers = downloads.reduce((n, d) => n + (d.live && !d.live.paused ? d.live.peers : 0), 0)
   const shared = downloads.reduce((n, d) => n + (d.live?.uploaded ?? 0), 0)
@@ -368,7 +379,7 @@ function Group({ season, items, where, stamp }: { season: number; items: Downloa
       <div className="relative flex gap-3.5 px-4 py-3.5">
         <Squircle radius={7} className="aspect-[2/3] w-10 shrink-0 self-start bg-panel">
           {lead.poster && !broken && (
-            <img src={lead.poster} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
+            <img src={sizedImage(lead.poster, POSTER_WIDTH)} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
           )}
         </Squircle>
         <div className="min-w-0 flex-1">
@@ -503,7 +514,7 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
   // moves continuously instead of jumping every poll.
   const predicted =
     progress !== null && l && d.size ? Math.min(1, (l.done + l.downloadRate * (POLL / 1000)) / d.size) : progress
-  const rates = downloading && l ? record(`dl${d.id}`, l.downloadRate, stamp) : []
+  const rates = downloading && l ? record(`dl${d.id}`, l.downloadRate, stamp, POLL) : []
   const eps = d.episodes
   const label =
     eps.length === 0 ? null : eps.length === 1 ? episodeCode(eps[0].season, eps[0].episode) : `${eps.length} episodes`
@@ -518,7 +529,7 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
     <div className={`group relative flex gap-3.5 overflow-hidden px-4 py-3.5 ${arrived ? 'animate-[arrive_2.4s_ease-out]' : ''}`}>
       {!nested && (
         <Squircle radius={7} className="aspect-[2/3] w-10 shrink-0 self-start bg-panel">
-          {d.poster && !broken && <img src={d.poster} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />}
+          {d.poster && !broken && <img src={sizedImage(d.poster, POSTER_WIDTH)} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />}
         </Squircle>
       )}
       <div className="min-w-0 flex-1">
