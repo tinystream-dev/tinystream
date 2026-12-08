@@ -1817,6 +1817,59 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[ignore = "requires Vulkan; renders and clicks the Glass player's dock headlessly"]
+    fn glass_dock_renders_and_its_glass_never_plays_or_pauses() {
+        use iced_core::{Event, Point, Size, mouse};
+
+        let dir = crate::test_support::Directory::new("player-glass");
+        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| dir.0.clone());
+        std::fs::create_dir_all(&output).unwrap();
+        let mut app =
+            crate::app::App::new(crate::route::Route::Watch(1, None), crate::window_state::WindowState::default());
+        app.session.screen = crate::session::Screen::Ready;
+        app.session.connection = Some(
+            serde_json::from_value(serde_json::json!({
+                "server": { "version": crate::updates::VERSION, "signInStyle": "PROFILES", "setupRequired": false, "email": true },
+                "appearance": { "mode": "SINGLE", "style": "GLASS", "mediaTint": false, "light": { "palette": { "tokens": [] } }, "dark": { "palette": { "tokens": [] } } },
+                "signInProfiles": [],
+                "viewer": null
+            }))
+            .unwrap(),
+        );
+        let mut player = player();
+        player.started = false;
+        player.time = 420.0;
+        player.can_clip = true;
+        let bars = image::RgbaImage::from_fn(640, 360, |x, _| {
+            let colors = [[220, 200, 60], [40, 180, 200], [200, 60, 160], [60, 200, 90], [230, 110, 40]];
+            let color = colors[(x as usize * colors.len() / 640).min(colors.len() - 1)];
+            image::Rgba([color[0], color[1], color[2], 255])
+        });
+        player.pictures.insert(String::new(), Handle::from_rgba(640, 360, bars.into_raw()));
+        app.player = Some(player);
+        let draw = |app: &mut crate::app::App, name: &str, cursor, input: &[Event]| {
+            crate::snapshot::snapshot(app, Size::new(1280, 800), 1.0, cursor, &output.join(name), input).unwrap()
+        };
+        let click = [
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ];
+        // The dock's glass between its buttons, then the play button at the row's start.
+        let messages = draw(&mut app, "dock-glass.png", Some(Point::new(640.0, 754.0)), &click);
+        assert!(!messages.iter().any(|message| matches!(message, AppMessage::Player(_, Message::Toggle))));
+        let messages = draw(&mut app, "dock-play.png", Some(Point::new(50.0, 754.0)), &click);
+        assert!(messages.iter().any(|message| matches!(message, AppMessage::Player(_, Message::Toggle))));
+        draw(&mut app, "dock-lens.png", Some(Point::new(140.0, 754.0)), &[]);
+        draw(&mut app, "dock-seek.png", Some(Point::new(400.0, 718.0)), &[]);
+        app.player.as_mut().unwrap().menu = Some(Menu::Quality);
+        draw(&mut app, "dock-quality.png", None, &[]);
+        app.player.as_mut().unwrap().menu = Some(Menu::Tracks);
+        draw(&mut app, "dock-tracks.png", None, &[]);
+    }
+
+    #[test]
     fn early_eof_retries_are_bounded_and_never_advance_the_episode() {
         let mut player = player();
         player.time = 1.0;
