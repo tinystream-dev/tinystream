@@ -18,7 +18,7 @@ import { Squircle } from '../src/effects/Squircle'
 import { Ticker } from '../src/effects/Ticker'
 import { Tilt } from '../src/effects/Tilt'
 import { type Motions, useMotion } from '../src/effects/motion'
-import { Field, Input } from '../src/components/ui'
+import { Field, Input, Segmented } from '../src/components/ui'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { checkForUpdates, fakeVersions } from '../src/updates'
 
@@ -64,7 +64,11 @@ export default function Debug() {
           <Section title="Style">
             <Segmented<ComponentStyle>
               value={look.style}
-              options={['LAYERED', 'FLAT', 'GLASS']}
+              options={[
+                { value: 'LAYERED', label: 'Layered' },
+                { value: 'FLAT', label: 'Flat' },
+                { value: 'GLASS', label: 'Glass' },
+              ]}
               onChange={(style) => setLook({ ...look, style })}
             />
           </Section>
@@ -205,33 +209,16 @@ function Button({ label, onPress, silent = false }: { label: string; onPress: ()
   )
 }
 
-function Segmented<T extends string>({ value, options, onChange }: { value: T; options: T[]; onChange: (v: T) => void }) {
-  return (
-    <Squircle radius={12} className="flex-row bg-raised p-1">
-      {options.map((o) => (
-        <Pressable
-          key={o}
-          className="flex-1"
-          onPress={() => {
-            haptic('tick')
-            onChange(o)
-          }}
-        >
-          <Squircle radius={9} className={o === value ? 'bg-float' : ''} edge={o === value} style={{ paddingVertical: 8, alignItems: 'center' }}>
-            <Text className={`font-sans text-sm font-medium ${o === value ? 'text-ink' : 'text-ink-2'}`}>{o[0] + o.slice(1).toLowerCase()}</Text>
-          </Squircle>
-        </Pressable>
-      ))}
-    </Squircle>
-  )
-}
-
 function Intensity() {
   const [level, setLevel] = useState<HapticIntensity>(hapticIntensity)
   return (
     <Segmented<HapticIntensity>
       value={level}
-      options={['off', 'subtle', 'full']}
+      options={[
+        { value: 'off', label: 'Off' },
+        { value: 'subtle', label: 'Subtle' },
+        { value: 'full', label: 'Full' },
+      ]}
       onChange={(l) => {
         setHapticIntensity(l)
         setLevel(l)

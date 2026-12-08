@@ -18,7 +18,7 @@ import { MonitorPicker, ReleaseSheet, deleteItems, useDeleteDownloaded, useLookF
 import { ask, toastError } from './Feedback'
 import { Menu } from './Menu'
 import { Sheet } from './Sheet'
-import { Button, Chip, ErrorText, Field, IconButton, Input, Segmented, Select } from './ui'
+import { Button, ErrorText, Field, IconButton, Input, Segmented, Select, ToggleChip } from './ui'
 
 const TitleSeriesQuery = graphql(`
   query TitleSeries($id: Int!) {
@@ -315,15 +315,15 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         </Field>
         <Field label="Sources">
           <View className="flex-row flex-wrap gap-1.5">
-            <Chip on={sources.length === 0} onPress={() => setSources([])}>
+            <ToggleChip on={sources.length === 0} onPress={() => setSources([])}>
               All sources
-            </Chip>
+            </ToggleChip>
             {allSources.map((s) => {
               const on = sources.includes(s.name)
               return (
-                <Chip key={s.name} on={on} onPress={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
+                <ToggleChip key={s.name} on={on} onPress={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
                   {on ? `${sources.indexOf(s.name) + 1}  ${s.name}` : s.name}
-                </Chip>
+                </ToggleChip>
               )
             })}
             {allSources.length === 0 && (

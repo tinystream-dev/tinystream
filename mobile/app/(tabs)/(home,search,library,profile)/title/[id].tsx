@@ -26,7 +26,7 @@ import { Row } from '../../../../src/components/Row'
 import { NextEpisode, SeriesPanel, useItemSeries } from '../../../../src/components/SeriesPanel'
 import { Sheet } from '../../../../src/components/Sheet'
 import { useArrived } from '../../../../src/components/Skeleton'
-import { Button, Chip, Empty, ErrorText, IconButton, Input, Progress, Spinner, usePick } from '../../../../src/components/ui'
+import { Button, Empty, ErrorText, IconButton, Input, Progress, Segmented, Spinner } from '../../../../src/components/ui'
 import { Bone } from '../../../../src/effects/Shimmer'
 import { Squircle } from '../../../../src/effects/Squircle'
 import { Tilt } from '../../../../src/effects/Tilt'
@@ -485,7 +485,7 @@ function Hero({ item }: { item: Item }) {
   )
 }
 
-/** The seasons' chips: the one pressed lights up straight away, its episodes come after. */
+/** The seasons' switcher: the thumb slides straight away, its episodes come after. */
 function Seasons({
   seasons,
   value,
@@ -496,17 +496,22 @@ function Seasons({
   onChange: (n: number) => void
 }) {
   const { tokens } = useTheme()
-  const [season, pick] = usePick(value, onChange)
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 6 }}>
-      {seasons.map((s) => (
-        <Chip key={s.number} on={season === s.number} onPress={() => pick(s.number)}>
-          <Text className={`font-sans text-[13px] font-medium ${season === s.number ? 'text-canvas' : 'text-ink-2'}`}>{s.name}</Text>
-          {s.done && !s.upcoming && <Check size={13} color={season === s.number ? tokens.canvas : tokens['ink-3']} />}
-          {s.upcoming > 0 && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.warn }} />}
-        </Chip>
-      ))}
-    </ScrollView>
+    <Segmented
+      value={String(value)}
+      onChange={(n) => onChange(Number(n))}
+      options={seasons.map((s) => ({
+        value: String(s.number),
+        label: s.name,
+        after:
+          (s.done && !s.upcoming) || s.upcoming > 0 ? (
+            <>
+              {s.done && !s.upcoming && <Check size={13} color={tokens['ink-3']} />}
+              {s.upcoming > 0 && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.warn }} />}
+            </>
+          ) : undefined,
+      }))}
+    />
   )
 }
 

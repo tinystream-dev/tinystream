@@ -40,7 +40,7 @@ import { Img } from '../../../src/components/Img'
 import { BAR, TopFade } from '../../../src/components/Page'
 import { PosterGridSkeleton, RowSkeleton, useColumnWidth } from '../../../src/components/Skeleton'
 import { useTabBarSpace } from '../../../src/components/TabBar'
-import { Chip, Empty, ErrorText, Select, Spinner } from '../../../src/components/ui'
+import { Button, Empty, ErrorText, Select, Spinner } from '../../../src/components/ui'
 import { Glass, ScreenBlurArea } from '../../../src/effects/Glass'
 import { Squircle } from '../../../src/effects/Squircle'
 import { useMotion } from '../../../src/effects/motion'
@@ -215,9 +215,9 @@ export default function Search() {
           ) : discover ? (
             <>
               <View className="flex-row">
-                <Chip on={false} onPress={() => setDiscover(false)}>
+                <Button variant="quiet" size="sm" onPress={() => setDiscover(false)}>
                   ‹ Back to results
-                </Chip>
+                </Button>
               </View>
               <Browse query={debounced} />
             </>

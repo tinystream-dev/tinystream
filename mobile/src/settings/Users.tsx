@@ -38,7 +38,7 @@ import { AvatarPicker } from '../components/AvatarPicker'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, Chip, Divider, ErrorText, Field, Group, Input, ListRow, Segmented, Stepper, Toggle } from '../components/ui'
+import { Badge, Button, Divider, ErrorText, Field, Group, Input, ListRow, Segmented, Stepper, Toggle, ToggleChip } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { PermissionOverridesInput, UserPatch } from '../gql/graphql'
@@ -406,13 +406,13 @@ function LibraryPicker({ value, libraries, onChange }: { value: Permissions; lib
   if (libraries.length === 0) return <Text className="font-sans text-xs text-ink-3">Add a library first.</Text>
   return (
     <View className="flex-row flex-wrap items-center gap-1.5">
-      <Chip on={value.allLibraries} onPress={() => onChange({ allLibraries: !value.allLibraries, libraries: value.allLibraries ? libraries : value.libraries })}>
+      <ToggleChip on={value.allLibraries} onPress={() => onChange({ allLibraries: !value.allLibraries, libraries: value.allLibraries ? libraries : value.libraries })}>
         All
-      </Chip>
+      </ToggleChip>
       {libraries.map((l) => {
         const on = value.allLibraries || value.libraries.includes(l)
         return (
-          <Chip
+          <ToggleChip
             key={l}
             on={on}
             soft={value.allLibraries}
@@ -423,7 +423,7 @@ function LibraryPicker({ value, libraries, onChange }: { value: Permissions; lib
             }}
           >
             {l}
-          </Chip>
+          </ToggleChip>
         )
       })}
     </View>

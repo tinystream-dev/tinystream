@@ -11,7 +11,7 @@ import { useApi } from '../session'
 import { BookTile, SeriesTile } from './BookTile'
 import { Page } from './Page'
 import { PosterGridSkeleton, useArrived, useColumnWidth } from './Skeleton'
-import { Chip, Empty } from './ui'
+import { Empty, Segmented } from './ui'
 
 type Filter = 'all' | 'reading' | 'unread' | 'read'
 type Sort = 'title' | 'author' | 'added'
@@ -64,22 +64,19 @@ export function BookLibrary({ name, switcher }: { name: string; switcher: ReactN
   const header = (
     <View className="gap-3 pb-5">
       {switcher}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 6 }}>
-        {filters.map((f) => (
-          <Chip key={f.value} on={filter === f.value} onPress={() => setFilter(f.value)}>
-            {f.label}
-          </Chip>
-        ))}
-        <View className="w-3" />
-        <Chip on={sort === 'title'} onPress={() => setSort('title')}>
-          A–Z
-        </Chip>
-        <Chip on={sort === 'author'} onPress={() => setSort('author')}>
-          Author
-        </Chip>
-        <Chip on={sort === 'added'} onPress={() => setSort('added')}>
-          Newest
-        </Chip>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
+        <Segmented size="sm" inline value={filter} onChange={setFilter} options={filters} />
+        <Segmented
+          size="sm"
+          inline
+          value={sort}
+          onChange={setSort}
+          options={[
+            { value: 'title', label: 'A–Z' },
+            { value: 'author', label: 'Author' },
+            { value: 'added', label: 'Newest' },
+          ]}
+        />
       </ScrollView>
       {data && (
         <Text className="font-sans text-xs text-ink-3">

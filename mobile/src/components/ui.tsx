@@ -173,24 +173,40 @@ export function usePick<T>(value: T, onChange: (v: T) => unknown) {
   return [shown, pick] as const
 }
 
+export type SegmentedOption<T> = { value: T; label: string; after?: ReactNode }
+
 /**
  * web's Segmented: a row of choices with the picked one raised, on a thumb
  * that slides over as soon as one is pressed (its leading edge springs
  * ahead, the trailing one catches up). What the choice changes renders after.
  */
-export function Segmented<T extends string>({ value, options, onChange, size = 'md' }: { value: T; options: Option<T>[]; onChange: (v: T) => void; size?: 'sm' | 'md' }) {
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  size = 'md',
+  inline = false,
+}: {
+  value: T
+  options: SegmentedOption<T>[]
+  onChange: (v: T) => void
+  size?: 'sm' | 'md'
+  inline?: boolean
+}) {
   const reduced = useReducedMotion()
-  const scroll = options.length > 3
+  const scroll = !inline && options.length > 3
+  const grow = !inline && !scroll
   const [picked, pick] = usePick(value, onChange)
   const index = options.findIndex((o) => o.value === picked)
 
   // The thumb's edges, in dp from the row's left and right.
   const [boxes, setBoxes] = useState<{ x: number; width: number }[]>([])
   const [row, setRow] = useState(0)
+  const scroller = useRef<ScrollView>(null)
   const left = useSharedValue(0)
   const right = useSharedValue(0)
   const at = useRef(-1)
-  const placed = boxes.length === options.length && boxes.every(Boolean) && row > 0
+  const placed = options.length > 0 && boxes.length >= options.length && options.every((_, i) => !!boxes[i]) && row > 0
 
   const move = (i: number, glide = true) => {
     const box = boxes[i]
@@ -205,6 +221,7 @@ export function Segmented<T extends string>({ value, options, onChange, size = '
       left.value = dir > 0 ? trail(l) : lead(l)
       right.value = dir > 0 ? lead(r) : trail(r)
     }
+    if (scroll) scroller.current?.scrollTo({ x: Math.max(0, box.x - 40), animated: !reduced && glide })
   }
   // Put in place when (re)measured; moved over when the value changes from outside, not by a press.
   const laid = useRef<unknown[]>([])
@@ -218,7 +235,7 @@ export function Segmented<T extends string>({ value, options, onChange, size = '
   const thumb = useAnimatedStyle(() => ({ left: Math.max(0, left.value), right: Math.max(0, right.value) }))
 
   const content = (
-    <Squircle radius={12} className="bg-raised p-1" style={scroll ? undefined : { alignSelf: 'stretch' }}>
+    <Squircle radius={12} edge className="bg-raised p-1" style={grow ? { alignSelf: 'stretch' } : undefined}>
       <View className="flex-row" onLayout={(e) => setRow(e.nativeEvent.layout.width)}>
         {placed && index >= 0 && (
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, bottom: 0 }, thumb]}>
@@ -228,14 +245,20 @@ export function Segmented<T extends string>({ value, options, onChange, size = '
         {options.map((o, i) => {
           const on = o.value === picked
           return (
-            <SegmentedOption
+            <SegmentedOptionItem
               key={o.value}
               label={o.label}
+              after={o.after}
               on={on}
               raised={on && !placed}
               size={size}
-              grow={!scroll}
-              onLayout={(box) => setBoxes((b) => (b[i]?.x === box.x && b[i]?.width === box.width ? b : Object.assign([...b], { [i]: box })))}
+              grow={grow}
+              onLayout={(box) =>
+                setBoxes((b) => {
+                  const next = b.length > options.length ? b.slice(0, options.length) : b
+                  return next[i]?.x === box.x && next[i]?.width === box.width ? next : Object.assign([...next], { [i]: box })
+                })
+              }
               onPress={() => {
                 if (on) return
                 haptic('tick')
@@ -250,14 +273,15 @@ export function Segmented<T extends string>({ value, options, onChange, size = '
   )
   if (!scroll) return content
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
+    <ScrollView ref={scroller} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
       {content}
     </ScrollView>
   )
 }
 
-function SegmentedOption({
+function SegmentedOptionItem({
   label,
+  after,
   on,
   raised,
   size,
@@ -266,6 +290,7 @@ function SegmentedOption({
   onPress,
 }: {
   label: string
+  after?: ReactNode
   on: boolean
   raised: boolean
   size: 'sm' | 'md'
@@ -290,11 +315,12 @@ function SegmentedOption({
           radius={9}
           edge={raised}
           className={raised ? 'bg-float' : ''}
-          style={{ paddingVertical: size === 'sm' ? 6 : 8, paddingHorizontal: 12, alignItems: 'center' }}
+          style={{ paddingVertical: size === 'sm' ? 6 : 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}
         >
           <Text className={`font-sans ${size === 'sm' ? 'text-[13px]' : 'text-sm'} font-medium ${on ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
             {label}
           </Text>
+          {after}
         </Squircle>
       </Animated.View>
     </Pressable>
@@ -427,8 +453,8 @@ export function Progress({ value, tone = 'live', duration = 600 }: { value: numb
   )
 }
 
-/** A filter or a pick among a few (web's Chip). */
-export function Chip({ on, onPress, children, soft }: { on: boolean; onPress: () => void; children: ReactNode; soft?: boolean }) {
+/** One of several choices that can be on at the same time (for a single choice, use `Segmented`). */
+export function ToggleChip({ on, onPress, children, soft }: { on: boolean; onPress: () => void; children: ReactNode; soft?: boolean }) {
   return (
     <Pressable
       onPress={() => {

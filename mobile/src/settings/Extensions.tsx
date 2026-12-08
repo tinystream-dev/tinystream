@@ -10,7 +10,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-nati
 import { useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
 import { ask, toast, toastError } from '../components/Feedback'
-import { Button, Chip, Divider, ErrorText, Group, Input, ListRow, Select, Toggle } from '../components/ui'
+import { Button, Divider, ErrorText, Group, Input, ListRow, Select, Toggle, ToggleChip } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { ChannelFieldsFragment, ExtensionFieldFragment, ExtensionViewFieldsFragment, NotificationKind } from '../gql/graphql'
@@ -528,9 +528,9 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
           <Labeled label="What it gets">
             <View className="flex-row flex-wrap gap-1.5">
               {KINDS.map((k) => (
-                <Chip key={k.kind} on={picked(k.kind)} onPress={() => pick(k.kind)}>
+                <ToggleChip key={k.kind} on={picked(k.kind)} onPress={() => pick(k.kind)}>
                   {k.label}
-                </Chip>
+                </ToggleChip>
               ))}
             </View>
           </Labeled>
