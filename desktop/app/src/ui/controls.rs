@@ -806,10 +806,9 @@ fn segmented_with<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<st
     if fill { track.width(Length::Fill).boxed() } else { track.boxed() }
 }
 
-/// The choices of a `Segmented`, with the thumb under the chosen one. The thumb's leading edge
-/// springs toward the new choice and the trailing edge catches up, as the web's and the mobile
-/// app's do. On Glass, the thumb is liquid glass over the choices, which lifts off as it slides
-/// and can be dragged to a choice.
+/// The choices of a `Segmented`, with the thumb under (or, on Glass, over) the chosen one. The
+/// thumb's leading edge springs toward a new choice and the trailing edge catches up, and in every
+/// style it can be held and dragged to another choice.
 struct Segments<'a, Message> {
     row: Row<Element<'a, Message>>,
     on: Option<usize>,
@@ -820,19 +819,10 @@ struct Segments<'a, Message> {
 
 #[derive(Default)]
 struct Slide {
-    /// The choice the thumb is at, or is leaving.
-    from: Option<usize>,
-    /// The choice it's going to, which it's at once the slide is over.
-    to: Option<usize>,
-    start: Option<Instant>,
-    now: Option<Instant>,
-    /// On Glass, the thumb, relative to the choices, and when it last moved.
-    glass: Option<Thumb>,
+    /// The thumb, relative to the choices, and when it last moved.
+    thumb: Option<Thumb>,
     then: Option<Instant>,
 }
-
-/// A slide's length: the trailing edge starts 50ms late and takes 420ms.
-const SLIDE: Duration = Duration::from_millis(470);
 
 impl<Message> Segments<'_, Message> {
     /// Whether the thumb is liquid glass.
@@ -840,35 +830,87 @@ impl<Message> Segments<'_, Message> {
         self.look.style == Style::Glass && super::backdrop::available()
     }
 
-    /// Where the liquid thumb rests under the chosen choice, relative to the choices.
+    /// Where the thumb rests under the chosen choice, relative to the choices.
     fn rest(&self, row: Layout, choices: &[Tree]) -> Option<(f32, f32)> {
         let choice = row.iter(choices).nth(self.on?)?.0.bounds();
         let x = choice.x - row.bounds().x;
         Some((x, x + choice.width))
     }
 
-    /// The thumb's bounds now: between the two choices, each edge eased on its own curve.
-    fn thumb(&self, slide: &Slide, row: Layout, choices: &[Tree]) -> Option<Rectangle> {
-        let choice = |i: Option<usize>| row.iter(choices).nth(i?).map(|(layout, _)| layout.bounds());
-        let (from, to) = (choice(slide.from)?, choice(slide.to)?);
-        let (leading, trailing) = match (slide.start, slide.now) {
-            (Some(start), Some(now)) => (
-                super::motion::progress(start, Duration::from_millis(340), now),
-                super::motion::progress(start + Duration::from_millis(50), Duration::from_millis(420), now),
-            ),
-            _ => (0.0, 0.0),
-        };
-        // Going right, the right edge leads and the left catches up; going left, the reverse.
-        let (left, left_t, right, right_t) = if slide.to > slide.from {
-            (super::motion::CATCH_UP, trailing, super::motion::SPRING, leading)
+    /// The thumb's hit box in window coordinates.
+    fn hit(&self, thumb: &Thumb, track: Rectangle) -> Rectangle {
+        let local = if self.liquid() {
+            thumb.bounds(0.0, track.height)
         } else {
-            (super::motion::SPRING, leading, super::motion::CATCH_UP, trailing)
+            thumb.flat_bounds(0.0, track.height, track.width)
         };
+        local + Vector::new(track.x, track.y)
+    }
+
+    /// Handles holding, dragging, and stepping the thumb in every style; returns `(captured,
+    /// redraw, picked)`.
+    fn update_thumb(
+        &self,
+        slide: &mut Slide,
+        event: &Event,
+        row: Layout,
+        choices: &[Tree],
+        cursor: mouse::Cursor,
+    ) -> (bool, bool, Option<usize>) {
+        let Some((left, right)) = self.rest(row, choices) else {
+            return (false, false, None);
+        };
+        let mut redraw = false;
+        let thumb = slide.thumb.get_or_insert_with(|| Thumb::new(left, right));
+        if !thumb.held() && thumb.target() != (left, right) {
+            thumb.go(left, right);
+            if self.look.reduce_motion {
+                thumb.step(0.0, true);
+            }
+            redraw = true;
+        }
         let track = row.bounds();
-        let x = super::motion::lerp(from.x, to.x, left.at(left_t)).max(track.x);
-        let far =
-            super::motion::lerp(from.x + from.width, to.x + to.width, right.at(right_t)).min(track.x + track.width);
-        Some(Rectangle { x, width: (far - x).max(0.0), ..from })
+        let shape = self.hit(thumb, track);
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if cursor.position().is_some_and(|p| shape.contains(p)) =>
+            {
+                thumb.hold(cursor.position().map_or(0.0, |p| p.x - track.x));
+                return (true, true, None);
+            },
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if thumb.held() => {
+                // Followed out of a scrollable too, where the cursor only levitates.
+                if let Some(p) = cursor.observe().position() {
+                    thumb.drag(p.x - track.x, 0.0, track.width);
+                    redraw = true;
+                }
+            },
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if thumb.held() => {
+                // Let go, it goes to the choice its middle was over.
+                let middle = track.x + thumb.let_go();
+                let rects: Vec<_> = row.iter(choices).map(|(layout, _)| layout.bounds()).collect();
+                let chosen = rects.iter().position(|choice| middle < choice.x + choice.width);
+                let chosen = chosen.unwrap_or(rects.len().saturating_sub(1));
+                let picked = if Some(chosen) != self.on && chosen < self.messages.len() {
+                    Some(chosen)
+                } else {
+                    thumb.go(left, right);
+                    None
+                };
+                return (true, true, picked);
+            },
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                let dt = slide.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
+                if thumb.step(dt, self.look.reduce_motion) {
+                    slide.then = Some(*now);
+                    redraw = true;
+                } else {
+                    slide.then = None;
+                }
+            },
+            _ => {},
+        }
+        (false, redraw, None)
     }
 }
 
@@ -885,13 +927,10 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Segments<'_, Messa
 
     fn diff(&mut self, tree: &mut Tree) {
         tree.diff_children(std::slice::from_mut(&mut self.row));
-        let slide = tree.state.downcast_mut::<Slide>();
-        if slide.to != self.on {
-            // The first choice is where the thumb starts; a change slides from the last one, or
-            // jumps when motion is reduced.
-            slide.from = if self.look.reduce_motion { self.on } else { slide.to.or(self.on) };
-            slide.to = self.on;
-            slide.start = None;
+        if self.on.is_none() {
+            let slide = tree.state.downcast_mut::<Slide>();
+            slide.thumb = None;
+            slide.then = None;
         }
     }
 
@@ -926,73 +965,22 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Segments<'_, Messa
         shell: &mut iced_core::Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let liquid = self.liquid();
         let (row, row_tree) = layout.iter_mut(&mut tree.children).next().expect("a row");
         let slide = tree.state.downcast_mut::<Slide>();
-        if liquid && let Some((left, right)) = self.rest(row, &row_tree.children) {
-            let thumb = slide.glass.get_or_insert_with(|| Thumb::new(left, right));
-            if !thumb.held() && thumb.target() != (left, right) {
-                thumb.go(left, right);
-                shell.request_redraw();
-            }
-            let track = row.bounds();
-            let shape = thumb.bounds(0.0, track.height) + Vector::new(track.x, track.y);
-            match event {
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                    if cursor.position().is_some_and(|p| shape.contains(p)) =>
-                {
-                    thumb.hold(cursor.position().map_or(0.0, |p| p.x - track.x));
-                    shell.capture_event();
-                    shell.request_redraw();
-                    return;
-                },
-                Event::Mouse(mouse::Event::CursorMoved { .. }) if thumb.held() => {
-                    // Followed out of a scrollable too, where the cursor only levitates.
-                    if let Some(p) = cursor.observe().position() {
-                        thumb.drag(p.x - track.x, 0.0, track.width);
-                        shell.request_redraw();
-                    }
-                },
-                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if thumb.held() => {
-                    // Let go, it goes to the choice its middle was over.
-                    let middle = track.x + thumb.let_go();
-                    let choices: Vec<_> = row.iter(&row_tree.children).map(|(layout, _)| layout.bounds()).collect();
-                    let chosen = choices.iter().position(|choice| middle < choice.x + choice.width);
-                    let chosen = chosen.unwrap_or(choices.len().saturating_sub(1));
-                    match self.messages.get(chosen) {
-                        Some(message) if Some(chosen) != self.on => shell.publish(message.clone()),
-                        _ => thumb.go(left, right),
-                    }
-                    shell.capture_event();
-                    shell.request_redraw();
-                    return;
-                },
-                Event::Window(window::Event::RedrawRequested(now)) => {
-                    let dt = slide.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
-                    if thumb.step(dt, self.look.reduce_motion) {
-                        slide.then = Some(*now);
-                        shell.request_redraw();
-                    } else {
-                        slide.then = None;
-                    }
-                },
-                _ => {},
-            }
+        let (captured, redraw, picked) = self.update_thumb(slide, event, row, &row_tree.children, cursor);
+        if redraw {
+            shell.request_redraw();
+        }
+        if let Some(chosen) = picked
+            && let Some(message) = self.messages.get(chosen)
+        {
+            shell.publish(message.clone());
+        }
+        if captured {
+            shell.capture_event();
+            return;
         }
         self.row.update(row_tree, event, row, cursor, renderer, shell, viewport);
-        if !liquid
-            && let Event::Window(window::Event::RedrawRequested(now)) = event
-            && slide.from != slide.to
-        {
-            let start = *slide.start.get_or_insert(*now);
-            slide.now = Some(*now);
-            if now.saturating_duration_since(start) < SLIDE {
-                shell.request_redraw();
-            } else {
-                slide.from = slide.to;
-                slide.start = None;
-            }
-        }
     }
 
     fn draw(
@@ -1008,10 +996,11 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Segments<'_, Messa
         use iced_core::Renderer as _;
         let (row, row_tree) = layout.iter(&tree.children).next().expect("a row");
         let slide = tree.state.downcast_ref::<Slide>();
+        let thumb = slide.thumb.or_else(|| self.rest(row, &row_tree.children).map(|(l, r)| Thumb::new(l, r)));
         if self.liquid() {
             // The choices, then the thumb over them, bending them.
             self.row.draw(row_tree, renderer, theme, style, row, cursor, viewport);
-            if let Some(thumb) = &slide.glass {
+            if let Some(thumb) = thumb {
                 let track = row.bounds();
                 let pad = Liquid::SHADOW;
                 let area = track.expand(pad);
@@ -1023,10 +1012,12 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Segments<'_, Messa
             }
             return;
         }
-        if let Some(thumb) = self.thumb(slide, row, &row_tree.children) {
+        if let Some(thumb) = thumb {
+            let track = row.bounds();
+            let bounds = thumb.flat_bounds(0.0, track.height, track.width) + Vector::new(track.x, track.y);
             renderer.fill_quad(
                 renderer::Quad {
-                    bounds: thumb,
+                    bounds,
                     border: Border::default().rounded(self.look.radius(9.0)),
                     shadow: self.look.chip_shadow(),
                     ..renderer::Quad::default()
@@ -1046,17 +1037,13 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Segments<'_, Messa
         renderer: &Renderer,
     ) -> mouse::Interaction {
         let (row, row_tree) = layout.iter(&tree.children).next().expect("a row");
-        if self.liquid()
-            && let Some(thumb) = &tree.state.downcast_ref::<Slide>().glass
-        {
+        let slide = tree.state.downcast_ref::<Slide>();
+        if let Some(thumb) = slide.thumb.or_else(|| self.rest(row, &row_tree.children).map(|(l, r)| Thumb::new(l, r))) {
             let track = row.bounds();
             if thumb.held() {
                 return mouse::Interaction::Grabbing;
             }
-            if cursor
-                .position()
-                .is_some_and(|p| (thumb.bounds(0.0, track.height) + Vector::new(track.x, track.y)).contains(p))
-            {
+            if cursor.position().is_some_and(|p| self.hit(&thumb, track).contains(p)) {
                 return mouse::Interaction::Grab;
             }
         }
@@ -1388,44 +1375,83 @@ pub fn banner<'a, Message: Clone + 'a>(
 mod tests {
     use super::*;
 
-    /// The thumb's left and right edges sliding from one choice to another, `elapsed` ms in.
-    /// Three choices, 60, 80 and 50 wide, in a track of 190.
-    fn thumb(from: usize, to: usize, elapsed: Option<u64>) -> (f32, f32) {
-        let mut choices = [Tree::empty(), Tree::empty(), Tree::empty()];
-        for (choice, (x, width)) in choices.iter_mut().zip([(0.0, 60.0), (60.0, 80.0), (140.0, 50.0)]) {
-            choice.size = Size::new(width, 32.0);
-            choice.translation = Vector::new(x, 0.0);
+    const CHOICES: [(f32, f32); 3] = [(0.0, 60.0), (60.0, 80.0), (140.0, 50.0)];
+
+    /// The flat thumb's left and right edges sliding from one choice to another, `ms` ms in.
+    fn thumb(from: usize, to: usize, ms: u64) -> (f32, f32) {
+        let (fl, fw) = CHOICES[from];
+        let (tl, tw) = CHOICES[to];
+        let mut thumb = Thumb::new(fl, fl + fw);
+        thumb.go(tl, tl + tw);
+        let steps = (ms as f32 / (1000.0 / 120.0)).round() as usize;
+        for _ in 0..steps {
+            thumb.step(1.0 / 120.0, false);
         }
-        let row = Layout::new(Size::new(190.0, 32.0));
-        let segments = Segments::<()> { row: Row::new(), on: Some(to), messages: Vec::new(), look: Look::default() };
-        let start = Instant::now();
-        let slide = Slide {
-            from: Some(from),
-            to: Some(to),
-            start: elapsed.map(|_| start),
-            now: elapsed.map(|ms| start + Duration::from_millis(ms)),
-            ..Slide::default()
-        };
-        let thumb = segments.thumb(&slide, row, &choices).expect("a thumb");
-        (thumb.x, thumb.x + thumb.width)
+        let r = thumb.flat_bounds(0.0, 32.0, 190.0);
+        (r.x, r.x + r.width)
     }
 
     #[test]
     fn thumb_rests_on_its_choice() {
-        assert_eq!(thumb(1, 1, None), (60.0, 140.0));
-        assert_eq!(thumb(1, 1, Some(300)), (60.0, 140.0));
+        assert_eq!(thumb(1, 1, 0), (60.0, 140.0));
+        assert_eq!(thumb(1, 1, 300), (60.0, 140.0));
     }
 
     #[test]
     fn thumb_leads_then_catches_up() {
-        let (left, right) = thumb(0, 1, Some(170));
-        assert!(left < 20.0 && right > 120.0, "{left} {right}");
-        assert_eq!(thumb(0, 1, Some(470)), (60.0, 140.0));
+        let (left, right) = thumb(0, 1, 120);
+        assert!(left < 40.0 && right > 100.0, "{left} {right}");
+        let (left, right) = thumb(0, 1, 1500);
+        assert!((left - 60.0).abs() < 0.2 && (right - 140.0).abs() < 0.2, "{left} {right}");
     }
 
     #[test]
     fn thumb_stays_in_its_track() {
-        let (left, right) = thumb(1, 0, Some(170));
-        assert!(left >= 0.0 && right <= 190.0, "{left} {right}");
+        for ms in (0..600).step_by(20) {
+            let (left, right) = thumb(1, 0, ms);
+            assert!(left >= 0.0 && right <= 190.0, "{ms}ms: {left} {right}");
+        }
+    }
+
+    #[test]
+    fn dragging_thumb_switches_choices_in_every_style() {
+        for style in [Style::Layered, Style::Flat, Style::Glass] {
+            let look = Look { style, ..Look::default() };
+            let mut choices = [Tree::empty(), Tree::empty(), Tree::empty()];
+            for (choice, (x, width)) in choices.iter_mut().zip(CHOICES) {
+                choice.size = Size::new(width, 32.0);
+                choice.translation = Vector::new(x, 0.0);
+            }
+            let segments = Segments { row: Row::new(), on: Some(0), messages: vec![0usize, 1, 2], look };
+            let row = Layout::new(Size::new(190.0, 32.0));
+            let mut slide = Slide::default();
+
+            let (captured, _, picked) = segments.update_thumb(
+                &mut slide,
+                &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                row,
+                &choices,
+                mouse::Cursor::Available(Point::new(30.0, 16.0)),
+            );
+            assert!(captured && picked.is_none(), "style {style:?}");
+
+            segments.update_thumb(
+                &mut slide,
+                &Event::Mouse(mouse::Event::CursorMoved { position: Point::new(165.0, 16.0) }),
+                row,
+                &choices,
+                mouse::Cursor::Available(Point::new(165.0, 16.0)),
+            );
+
+            let (captured, _, picked) = segments.update_thumb(
+                &mut slide,
+                &Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                row,
+                &choices,
+                mouse::Cursor::Available(Point::new(165.0, 16.0)),
+            );
+            assert!(captured);
+            assert_eq!(picked, Some(2), "style {style:?}");
+        }
     }
 }

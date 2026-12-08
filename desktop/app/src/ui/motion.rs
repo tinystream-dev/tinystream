@@ -15,10 +15,8 @@ pub const EASE_IN_OUT: Curve = Curve(0.42, 0.0, 0.58, 1.0);
 pub const SETTLE: Curve = Curve(0.16, 1.0, 0.3, 1.0);
 /// `cubic-bezier(0.2, 0.8, 0.2, 1)`: things that move into place.
 pub const GLIDE: Curve = Curve(0.2, 0.8, 0.2, 1.0);
-/// `cubic-bezier(0.3, 1.35, 0.5, 1)`: overshoots, for a segmented thumb's leading edge.
+/// `cubic-bezier(0.3, 1.35, 0.5, 1)`: overshoots, for bouncy entrances.
 pub const SPRING: Curve = Curve(0.3, 1.35, 0.5, 1.0);
-/// `cubic-bezier(0.65, 0, 0.25, 1)`: a segmented thumb's trailing edge catching up.
-pub const CATCH_UP: Curve = Curve(0.65, 0.0, 0.25, 1.0);
 
 impl Curve {
     /// The eased value at `t` (0 to 1).

@@ -141,6 +141,14 @@ impl Thumb {
         )
     }
 
+    /// Where it is now inside a non-glass track (`0`..`track`, `top`..`top + height`): clamped to
+    /// the track and squeezed along it at the ends without spilling past its height.
+    pub fn flat_bounds(&self, top: f32, height: f32, track: f32) -> Rectangle {
+        let x = self.edges[0].value.clamp(0.0, track);
+        let far = self.edges[1].value.clamp(x, track);
+        self.squeeze.apply(Rectangle { x, y: top, width: (far - x).max(0.0), height }, 0.0)
+    }
+
     /// Its glass, at `bounds` (relative to where it's drawn) over a track `room` tall inside:
     /// lifted and grown past the track's edges, it magnifies enough that they stay out of it,
     /// and only ever shows what's under it, squeezed with it. Tinted with `tint`, which clears
