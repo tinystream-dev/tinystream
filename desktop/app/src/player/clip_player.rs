@@ -327,7 +327,8 @@ impl ClipPlayer {
             &[],
             ink,
             (|_| Message::Poke, Message::Drag, Message::Seek),
-        );
+        )
+        .look(look);
         let glyph = if self.muted || self.volume == 0.0 {
             Icon::VolumeX
         } else if self.volume < 0.5 {
@@ -340,7 +341,7 @@ impl ClipPlayer {
         if self.volume_open {
             let value = if self.muted { 0.0 } else { self.volume };
             volume = volume.push(
-                container(timeline::volume(value, ink, Message::Volume).boxed())
+                container(timeline::volume(value, ink, Message::Volume).look(look).boxed())
                     .width(80)
                     .padding(Padding { right: 4.0, ..Padding::ZERO })
                     .boxed(),

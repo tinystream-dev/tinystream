@@ -13,7 +13,7 @@ use iced_widget::{
     Column, Element, Row, Stack, Widget, column, container, image, mouse_area, opaque, row, space, stack,
 };
 
-use super::{Hover, HudKind, Menu, Message, Player, QUALITIES, Quality, RATES, number, skip_label, timeline};
+use super::{Hover, HudKind, Menu, Message, Player, QUALITIES, Quality, RATES, dock, number, skip_label, timeline};
 use crate::ui::controls::{divider, menu_item, panel, spinner, tip};
 use crate::ui::effects::{Entrance, enter};
 use crate::ui::icon::{Icon, icon};
@@ -21,7 +21,7 @@ use crate::ui::pressable::{Appearance, Status, pressable};
 use crate::ui::squircle::{Paint, squircle};
 use crate::ui::text::{self as type_, MEDIUM, SEMIBOLD, Size, inherit, text, truncate};
 use crate::ui::video::video;
-use crate::ui::{Look, motion};
+use crate::ui::{Look, Style, motion};
 
 /// `text-[30px] leading-tight`, the last episode's title.
 const FINALE: Size = Size { px: 30.0, line: 37.5 };
@@ -55,6 +55,7 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     let l = *look;
     let alpha = if look.reduce_motion { f32::from(player.show_chrome()) } else { player.chrome_alpha() };
     let chrome = alpha > 0.0;
+    let docked = look.style == Style::Glass;
     let duration = player.duration();
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
 
@@ -141,11 +142,14 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     }
 
     if chrome {
-        layers.push(controls(player, alpha, look));
+        if docked && player.menu.is_some() {
+            layers.push(mouse_area(space().width(Fill).height(Fill)).on_press(Message::Menu(None)).boxed());
+        }
+        layers.push(controls(player, alpha, docked, look));
         if let Some(hover) = player.hover
             && duration > 0.0
         {
-            layers.push(preview(player, hover, look));
+            layers.push(preview(player, hover, docked, look));
         }
     }
 
@@ -169,12 +173,9 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         );
     }
 
-    if let Some(menu) = player.menu {
+    if let Some(menu) = player.menu.filter(|_| !docked) {
         let dismiss = mouse_area(space().width(Fill).height(Fill)).on_press(Message::Menu(None));
-        let panel = match menu {
-            Menu::Tracks => tracks_menu(player, look),
-            Menu::Quality => quality_menu(player, look),
-        };
+        let panel = menu_view(player, menu, false, look);
         layers.push(dismiss.boxed());
         layers.push(
             container(opaque(enter(panel, Entrance::pop(look), look)))
@@ -296,13 +297,49 @@ pub(super) fn downwards(stops: &[(f32, Color)]) -> Background {
     Background::Gradient(Gradient::Linear(linear))
 }
 
-/// `ChromeButton`: a 40 px square of an icon on the picture, with its label as a tip.
+/// Media glass with a rim `bezel` wide, faded to `alpha` as what it's on fades away.
+fn faded_glass(look: &Look, bezel: f32, alpha: f32) -> Option<crate::ui::theme::Material> {
+    look.media_glass().map(|mut m| {
+        m.bezel = bezel;
+        m.tint = m.tint.scale_alpha(alpha);
+        m.light *= alpha;
+        m.shadow *= alpha;
+        m
+    })
+}
+
+/// `ChromeButton`: a 40 px square of an icon on the picture, with its label as a tip. On Glass,
+/// it's a circle of glass under the pointer.
 pub(super) fn chrome_button<'a, M: Clone + 'a>(
+    glyph: (Icon, f32, bool),
+    label: &'a str,
+    message: Option<M>,
+    active: bool,
+    alpha: f32,
+    look: &Look,
+) -> Element<'a, M> {
+    button(glyph, label, message, active, alpha, false, look)
+}
+
+/// A button on the dock, which the dock's lens shows under the pointer instead.
+fn dock_button<'a, M: Clone + 'a>(
+    glyph: (Icon, f32, bool),
+    label: &'a str,
+    message: Option<M>,
+    active: bool,
+    alpha: f32,
+    look: &Look,
+) -> Element<'a, M> {
+    button(glyph, label, message, active, alpha, true, look)
+}
+
+fn button<'a, M: Clone + 'a>(
     (glyph, size, filled): (Icon, f32, bool),
     label: &'a str,
     message: Option<M>,
     active: bool,
     alpha: f32,
+    bare: bool,
     look: &Look,
 ) -> Element<'a, M> {
     let ink = look.media_ink;
@@ -311,15 +348,26 @@ pub(super) fn chrome_button<'a, M: Clone + 'a>(
         glyph = glyph.filled();
     }
     let disabled = message.is_none();
-    let button = pressable(container(glyph).center(40), 10.0, look, move |status| {
+    let glass = faded_glass(look, 10.0, alpha).map(|mut m| {
+        m.blur = 10.0;
+        m
+    });
+    let round = glass.is_some();
+    let button = pressable(container(glyph).center(40), if round { 20.0 } else { 10.0 }, look, move |status| {
         let hovered = matches!(status, Status::Hovered | Status::Pressed);
         let ink = if hovered || active { ink } else { ink.scale_alpha(0.85) };
+        let lit = (hovered || active) && !bare;
         Appearance {
-            paint: Paint { fill: (hovered || active).then(|| ink.scale_alpha(0.1 * alpha)), ..Paint::NONE },
+            paint: Paint {
+                fill: lit.then(|| ink.scale_alpha(0.1 * alpha)),
+                material: if lit { glass } else { None },
+                ..Paint::NONE
+            },
             ink: ink.scale_alpha(if disabled { 0.4 * alpha } else { alpha }),
         }
     })
     .on_press_maybe(message);
+    let button = if round { button.round() } else { button };
     tip(button, label, look)
 }
 
@@ -367,7 +415,9 @@ fn subtitle_line(pb: &crate::api::playback::Playback) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Message> {
+/// The timeline over the buttons: on Glass, in the dock, with the open menu melting out of it;
+/// otherwise over a shade rising from the bottom.
+fn controls<'a>(player: &'a Player, alpha: f32, docked: bool, look: &Look) -> Element<'a, Message> {
     let l = *look;
     let ink = l.media_ink;
     let duration = player.duration();
@@ -382,55 +432,46 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
         &chapters,
         ink.scale_alpha(alpha),
         (Message::Hover, Message::Drag, Message::Seek),
-    );
+    )
+    .look(look);
 
-    let mut buttons = Row::new().spacing(4).align_y(Alignment::Center);
-    buttons = buttons.push(chrome_button(
-        (if player.playing { Icon::Pause } else { Icon::Play }, 20.0, true),
-        if player.playing { "Pause (k)" } else { "Play (k)" },
-        Some(Message::Toggle),
-        false,
-        alpha,
-        look,
+    // Each item, whether it's a button, and which menu it opens.
+    let mut items: Vec<(Element<'a, Message>, bool, Option<Menu>)> = Vec::new();
+    let button = |glyph: (Icon, f32, bool), label: &'a str, message: Message, active: bool| {
+        if docked {
+            dock_button(glyph, label, Some(message), active, alpha, look)
+        } else {
+            chrome_button(glyph, label, Some(message), active, alpha, look)
+        }
+    };
+    items.push((
+        button(
+            (if player.playing { Icon::Pause } else { Icon::Play }, 20.0, true),
+            if player.playing { "Pause (k)" } else { "Play (k)" },
+            Message::Toggle,
+            false,
+        ),
+        true,
+        None,
     ));
     if let Some(previous) = pb.and_then(|pb| pb.previous.as_ref()) {
-        buttons = buttons.push(chrome_button(
-            (Icon::SkipBack, 18.0, true),
-            "Previous",
-            Some(Message::Go(previous.id)),
-            false,
-            alpha,
-            look,
-        ));
+        items.push((button((Icon::SkipBack, 18.0, true), "Previous", Message::Go(previous.id), false), true, None));
     }
     if let Some(next) = pb.and_then(|pb| pb.next.as_ref()) {
-        buttons = buttons.push(chrome_button(
-            (Icon::SkipForward, 18.0, true),
-            "Next (n)",
-            Some(Message::Go(next.id)),
-            false,
-            alpha,
-            look,
-        ));
+        items.push((button((Icon::SkipForward, 18.0, true), "Next (n)", Message::Go(next.id), false), true, None));
     }
-    buttons = buttons.push(chrome_button(
-        (Icon::RotateCcw, 20.0, false),
-        "Back 10 seconds (j)",
-        Some(Message::SeekBy(-10.0)),
-        false,
-        alpha,
-        look,
+    items.push((
+        button((Icon::RotateCcw, 20.0, false), "Back 10 seconds (j)", Message::SeekBy(-10.0), false),
+        true,
+        None,
     ));
-    buttons = buttons.push(chrome_button(
-        (Icon::RotateCw, 20.0, false),
-        "Forward 10 seconds (l)",
-        Some(Message::SeekBy(10.0)),
-        false,
-        alpha,
-        look,
+    items.push((
+        button((Icon::RotateCw, 20.0, false), "Forward 10 seconds (l)", Message::SeekBy(10.0), false),
+        true,
+        None,
     ));
-    buttons = buttons.push(volume_control(player, alpha, look));
-    buttons = buttons.push(
+    items.push((volume_control(player, alpha, docked, look), true, None));
+    items.push((
         container(
             row![
                 text(clock(player.time), type_::S13, ink.scale_alpha(0.8 * alpha)),
@@ -440,88 +481,87 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
         )
         .padding(Padding { left: 8.0, ..Padding::ZERO })
         .boxed(),
-    );
+        false,
+        None,
+    ));
     if let Some(title) = player.chapter().and_then(|c| c.title.as_deref()) {
-        buttons = buttons.push(
+        items.push((
             container(truncate(title, type_::S13, ink.scale_alpha(0.5 * alpha)))
                 .padding(Padding { left: 12.0, ..Padding::ZERO })
                 .boxed(),
-        );
+            false,
+            None,
+        ));
     }
     if player.rate != 1.0 {
         let badge =
             squircle(text(format!("{}×", number(player.rate)), type_::XS2, ink.scale_alpha(0.8 * alpha)), 6.0, look)
                 .fill(ink.scale_alpha(0.1 * alpha))
                 .padding([2, 6]);
-        buttons = buttons.push(container(badge).padding(Padding { left: 12.0, ..Padding::ZERO }).boxed());
+        items.push((container(badge).padding(Padding { left: 12.0, ..Padding::ZERO }).boxed(), false, None));
     }
-    buttons = buttons.push(space().width(Fill).boxed());
+    items.push((space().width(Fill).boxed(), false, None));
     if pb.is_some() {
         let open = player.menu == Some(Menu::Tracks);
         let toggle = Message::Menu(if open { None } else { Some(Menu::Tracks) });
-        buttons = buttons.push(chrome_button(
-            (Icon::Captions, 20.0, false),
-            "Audio & subtitles (c)",
-            Some(toggle),
-            open,
-            alpha,
-            look,
+        items.push((
+            button((Icon::Captions, 20.0, false), "Audio & subtitles (c)", toggle, open),
+            true,
+            Some(Menu::Tracks),
         ));
         let open = player.menu == Some(Menu::Quality);
         let toggle = Message::Menu(if open { None } else { Some(Menu::Quality) });
-        buttons =
-            buttons.push(chrome_button((Icon::Settings2, 20.0, false), "Quality", Some(toggle), open, alpha, look));
+        items.push((button((Icon::Settings2, 20.0, false), "Quality", toggle, open), true, Some(Menu::Quality)));
     }
     if player.can_together && pb.is_some() {
-        buttons = buttons.push(chrome_button(
-            (Icon::Users, 20.0, false),
-            "Watch together",
-            Some(Message::Together),
-            false,
-            alpha,
-            look,
-        ));
+        items.push((button((Icon::Users, 20.0, false), "Watch together", Message::Together, false), true, None));
     }
     if player.can_clip && pb.is_some() {
-        buttons = buttons.push(chrome_button(
-            (Icon::Scissors, 20.0, false),
-            "Clip (x)",
-            Some(Message::MakeClip),
-            false,
-            alpha,
-            look,
-        ));
-    }
-    if player.can_clip && pb.is_some() {
-        buttons = buttons.push(chrome_button(
-            (Icon::Camera, 20.0, false),
-            "Screenshot (shift+s)",
-            Some(Message::Screenshot),
-            false,
-            alpha,
-            look,
+        items.push((button((Icon::Scissors, 20.0, false), "Clip (x)", Message::MakeClip, false), true, None));
+        items.push((
+            button((Icon::Camera, 20.0, false), "Screenshot (shift+s)", Message::Screenshot, false),
+            true,
+            None,
         ));
     }
     if player.room.is_none() {
-        buttons = buttons.push(chrome_button(
-            (Icon::PictureInPicture2, 20.0, false),
-            "Picture in picture (p)",
-            Some(Message::PictureInPicture),
-            false,
-            alpha,
-            look,
+        items.push((
+            button((Icon::PictureInPicture2, 20.0, false), "Picture in picture (p)", Message::PictureInPicture, false),
+            true,
+            None,
         ));
     }
     let fullscreen = player.fullscreen;
-    buttons = buttons.push(chrome_button(
-        (if fullscreen { Icon::Minimize } else { Icon::Maximize }, 20.0, false),
-        if fullscreen { "Exit full screen (f)" } else { "Full screen (f)" },
-        Some(Message::Fullscreen),
-        false,
-        alpha,
-        look,
+    items.push((
+        button(
+            (if fullscreen { Icon::Minimize } else { Icon::Maximize }, 20.0, false),
+            if fullscreen { "Exit full screen (f)" } else { "Full screen (f)" },
+            Message::Fullscreen,
+            false,
+        ),
+        true,
+        None,
     ));
 
+    if docked {
+        let mut dock = dock::dock(bar.boxed(), alpha, look);
+        let mut anchor = None;
+        for (item, lens, opens) in items {
+            if opens.is_some() && opens == player.menu {
+                anchor = Some(dock.next());
+            }
+            dock = if lens { dock.button(item) } else { dock.push(item) };
+        }
+        if let (Some(anchor), Some(menu)) = (anchor, player.menu) {
+            dock = dock.menu(anchor, menu_view(player, menu, true, look));
+        }
+        return dock.boxed();
+    }
+
+    let mut buttons = Row::new().spacing(4).align_y(Alignment::Center);
+    for (item, _, _) in items {
+        buttons = buttons.push(item);
+    }
     let shade = l.media_shade;
     container(
         container(column![bar.boxed(), buttons].spacing(8))
@@ -541,7 +581,7 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
 }
 
 /// `VolumeControl`: mute, with the slider sliding out beside it under the pointer.
-fn volume_control<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Message> {
+fn volume_control<'a>(player: &'a Player, alpha: f32, docked: bool, look: &Look) -> Element<'a, Message> {
     let glyph = if player.muted || player.volume == 0.0 {
         Icon::VolumeX
     } else if player.volume < 0.5 {
@@ -549,19 +589,24 @@ fn volume_control<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a
     } else {
         Icon::Volume2
     };
+    let mute = if docked { dock_button } else { chrome_button };
     let mut group = Row::new().align_y(Alignment::Center);
-    group = group.push(chrome_button((glyph, 20.0, false), "Mute (m)", Some(Message::Mute), false, alpha, look));
+    group = group.push(mute((glyph, 20.0, false), "Mute (m)", Some(Message::Mute), false, alpha, look));
     if player.volume_open {
         let value = if player.muted { 0.0 } else { player.volume };
-        let slider = timeline::volume(value, look.media_ink.scale_alpha(alpha), Message::Volume);
-        group =
-            group.push(container(slider.boxed()).width(80).padding(Padding { right: 4.0, ..Padding::ZERO }).boxed());
+        let slider = timeline::volume(value, look.media_ink.scale_alpha(alpha), Message::Volume).look(look);
+        group = group.push(
+            container(slider.boxed())
+                .width(80)
+                .padding(Padding { right: if docked { 12.0 } else { 4.0 }, ..Padding::ZERO })
+                .boxed(),
+        );
     }
     mouse_area(group).on_enter(Message::VolumeHover(true)).on_exit(Message::VolumeHover(false)).boxed()
 }
 
 /// A frame from around the hovered time, and the time, above the timeline (`Preview`).
-fn preview<'a>(player: &'a Player, hover: Hover, look: &Look) -> Element<'a, Message> {
+fn preview<'a>(player: &'a Player, hover: Hover, docked: bool, look: &Look) -> Element<'a, Message> {
     let l = *look;
     let chapter = player
         .pb
@@ -572,7 +617,10 @@ fn preview<'a>(player: &'a Player, hover: Hover, look: &Look) -> Element<'a, Mes
     if let Some(chapter) = chapter {
         label = label.push(text(chapter, type_::XS, l.media_ink.scale_alpha(0.55)));
     }
-    let label = squircle(label, 8.0, look).fill(l.media_panel.scale_alpha(0.9)).padding([4, 8]);
+    let label = squircle(label, 8.0, look)
+        .fill(l.media_panel.scale_alpha(0.9))
+        .material(faded_glass(&l, 8.0, 1.0))
+        .padding([4, 8]);
     let mut stacked = Column::new().spacing(6).align_x(Alignment::Center);
     if let Some(frame) = player.preview_shown.and_then(|at| player.previews.get(&at)) {
         stacked = stacked.push(
@@ -583,16 +631,19 @@ fn preview<'a>(player: &'a Player, hover: Hover, look: &Look) -> Element<'a, Mes
     }
     stacked = stacked.push(label);
     // Centred on the pointer, but kept inside the bar (`clamp(5.5rem, …, 100% - 5.5rem)`).
-    let center = 20.0 + hover.x.clamp(88.0, (hover.width - 88.0).max(88.0));
+    let (inset, above) =
+        if docked { (dock::MARGIN + dock::PADDING.left, dock::MARGIN + dock::HEIGHT + 10.0) } else { (20.0, 88.0) };
+    let center = inset + hover.x.clamp(88.0, (hover.width - 88.0).max(88.0));
     container(container(stacked).width(176).center_x(176))
         .align_bottom(Fill)
-        .padding(Padding { left: (center - 88.0).max(0.0), bottom: 88.0, ..Padding::ZERO })
+        .padding(Padding { left: (center - 88.0).max(0.0), bottom: above, ..Padding::ZERO })
         .boxed()
 }
 
 /// `SkipPill`.
 fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
     let ink = look.media_ink;
+    let glass = faded_glass(look, 12.0, 1.0);
     pressable(
         row![inherit(label, type_::S13).font(MEDIUM), text("S", type_::XS2, ink.scale_alpha(0.5))]
             .spacing(8)
@@ -604,6 +655,12 @@ fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
             Appearance {
                 paint: Paint {
                     fill: Some(ink.scale_alpha(if hovered { 0.2 } else { 0.1 })),
+                    material: glass.map(|mut m| {
+                        if hovered {
+                            m.tint = m.tint.scale_alpha(0.7);
+                        }
+                        m
+                    }),
                     edge: true,
                     ..Paint::NONE
                 },
@@ -619,7 +676,9 @@ fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
 
 /// `UpNext`: the next episode, with the countdown sweeping across its button.
 fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext, look: &Look) -> Element<'a, Message> {
-    let l = *look;
+    let glass = faded_glass(look, 16.0, 1.0);
+    let l = if glass.is_some() { look.on_media() } else { *look };
+    let look = &l;
     let still: Element<'a, Message> = match player.pictures.get(&next.still) {
         Some(still) => image(still.clone())
             .width(112)
@@ -674,8 +733,9 @@ fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext,
             } else {
                 panel_fill.scale_alpha(0.85)
             }),
+            material: glass,
             edge: true,
-            lift: true,
+            lift: glass.is_none(),
             ..Paint::NONE
         },
         ink: on_accent,
@@ -820,7 +880,11 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
     let ink = l.media_ink;
     let shade = l.media_shade;
     let round = |content: Element<'a, M>, size: f32, alpha: f32| -> Element<'a, M> {
-        squircle(container(content).center(size), size / 2.0, look).round().fill(shade.scale_alpha(alpha)).boxed()
+        squircle(container(content).center(size), size / 2.0, look)
+            .round()
+            .fill(shade.scale_alpha(alpha))
+            .material(faded_glass(look, size / 4.0, alpha / 0.45))
+            .boxed()
     };
     match kind {
         HudKind::Seek(amount) => {
@@ -868,6 +932,7 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
             )
             .round()
             .fill(shade.scale_alpha(0.55))
+            .material(faded_glass(look, 12.0, 1.0))
             .padding([10, 16]);
             top_center(pill.boxed())
         },
@@ -875,6 +940,7 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
             let pill = squircle(text(words.clone(), type_::SM, ink).font(MEDIUM), 18.0, look)
                 .round()
                 .fill(shade.scale_alpha(0.55))
+                .material(faded_glass(look, 12.0, 1.0))
                 .padding([8, 16]);
             top_center(pill.boxed())
         },
@@ -987,6 +1053,20 @@ fn shot_card<'a>(player: &'a Player, shot: &'a super::Shot, look: &Look) -> Elem
     .boxed()
 }
 
+/// `menu`, in a panel of its own, or bare for the dock to melt out of its glass.
+fn menu_view<'a>(player: &'a Player, menu: Menu, docked: bool, look: &Look) -> Element<'a, Message> {
+    let l = if docked { look.on_media() } else { *look };
+    let (content, width) = match menu {
+        Menu::Tracks => (tracks_menu(player, &l), 544),
+        Menu::Quality => (quality_menu(player, &l), 256),
+    };
+    if docked {
+        container(content).padding(6).width(width).boxed()
+    } else {
+        panel(content, 14.0, look).padding(6).width(width).boxed()
+    }
+}
+
 /// The audio and subtitles menu (`Captions`).
 fn tracks_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     let l = *look;
@@ -1046,7 +1126,7 @@ fn tracks_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
             look,
         ));
     }
-    panel(row![audio.boxed(), subtitles.boxed()].spacing(4), 14.0, look).padding(6).width(544).boxed()
+    row![audio.boxed(), subtitles.boxed()].spacing(4).boxed()
 }
 
 /// The speed and quality menu (`Settings2`).
@@ -1102,7 +1182,7 @@ fn quality_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
             look,
         ));
     }
-    panel(menu, 14.0, look).padding(6).width(256).boxed()
+    menu.boxed()
 }
 
 /// How many channels a track has, as its menu hint.

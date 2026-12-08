@@ -23,8 +23,12 @@ use super::text::{self as type_, MEDIUM, SEMIBOLD, text};
 use super::theme::{Look, Rounded, Style};
 use super::tilt::art;
 
+mod liquid;
+
 /// A scheme that isn't built in: plum, from a shared code.
 pub const CUSTOM: &str = "ts1.GxYi7ObyxLX98ouCj8eafdP8_NNN-ajUxLX9";
+
+const MENU_ITEM: f32 = 200.0;
 
 const PLACES: [&str; 4] = ["Home", "Library", "Calendar", "Settings"];
 
@@ -40,6 +44,7 @@ pub struct Gallery {
     name: String,
     password: String,
     place: Option<&'static str>,
+    tab: usize,
     count: u32,
     dialog: bool,
     sheet: bool,
@@ -49,6 +54,8 @@ pub struct Gallery {
     pub transition: Option<Instant>,
     pub scroll: f32,
     artwork: Vec<image::Handle>,
+    /// The artwork's washes without their suns, for the liquid glass to bend.
+    washes: Vec<image::Handle>,
     image: crate::images::Images,
 }
 
@@ -64,6 +71,7 @@ pub enum Message {
     Name(String),
     Password(String),
     Place(&'static str),
+    Tab(usize),
     Count,
     Dialog(bool),
     Sheet(bool),
@@ -88,6 +96,7 @@ impl Default for Gallery {
             name: String::new(),
             password: String::new(),
             place: Some(PLACES[0]),
+            tab: 0,
             count: 97,
             dialog: false,
             sheet: false,
@@ -97,6 +106,7 @@ impl Default for Gallery {
             transition: None,
             scroll: 0.0,
             artwork: (0..6).map(artwork).collect(),
+            washes: [0, 2, 5, 1].map(|seed| paint(seed, false)).to_vec(),
             image: {
                 let mut images = crate::images::Images::default();
                 images.arrived("sample".into(), Some(artwork(5)), false);
@@ -108,14 +118,18 @@ impl Default for Gallery {
 
 /// A made-up poster: a warm or cool wash with a sun in it, so there's something to tilt and blur.
 pub(crate) fn artwork(seed: u32) -> image::Handle {
+    paint(seed, true)
+}
+
+fn paint(seed: u32, sun: bool) -> image::Handle {
     let (w, h) = (300u32, 450u32);
     let hue = (seed * 67 % 360) as f32;
     let mut pixels = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
             let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
-            let sun = ((u - 0.62).powi(2) + (v - 0.3).powi(2)).sqrt();
-            let glow = (1.0 - sun / 0.22).clamp(0.0, 1.0);
+            let away = ((u - 0.62).powi(2) + (v - 0.3).powi(2)).sqrt();
+            let glow = if sun { (1.0 - away / 0.22).clamp(0.0, 1.0) } else { 0.0 };
             let base = super::media::oklch(0.35 + 0.35 * (1.0 - v), 0.12, (hue + v * 60.0) % 360.0);
             let light = super::media::oklch(0.92, 0.08, (hue + 40.0) % 360.0);
             let c = super::theme::mix(light, base, glow.powf(0.6));
@@ -139,6 +153,7 @@ impl Gallery {
             Message::Name(name) => self.name = name,
             Message::Password(password) => self.password = password,
             Message::Place(place) => self.place = Some(place),
+            Message::Tab(tab) => self.tab = tab,
             Message::Count => self.count += 7,
             Message::Dialog(open) => self.dialog = open,
             Message::Sheet(open) => self.sheet = open,
@@ -223,6 +238,7 @@ impl Gallery {
             section("Buttons", None, self.buttons(l), l),
             section("Fields and choices", None, self.fields(l), l),
             section("Surfaces and glass", None, self.surfaces(l), l),
+            section("Liquid glass", None, self.liquid(l), l),
             section("Artwork", None, self.artwork(l), l),
             section("Loading", None, self.loading(l), l),
             section("Feedback", None, self.feedback(l), l),
@@ -533,6 +549,62 @@ impl Gallery {
             ),
         ]
         .spacing(20)
+        .boxed()
+    }
+
+    fn liquid(&self, l: &Look) -> Element<'_, Message> {
+        // Something busy behind the glass to bend: artwork, and words across it.
+        let pictures = Row::with_children(self.washes.iter().map(|wash| {
+            container(
+                image(wash.clone()).width(Length::Fill).height(Length::Fill).content_fit(iced_core::ContentFit::Cover),
+            )
+            .width(Length::Fill)
+            .boxed()
+        }))
+        .height(liquid::HEIGHT);
+        let words = Column::with_children(
+            ["Liquid glass bends whatever", "is behind it. Drag the lens", "around, press the buttons."]
+                .map(|line| text(line, type_::TITLE, l.media_ink).font(SEMIBOLD).size(38).boxed()),
+        )
+        .spacing(10)
+        .padding(iced_core::Padding { top: 230.0, left: 40.0, ..iced_core::Padding::ZERO });
+        // Everything on the glass is in full ink: the thumb shows which tab is on.
+        let tab = |glyph: Icon, name: &'static str| {
+            column![icon(glyph, 20.0).color(l.ink), text(name, type_::XS2, l.ink).font(MEDIUM)]
+                .spacing(2)
+                .align_x(Alignment::Center)
+                .boxed()
+        };
+        let tool = |glyph: Icon| icon(glyph, 20.0).color(l.ink).boxed();
+        let item = |glyph: Icon, name: &'static str| {
+            row![icon(glyph, 16.0).color(l.ink), text(name, type_::SM, l.ink)]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .width(MENU_ITEM)
+                .boxed()
+        };
+        let content = liquid::Content {
+            tabs: [
+                tab(Icon::House, "Home"),
+                tab(Icon::Film, "Library"),
+                tab(Icon::CalendarDays, "Calendar"),
+                tab(Icon::Settings, "Settings"),
+            ],
+            tools: [tool(Icon::Play), tool(Icon::Star), tool(Icon::Send)],
+            plus: icon(Icon::Plus, 22.0).color(l.ink).boxed(),
+            close: icon(Icon::X, 22.0).color(l.ink).boxed(),
+            more: icon(Icon::Ellipsis, 22.0).color(l.ink).boxed(),
+            items: [
+                item(Icon::Download, "Download"),
+                item(Icon::ListPlus, "Add to a list"),
+                item(Icon::Link, "Copy the link"),
+            ],
+        };
+        container(
+            stack![pictures, words, liquid::stage(self.tab, Message::Tab, content, l).boxed()].height(liquid::HEIGHT),
+        )
+        .clip(true)
+        .width(Length::Fill)
         .boxed()
     }
 

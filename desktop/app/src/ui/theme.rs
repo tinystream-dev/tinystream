@@ -20,13 +20,17 @@ pub enum Style {
 }
 
 /// A glass material: what's behind is blurred and saturated, then tinted, and bent by a rounded
-/// rim `bezel` wide (0 for flat, frosted glass).
+/// rim `bezel` wide (0 for flat, frosted glass), which splits colours by `dispersion` of its bend
+/// and catches the light by `light`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Material {
     pub blur: f32,
     pub saturate: f32,
     pub tint: Color,
     pub bezel: f32,
+    pub dispersion: f32,
+    pub light: f32,
+    pub shadow: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -223,7 +227,7 @@ impl Look {
         match self.style {
             Style::Layered => [0.14, 0.07, 0.045],
             Style::Flat => [0.1, 0.1, 0.1],
-            Style::Glass => [0.26, 0.1, 0.16],
+            Style::Glass => [0.16, 0.07, 0.09],
         }
     }
 
@@ -267,24 +271,104 @@ impl Look {
         }
     }
 
-    /// `.material`: floating panels. Only Glass is see-through.
+    /// `.material`: floating chrome (panels, menus, dialogs, pills). Only Glass is see-through.
     pub fn material(&self) -> Option<Material> {
-        (self.style == Style::Glass).then(|| Material {
-            blur: 12.0,
-            saturate: 1.8,
-            tint: self.float.scale_alpha(0.45),
-            bezel: 18.0,
+        (self.style == Style::Glass).then(|| {
+            let tint = if self.dark {
+                mix(self.glow, self.canvas, 0.07).scale_alpha(0.46)
+            } else {
+                self.canvas.scale_alpha(0.52)
+            };
+            Material {
+                blur: 14.0,
+                saturate: 1.6,
+                tint,
+                bezel: 16.0,
+                dispersion: 0.1,
+                light: 0.56,
+                shadow: if self.dark { 0.18 } else { 0.22 },
+            }
         })
     }
 
     /// `.material-bar`: bars over the page.
     pub fn material_bar(&self) -> Option<Material> {
         (self.style == Style::Glass).then(|| Material {
-            blur: 32.0,
-            saturate: 1.8,
+            blur: 28.0,
+            saturate: 1.6,
             tint: self.canvas.scale_alpha(0.62),
             bezel: 0.0,
+            dispersion: 0.0,
+            light: 0.0,
+            shadow: 0.0,
         })
+    }
+
+    /// Interactive control glass (buttons, segmented tracks, chips, hover pills).
+    pub fn control_glass(&self, tint: Color) -> Option<Material> {
+        (self.style == Style::Glass && tint.a > 0.0).then(|| {
+            let body = if self.dark { mix(self.glow, tint, 0.09).scale_alpha(0.46) } else { tint.scale_alpha(0.5) };
+            Material {
+                blur: 8.0,
+                saturate: 1.4,
+                tint: body,
+                bezel: 9.0,
+                dispersion: 0.08,
+                light: 0.5,
+                shadow: if self.dark { 0.12 } else { 0.16 },
+            }
+        })
+    }
+
+    /// Coloured jewel glass (primary actions, active toggle track, checked controls).
+    pub fn tinted_glass(&self, color: Color) -> Option<Material> {
+        (self.style == Style::Glass && color.a > 0.0).then(|| Material {
+            blur: 4.0,
+            saturate: 1.3,
+            tint: color.scale_alpha(0.84),
+            bezel: 8.0,
+            dispersion: 0.06,
+            light: 0.36,
+            shadow: 0.18,
+        })
+    }
+
+    /// Glass over video and artwork, as the player's chrome is: darkened by the media shade so
+    /// media ink reads on it whatever's playing.
+    pub fn media_glass(&self) -> Option<Material> {
+        (self.style == Style::Glass).then(|| Material {
+            blur: 16.0,
+            saturate: 1.5,
+            tint: self.media_shade.scale_alpha(0.46),
+            bezel: 18.0,
+            dispersion: 0.12,
+            light: 0.5,
+            shadow: 0.24,
+        })
+    }
+
+    /// The look of what's drawn on media glass: media ink, and the tokens made from it, in place
+    /// of the scheme's.
+    pub fn on_media(&self) -> Look {
+        let ink = self.media_ink;
+        Look {
+            canvas: self.media_shade,
+            panel: self.media_panel,
+            float: self.media_panel,
+            ink,
+            ink_2: ink.scale_alpha(0.72),
+            ink_3: ink.scale_alpha(0.5),
+            line: ink.scale_alpha(0.1),
+            line_strong: ink.scale_alpha(0.18),
+            hover: ink.scale_alpha(0.1),
+            press: ink.scale_alpha(0.16),
+            ..*self
+        }
+    }
+
+    /// A liquid glass thumb's tint at rest, which clears as it lifts.
+    pub fn thumb_tint(&self) -> Color {
+        Color { a: if self.dark { 0.14 } else { 0.45 }, ..Color::WHITE }
     }
 
     /// What's under a material that can't blur: the same shape, solid enough to read.

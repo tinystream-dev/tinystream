@@ -58,6 +58,50 @@ pub fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
 
+/// A damped spring pulling `value` to `target`. It keeps its speed when the target moves, so
+/// motion that's interrupted carries on instead of starting over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spring {
+    pub value: f32,
+    pub velocity: f32,
+    pub target: f32,
+}
+
+impl Spring {
+    pub fn new(value: f32) -> Self {
+        Self { value, velocity: 0.0, target: value }
+    }
+
+    /// Moves `dt` seconds along a spring that would swing back and forth every `response`
+    /// seconds without damping, damped by `damping` (1 settles without overshooting, lower
+    /// overshoots). Long gaps between frames are cut short so nothing jumps.
+    pub fn step(&mut self, dt: f32, response: f32, damping: f32) {
+        let stiffness = (std::f32::consts::TAU / response.max(1e-3)).powi(2);
+        let friction = 2.0 * damping * stiffness.sqrt();
+        let mut left = dt.clamp(0.0, 1.0 / 20.0);
+        while left > 0.0 {
+            let h = left.min(1.0 / 480.0);
+            self.velocity += (stiffness * (self.target - self.value) - friction * self.velocity) * h;
+            self.value += self.velocity * h;
+            left -= h;
+        }
+    }
+
+    /// Whether it's come to rest within `within` of its target, where it's put exactly.
+    pub fn settle(&mut self, within: f32) -> bool {
+        let rest = (self.target - self.value).abs() < within && self.velocity.abs() < within * 10.0;
+        if rest {
+            self.jump(self.target);
+        }
+        rest
+    }
+
+    /// Puts it at `value` and holds it there.
+    pub fn jump(&mut self, value: f32) {
+        *self = Self::new(value);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +113,47 @@ mod tests {
         assert!((Curve(0.0, 0.0, 1.0, 1.0).at(0.3) - 0.3).abs() < 1e-3);
         assert!(SETTLE.at(0.2) > 0.6);
         assert!(EASE_IN.at(0.2) < 0.1);
+    }
+
+    #[test]
+    fn springs_settle_on_their_target() {
+        let run = |damping: f32| {
+            let mut spring = Spring::new(0.0);
+            spring.target = 100.0;
+            let mut peak = 0.0f32;
+            for frame in 0..240 {
+                spring.step(1.0 / 120.0, 0.4, damping);
+                peak = peak.max(spring.value);
+                if spring.settle(0.01) {
+                    return (peak, frame);
+                }
+            }
+            panic!("still moving after two seconds: {spring:?}");
+        };
+        let (critical, _) = run(1.0);
+        assert!(critical <= 100.01, "critical damping overshot to {critical}");
+        let (bouncy, _) = run(0.5);
+        assert!(bouncy > 110.0, "a bouncy spring only reached {bouncy}");
+    }
+
+    #[test]
+    fn springs_keep_their_speed_when_retargeted() {
+        let mut spring = Spring::new(0.0);
+        spring.target = 100.0;
+        for _ in 0..10 {
+            spring.step(1.0 / 120.0, 0.4, 0.8);
+        }
+        let speed = spring.velocity;
+        spring.target = 0.0;
+        spring.step(1.0 / 480.0, 0.4, 0.8);
+        assert!(spring.velocity > speed * 0.8, "{} after {speed}", spring.velocity);
+    }
+
+    #[test]
+    fn long_frames_are_cut_short() {
+        let mut spring = Spring::new(0.0);
+        spring.target = 100.0;
+        spring.step(2.0, 0.4, 1.0);
+        assert!(spring.value < 60.0, "{}", spring.value);
     }
 }
