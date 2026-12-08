@@ -17,6 +17,7 @@ use crate::ui::video::Screen;
 
 mod clip;
 pub mod clip_player;
+mod dock;
 mod engine;
 pub mod local;
 pub mod room;
