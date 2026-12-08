@@ -1867,6 +1867,11 @@ pub(crate) mod tests {
         draw(&mut app, "dock-quality.png", None, &[]);
         app.player.as_mut().unwrap().menu = Some(Menu::Tracks);
         draw(&mut app, "dock-tracks.png", None, &[]);
+        let player = app.player.as_mut().unwrap();
+        player.menu = None;
+        player.time = 1790.0;
+        player.hud = Some(Hud { kind: HudKind::Volume(0.6), at: Instant::now() });
+        draw(&mut app, "glass-overlays.png", None, &[]);
     }
 
     #[test]
