@@ -62,11 +62,11 @@ export function ResultCard({ r, action, onPick, width, because = true }: { r: Di
   const [details, setDetails] = useState(false)
   if (r.category === 'MOVIES') action = null
   const status = r.titleId
-    ? { label: 'In your library', icon: <Check size={11} color={tokens['media-ink']} /> }
+    ? { label: 'In your library', icon: <Check size={14} color={tokens['media-ink']} /> }
     : r.seriesId && r.monitor && r.monitor !== 'NONE'
-      ? { label: 'Downloading', icon: <Clock size={11} color={tokens['media-ink']} /> }
+      ? { label: 'Downloading', icon: <Clock size={14} color={tokens['media-ink']} /> }
       : r.requestState === 'PENDING'
-        ? { label: 'Requested', icon: <Clock size={11} color={tokens['media-ink']} /> }
+        ? { label: 'Requested', icon: <Clock size={14} color={tokens['media-ink']} /> }
         : null
   const hint = r.titleId
     ? 'In your library'
@@ -95,7 +95,7 @@ export function ResultCard({ r, action, onPick, width, because = true }: { r: Di
           )}
         </View>
         {status && (
-          <View className="absolute right-1.5 top-1.5 flex-row items-center gap-1 rounded-md bg-media-shade/65 px-1.5 py-0.5">
+          <View className="absolute right-2 top-2 flex-row items-center gap-1 rounded-md bg-media-shade/65 px-1.5 py-0.5">
             {status.icon}
             <Text className="font-sans text-2xs font-medium text-media-ink">{status.label}</Text>
           </View>
@@ -114,13 +114,13 @@ export function ResultCard({ r, action, onPick, width, because = true }: { r: Di
           {r.romaji}
         </Text>
       )}
-      <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
+      <Text className="font-sans text-xs text-ink-3" style={{ fontVariant: ['tabular-nums'] }} numberOfLines={1}>
         {mediaLabels[r.category]} · {because && r.because ? `Like ${r.because}` : (r.year ?? 'Upcoming')}
       </Text>
       <Sheet open={details} onClose={() => setDetails(false)}>
         <Heading r={r} lines={12} />
-        {r.because && <Text className="font-sans mt-3 text-xs text-ink-2">Because you watched {r.because}</Text>}
-        {hint && <Text className="font-sans mt-3 border-t border-line pt-3 text-xs text-ink-3">{hint}</Text>}
+        {r.because && <Text className="font-sans mt-2.5 text-xs text-ink-2">Because you watched {r.because}</Text>}
+        {hint && <Text className="font-sans mt-3 border-t border-line pt-2.5 text-xs text-ink-3">{hint}</Text>}
         {!status && action && r.category !== 'MOVIES' && (
           <Button
             variant="primary"
@@ -174,17 +174,17 @@ export function DiscoverShelf({ title, results, aside, actionable = true }: { ti
 function Heading({ r, lines = 4 }: { r: DiscoverResult; lines?: number }) {
   return (
     <View className="flex-row gap-4">
-      <Squircle radius={10} className="bg-panel" style={{ width: 76, aspectRatio: 2 / 3 }}>
+      <Squircle radius={10} className="bg-panel" style={{ width: 80, aspectRatio: 2 / 3 }}>
         {r.poster && <Img src={r.poster} style={{ flex: 1 }} />}
       </Squircle>
       <View className="min-w-0 flex-1">
         <Text className="font-sans text-[17px] font-semibold leading-snug tracking-tight text-ink">{r.name}</Text>
         {r.romaji && <Text className="font-sans text-sm text-ink-2">{r.romaji}</Text>}
-        <Text className="font-sans text-sm text-ink-3">
+        <Text className="font-sans text-sm text-ink-3" style={{ fontVariant: ['tabular-nums'] }}>
           {mediaLabels[r.category]} · {r.year ?? 'Upcoming'}
         </Text>
         {r.overview && (
-          <Text className="font-sans mt-2 text-[13px] leading-5 text-ink-2" numberOfLines={lines}>
+          <Text className="font-sans mt-2 text-[13px] leading-[21px] text-ink-2" numberOfLines={lines}>
             {r.overview}
           </Text>
         )}
@@ -226,39 +226,41 @@ function AddForm({ r, onClose }: { r: DiscoverResult; onClose: () => void }) {
     },
   })
   return (
-    <View className="gap-4">
+    <View>
       <Heading r={r} />
-      <Field label="Library">
-        <Select
-          title="Library"
-          value={library}
-          options={(settings?.libraries ?? []).filter((l) => l.metadataProvider === r.provider).map((l) => ({ value: l.name, label: l.name }))}
-          onChange={setLibrary}
-        />
-      </Field>
-      {lib && !lib.managed && <Text className="font-sans text-xs leading-4 text-warn">{lib.name} isn't managed; can't download into it.</Text>}
-      <Field label="Download">
-        <MonitorPicker value={chosen} onChange={setMonitor} />
-      </Field>
-      {chosen === 'MISSING' && aired !== undefined && aired >= MANY_EPISODES && (
-        <Text className="font-sans text-xs leading-4 text-warn">
-          {r.name} has {aired} aired episodes, and all of them will be downloaded. Pick New episodes to only get new ones.
-        </Text>
-      )}
-      {settings && settings.profiles.length > 0 && (
-        <Field label="Quality">
+      <View className="mt-6 gap-4">
+        <Field label="Library">
           <Select
-            title="Quality"
-            value={profile}
-            options={[{ value: '', label: `Library default${lib?.profile ? ` (${lib.profile})` : ''}` }, ...settings.profiles.map((p) => ({ value: p.name, label: p.name }))]}
-            onChange={setProfile}
+            title="Library"
+            value={library}
+            options={(settings?.libraries ?? []).filter((l) => l.metadataProvider === r.provider).map((l) => ({ value: l.name, label: l.name }))}
+            onChange={setLibrary}
           />
         </Field>
-      )}
-      {add.error && <ErrorText>{(add.error as Error).message}</ErrorText>}
-      <Button variant="primary" size="lg" disabled={add.isPending} onPress={() => add.mutate()} icon={<Plus size={18} color={tokens['on-accent']} />}>
-        Add show
-      </Button>
+        {lib && !lib.managed && <Text className="font-sans text-xs leading-[19px] text-warn">{lib.name} isn't managed; can't download into it.</Text>}
+        <Field label="Download">
+          <MonitorPicker value={chosen} onChange={setMonitor} />
+        </Field>
+        {chosen === 'MISSING' && aired !== undefined && aired >= MANY_EPISODES && (
+          <Text className="font-sans text-xs leading-[19px] text-warn">
+            {r.name} has {aired} aired episodes, and all of them will be downloaded. Pick New episodes to only get new ones.
+          </Text>
+        )}
+        {settings && settings.profiles.length > 0 && (
+          <Field label="Quality">
+            <Select
+              title="Quality"
+              value={profile}
+              options={[{ value: '', label: `Library default${lib?.profile ? ` (${lib.profile})` : ''}` }, ...settings.profiles.map((p) => ({ value: p.name, label: p.name }))]}
+              onChange={setProfile}
+            />
+          </Field>
+        )}
+        {add.error && <ErrorText>{(add.error as Error).message}</ErrorText>}
+        <Button variant="primary" size="lg" disabled={add.isPending} onPress={() => add.mutate()} icon={<Plus size={18} color={tokens['on-accent']} />}>
+          Add show
+        </Button>
+      </View>
     </View>
   )
 }
@@ -279,15 +281,17 @@ function RequestForm({ r, onClose }: { r: DiscoverResult; onClose: () => void })
     },
   })
   return (
-    <View className="gap-4">
+    <View>
       <Heading r={r} />
-      <Field label="A note for the admin (optional)">
-        <Input value={note} onChangeText={setNote} placeholder="Dubbed if there is one, please" />
-      </Field>
-      {send.error && <ErrorText>{(send.error as Error).message}</ErrorText>}
-      <Button variant="primary" size="lg" disabled={send.isPending} onPress={() => send.mutate()} icon={<Send size={16} color={tokens['on-accent']} />}>
-        Request
-      </Button>
+      <View className="mt-6 gap-4">
+        <Field label="A note for the admin (optional)">
+          <Input value={note} onChangeText={setNote} placeholder="Dubbed if there is one, please" />
+        </Field>
+        {send.error && <ErrorText>{(send.error as Error).message}</ErrorText>}
+        <Button variant="primary" size="lg" disabled={send.isPending} onPress={() => send.mutate()} icon={<Send size={16} color={tokens['on-accent']} />}>
+          Request
+        </Button>
+      </View>
     </View>
   )
 }

@@ -155,15 +155,23 @@ export function forget(id: string) {
   changed()
 }
 
-/** Signs out on the server too, when it can be reached. */
-export async function signOut(id: string) {
+const SIGN_OUT_WAIT = 5000
+
+/** Forgets the sign-in at once; the server is told as well, when it answers in time. */
+export function signOut(id: string) {
   const server = list.find((s) => s.id === id)
-  if (server && tokens.has(id)) await apiOf(server).request(SignOut).catch((e) => console.warn('sign out:', e))
+  const token = tokenOf(id)
   forget(id)
+  if (!server || !token) return
+  const wait = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out')), SIGN_OUT_WAIT))
+  const api = connect(server.url, token)
+  Promise.race([api.request(SignOut), wait])
+    .catch((e) => console.warn('sign out:', e))
+    .finally(() => api.dispose())
 }
 
-export async function remove(id: string) {
-  await signOut(id)
+export function remove(id: string) {
+  signOut(id)
   caches.delete(id)
   list = list.filter((s) => s.id !== id)
   if (activeId === id) activate(list[0]?.id ?? null)

@@ -5,6 +5,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageUp, RotateCcw } from 'lucide-react-native'
+import { Fragment, type ReactNode } from 'react'
 import { Text, View } from 'react-native'
 import { graphql } from '../gql'
 import type { TitleArtwork } from '../gql/graphql'
@@ -13,7 +14,7 @@ import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
 import { toast, toastError } from './Feedback'
 import { Sheet } from './Sheet'
-import { Button } from './ui'
+import { Press, Rule } from './ui'
 
 const SetTitleArtwork = graphql(`
   mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {
@@ -47,14 +48,32 @@ async function pick(): Promise<UploadFile | null> {
 
 export function ArtworkSheet({ open, onClose, items }: { open: boolean; onClose: () => void; items: ArtworkTarget[] }) {
   return (
-    <Sheet open={open} onClose={onClose}>
-      <Text className="font-sans mb-3 mt-1 text-lg font-semibold text-ink">Artwork</Text>
-      <View className="gap-4">
-        {items.map((i) => (
-          <Editor key={i.label} item={i} onDone={onClose} />
-        ))}
-      </View>
+    <Sheet open={open} onClose={onClose} inset={8}>
+      <Text className="font-sans px-3 pb-2 pt-2 text-[15px] font-medium text-ink">Artwork</Text>
+      {items.map((i, n) => (
+        <Fragment key={i.label}>
+          {n > 0 && <Rule />}
+          <Editor item={i} onDone={onClose} />
+        </Fragment>
+      ))}
     </Sheet>
+  )
+}
+
+function Action({ icon, label, disabled, onPress }: { icon: ReactNode; label: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Press
+      radius={8}
+      disabled={disabled}
+      onPress={onPress}
+      style={{ opacity: disabled ? 0.4 : 1 }}
+      contentStyle={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 }}
+    >
+      <View style={{ width: 18, alignItems: 'center' }}>{icon}</View>
+      <Text className="font-sans flex-1 text-[15px] text-ink-2" numberOfLines={1}>
+        {label}
+      </Text>
+    </Press>
   )
 }
 
@@ -82,15 +101,9 @@ function Editor({ item, onDone }: { item: ArtworkTarget; onDone: () => void }) {
     }
   }
   return (
-    <View className="flex-row items-center gap-2">
-      <Button className="flex-1" disabled={save.isPending} onPress={() => void change()} icon={<ImageUp size={16} color={tokens.ink} />}>
-        {save.isPending ? 'Saving…' : `Change ${item.label}`}
-      </Button>
-      {item.custom && (
-        <Button variant="plain" disabled={save.isPending} onPress={() => save.mutate(null)} icon={<RotateCcw size={15} color={tokens['ink-2']} />}>
-          Reset
-        </Button>
-      )}
-    </View>
+    <>
+      <Action icon={<ImageUp size={18} color={tokens['ink-3']} />} label={save.isPending ? 'Saving…' : `Change ${item.label}`} disabled={save.isPending} onPress={() => void change()} />
+      {item.custom && <Action icon={<RotateCcw size={18} color={tokens['ink-3']} />} label={`Reset ${item.label}`} disabled={save.isPending} onPress={() => save.mutate(null)} />}
+    </>
   )
 }

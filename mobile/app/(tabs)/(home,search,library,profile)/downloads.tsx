@@ -9,7 +9,7 @@ import { bytes, clockTime, duration, episodeCode, relative, speed } from '@tinys
 import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleCheck, FolderInput, Pause, Play, RefreshCw, ShieldAlert, Sprout, Trash2, Turtle, Users } from 'lucide-react-native'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Text, View, type ViewStyle } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { haptic } from '../../../modules/haptics'
 import { deleteItems, useDeleteDownloaded } from '../../../src/components/downloads'
@@ -20,7 +20,7 @@ import { Page, Section } from '../../../src/components/Page'
 import { ListSkeleton, useArrived } from '../../../src/components/Skeleton'
 import { PieceMap, Sparkline, record } from '../../../src/components/Sparkline'
 import { SwipeRow } from '../../../src/components/SwipeRow'
-import { Badge, Empty, IconButton, Progress, Select, type Tone } from '../../../src/components/ui'
+import { Badge, Empty, IconButton, Press, Progress, Select, type Tone } from '../../../src/components/ui'
 import { Squircle } from '../../../src/effects/Squircle'
 import { Ticker } from '../../../src/effects/Ticker'
 import { useMotion } from '../../../src/effects/motion'
@@ -195,7 +195,7 @@ export default function Downloads() {
             </Section>
           )}
           {gone.length > 0 && (
-            <Section title={<Text className="font-sans text-[17px] font-semibold text-danger">Removed & failed</Text>} aside={<Text className="font-sans text-xs text-ink-3">last two weeks</Text>}>
+            <Section title={<Text className="font-sans text-[15px] font-semibold tracking-tight text-danger">Removed & failed</Text>} aside={<Text className="font-sans text-xs text-ink-3">last two weeks</Text>}>
               <List items={gone} where="gone" stamp={dataUpdatedAt} />
             </Section>
           )}
@@ -222,8 +222,8 @@ function Traffic({ engine, stamp, downloads }: { engine: EngineOverview; stamp: 
     <Squircle radius={18} edge className="overflow-hidden bg-raised">
       <Sparkline values={down} interval={POLL} max={max} color={tokens.info} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 72 }} />
       <Sparkline values={up} interval={POLL} max={max} color={tokens.ok} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 72, opacity: 0.8 }} />
-      <View className="gap-4 p-5 pb-7">
-        <View className="flex-row gap-8">
+      <View className="gap-4 p-5 pb-8">
+        <View className="flex-row gap-10">
           <Stat label="Download" icon={<ArrowDown size={20} color={tokens.info} />} value={speed(engine.downloadRate)} />
           <Stat label="Upload" icon={<ArrowUp size={20} color={tokens.ok} />} value={speed(engine.uploadRate)} />
         </View>
@@ -255,7 +255,7 @@ function Stat({ label, value, icon }: { label: string; value: string; icon: Reac
       <Text className="font-sans text-xs text-ink-3">{label}</Text>
       <View className="mt-1 flex-row items-center gap-1.5">
         {icon}
-        <Ticker value={value} className="font-sans text-[24px] font-semibold tracking-tight text-ink" />
+        <Ticker value={value} className="font-sans text-[28px] font-semibold tracking-tight text-ink" />
       </View>
     </View>
   )
@@ -263,15 +263,20 @@ function Stat({ label, value, icon }: { label: string; value: string; icon: Reac
 
 function List({ items, where, stamp }: { items: Download[]; where: Where; stamp: number }) {
   return (
-    <Squircle radius={16} edge className={where === 'gone' ? 'bg-danger/5' : 'bg-raised'}>
+    <Squircle radius={16} edge className={where === 'gone' ? 'bg-danger/[0.06]' : 'bg-raised'}>
       {bySeason(items).map((g, i) => (
-        <View key={g.key} className={i > 0 ? `border-t ${where === 'gone' ? 'border-danger/10' : 'border-line'}` : ''}>
+        <View key={g.key} className={i > 0 ? `border-t ${divider(where)}` : ''}>
           {g.items.length === 1 ? <Row d={g.items[0]} where={where} stamp={stamp} /> : <Group season={g.season} items={g.items} where={where} stamp={stamp} />}
         </View>
       ))}
     </Squircle>
   )
 }
+
+const divider = (where: Where) => (where === 'gone' ? 'border-danger/10' : 'border-line')
+
+/** What a row is made of: its content, padded the same everywhere. */
+const rowStyle: ViewStyle = { flexDirection: 'row', gap: 14, paddingHorizontal: 16, paddingVertical: 14 }
 
 type Bunch = { key: string; season: number; items: Download[] }
 
@@ -341,7 +346,6 @@ function Group({ season, items, where, stamp }: { season: number; items: Downloa
   })
   const del = useDeletion(lead, season)
   const toggle = () => {
-    haptic('tick')
     if (open) opened.delete(key)
     else opened.add(key)
     setOpen(!open)
@@ -371,50 +375,53 @@ function Group({ season, items, where, stamp }: { season: number; items: Downloa
             : undefined
         }
       >
-        <Pressable onPress={toggle} onLongPress={del ? () => (haptic('longPressOpen'), setMenu(true)) : undefined}>
-          <View className="flex-row gap-3.5 bg-raised px-4 py-3.5" style={where === 'gone' ? { backgroundColor: 'transparent' } : undefined}>
-            <Thumb poster={lead.poster} dim={where === 'gone'} />
-            <View className="min-w-0 flex-1 gap-1">
-              <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
-                {lead.seriesName ?? lead.name}
-              </Text>
-              <View className="flex-row flex-wrap gap-1">
-                <Badge>{mediaLabels[lead.category]}</Badge>
-                <Badge>{episodeRange(season, items)}</Badge>
-                <Badge tone={s.tone}>{s.text}</Badge>
-                {imported > 0 && (
-                  <Badge tone="ok" icon={<CircleCheck size={11} color={tokens.ok} />}>
-                    {imported === items.length ? 'In library' : `${imported} of ${items.length} in library`}
-                  </Badge>
-                )}
-              </View>
-              <View className="flex-row items-center gap-1">
-                <Animated.View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
-                  <ChevronDown size={14} color={tokens['ink-3']} />
-                </Animated.View>
-                <Text className="font-sans text-xs text-ink-3">{items.length} downloads</Text>
-              </View>
-              {where === 'active' && (
-                <View className="mt-1.5 gap-1.5">
-                  <Progress value={progress ?? 0} duration={POLL} />
-                  <View className="flex-row flex-wrap gap-x-4">
-                    <Text className="font-sans text-xs text-ink-2">{progress !== null ? `${(progress * 100).toFixed(1)}%` : '—'}</Text>
-                    <Text className="font-sans text-xs text-ink-3">
-                      {bytes(done)} of {bytes(size)}
-                    </Text>
-                    {rate > 0 && <Text className="font-sans text-xs text-info">↓ {speed(rate)}</Text>}
-                  </View>
-                </View>
+        <Press
+          onPress={toggle}
+          onLongPress={del ? () => setMenu(true) : undefined}
+          feel="tick"
+          contentStyle={{ ...rowStyle, backgroundColor: where === 'gone' ? undefined : tokens.raised }}
+        >
+          <Thumb poster={lead.poster} dim={where === 'gone'} />
+          <View className="min-w-0 flex-1 gap-1">
+            <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
+              {lead.seriesName ?? lead.name}
+            </Text>
+            <View className="flex-row flex-wrap gap-1">
+              <Badge>{mediaLabels[lead.category]}</Badge>
+              <Badge>{episodeRange(season, items)}</Badge>
+              <Badge tone={s.tone}>{s.text}</Badge>
+              {imported > 0 && (
+                <Badge tone="ok" icon={<CircleCheck size={11} color={tokens.ok} />}>
+                  {imported === items.length ? 'In library' : `${imported} of ${items.length} in library`}
+                </Badge>
               )}
-              {where === 'seeding' && <Text className="font-sans text-xs text-ink-3">{bytes(shared)} shared</Text>}
             </View>
+            <View className="flex-row items-center gap-1">
+              <Animated.View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+                <ChevronDown size={14} color={tokens['ink-3']} />
+              </Animated.View>
+              <Text className="font-sans text-xs text-ink-3">{items.length} downloads</Text>
+            </View>
+            {where === 'active' && (
+              <View className="mt-1.5 gap-1.5">
+                <Progress value={progress ?? 0} duration={POLL} />
+                <View className="flex-row flex-wrap gap-x-4">
+                  <Text className="font-sans text-xs text-ink-2">{progress !== null ? `${(progress * 100).toFixed(1)}%` : '—'}</Text>
+                  <Text className="font-sans text-xs text-ink-3">
+                    {bytes(done)} of {bytes(size)}
+                  </Text>
+                  {rate > 0 && <Text className="font-sans text-xs text-info">↓ {speed(rate)}</Text>}
+                </View>
+              </View>
+            )}
+            {where === 'seeding' && <Text className="font-sans text-xs text-ink-3">{bytes(shared)} shared</Text>}
           </View>
-        </Pressable>
+        </Press>
       </SwipeRow>
       {open && (
-        <Animated.View style={[motion.unfold, { paddingLeft: 40 }]}>
-          {items.map((d) => (
-            <View key={d.id} className="border-t border-line">
+        <Animated.View style={[motion.unfold, { paddingLeft: 54 }]} className={`border-t ${divider(where)}`}>
+          {items.map((d, i) => (
+            <View key={d.id} className={i > 0 ? `border-t ${divider(where)}` : ''}>
               <Row d={d} where={where} stamp={stamp} nested />
             </View>
           ))}
@@ -537,83 +544,73 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
       }
       right={removable ? { label: 'Remove', icon: <Trash2 size={20} color={tokens.canvas} />, color: tokens.danger, text: tokens.canvas, run: () => remove.mutate(false) } : undefined}
     >
-      <Pressable
-        onPress={() => {
-          haptic('press')
-          setMenu(true)
-        }}
-      >
-        {({ pressed }) => (
-          <Animated.View
-            className={`flex-row gap-3.5 px-4 py-3.5 ${pressed ? 'bg-press' : where === 'gone' ? '' : 'bg-raised'}`}
-            style={arrived ? motion.arrive : undefined}
-          >
-            {!nested && <Thumb poster={d.poster} dim={where === 'gone'} />}
-            <View className="min-w-0 flex-1 gap-1">
-              <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
-                {nested ? (label ?? d.name) : (d.seriesName ?? d.name)}
-              </Text>
-              <View className="flex-row flex-wrap gap-1">
-                {!nested && <Badge>{mediaLabels[d.category]}</Badge>}
-                {label && !nested && <Badge>{label}</Badge>}
-                <Badge tone={s.tone}>{s.text}</Badge>
-                {d.importState === 'DONE' && (
-                  <Badge tone="ok" icon={<CircleCheck size={11} color={tokens.ok} />}>
-                    In library
-                  </Badge>
-                )}
-              </View>
-              <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
-                {d.name}
-              </Text>
-              {downloading && (
-                <View className="mt-1.5 gap-1.5">
-                  <Progress value={predicted ?? 0} duration={POLL} />
-                  {l && l.pieces.length > 0 && progress !== null && <PieceMap pieces={l.pieces} color={tokens.info} />}
-                  <View className="flex-row items-end gap-3">
-                    <View className="min-w-0 flex-1 flex-row flex-wrap gap-x-3 gap-y-0.5">
-                      {progress !== null ? (
-                        <Ticker value={`${(progress * 100).toFixed(1)}%`} className="font-sans text-xs text-ink-2" />
-                      ) : (
-                        <Text className="font-sans text-xs text-ink-2">—</Text>
-                      )}
-                      <Text className="font-sans text-xs text-ink-3">
-                        {bytes(l?.done)} of {bytes(d.size)}
-                      </Text>
-                      {l && l.downloadRate > 0 && <Ticker value={`↓ ${speed(l.downloadRate)}`} className="font-sans text-xs text-info" />}
-                      {l?.eta != null && (
-                        <Text className="font-sans text-xs text-ink-3">
-                          {duration(l.eta)} left · done at {clockTime(Date.now() / 1000 + l.eta)}
-                        </Text>
-                      )}
-                      {l && (
-                        <Text className="font-sans text-xs text-ink-3">
-                          {l.seeds} seeds, {l.peers} peers
-                        </Text>
-                      )}
-                    </View>
-                    {rates.length > 0 && <Sparkline values={rates} interval={POLL} color={tokens.info} style={{ width: 80, height: 24 }} />}
-                  </View>
-                </View>
-              )}
-              {seeded && <SeedLine d={d} />}
-              {!live && (
-                <Text className="font-sans text-xs text-ink-3">
-                  Added {relative(d.addedAt)}
-                  {d.importedAt && ` · imported ${relative(d.importedAt)}`}
-                  {d.requestedBy && ` · by ${d.requestedBy.username}`}
-                </Text>
-              )}
-              {error && (
-                <View className="mt-1 flex-row items-start gap-1.5">
-                  <CircleAlert size={13} color={tokens.danger} style={{ marginTop: 1 }} />
-                  <Text className="font-sans flex-1 text-xs text-danger">{error}</Text>
-                </View>
+      <Animated.View style={[{ backgroundColor: where === 'gone' ? undefined : tokens.raised }, arrived ? motion.arrive : undefined]}>
+        <Press onPress={() => setMenu(true)} contentStyle={rowStyle}>
+          {!nested && <Thumb poster={d.poster} dim={where === 'gone'} />}
+          <View className="min-w-0 flex-1 gap-1">
+            <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
+              {nested ? (label ?? d.name) : (d.seriesName ?? d.name)}
+            </Text>
+            <View className="flex-row flex-wrap gap-1">
+              {!nested && <Badge>{mediaLabels[d.category]}</Badge>}
+              {label && !nested && <Badge>{label}</Badge>}
+              <Badge tone={s.tone}>{s.text}</Badge>
+              {d.importState === 'DONE' && (
+                <Badge tone="ok" icon={<CircleCheck size={11} color={tokens.ok} />}>
+                  In library
+                </Badge>
               )}
             </View>
-          </Animated.View>
-        )}
-      </Pressable>
+            <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
+              {d.name}
+            </Text>
+            {downloading && (
+              <View className="mt-1.5 gap-1.5">
+                <Progress value={predicted ?? 0} duration={POLL} />
+                {l && l.pieces.length > 0 && progress !== null && <PieceMap pieces={l.pieces} color={tokens.info} />}
+                <View className="flex-row items-end gap-3">
+                  <View className="min-w-0 flex-1 flex-row flex-wrap gap-x-3 gap-y-0.5">
+                    {progress !== null ? (
+                      <Ticker value={`${(progress * 100).toFixed(1)}%`} className="font-sans text-xs text-ink-2" />
+                    ) : (
+                      <Text className="font-sans text-xs text-ink-2">—</Text>
+                    )}
+                    <Text className="font-sans text-xs text-ink-3">
+                      {bytes(l?.done)} of {bytes(d.size)}
+                    </Text>
+                    {l && l.downloadRate > 0 && <Ticker value={`↓ ${speed(l.downloadRate)}`} className="font-sans text-xs text-info" />}
+                    {l?.eta != null && (
+                      <Text className="font-sans text-xs text-ink-3">
+                        {duration(l.eta)} left · done at {clockTime(Date.now() / 1000 + l.eta)}
+                      </Text>
+                    )}
+                    {l && (
+                      <Text className="font-sans text-xs text-ink-3">
+                        {l.seeds} seeds, {l.peers} peers
+                      </Text>
+                    )}
+                  </View>
+                  {rates.length > 0 && <Sparkline values={rates} interval={POLL} color={tokens.info} style={{ width: 80, height: 24 }} />}
+                </View>
+              </View>
+            )}
+            {seeded && <SeedLine d={d} />}
+            {!live && (
+              <Text className="font-sans text-xs text-ink-3">
+                Added {relative(d.addedAt)}
+                {d.importedAt && ` · imported ${relative(d.importedAt)}`}
+                {d.requestedBy && ` · by ${d.requestedBy.username}`}
+              </Text>
+            )}
+            {error && (
+              <View className="mt-1 flex-row items-start gap-1.5">
+                <CircleAlert size={13} color={tokens.danger} style={{ marginTop: 1 }} />
+                <Text className="font-sans flex-1 text-xs text-danger">{error}</Text>
+              </View>
+            )}
+          </View>
+        </Press>
+      </Animated.View>
       <Menu open={menu} onClose={() => setMenu(false)} items={items} note="Nothing to do; it's finished." />
     </SwipeRow>
   )

@@ -707,13 +707,6 @@ export type MusicHomeQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type MusicHomeQuery = { musicHome: { recentlyPlayed: Array<{ id: number, name: string, artist: string, cover: string | null }>, recentlyAdded: Array<{ id: number, name: string, artist: string, cover: string | null }> } };
 
-export type LibraryQueryVariables = Exact<{
-  name: string;
-}>;
-
-
-export type LibraryQuery = { library: { titles: Array<{ id: number, kind: TitleKind, library: string, name: string, year: number | null, poster: string | null, backdrop: string | null, watchedCount: number, videoCount: number, progress: number | null, freshCount: number }> } | null };
-
 export type TransfersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -1321,6 +1314,13 @@ export type LibrariesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
 export type LibrariesQuery = { libraries: Array<{ name: string, kind: LibraryKind, showCount: number, movieCount: number, albumCount: number, trackCount: number, bookCount: number }> };
+
+export type LibraryQueryVariables = Exact<{
+  name: string;
+}>;
+
+
+export type LibraryQuery = { library: { titles: Array<{ id: number, kind: TitleKind, library: string, name: string, year: number | null, poster: string | null, backdrop: string | null, watchedCount: number, videoCount: number, progress: number | null, freshCount: number }> } | null };
 
 export type SettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -3379,27 +3379,6 @@ export const MusicHomeDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<MusicHomeQuery, MusicHomeQueryVariables>;
-export const LibraryDocument = new TypedDocumentString(`
-    query Library($name: String!) {
-  library(name: $name) {
-    titles {
-      ...Card
-    }
-  }
-}
-    fragment Card on Title {
-  id
-  kind
-  library
-  name
-  year
-  poster
-  backdrop
-  watchedCount
-  videoCount
-  progress
-  freshCount
-}`) as unknown as TypedDocumentString<LibraryQuery, LibraryQueryVariables>;
 export const TransfersDocument = new TypedDocumentString(`
     query Transfers {
   downloadEngine {
@@ -5342,6 +5321,27 @@ export const LibrariesDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<LibrariesQuery, LibrariesQueryVariables>;
+export const LibraryDocument = new TypedDocumentString(`
+    query Library($name: String!) {
+  library(name: $name) {
+    titles {
+      ...Card
+    }
+  }
+}
+    fragment Card on Title {
+  id
+  kind
+  library
+  name
+  year
+  poster
+  backdrop
+  watchedCount
+  videoCount
+  progress
+  freshCount
+}`) as unknown as TypedDocumentString<LibraryQuery, LibraryQueryVariables>;
 export const SettingsDocument = new TypedDocumentString(`
     query Settings {
   settings {

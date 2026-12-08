@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Every picture from a server: images, artwork and covers need the token,
-// so they're fetched with it, and kept on disk.
+// so they're fetched with it, and kept on disk and, while they fit, in memory.
 
 import { Image, type ImageProps } from 'expo-image'
+import { useMemo } from 'react'
 import { PixelRatio } from 'react-native'
 import { resolve } from '../lib/address'
 import { authHeaders } from '../lib/graphql'
@@ -26,9 +27,30 @@ export type ImgProps = Omit<ImageProps, 'source'> & {
   src: string | null | undefined
 }
 
-export function Img({ src, transition = 200, ...rest }: ImgProps) {
+/** Pictures that have been on screen, which show straight away next time: only new ones fade in. */
+const seen = new Set<string>()
+const REMEMBERED = 2000
+
+function remember(uri: string) {
+  seen.delete(uri)
+  seen.add(uri)
+  if (seen.size > REMEMBERED) seen.delete(seen.values().next().value!)
+}
+
+export function Img({ src, transition = 200, onDisplay, ...rest }: ImgProps) {
   const connection = useConnection()
-  const source =
-    src && connection ? { uri: resolve(connection.origin, src), headers: authHeaders(connection.token) } : null
-  return <Image source={source} cachePolicy="disk" transition={transition} {...rest} />
+  const uri = src && connection ? resolve(connection.origin, src) : null
+  const source = useMemo(() => (uri && connection ? { uri, headers: authHeaders(connection.token) } : null), [uri, connection])
+  return (
+    <Image
+      source={source}
+      cachePolicy="memory-disk"
+      transition={uri && seen.has(uri) ? 0 : transition}
+      onDisplay={() => {
+        if (uri) remember(uri)
+        onDisplay?.()
+      }}
+      {...rest}
+    />
+  )
 }

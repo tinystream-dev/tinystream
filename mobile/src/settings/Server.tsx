@@ -6,13 +6,14 @@ import { useState } from 'react'
 import { Text, TextInput, View } from 'react-native'
 import { toast } from '../components/Feedback'
 import { ListSkeleton } from '../components/Skeleton'
-import { Divider, Group, Input, ListRow, Select, Toggle } from '../components/ui'
+import { Field, Input, Select, Toggle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import { type Settings, useSettings } from '../queries'
 import { useApi } from '../session'
+import { STACK } from '../theme/layout'
 import { useTheme } from '../theme/ThemeProvider'
-import { Labeled, SaveBar, uncsv, useDraft, useSaved } from './kit'
+import { Card, FormRow, SaveBar, uncsv, useDraft, useSaved } from './kit'
 
 const ReplaceConfig = graphql(`
   mutation ReplaceConfig($text: String!) {
@@ -44,20 +45,22 @@ export function General() {
     footer: bar,
     body: (
       <>
-        <Group title="Network">
-          <Labeled label="Host">
-            <Input value={draft.network.host} autoCapitalize="none" onChangeText={(v) => set((c) => void (c.network.host = v))} />
-          </Labeled>
-          <Labeled label="Port">
-            <Input keyboardType="number-pad" value={String(draft.network.port)} onChangeText={(v) => set((c) => void (c.network.port = Number(v.replace(/\D/g, '')) || 0))} />
-          </Labeled>
-          <Labeled label="Allowed origins (CORS)" hint="Comma-separated, or *">
-            <Input value={draft.network.cors.join(', ')} autoCapitalize="none" placeholder="https://example.com" onChangeText={(v) => set((c) => void (c.network.cors = uncsv(v)))} />
-          </Labeled>
-        </Group>
+        <Card title="Network">
+          <View className="gap-4">
+            <Field label="Host">
+              <Input value={draft.network.host} autoCapitalize="none" onChangeText={(v) => set((c) => void (c.network.host = v))} />
+            </Field>
+            <Field label="Port">
+              <Input keyboardType="number-pad" value={String(draft.network.port)} onChangeText={(v) => set((c) => void (c.network.port = Number(v.replace(/\D/g, '')) || 0))} />
+            </Field>
+            <Field label="Allowed origins (CORS)" hint="Comma-separated, or *">
+              <Input value={draft.network.cors.join(', ')} autoCapitalize="none" placeholder="https://example.com" onChangeText={(v) => set((c) => void (c.network.cors = uncsv(v)))} />
+            </Field>
+          </View>
+        </Card>
 
-        <Group title="Sign-in">
-          <Labeled label="Sign-in page">
+        <Card title="Sign-in">
+          <Field label="Sign-in page">
             <Select
               title="Sign-in page"
               value={draft.signIn.style}
@@ -67,58 +70,65 @@ export function General() {
               ]}
               onChange={(v) => set((c) => void (c.signIn.style = v))}
             />
-          </Labeled>
-        </Group>
+          </Field>
+        </Card>
 
-        <Group title="Library scanning">
-          <ListRow label="Watch folders for changes" right={<Toggle label="Watch folders" value={draft.scan.watch} onChange={(v) => set((c) => void (c.scan.watch = v))} />} />
-          <Divider />
-          <Labeled label="Rescan interval" hint="e.g. 6h">
-            <Input value={draft.scan.interval ?? ''} placeholder="off" autoCapitalize="none" onChangeText={(v) => set((c) => void (c.scan.interval = v.trim() || null))} />
-          </Labeled>
-        </Group>
+        <Card title="Library scanning">
+          <View className="gap-4">
+            <FormRow label="Watch folders for changes">
+              <Toggle label="Watch folders" value={draft.scan.watch} onChange={(v) => set((c) => void (c.scan.watch = v))} />
+            </FormRow>
+            <Field label="Rescan interval" hint="e.g. 6h">
+              <Input value={draft.scan.interval ?? ''} placeholder="off" autoCapitalize="none" onChangeText={(v) => set((c) => void (c.scan.interval = v.trim() || null))} />
+            </Field>
+          </View>
+        </Card>
 
-        <Group title="Metadata">
-          <Labeled label="TMDB API key" hint="themoviedb.org → Settings → API">
-            <Input secureTextEntry autoCapitalize="none" value={draft.metadata.tmdbApiKey ?? ''} onChangeText={(v) => set((c) => void (c.metadata.tmdbApiKey = v.trim() || null))} />
-          </Labeled>
-          <Labeled label="Language">
-            <Input autoCapitalize="none" value={draft.metadata.language} onChangeText={(v) => set((c) => void (c.metadata.language = v))} />
-          </Labeled>
-        </Group>
+        <Card title="Metadata">
+          <View className="gap-4">
+            <Field label="TMDB API key" hint="themoviedb.org → Settings → API">
+              <Input secureTextEntry autoCapitalize="none" value={draft.metadata.tmdbApiKey ?? ''} onChangeText={(v) => set((c) => void (c.metadata.tmdbApiKey = v.trim() || null))} />
+            </Field>
+            <Field label="Language">
+              <Input autoCapitalize="none" value={draft.metadata.language} onChangeText={(v) => set((c) => void (c.metadata.language = v))} />
+            </Field>
+          </View>
+        </Card>
 
-        <Group title="Transcoding" description={t.vaapi ? `VA-API: ${t.vaapi}` : t.nvenc ? `NVENC: ${t.nvenc}` : [t.vaapiError, t.nvencError].filter(Boolean).join(" · ") || undefined}>
-          <Labeled label="Encoder">
-            <Select
-              title="Encoder"
-              value={draft.transcode.hardware}
-              options={[
-                { value: 'AUTO', label: 'GPU, falling back to CPU' },
-                { value: 'VAAPI', label: 'GPU (VA-API)' },
-                { value: 'NVENC', label: 'NVIDIA (NVENC)' },
-                { value: 'SOFTWARE', label: 'CPU only' },
-              ]}
-              onChange={(v) => set((c) => void (c.transcode.hardware = v))}
-            />
-          </Labeled>
-          <Labeled label="CUDA device index">
-            <Input keyboardType="number-pad" value={String(draft.transcode.cudaDevice)} onChangeText={(v) => set((c) => void (c.transcode.cudaDevice = Number(v)))} />
-          </Labeled>
-          <Labeled label="GPU device">
-            <Input autoCapitalize="none" value={draft.transcode.vaapiDevice} onChangeText={(v) => set((c) => void (c.transcode.vaapiDevice = v))} />
-          </Labeled>
-        </Group>
+        <Card title="Transcoding" description={t.vaapi ? `VA-API: ${t.vaapi}` : t.nvenc ? `NVENC: ${t.nvenc}` : [t.vaapiError, t.nvencError].filter(Boolean).join(' · ') || undefined}>
+          <View className="gap-4">
+            <Field label="Encoder">
+              <Select
+                title="Encoder"
+                value={draft.transcode.hardware}
+                options={[
+                  { value: 'AUTO', label: 'GPU, falling back to CPU' },
+                  { value: 'VAAPI', label: 'GPU (VA-API)' },
+                  { value: 'NVENC', label: 'NVIDIA (NVENC)' },
+                  { value: 'SOFTWARE', label: 'CPU only' },
+                ]}
+                onChange={(v) => set((c) => void (c.transcode.hardware = v))}
+              />
+            </Field>
+            <Field label="CUDA device index">
+              <Input keyboardType="number-pad" value={String(draft.transcode.cudaDevice)} onChangeText={(v) => set((c) => void (c.transcode.cudaDevice = Number(v)))} />
+            </Field>
+            <Field label="GPU device">
+              <Input autoCapitalize="none" value={draft.transcode.vaapiDevice} onChangeText={(v) => set((c) => void (c.transcode.vaapiDevice = v))} />
+            </Field>
+          </View>
+        </Card>
 
-        <Group title="Logs" description={data.paths.log}>
-          <Labeled label="Level">
+        <Card title="Logs" description={data.paths.log}>
+          <Field label="Level">
             <Select
               title="Log level"
               value={draft.log.level}
               options={['error', 'warn', 'info', 'debug', 'trace'].map((l) => ({ value: l, label: l }))}
               onChange={(v) => set((c) => void (c.log.level = v))}
             />
-          </Labeled>
-        </Group>
+          </Field>
+        </Card>
       </>
     ),
   }
@@ -151,8 +161,7 @@ export function ConfigFile() {
       />
     ),
     body: (
-      <View className="gap-2">
-        <Text className="font-sans px-1 text-xs text-ink-3">{data.paths.config}</Text>
+      <Card title="config.toml" description={data.paths.config}>
         <Squircle radius={12} edge className="bg-canvas">
           <TextInput
             value={text ?? data.raw}
@@ -164,10 +173,10 @@ export function ConfigFile() {
             scrollEnabled={false}
             textAlignVertical="top"
             selectionColor={tokens.accent}
-            style={{ minHeight: 420, padding: 14, color: tokens.ink, fontFamily: 'monospace', fontSize: 12.5, lineHeight: 19 }}
+            style={{ minHeight: 420, padding: 16, color: tokens.ink, fontFamily: 'monospace', fontSize: 12.5, lineHeight: 20 }}
           />
         </Squircle>
-      </View>
+      </Card>
     ),
   }
 }
@@ -177,27 +186,29 @@ export function Skipped() {
   const { data } = useQuery({ queryKey: ['skipped'], queryFn: async () => (await api.request(SkippedQuery)).skippedFiles })
   const { data: settings } = useSettings()
   if (!data) return <ListSkeleton rows={3} />
-  if (data.length === 0) return <Text className="font-sans text-sm text-ink-3">Nothing skipped.</Text>
   const roots = new Map(settings?.libraries.map((l) => [l.name, l.resolvedPath ?? '']))
   const groups = new Map<string, typeof data>()
   for (const s of data) groups.set(s.reason, [...(groups.get(s.reason) ?? []), s])
   return (
-    <>
-      {[...groups].map(([reason, items]) => (
-        <Group key={reason} title={`${reason} · ${items.length}`}>
-          {items.map((s, i) => (
-            <View key={s.path}>
-              {i > 0 && <Divider />}
-              <View className="px-4 py-2.5">
-                <Text className="font-sans text-xs text-ink-3" numberOfLines={3}>
+    <Card title="Skipped files">
+      {data.length === 0 && <Text className="font-sans text-sm text-ink-3">Nothing skipped.</Text>}
+      <View style={{ gap: STACK }}>
+        {[...groups].map(([reason, items]) => (
+          <View key={reason}>
+            <Text className="font-sans text-sm font-medium text-ink">
+              {reason} <Text className="font-normal text-ink-3">{items.length}</Text>
+            </Text>
+            <View className="mt-2 gap-1">
+              {items.map((s) => (
+                <Text key={s.path} className="font-sans text-xs text-ink-3" numberOfLines={3}>
                   <Text className="text-ink-2">{s.library}</Text>
                   {s.path.slice((roots.get(s.library) ?? '').length)}
                 </Text>
-              </View>
+              ))}
             </View>
-          ))}
-        </Group>
-      ))}
-    </>
+          </View>
+        ))}
+      </View>
+    </Card>
   )
 }

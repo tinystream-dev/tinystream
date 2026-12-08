@@ -10,9 +10,8 @@ import { remaining, runtime } from '@tinystream/shared/format'
 import { useLocalSearchParams } from 'expo-router'
 import { Check, CheckCheck, CircleCheck, EllipsisVertical, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Wand2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated'
-import { haptic } from '../../../../modules/haptics'
 import { ArtworkSheet, type ArtworkTarget } from '../../../../src/components/ArtworkSheet'
 import { DiscoverShelf } from '../../../../src/components/Discover'
 import { ReleaseSheet, StateBadge, useLookForAgain } from '../../../../src/components/downloads'
@@ -26,7 +25,7 @@ import { Row } from '../../../../src/components/Row'
 import { NextEpisode, SeriesPanel, useItemSeries } from '../../../../src/components/SeriesPanel'
 import { Sheet } from '../../../../src/components/Sheet'
 import { useArrived } from '../../../../src/components/Skeleton'
-import { Button, Chip, Empty, ErrorText, IconButton, Input, Progress, Spinner, usePick } from '../../../../src/components/ui'
+import { Badge, Button, Empty, ErrorText, IconButton, Input, Press, Progress, Segmented, Spinner, usePick } from '../../../../src/components/ui'
 import { Bone } from '../../../../src/effects/Shimmer'
 import { Squircle } from '../../../../src/effects/Squircle'
 import { Tilt } from '../../../../src/effects/Tilt'
@@ -39,6 +38,7 @@ import { type Download, type Episode, type Item, type SeriesEpisode, titleQuery,
 import { remember } from '../../../../src/recents'
 import { useApi, useSession } from '../../../../src/session'
 import { useTitleTheme } from '../../../../src/themeSongs'
+import { GUTTER } from '../../../../src/theme/layout'
 import { useTheme } from '../../../../src/theme/ThemeProvider'
 
 const SimilarQuery = graphql(`
@@ -115,6 +115,8 @@ const MatchTitle = graphql(`
 `)
 
 const HERO = 380
+
+const ROW_PAD = 12
 
 export default function Title() {
   const { id: raw } = useLocalSearchParams<{ id: string }>()
@@ -207,10 +209,10 @@ export default function Title() {
             <Bone radius={6} style={{ height: 14, width: '50%' }} />
           </View>
         </View>
-        <Bone radius={14} style={{ height: 48 }} />
+        <Bone radius={14} style={{ height: 44 }} />
         <Bone radius={8} style={{ height: 70 }} />
         {Array.from({ length: 4 }, (_, i) => (
-          <View key={i} className="flex-row gap-3">
+          <View key={i} className="flex-row gap-4">
             <Bone radius={10} style={{ width: 128, aspectRatio: 16 / 9 }} />
             <View className="flex-1 gap-2 pt-1">
               <Bone radius={5} style={{ height: 13, width: '70%' }} />
@@ -302,32 +304,26 @@ export default function Title() {
           ) : undefined
         }
       >
-        <Animated.View style={order(1)} className="gap-4">
-          {series?.next && <NextEpisode series={series} />}
-          <View className="flex-row flex-wrap gap-2">
-            {next && (
-              <Button variant="primary" size="lg" onPress={() => watch(next.video.id)} icon={<Play size={17} color={tokens['on-accent']} fill={tokens['on-accent']} />}>
-                <Text className="font-sans text-[15px] font-medium text-on-accent">
-                  {next.resuming ? 'Resume' : allWatched ? 'Watch again' : 'Play'}
-                  {item.kind === 'SHOW' && next.video.label ? <Text className="font-normal opacity-60"> {next.video.label}</Text> : null}
-                  {next.resuming ? <Text className="font-normal opacity-60"> {remaining(next.video.position, next.video.duration)}</Text> : null}
-                </Text>
-              </Button>
-            )}
-            <Button
-              size="lg"
-              onPress={markAll}
-              icon={allWatched ? <CircleCheck size={18} color={tokens.ink} /> : <Check size={18} color={tokens.ink} />}
-            >
-              {allWatched ? 'Watched' : 'Mark watched'}
+        <Animated.View style={order(1)} className="flex-row flex-wrap gap-2">
+          {next && (
+            <Button variant="primary" size="lg" onPress={() => watch(next.video.id)} icon={<Play size={18} color={tokens['on-accent']} fill={tokens['on-accent']} />}>
+              <Text className="font-sans text-[15px] font-medium text-on-accent">
+                {next.resuming ? 'Resume' : allWatched ? 'Watch again' : 'Play'}
+                {item.kind === 'SHOW' && next.video.label ? <Text className="font-normal opacity-60"> {next.video.label}</Text> : null}
+                {next.resuming ? <Text className="font-normal opacity-60"> {remaining(next.video.position, next.video.duration)}</Text> : null}
+              </Text>
             </Button>
-          </View>
+          )}
+          <Button size="lg" onPress={markAll} icon={allWatched ? <CircleCheck size={18} color={tokens.ink} /> : <Check size={18} color={tokens.ink} />}>
+            {allWatched ? 'Watched' : 'Mark watched'}
+          </Button>
         </Animated.View>
         {item.overview && (
           <Animated.View style={order(2)}>
             <Overview text={item.overview} />
           </Animated.View>
         )}
+        {series?.next && <NextEpisode series={series} />}
         {can?.manageShows && features && item.kind === 'SHOW' && series !== undefined && (
           <SeriesPanel item={item} series={series && 'counts' in series ? series : null} season={season} />
         )}
@@ -341,11 +337,11 @@ export default function Title() {
         )}
 
         {item.kind === 'SHOW' && (
-          <Animated.View style={order(3)} className="gap-3">
+          <Animated.View style={order(3)} className="gap-4">
             {seasonTabs.length > 1 && season !== null && <Seasons seasons={seasonTabs} value={season} onChange={setSeason} />}
-            {season === 0 && seasonTabs.length === 1 && <Text className="font-sans text-[17px] font-semibold text-ink">{current?.name ?? 'Specials'}</Text>}
+            {season === 0 && seasonTabs.length === 1 && <Text className="font-sans text-[15px] font-semibold text-ink">{current?.name ?? 'Specials'}</Text>}
             {current?.title && current.title !== item.name && <Text className="font-sans text-sm text-ink-3">{current.title}</Text>}
-            <View style={{ marginHorizontal: -12 }}>
+            <View style={{ marginHorizontal: -ROW_PAD, gap: 2 }}>
               {[
                 ...regular.map((e, i, list) => ({
                   n: e.episode ?? Number.MAX_SAFE_INTEGER,
@@ -396,8 +392,8 @@ export default function Title() {
             </View>
             {extras.length > 0 && (
               <>
-                <Text className="font-sans mt-4 text-[17px] font-semibold text-ink">Extras</Text>
-                <View style={{ marginHorizontal: -12 }}>
+                <Text className="font-sans mt-4 text-[15px] font-semibold text-ink">Extras</Text>
+                <View style={{ marginHorizontal: -ROW_PAD, gap: 2 }}>
                   {extras.map((e) => (
                     <EpisodeRow
                       key={e.id}
@@ -465,7 +461,7 @@ function Hero({ item }: { item: Item }) {
         <Shade to="top" stops={[1, 0.35, 0]} />
       </Animated.View>
       <Ambient tint={titleTint(item)} alpha={0.28} at="15% 0%" size="90% 70%" />
-      <Animated.View style={[{ position: 'absolute', left: 20, right: 20, bottom: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 16 }, fade]}>
+      <Animated.View style={[{ position: 'absolute', left: GUTTER, right: GUTTER, bottom: 0, flexDirection: 'row', alignItems: 'flex-end', gap: 16 }, fade]}>
         <Tilt gyro max={6} radius={16} style={{ width: 124, aspectRatio: 2 / 3 }}>
           <View className="flex-1 bg-panel">{item.poster && <Img src={sizedImage(item.poster, POSTER_WIDTH)} style={{ flex: 1 }} />}</View>
         </Tilt>
@@ -485,7 +481,7 @@ function Hero({ item }: { item: Item }) {
   )
 }
 
-/** The seasons' chips: the one pressed lights up straight away, its episodes come after. */
+/** The seasons, as web's Segmented: the one pressed lights up straight away, its episodes come after. */
 function Seasons({
   seasons,
   value,
@@ -498,15 +494,23 @@ function Seasons({
   const { tokens } = useTheme()
   const [season, pick] = usePick(value, onChange)
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 6 }}>
-      {seasons.map((s) => (
-        <Chip key={s.number} on={season === s.number} onPress={() => pick(s.number)}>
-          <Text className={`font-sans text-[13px] font-medium ${season === s.number ? 'text-canvas' : 'text-ink-2'}`}>{s.name}</Text>
-          {s.done && !s.upcoming && <Check size={13} color={season === s.number ? tokens.canvas : tokens['ink-3']} />}
-          {s.upcoming > 0 && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.warn }} />}
-        </Chip>
-      ))}
-    </ScrollView>
+    <Segmented
+      optimistic={false}
+      value={String(season)}
+      onChange={(n) => pick(Number(n))}
+      options={seasons.map((s) => ({
+        value: String(s.number),
+        label: (
+          <>
+            <Text className={`font-sans text-[13px] ${season === s.number ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
+              {s.name}
+            </Text>
+            {s.done && !s.upcoming && <Check size={14} color={tokens['ink-3']} />}
+            {s.upcoming > 0 && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tokens.warn }} />}
+          </>
+        ),
+      }))}
+    />
   )
 }
 
@@ -514,12 +518,14 @@ function Overview({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   const [long, setLong] = useState(false)
   return (
-    <Pressable
+    <Press
       disabled={!long}
-      onPress={() => {
-        haptic('tick')
-        setOpen((o) => !o)
-      }}
+      radius={10}
+      tint="hover"
+      feel="tick"
+      onPress={() => setOpen((o) => !o)}
+      style={{ marginHorizontal: -10, marginVertical: -6 }}
+      contentStyle={{ paddingHorizontal: 10, paddingVertical: 6 }}
     >
       <Text
         className="font-sans text-[15px] leading-6 text-ink-2"
@@ -529,7 +535,7 @@ function Overview({ text }: { text: string }) {
         {text}
       </Text>
       {long && <Text className="font-sans mt-1.5 text-sm text-ink-3">{open ? 'Less' : 'More'}</Text>}
-    </Pressable>
+    </Press>
   )
 }
 
@@ -561,66 +567,57 @@ function EpisodeRow({
   const drawn = e.finished && !before.current
   return (
     <>
-      <Pressable
-        onPress={() => {
-          haptic('press')
-          onPlay()
-        }}
-        onLongPress={() => {
-          haptic('longPressOpen')
-          setMenu(true)
-        }}
+      <Press
+        radius={14}
+        edge={next}
+        onPress={onPlay}
+        onLongPress={() => setMenu(true)}
+        contentStyle={{ flexDirection: 'row', gap: 16, padding: ROW_PAD, backgroundColor: next ? tokens.raised : undefined }}
       >
-        {({ pressed }) => (
-          <Squircle radius={14} edge={next} className={pressed ? 'bg-press' : next ? 'bg-raised' : ''} style={{ flexDirection: 'row', gap: 12, padding: 12 }}>
-            <Squircle radius={10} edge className="bg-panel" style={{ width: 128, aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' }}>
-              {e.still && !broken ? (
-                <Img src={sizedImage(e.still, STILL_WIDTH)} style={{ position: 'absolute', inset: 0, opacity: e.finished ? 0.45 : 1 }} onError={() => setBroken(true)} />
-              ) : (
-                <Text className="font-sans text-sm text-ink-3">{e.episode}</Text>
-              )}
-              {progress > 0 && (
-                <View className="absolute bottom-0 left-0 right-0 h-[3px] bg-media-shade/50">
-                  <View className="h-full bg-media-ink" style={{ width: `${progress * 100}%` }} />
-                </View>
-              )}
-            </Squircle>
-            <View className="min-w-0 flex-1">
-              <View className="flex-row items-center gap-2">
-                <Text className="font-sans text-xs text-ink-3">{e.label}</Text>
-                {next && (
-                  <View className="rounded-md bg-ink px-1.5 py-0.5">
-                    <Text className="font-sans text-2xs font-medium text-canvas">{progress > 0 ? 'Resume' : 'Up next'}</Text>
-                  </View>
-                )}
-              </View>
-              <Text className={`font-sans text-[15px] font-medium ${e.finished ? 'text-ink-2' : 'text-ink'}`} numberOfLines={2}>
-                {e.name ?? `Episode ${e.episode}`}
-              </Text>
-              {e.overview && (
-                <Text className="font-sans mt-0.5 text-[13px] leading-5 text-ink-3" numberOfLines={2}>
-                  {e.overview}
-                </Text>
-              )}
-              <Text className="font-sans mt-1 text-xs text-ink-3">{progress > 0 ? remaining(e.position, e.duration) : runtime(e.duration)}</Text>
+        <Squircle radius={10} edge className="bg-panel" style={{ width: 128, aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' }}>
+          {e.still && !broken ? (
+            <Img src={sizedImage(e.still, STILL_WIDTH)} style={{ position: 'absolute', inset: 0, opacity: e.finished ? 0.45 : 1 }} onError={() => setBroken(true)} />
+          ) : (
+            <Text className="font-sans text-sm text-ink-3">{e.episode}</Text>
+          )}
+          {progress > 0 && (
+            <View className="absolute bottom-0 left-0 right-0 h-[3px] bg-media-shade/50">
+              <View className="h-full bg-media-ink" style={{ width: `${progress * 100}%` }} />
             </View>
-            <Pressable
-              accessibilityLabel={e.finished ? 'Mark as not watched' : 'Mark watched'}
-              hitSlop={10}
-              onPress={() => {
-                haptic(e.finished ? 'toggleOff' : 'toggleOn')
-                before.current = e.finished
-                onWatched(!e.finished)
-              }}
-              style={{ paddingTop: 2 }}
-            >
-              <Animated.View key={String(e.finished)} style={drawn ? motion.pop : undefined}>
-                {e.finished ? <CircleCheck size={20} color={tokens.ink} /> : <Check size={20} color={tokens['ink-3']} />}
-              </Animated.View>
-            </Pressable>
-          </Squircle>
-        )}
-      </Pressable>
+          )}
+        </Squircle>
+        <View className="min-w-0 flex-1 py-0.5">
+          <View className="flex-row items-center gap-2.5">
+            <Text className="font-sans text-xs text-ink-3">{e.label}</Text>
+            {next && <Badge tone="strong">{progress > 0 ? 'Resume' : 'Up next'}</Badge>}
+          </View>
+          <Text className={`font-sans text-[15px] font-medium ${e.finished ? 'text-ink-2' : 'text-ink'}`} numberOfLines={2}>
+            {e.name ?? `Episode ${e.episode}`}
+          </Text>
+          {e.overview && (
+            <Text className="font-sans mt-1 text-[13px] leading-5 text-ink-3" numberOfLines={2}>
+              {e.overview}
+            </Text>
+          )}
+          <Text className="font-sans mt-1.5 text-xs text-ink-3">{progress > 0 ? remaining(e.position, e.duration) : runtime(e.duration)}</Text>
+        </View>
+        <Press
+          accessibilityLabel={e.finished ? 'Mark as not watched' : 'Mark watched'}
+          hitSlop={8}
+          radius={8}
+          feel={e.finished ? 'toggleOff' : 'toggleOn'}
+          onPress={() => {
+            before.current = e.finished
+            onWatched(!e.finished)
+          }}
+          style={{ alignSelf: 'flex-start', marginLeft: -8 }}
+          contentStyle={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Animated.View key={String(e.finished)} style={drawn ? motion.pop : undefined}>
+            {e.finished ? <CircleCheck size={18} color={tokens.ink} /> : <Check size={18} color={tokens['ink-3']} />}
+          </Animated.View>
+        </Press>
+      </Press>
       <Menu
         open={menu}
         onClose={() => setMenu(false)}
@@ -649,49 +646,42 @@ function GhostRow({ e, admin, download, onSearch, onLookAgain }: { e: SeriesEpis
   const actionable = admin && !upcoming
   return (
     <>
-      <Pressable
+      <Press
         disabled={!actionable}
-        onLongPress={() => {
-          haptic('longPressOpen')
-          setMenu(true)
-        }}
-        onPress={() => {
-          haptic('press')
-          setMenu(true)
-        }}
+        radius={14}
+        tint="hover"
+        onPress={() => setMenu(true)}
+        onLongPress={() => setMenu(true)}
+        contentStyle={{ flexDirection: 'row', gap: 16, padding: ROW_PAD }}
       >
-        {({ pressed }) => (
-          <Squircle radius={14} className={pressed ? 'bg-press' : ''} style={{ flexDirection: 'row', gap: 12, padding: 12 }}>
-            <Squircle radius={10} dashed style={{ width: 128, aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' }}>
-              <Text className="font-sans text-sm text-ink-3">{e.episode}</Text>
-            </Squircle>
-            <View className="min-w-0 flex-1 gap-1">
+        <Squircle radius={10} dashed style={{ width: 128, aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' }}>
+          <Text className="font-sans text-sm text-ink-3">{e.episode}</Text>
+        </Squircle>
+        <View className="min-w-0 flex-1 gap-1 py-0.5">
+          <Text className="font-sans text-xs text-ink-3">
+            S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
+          </Text>
+          <Text className="font-sans text-[15px] font-medium text-ink-2" numberOfLines={2}>
+            {e.name ?? `Episode ${e.episode}`}
+          </Text>
+          <Text className="font-sans text-xs text-ink-3">
+            {e.airAt ? (upcoming ? `Airs ${airs(e.airAt).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}` : `Aired ${shortDate(e.airAt)}`) : 'Aired'}
+          </Text>
+          <View className="flex-row items-center gap-2">
+            {e.state !== 'IDLE' && !upcoming && <StateBadge state={e.state} />}
+            {upcoming && e.state === 'WANTED' && <Text className="font-sans text-xs text-ink-3">Downloads when it airs</Text>}
+          </View>
+          {l && l.stage !== 'METADATA' && (
+            <View className="mt-1 gap-1">
+              <Progress value={l.progress} />
               <Text className="font-sans text-xs text-ink-3">
-                S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
+                {(l.progress * 100).toFixed(1)}%{l.downloadRate > 0 && ` · ${speed(l.downloadRate)}`}
+                {l.eta != null && ` · ${duration(l.eta)} left`}
               </Text>
-              <Text className="font-sans text-[15px] font-medium text-ink-2" numberOfLines={2}>
-                {e.name ?? `Episode ${e.episode}`}
-              </Text>
-              <Text className="font-sans text-xs text-ink-3">
-                {e.airAt ? (upcoming ? `Airs ${airs(e.airAt).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}` : `Aired ${shortDate(e.airAt)}`) : 'Aired'}
-              </Text>
-              <View className="flex-row items-center gap-2">
-                {e.state !== 'IDLE' && !upcoming && <StateBadge state={e.state} />}
-                {upcoming && e.state === 'WANTED' && <Text className="font-sans text-xs text-ink-3">Downloads when it airs</Text>}
-              </View>
-              {l && l.stage !== 'METADATA' && (
-                <View className="mt-1 gap-1">
-                  <Progress value={l.progress} />
-                  <Text className="font-sans text-xs text-ink-3">
-                    {(l.progress * 100).toFixed(1)}%{l.downloadRate > 0 && ` · ${speed(l.downloadRate)}`}
-                    {l.eta != null && ` · ${duration(l.eta)} left`}
-                  </Text>
-                </View>
-              )}
             </View>
-          </Squircle>
-        )}
-      </Pressable>
+          )}
+        </View>
+      </Press>
       <Menu
         open={menu}
         onClose={() => setMenu(false)}
@@ -754,17 +744,15 @@ function Match({ item, onClose }: { item: Item; onClose: () => void }) {
   })
   return (
     <View style={{ maxHeight: 620 }}>
-      <Text className="font-sans text-lg font-semibold text-ink">Which one is “{item.name}”?</Text>
-      <View className="mt-3 flex-row gap-2">
+      <Text className="font-sans text-[15px] font-medium text-ink">Which one is “{item.name}”?</Text>
+      <View className="mt-4 flex-row items-center gap-2">
         <View className="flex-1">
           <Input value={q} onChangeText={setQ} onSubmitEditing={() => setQuery(q)} returnKeyType="search" placeholder="Search by title" />
         </View>
-        <Button onPress={() => setProvider(provider === 'ANILIST' ? 'TMDB' : 'ANILIST')} className="self-center">
-          {provider === 'ANILIST' ? 'AniList' : 'TMDB'}
-        </Button>
-        <Button variant="primary" onPress={() => setQuery(q)} icon={<Search size={16} color={tokens['on-accent']} />} className="self-center" />
+        <Button onPress={() => setProvider(provider === 'ANILIST' ? 'TMDB' : 'ANILIST')}>{provider === 'ANILIST' ? 'AniList' : 'TMDB'}</Button>
+        <Button variant="primary" onPress={() => setQuery(q)} icon={<Search size={16} color={tokens['on-accent']} />} />
       </View>
-      <ScrollView className="mt-3" style={{ flexGrow: 0 }}>
+      <ScrollView className="mt-3" style={{ flexGrow: 0, marginHorizontal: -8 }} contentContainerStyle={{ paddingHorizontal: 8 }}>
         {isFetching && (
           <View className="items-center py-10">
             <Spinner />
@@ -774,25 +762,28 @@ function Match({ item, onClose }: { item: Item; onClose: () => void }) {
         {!isFetching && data?.results.length === 0 && <Text className="font-sans py-6 text-center text-sm text-ink-3">No results.</Text>}
         {!isFetching &&
           data?.results.map((c) => (
-            <Pressable key={c.id} disabled={apply.isPending} onPress={() => (haptic('press'), apply.mutate(c))}>
-              {({ pressed }) => (
-                <Squircle radius={12} className={pressed ? 'bg-press' : ''} style={{ flexDirection: 'row', gap: 12, padding: 8 }}>
-                  <Squircle radius={8} className="bg-panel" style={{ width: 48, aspectRatio: 2 / 3 }}>
-                    {c.poster && <Img src={c.poster} style={{ flex: 1 }} />}
-                  </Squircle>
-                  <View className="min-w-0 flex-1">
-                    <Text className="font-sans text-sm font-medium text-ink">
-                      {c.name} {c.year ? <Text className="font-normal text-ink-3">{c.year}</Text> : null}
-                    </Text>
-                    {c.overview && (
-                      <Text className="font-sans mt-0.5 text-xs leading-4 text-ink-3" numberOfLines={2}>
-                        {c.overview}
-                      </Text>
-                    )}
-                  </View>
-                </Squircle>
-              )}
-            </Pressable>
+            <Press
+              key={c.id}
+              disabled={apply.isPending}
+              radius={12}
+              onPress={() => apply.mutate(c)}
+              style={{ marginHorizontal: -8 }}
+              contentStyle={{ flexDirection: 'row', gap: 12, padding: 8 }}
+            >
+              <Squircle radius={8} className="bg-panel" style={{ width: 48, aspectRatio: 2 / 3 }}>
+                {c.poster && <Img src={c.poster} style={{ flex: 1 }} />}
+              </Squircle>
+              <View className="min-w-0 flex-1">
+                <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
+                  {c.name} {c.year ? <Text className="font-normal text-ink-3">{c.year}</Text> : null}
+                </Text>
+                {c.overview && (
+                  <Text className="font-sans mt-0.5 text-xs leading-4 text-ink-3" numberOfLines={2}>
+                    {c.overview}
+                  </Text>
+                )}
+              </View>
+            </Press>
           ))}
       </ScrollView>
     </View>

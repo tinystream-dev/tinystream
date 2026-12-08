@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// A book library (web/src/books/Library.tsx): filters by how far they've
-// been read, and every book as a cover, a series' books stacked as one.
+// A book library (web/src/books/Library.tsx), for the library page: filters
+// by how far they've been read, and every book as a cover, a series' books
+// stacked as one.
 
 import { useQuery } from '@tanstack/react-query'
 import { type Shelf, shelve } from '@tinystream/shared/books'
-import { type ReactNode, useCallback, useDeferredValue, useMemo, useState } from 'react'
-import { ScrollView, Text, View } from 'react-native'
-import { type BookCard, BooksQuery } from '../books'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { type BookCard, booksQuery } from '../books'
 import { useApi } from '../session'
+import { GUTTER } from '../theme/layout'
 import { BookTile, SeriesTile } from './BookTile'
-import { Page } from './Page'
-import { PosterGridSkeleton, useArrived, useColumnWidth } from './Skeleton'
-import { Chip, Empty } from './ui'
+import { ControlRow, Count, GAP, type LibraryView, coverGrid } from './LibraryGrid'
+import { PosterGridSkeleton, useColumnWidth } from './Skeleton'
+import { Empty, Segmented } from './ui'
 
 type Filter = 'all' | 'reading' | 'unread' | 'read'
 type Sort = 'title' | 'author' | 'added'
@@ -21,6 +22,12 @@ const filters: { value: Filter; label: string }[] = [
   { value: 'reading', label: 'Reading' },
   { value: 'unread', label: 'Not started' },
   { value: 'read', label: 'Read' },
+]
+
+const sorts: { value: Sort; label: string }[] = [
+  { value: 'title', label: 'A–Z' },
+  { value: 'author', label: 'Author' },
+  { value: 'added', label: 'Newest' },
 ]
 
 function matches(b: BookCard, f: Filter) {
@@ -33,18 +40,15 @@ function matches(b: BookCard, f: Filter) {
 
 const surname = (b: BookCard) => (b.authors[0] ?? '').split(' ').pop()?.toLowerCase() ?? ''
 
-const GAP = 12
+const keyExtractor = (s: Shelf<BookCard>) => (s.kind === 'book' ? String(s.book.id) : `series:${s.series}`)
 
-export function BookLibrary({ name, switcher }: { name: string; switcher: ReactNode }) {
+/** The library `name`, with its own filters for as long as it stays mounted. */
+export function useBookLibrary(name: string): LibraryView {
   const api = useApi()
-  const width = useColumnWidth(3, 20, GAP)
+  const width = useColumnWidth(3, GUTTER, GAP)
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('title')
-  const { data, refetch } = useQuery({
-    queryKey: ['books', 'library', name],
-    queryFn: async () => (await api.request(BooksQuery, { library: name })).books,
-  })
-  useArrived(!!data)
+  const { data, refetch } = useQuery(booksQuery(api, name))
 
   const shownFilter = useDeferredValue(filter)
   const shownSort = useDeferredValue(sort)
@@ -61,51 +65,22 @@ export function BookLibrary({ name, switcher }: { name: string; switcher: ReactN
     [width, name],
   )
 
-  const header = (
-    <View className="gap-3 pb-5">
-      {switcher}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 6 }}>
-        {filters.map((f) => (
-          <Chip key={f.value} on={filter === f.value} onPress={() => setFilter(f.value)}>
-            {f.label}
-          </Chip>
-        ))}
-        <View className="w-3" />
-        <Chip on={sort === 'title'} onPress={() => setSort('title')}>
-          A–Z
-        </Chip>
-        <Chip on={sort === 'author'} onPress={() => setSort('author')}>
-          Author
-        </Chip>
-        <Chip on={sort === 'added'} onPress={() => setSort('added')}>
-          Newest
-        </Chip>
-      </ScrollView>
-      {data && (
-        <Text className="font-sans text-xs text-ink-3">
-          {books.length === data.length ? `${data.length} book${data.length === 1 ? '' : 's'}` : `${books.length} of ${data.length}`}
-        </Text>
-      )}
+  const controls = (
+    <>
+      <ControlRow>
+        <Segmented value={filter} onChange={setFilter} options={filters} />
+        <Segmented value={sort} onChange={setSort} options={sorts} />
+      </ControlRow>
+      <Count shown={books.length} total={data?.length} noun="book" />
       {!data && <PosterGridSkeleton />}
       {data && books.length === 0 && <Empty title={data.length ? 'Nothing matches this filter' : 'This library is empty'} />}
-    </View>
+    </>
   )
 
-  return (
-    <Page<Shelf<BookCard>>
-      title={name}
-      header={header}
-      onRefresh={() => refetch()}
-      list={{
-        data: shelves,
-        numColumns: 3,
-        keyExtractor: (s) => (s.kind === 'book' ? String(s.book.id) : `series:${s.series}`),
-        renderItem,
-        columnWrapperStyle: { gap: GAP, paddingHorizontal: 20 },
-        contentContainerStyle: { rowGap: 20 },
-        initialNumToRender: 12,
-        windowSize: 7,
-      }}
-    />
-  )
+  return {
+    ready: !!data,
+    controls,
+    list: coverGrid({ data: shelves, keyExtractor, renderItem }),
+    refetch,
+  }
 }

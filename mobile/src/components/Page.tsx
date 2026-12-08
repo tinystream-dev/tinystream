@@ -9,7 +9,7 @@ import { useScrollToTop } from 'expo-router/react-navigation'
 import { useNavigation, useRouter } from 'expo-router'
 import { ArrowLeft } from 'lucide-react-native'
 import { type ReactNode, createContext, useCallback, useContext, useRef, useState } from 'react'
-import { type FlatListProps, type LayoutChangeEvent, Pressable, Text, View, type ViewStyle } from 'react-native'
+import { type FlatListProps, type LayoutChangeEvent, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native'
 import { FlatList as GestureFlatList, Gesture, GestureDetector, ScrollView as GestureScrollView } from 'react-native-gesture-handler'
 import Animated, {
   type SharedValue,
@@ -24,6 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { Glass, ScreenBlurArea } from '../effects/Glass'
+import { GUTTER, STACK } from '../theme/layout'
 import { withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { useMusicSpace } from '../music/context'
@@ -59,7 +60,7 @@ type Common = {
   /** Under the large title, above the content. */
   header?: ReactNode
   onRefresh?: () => Promise<unknown>
-  /** Content padding at the sides. */
+  /** Content padding at the sides. The header, the large title and the content all share it. */
   inset?: number
   /** Kept under the bar while the page scrolls, `pinnedHeight` tall. */
   pinned?: ReactNode
@@ -73,8 +74,14 @@ type Common = {
 type ScrollPage = Common & { children?: ReactNode; list?: undefined }
 type ListPage<T> = Common & { list: Omit<FlatListProps<T>, 'onScroll' | 'ListHeaderComponent'>; children?: undefined }
 
+function sidePadding(style: FlatListProps<unknown>['contentContainerStyle']) {
+  const { paddingLeft, paddingHorizontal, padding } = StyleSheet.flatten(style) ?? {}
+  const left = paddingLeft ?? paddingHorizontal ?? padding
+  return typeof left === 'number' ? left : 0
+}
+
 export function Page<T>(props: ScrollPage | ListPage<T>) {
-  const { title, large = true, hero, right, header, onRefresh, inset = 20, pinned, pinnedHeight = 0, footer } = props
+  const { title, large = true, hero, right, header, onRefresh, inset = GUTTER, pinned, pinnedHeight = 0, footer } = props
   const insets = useSafeAreaInsets()
   const navigation = useNavigation()
   const bottom = useTabBarSpace() + useMusicSpace()
@@ -95,13 +102,16 @@ export function Page<T>(props: ScrollPage | ListPage<T>) {
 
   const measured = (e: LayoutChangeEvent) => setCollapse(Math.max(24, e.nativeEvent.layout.height - (hero ? top : 8)))
 
+  // A list's own side padding also pads its header, which would sit that much further in than the rows.
+  const padded = props.list ? sidePadding(props.list.contentContainerStyle) : 0
+
   const head = (
-    <View>
+    <View style={{ marginHorizontal: -padded }}>
       {hero ? (
         <View onLayout={measured}>{hero}</View>
       ) : large ? (
-        <View onLayout={measured} style={{ paddingHorizontal: inset, paddingTop: 4, paddingBottom: 12 }}>
-          <Text className="font-sans text-3xl font-semibold tracking-tight text-ink" numberOfLines={2}>
+        <View onLayout={measured} style={{ paddingHorizontal: inset, paddingTop: 4, paddingBottom: 16 }}>
+          <Text className="font-sans text-[28px] font-semibold text-ink" style={{ lineHeight: 35, letterSpacing: -0.56 }} numberOfLines={2}>
             {title}
           </Text>
         </View>
@@ -128,7 +138,7 @@ export function Page<T>(props: ScrollPage | ListPage<T>) {
       contentContainerStyle={{ paddingTop: hero ? 0 : top, paddingBottom: bottom + (footer ? 96 : 32) }}
     >
       {head}
-      <View style={{ paddingHorizontal: inset, paddingTop: hero ? 20 : 0, gap: 24 }}>{props.children}</View>
+      <View style={{ paddingHorizontal: inset, paddingTop: hero ? 20 : 0, gap: STACK }}>{props.children}</View>
     </AnimatedScroll>
   )
 
@@ -138,7 +148,7 @@ export function Page<T>(props: ScrollPage | ListPage<T>) {
         <GestureDetector gesture={pull.gesture}>{content}</GestureDetector>
       </ScreenBlurArea>
       {footer && (
-        <View pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: bottom + 10 }}>
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: inset, right: inset, bottom: bottom + 10 }}>
           {footer}
         </View>
       )}
@@ -182,7 +192,7 @@ function Bar({
       <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 0, right: 0 }, fade]}>
         <TopFade height={height} />
       </Animated.View>
-      <View pointerEvents="box-none" style={{ marginTop: top, height: BAR, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 4 }}>
+      <View pointerEvents="box-none" style={{ marginTop: top, height: BAR, flexDirection: 'row', alignItems: 'center', paddingHorizontal: GUTTER - 8, gap: 4 }}>
         {back && (
           <Pressable
             accessibilityLabel="Back"
@@ -203,7 +213,7 @@ function Bar({
           </Text>
         </Animated.View>
         {right && (
-          <Glass radius={20} style={{ height: 40, flexDirection: 'row', alignItems: 'center' }}>
+          <Glass radius={20} style={{ height: 40, padding: 4, flexDirection: 'row', alignItems: 'center' }}>
             {right}
           </Glass>
         )}
@@ -305,8 +315,8 @@ function PullIndicator({ pulled, refreshing, top }: { pulled: SharedValue<number
 export function Section({ title, aside, children, inset = 0 }: { title: ReactNode; aside?: ReactNode; children: ReactNode; inset?: number }) {
   return (
     <View>
-      <View className="mb-3 flex-row items-baseline gap-3" style={{ paddingHorizontal: inset }}>
-        {typeof title === 'string' ? <Text className="font-sans flex-1 text-[17px] font-semibold tracking-tight text-ink">{title}</Text> : <View className="flex-1">{title}</View>}
+      <View className="mb-3.5 flex-row items-baseline gap-3" style={{ paddingHorizontal: inset }}>
+        {typeof title === 'string' ? <Text className="font-sans flex-1 text-[15px] font-semibold tracking-tight text-ink">{title}</Text> : <View className="flex-1">{title}</View>}
         {aside}
       </View>
       {children}
@@ -324,7 +334,7 @@ export function SectionLink({ label, onPress }: { label: string; onPress: () => 
         onPress()
       }}
     >
-      <Text className="font-sans text-[13px] text-ink-3">{label}</Text>
+      {({ pressed }) => <Text className={`font-sans text-[13px] ${pressed ? 'text-ink-2' : 'text-ink-3'}`}>{label}</Text>}
     </Pressable>
   )
 }

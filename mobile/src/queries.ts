@@ -166,6 +166,23 @@ export function useLibraries() {
   return useQuery({ queryKey: ['libraries'], queryFn: async (): Promise<Library[]> => (await api.request(LibrariesQuery)).libraries })
 }
 
+const LibraryQuery = graphql(`
+  query Library($name: String!) {
+    library(name: $name) {
+      titles {
+        ...Card
+      }
+    }
+  }
+`)
+
+/** A video library's titles; kept long enough that switching back to one finds it still here. */
+export const libraryQuery = (api: Api, name: string) => ({
+  queryKey: ['library', name],
+  queryFn: async (): Promise<Card[]> => (await api.request(LibraryQuery, { name })).library?.titles ?? [],
+  gcTime: 30 * 60_000,
+})
+
 const SettingsQuery = graphql(`
   query Settings {
     settings {

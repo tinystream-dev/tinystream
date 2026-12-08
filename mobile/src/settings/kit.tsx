@@ -76,10 +76,10 @@ export function SaveBar({ dirty, error, busy, onSave, onDiscard, label = 'Save c
       <Glass radius={18} style={{ padding: 10, gap: 8 }}>
         {error && <Text className="font-sans px-1 text-sm text-danger">{error}</Text>}
         <View className="flex-row gap-2">
-          <Button className="flex-1" variant="plain" disabled={!dirty} onPress={onDiscard}>
+          <Button className="flex-1" size="lg" variant="plain" disabled={!dirty} onPress={onDiscard}>
             Discard
           </Button>
-          <Button className="flex-1" variant="primary" disabled={!dirty || busy} onPress={onSave}>
+          <Button className="flex-1" size="lg" variant="primary" disabled={!dirty || busy} onPress={onSave}>
             {label}
           </Button>
         </View>
@@ -109,13 +109,42 @@ export function Labeled({ label, hint, children }: { label: string; hint?: React
   )
 }
 
+/** A padded card for a form that isn't a list of rows (web's Card). */
+export function Card({ title, description, children, aside }: { title: string; description?: ReactNode; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <Squircle radius={16} edge className="bg-raised p-5">
+      <View className="mb-4 flex-row items-start gap-4">
+        <View className="min-w-0 flex-1">
+          <Text className="font-sans text-[15px] font-semibold tracking-tight text-ink">{title}</Text>
+          {description ? typeof description === 'string' ? <Text className="font-sans mt-1 text-sm leading-[23px] text-ink-3">{description}</Text> : description : null}
+        </View>
+        {aside}
+      </View>
+      {children}
+    </Squircle>
+  )
+}
+
+/** A label and its hint with a control beside them (web's `Row` in SettingsKit). */
+export function FormRow({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <View className="flex-row items-center gap-4">
+      <View className="min-w-0 flex-1">
+        <Text className="font-sans text-sm text-ink">{label}</Text>
+        {hint ? typeof hint === 'string' ? <Text className="font-sans mt-0.5 text-xs text-ink-3">{hint}</Text> : hint : null}
+      </View>
+      {children}
+    </View>
+  )
+}
+
 /** config.toml has a mistake: the last edit didn't apply. */
 export function ConfigError() {
   const me = useMe()
   const { data } = useSettings()
   if (!me?.isAdmin || !data?.error) return null
   return (
-    <Squircle radius={14} edge className="gap-2 bg-danger/10 p-4">
+    <Squircle radius={16} edge className="gap-2 bg-danger/10 p-4">
       <Text className="font-sans text-sm font-medium text-danger">config.toml has a mistake, so your last edit wasn't applied</Text>
       <Text className="text-xs leading-5 text-ink-2" style={{ fontFamily: 'monospace' }}>
         {data.error}

@@ -26,6 +26,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { Glass } from '../effects/Glass'
 import { lead, trail, useMotion } from '../effects/motion'
+import { GUTTER } from '../theme/layout'
 import { useTheme } from '../theme/ThemeProvider'
 import { withAlpha } from '../theme/materials'
 import type { Pager, TabEvents, TabOptions } from './Tabs'
@@ -182,7 +183,7 @@ export function TabBar({ state, descriptors, navigation, pager }: Props) {
   }, [count, reduced, holdable, pos, to, drag, grab, land, loadAll, longPress, start, at, held, width])
 
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + GAP }}>
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: GUTTER, right: GUTTER, bottom: insets.bottom + GAP }}>
       <Glass radius={24} style={{ height: HEIGHT, padding: PAD }}>
         <GestureDetector gesture={gesture}>
           <View className="flex-1 flex-row" onLayout={(e) => (width.value = e.nativeEvent.layout.width / count)}>
@@ -210,9 +211,9 @@ export function TabBar({ state, descriptors, navigation, pager }: Props) {
                   <Face
                     index={i}
                     label={label}
-                    icon={options.tabBarIcon?.({ focused, color: tokens['ink-2'], size: 24 })}
+                    icon={options.tabBarIcon?.({ focused, color: tokens['ink-3'], size: 20 })}
                     badge={options.tabBarBadge}
-                    color={tokens['ink-2']}
+                    color={tokens['ink-3']}
                     lens={lens}
                     lift={lift}
                     pressed={pressed}
@@ -230,7 +231,7 @@ export function TabBar({ state, descriptors, navigation, pager }: Props) {
                       <Face
                         index={i}
                         label={options.title ?? route.name}
-                        icon={options.tabBarIcon?.({ focused: true, color: tokens.ink, size: 24 })}
+                        icon={options.tabBarIcon?.({ focused: true, color: tokens.ink, size: 20 })}
                         badge={options.tabBarBadge}
                         color={tokens.ink}
                         lens={lens}
@@ -280,7 +281,7 @@ function Face({
     return { transform: [{ scale: grow * (pressed.value === index ? squeeze.value : 1) }] }
   })
   return (
-    <Animated.View className="flex-1 items-center justify-center gap-0.5" style={style}>
+    <Animated.View className="flex-1 items-center justify-center gap-1" style={style}>
       <View>
         {icon}
         {!!badge && (
@@ -297,7 +298,7 @@ function Face({
           </Animated.View>
         )}
       </View>
-      <Text className="font-sans text-2xs font-medium" style={{ color }} numberOfLines={1}>
+      <Text className="font-sans text-[10px] font-medium" style={{ color, lineHeight: 15 }} numberOfLines={1}>
         {label}
       </Text>
     </Animated.View>

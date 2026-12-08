@@ -37,7 +37,7 @@ export default function Connect() {
 
   return (
     <Frame title={servers.length ? 'Add a server' : 'Welcome to tinystream'} subtitle="Where do you open tinystream?" back>
-      <Panel className="gap-4 p-5">
+      <Panel radius={20} className="gap-4 p-5">
         <Field label="Server address" hint="Like tinystream.lan:3000 or https://tv.example.com">
           <Input
             value={address}
