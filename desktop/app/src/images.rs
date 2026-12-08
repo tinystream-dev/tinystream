@@ -160,19 +160,32 @@ async fn fetch_conditional(api: &Api, path: &str, if_none_match: Option<&str>) -
         if let Some(dir) = file.parent() {
             let _ = tokio::fs::create_dir_all(dir).await;
         }
-        let _ = tokio::fs::write(&file, &bytes).await;
-        if let Some(etag) = etag {
-            let _ = tokio::fs::write(file.with_extension("etag"), etag).await;
+        let sidecar = file.with_extension("etag");
+        let _ = tokio::fs::remove_file(&sidecar).await;
+        if tokio::fs::write(&file, &bytes).await.is_ok()
+            && let Some(etag) = etag
+        {
+            let _ = tokio::fs::write(&sidecar, etag).await;
         }
     }
     Some(bytes)
 }
 
 /// `path` from the server, unless it's what's on disk already: the picture shown stays as it is.
+/// An offline copy can be older than the ETag kept beside the ordinary cache, so it's compared
+/// whole.
 pub async fn changed(api: &Api, path: &str) -> Option<Vec<u8>> {
-    let shown = cached(api, path).await;
+    let kept = match crate::offline::local(api, path) {
+        Some(kept) => tokio::fs::read(kept).await.ok(),
+        None => None,
+    };
+    let offline = kept.is_some();
+    let shown = match kept {
+        Some(bytes) => Some(bytes),
+        None => cached(api, path).await,
+    };
     let etag = match etag_file(api, path) {
-        Some(f) if shown.is_some() => tokio::fs::read_to_string(f).await.ok(),
+        Some(f) if shown.is_some() && !offline => tokio::fs::read_to_string(f).await.ok(),
         _ => None,
     };
     fetch_conditional(api, path, etag.as_deref()).await.filter(|bytes| shown.as_ref() != Some(bytes))
