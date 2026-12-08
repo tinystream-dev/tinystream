@@ -2,9 +2,11 @@
 // web's form pieces (web/src/components/ui.tsx), sized for fingers.
 
 import { Check, ChevronDown, ChevronRight, Minus, Plus } from 'lucide-react-native'
-import { type ReactNode, forwardRef, startTransition, useEffect, useOptimistic, useRef, useState } from 'react'
+import { type ReactNode, forwardRef, startTransition, useCallback, useEffect, useMemo, useOptimistic, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, type PressableProps, ScrollView, Switch, Text, TextInput, type TextInputProps, View, type ViewStyle } from 'react-native'
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, { clamp, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { Squircle } from '../effects/Squircle'
 import { lead, trail, useMotion } from '../effects/motion'
@@ -175,10 +177,13 @@ export function usePick<T>(value: T, onChange: (v: T) => unknown) {
 
 export type SegmentedOption<T> = { value: T; label: string; after?: ReactNode }
 
+const SNAP = { stiffness: 360, damping: 32, mass: 1 }
+
 /**
  * web's Segmented: a row of choices with the picked one raised, on a thumb
  * that slides over as soon as one is pressed (its leading edge springs
- * ahead, the trailing one catches up). What the choice changes renders after.
+ * ahead, the trailing one catches up) and can be held and dragged directly to
+ * another choice. What the choice changes renders after.
  */
 export function Segmented<T extends string>({
   value,
@@ -205,24 +210,40 @@ export function Segmented<T extends string>({
   const scroller = useRef<ScrollView>(null)
   const left = useSharedValue(0)
   const right = useSharedValue(0)
+  const lift = useSharedValue(0)
   const at = useRef(-1)
   const placed = options.length > 0 && boxes.length >= options.length && options.every((_, i) => !!boxes[i]) && row > 0
 
-  const move = (i: number, glide = true) => {
-    const box = boxes[i]
-    if (!placed || !box) return
-    const [l, r] = [box.x, row - box.x - box.width]
-    const dir = Math.sign(i - at.current)
-    at.current = i
-    if (reduced || !glide || !dir) {
-      left.value = l
-      right.value = r
-    } else {
-      left.value = dir > 0 ? trail(l) : lead(l)
-      right.value = dir > 0 ? lead(r) : trail(r)
-    }
-    if (scroll) scroller.current?.scrollTo({ x: Math.max(0, box.x - 40), animated: !reduced && glide })
-  }
+  // Mirrors of layout and selection for the UI-thread drag gesture.
+  const boxesSV = useSharedValue<{ x: number; width: number }[]>([])
+  const rowSV = useSharedValue(0)
+  const indexSV = useSharedValue(index)
+  const placedSV = useSharedValue(false)
+  useEffect(() => {
+    boxesSV.value = boxes.slice(0, options.length)
+    rowSV.value = row
+    indexSV.value = index
+    placedSV.value = placed
+  }, [boxes, options.length, row, index, placed, boxesSV, rowSV, indexSV, placedSV])
+
+  const move = useCallback(
+    (i: number, glide = true) => {
+      const box = boxes[i]
+      if (!placed || !box) return
+      const [l, r] = [box.x, row - box.x - box.width]
+      const dir = Math.sign(i - at.current)
+      at.current = i
+      if (reduced || !glide || !dir) {
+        left.value = l
+        right.value = r
+      } else {
+        left.value = dir > 0 ? trail(l) : lead(l)
+        right.value = dir > 0 ? lead(r) : trail(r)
+      }
+      if (scroll) scroller.current?.scrollTo({ x: Math.max(0, box.x - 40), animated: !reduced && glide })
+    },
+    [boxes, placed, row, reduced, left, right, scroll],
+  )
   // Put in place when (re)measured; moved over when the value changes from outside, not by a press.
   const laid = useRef<unknown[]>([])
   useEffect(() => {
@@ -232,43 +253,173 @@ export function Segmented<T extends string>({
     else if (at.current !== index) move(index)
   })
 
-  const thumb = useAnimatedStyle(() => ({ left: Math.max(0, left.value), right: Math.max(0, right.value) }))
+  const latest = useRef({ boxes, row, index, options, pick, scroll })
+  latest.current = { boxes, row, index, options, pick, scroll }
+  const land = useCallback(
+    (target: number) => {
+      const { boxes: b, row: w, index: cur, options: opts, pick: choose, scroll: sc } = latest.current
+      const i = target >= 0 && target < opts.length ? target : cur
+      const box = b[i]
+      if (box && w > 0) {
+        const [l, r] = [box.x, w - box.x - box.width]
+        at.current = i
+        left.value = reduced ? l : withSpring(l, SNAP)
+        right.value = reduced ? r : withSpring(r, SNAP)
+        if (sc) scroller.current?.scrollTo({ x: Math.max(0, box.x - 40), animated: !reduced })
+      }
+      if (i !== cur && opts[i]) choose(opts[i].value)
+    },
+    [left, right, reduced],
+  )
+
+  const armed = useSharedValue(false)
+  const dragging = useSharedValue(false)
+  const startX = useSharedValue(0)
+  const startY = useSharedValue(0)
+  const grab = useSharedValue(0)
+  const thumbWidth = useSharedValue(0)
+  const over = useSharedValue(index)
+  const bumped = useSharedValue(false)
+
+  const drag = useMemo(
+    () =>
+      Gesture.Pan()
+        .manualActivation(true)
+        .onTouchesDown((e, manager) => {
+          if (e.allTouches.length !== 1 || !placedSV.value) {
+            manager.fail()
+            return
+          }
+          const t = e.allTouches[0]
+          const cur = boxesSV.value[indexSV.value]
+          if (!cur || t.x < cur.x || t.x > cur.x + cur.width) {
+            manager.fail()
+            return
+          }
+          startX.value = t.x
+          startY.value = t.y
+          grab.value = t.x - (cur.x + cur.width / 2)
+          thumbWidth.value = cur.width
+          over.value = indexSV.value
+          bumped.value = false
+          armed.value = true
+        })
+        .onTouchesMove((e, manager) => {
+          if (!armed.value) return
+          const t = e.allTouches[0]
+          const dx = Math.abs(t.x - startX.value)
+          const dy = Math.abs(t.y - startY.value)
+          if (dy > 10 && dy > dx) {
+            armed.value = false
+            manager.fail()
+            return
+          }
+          if (dx > 6 && dx >= dy) {
+            armed.value = false
+            manager.activate()
+          }
+        })
+        .onTouchesUp((_, manager) => {
+          if (armed.value) {
+            armed.value = false
+            manager.fail()
+          }
+        })
+        .onTouchesCancelled((_, manager) => {
+          if (armed.value) {
+            armed.value = false
+            manager.fail()
+          }
+        })
+        .onStart(() => {
+          dragging.value = true
+          if (!reduced) lift.value = withSpring(1, { stiffness: 420, damping: 30, mass: 1 })
+          scheduleOnRN(haptic, 'press')
+        })
+        .onUpdate((e) => {
+          const half = thumbWidth.value / 2
+          const wRow = rowSV.value
+          const wanted = e.x - grab.value
+          const clamped = clamp(wanted, half, Math.max(half, wRow - half))
+          const past = wanted - clamped
+          const squeeze = 0.25 * (1 - Math.exp(-Math.abs(past) / 90))
+          const w = thumbWidth.value * (1 - squeeze)
+          const l = past > 0 ? wRow - w : past < 0 ? 0 : clamped - half
+          left.value = l
+          right.value = wRow - l - w
+          if (Math.abs(past) > 8) {
+            if (!bumped.value) {
+              bumped.value = true
+              scheduleOnRN(haptic, 'edge')
+            }
+          } else {
+            bumped.value = false
+          }
+          const list = boxesSV.value
+          let target = list.length - 1
+          for (let i = 0; i < list.length; i++) {
+            if (clamped < list[i].x + list[i].width) {
+              target = i
+              break
+            }
+          }
+          if (target >= 0 && target !== over.value) {
+            over.value = target
+            scheduleOnRN(haptic, 'tick')
+          }
+        })
+        .onFinalize(() => {
+          if (!dragging.value) return
+          dragging.value = false
+          lift.value = reduced ? 0 : withSpring(0, { stiffness: 380, damping: 30, mass: 1 })
+          scheduleOnRN(land, over.value)
+        }),
+    [armed, boxesSV, bumped, dragging, grab, indexSV, land, left, lift, over, placedSV, reduced, right, rowSV, startX, startY, thumbWidth],
+  )
+
+  const thumb = useAnimatedStyle(() => ({
+    left: Math.max(0, left.value),
+    right: Math.max(0, right.value),
+    transform: [{ scale: 1 + 0.03 * lift.value }],
+  }))
 
   const content = (
     <Squircle radius={12} edge className="bg-raised p-1" style={grow ? { alignSelf: 'stretch' } : undefined}>
-      <View className="flex-row" onLayout={(e) => setRow(e.nativeEvent.layout.width)}>
-        {placed && index >= 0 && (
-          <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, bottom: 0 }, thumb]}>
-            <Squircle radius={9} edge className="flex-1 bg-float" />
-          </Animated.View>
-        )}
-        {options.map((o, i) => {
-          const on = o.value === picked
-          return (
-            <SegmentedOptionItem
-              key={o.value}
-              label={o.label}
-              after={o.after}
-              on={on}
-              raised={on && !placed}
-              size={size}
-              grow={grow}
-              onLayout={(box) =>
-                setBoxes((b) => {
-                  const next = b.length > options.length ? b.slice(0, options.length) : b
-                  return next[i]?.x === box.x && next[i]?.width === box.width ? next : Object.assign([...next], { [i]: box })
-                })
-              }
-              onPress={() => {
-                if (on) return
-                haptic('tick')
-                move(i)
-                pick(o.value)
-              }}
-            />
-          )
-        })}
-      </View>
+      <GestureDetector gesture={drag}>
+        <View className="flex-row" onLayout={(e) => setRow(e.nativeEvent.layout.width)}>
+          {placed && index >= 0 && (
+            <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, bottom: 0 }, thumb]}>
+              <Squircle radius={9} edge className="flex-1 bg-float" />
+            </Animated.View>
+          )}
+          {options.map((o, i) => {
+            const on = o.value === picked
+            return (
+              <SegmentedOptionItem
+                key={o.value}
+                label={o.label}
+                after={o.after}
+                on={on}
+                raised={on && !placed}
+                size={size}
+                grow={grow}
+                onLayout={(box) =>
+                  setBoxes((b) => {
+                    const next = b.length > options.length ? b.slice(0, options.length) : b
+                    return next[i]?.x === box.x && next[i]?.width === box.width ? next : Object.assign([...next], { [i]: box })
+                  })
+                }
+                onPress={() => {
+                  if (on) return
+                  haptic('tick')
+                  move(i)
+                  pick(o.value)
+                }}
+              />
+            )
+          })}
+        </View>
+      </GestureDetector>
     </Squircle>
   )
   if (!scroll) return content
