@@ -295,33 +295,49 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
         } else {
             ADMIN
         };
-        let mut extensions = row![crate::ui::controls::chip(
-            "Installed extensions",
-            state.tab == Tab::Extensions,
-            msg(Message::Tab(Tab::Extensions)),
-            look,
-        )]
-        .spacing(4);
-        for (extension, name) in &pages {
-            let open = state.tab == Tab::Extension && state.extensions.open_page() == Some(extension.as_str());
-            extensions = extensions.push(crate::ui::controls::chip(
-                name,
-                open,
-                msg(Message::OpenExtension(extension.clone())),
-                look,
-            ));
+        #[derive(Clone, PartialEq)]
+        enum CompactTab {
+            Section(Tab),
+            Extensions,
+            Extension(String, String),
         }
-        let mut top = Column::new().spacing(24).push(crate::ui::select::select(
-            Some(state.tab).filter(|t| !t.manager()),
-            tabs,
-            |tab| tab.label().into(),
-            |tab| msg(Message::Tab(tab)),
-            look,
-        ));
+        let mut choices: Vec<CompactTab> = tabs.iter().copied().map(CompactTab::Section).collect();
         if manager {
-            top = top.push(extensions.wrap().boxed());
+            choices.push(CompactTab::Extensions);
+            for (extension, name) in &pages {
+                choices.push(CompactTab::Extension(extension.clone(), name.clone()));
+            }
         }
-        top.push(body.boxed()).boxed()
+        let current = match state.tab {
+            Tab::Extensions if manager => Some(CompactTab::Extensions),
+            Tab::Extension if manager => state.extensions.open_page().and_then(|open| {
+                pages
+                    .iter()
+                    .find(|(ext, _)| ext == open)
+                    .map(|(ext, name)| CompactTab::Extension(ext.clone(), name.clone()))
+            }),
+            tab if !tab.manager() => Some(CompactTab::Section(tab)),
+            _ => None,
+        };
+        Column::new()
+            .spacing(24)
+            .push(crate::ui::select::select(
+                current,
+                choices,
+                |choice| match choice {
+                    CompactTab::Section(tab) => tab.label().into(),
+                    CompactTab::Extensions => "Installed extensions".into(),
+                    CompactTab::Extension(_, name) => name.clone(),
+                },
+                |choice| match choice {
+                    CompactTab::Section(tab) => msg(Message::Tab(tab)),
+                    CompactTab::Extensions => msg(Message::Tab(Tab::Extensions)),
+                    CompactTab::Extension(extension, _) => msg(Message::OpenExtension(extension)),
+                },
+                look,
+            ))
+            .push(body.boxed())
+            .boxed()
     } else {
         row![nav, body].spacing(32).boxed()
     };

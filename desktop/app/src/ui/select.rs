@@ -26,11 +26,12 @@ use super::theme::{Look, Style};
 
 pub fn select<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
     value: Option<T>,
-    options: &'a [T],
+    options: impl Into<Cow<'a, [T]>>,
     label: impl Fn(&T) -> String,
     on_change: impl Fn(T) -> Message + 'a,
     look: &Look,
 ) -> Element<'a, Message> {
+    let options = options.into();
     let labels: Vec<_> = options.iter().map(label).collect();
     let chosen = value.as_ref().and_then(|v| options.iter().position(|o| o == v));
     let glass = look.style == Style::Glass;
@@ -46,7 +47,7 @@ pub fn select<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
     .padding([0, if glass { 14 } else { 12 }])
     .boxed();
     Select {
-        options: Cow::Borrowed(options),
+        options,
         labels,
         chosen,
         on_change: Box::new(on_change),

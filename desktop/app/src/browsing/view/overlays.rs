@@ -315,24 +315,24 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
             if b.can().manage_shows {
                 let options = b.data(&Key::Options).and_then(|d| d.settings.as_ref());
                 if let Some(options) = options {
-                    content = content.push((text("Library", ty::S13, look.ink_2)).boxed()).push(
-                        (line(
-                            options
-                                .libraries
-                                .iter()
-                                .filter(|l| l.metadata_provider.as_deref() == Some(&r.provider))
-                                .map(|l| {
-                                    chip(
-                                        &l.name,
-                                        b.pick_library == l.name,
-                                        msg(b, Message::PickLibrary(l.name.clone())),
-                                        look,
-                                    )
-                                })
-                                .collect(),
-                        ))
-                        .boxed(),
-                    );
+                    let libraries: Vec<String> = options
+                        .libraries
+                        .iter()
+                        .filter(|l| l.metadata_provider.as_deref() == Some(&r.provider))
+                        .map(|l| l.name.clone())
+                        .collect();
+                    content = content.push(field(
+                        "Library",
+                        crate::ui::select::select(
+                            (!b.pick_library.is_empty()).then(|| b.pick_library.clone()),
+                            libraries,
+                            Clone::clone,
+                            move |name| msg(b, Message::PickLibrary(name)),
+                            look,
+                        ),
+                        None,
+                        look,
+                    ));
                     if options.libraries.iter().find(|l| l.name == b.pick_library).is_some_and(|l| !l.managed) {
                         content = content.push(
                             (text(
@@ -343,33 +343,29 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                             .boxed(),
                         );
                     }
-                    content = content.push((text("Quality", ty::S13, look.ink_2)).boxed()).push(
-                        (line(
-                            std::iter::once(chip(
-                                "Library default",
-                                b.profile.is_empty(),
-                                msg(b, Message::Profile(String::new())),
-                                look,
-                            ))
-                            .chain(options.profiles.iter().map(|p| {
-                                chip(&p.name, b.profile == p.name, msg(b, Message::Profile(p.name.clone())), look)
-                            }))
-                            .collect(),
-                        ))
-                        .boxed(),
-                    );
+                    let profiles: Vec<String> =
+                        std::iter::once(String::new()).chain(options.profiles.iter().map(|p| p.name.clone())).collect();
+                    content = content.push(field(
+                        "Quality",
+                        crate::ui::select::select(
+                            Some(b.profile.clone()),
+                            profiles,
+                            |name| if name.is_empty() { "Library default".into() } else { name.clone() },
+                            move |name| msg(b, Message::Profile(name)),
+                            look,
+                        ),
+                        None,
+                        look,
+                    ));
                 } else {
                     content = content.push((pending(b, &Key::Options, look)).boxed());
                 }
-                content = content.push((text("Download", ty::S13, look.ink_2)).boxed()).push(
-                    (line(
-                        [("NONE", "Off"), ("FUTURE", "New episodes"), ("MISSING", "Everything")]
-                            .into_iter()
-                            .map(|(v, l)| chip(l, b.chosen_monitor() == v, msg(b, Message::Monitor(v.into())), look))
-                            .collect(),
-                    ))
-                    .boxed(),
-                );
+                content = content.push((text("Download", ty::S13, look.ink_2)).boxed()).push(segmented(
+                    b.chosen_monitor(),
+                    &[("NONE", "Off"), ("FUTURE", "New episodes"), ("MISSING", "Everything")],
+                    move |v| msg(b, Message::Monitor(v.into())),
+                    look,
+                ));
                 if b.chosen_monitor() == "MISSING"
                     && let Some(aired) = b
                         .data(&Key::Aired(r.provider.clone(), r.id.clone()))
@@ -626,27 +622,24 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
             let mut form = Column::<View<'a>>::new().spacing(16);
             form = form.push(text("Quality profile", ty::S13, look.ink_2).boxed());
             if let Some(options) = b.data(&Key::Options).and_then(|d| d.settings.as_ref()) {
-                form = form.push(line(
-                    std::iter::once(chip(
-                        "Library default",
-                        draft.profile.is_empty(),
-                        msg(b, Message::Draft("profile", String::new())),
-                        look,
-                    ))
-                    .chain(options.profiles.iter().map(|p| {
-                        chip(&p.name, draft.profile == p.name, msg(b, Message::Draft("profile", p.name.clone())), look)
-                    }))
-                    .collect(),
+                let profiles: Vec<String> =
+                    std::iter::once(String::new()).chain(options.profiles.iter().map(|p| p.name.clone())).collect();
+                form = form.push(crate::ui::select::select(
+                    Some(draft.profile.clone()),
+                    profiles,
+                    |name| if name.is_empty() { "Library default".into() } else { name.clone() },
+                    move |name| msg(b, Message::Draft("profile", name)),
+                    look,
                 ));
                 form = form.push(text("Sources", ty::S13, look.ink_2).boxed()).push(line(
-                    std::iter::once(chip(
+                    std::iter::once(toggle_chip(
                         "All sources",
                         draft.sources.is_empty(),
                         msg(b, Message::Source(String::new())),
                         look,
                     ))
                     .chain(options.sources.iter().map(|source| {
-                        chip(
+                        toggle_chip(
                             &source.name,
                             draft.sources.contains(&source.name),
                             msg(b, Message::Source(source.name.clone())),
@@ -680,23 +673,23 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                     form = form.push(text(error, ty::XS, look.danger).boxed());
                 }
             }
-            form = form.push(text("Episode numbers in releases", ty::S13, look.ink_2).boxed()).push(line(
-                [("AUTO", "Work it out"), ("SEASONAL", "Per season"), ("ABSOLUTE", "From the first episode")]
-                    .into_iter()
-                    .map(|(v, l)| chip(l, draft.numbering == v, msg(b, Message::Draft("numbering", v.into())), look))
-                    .collect(),
+            form = form.push(text("Episode numbers in releases", ty::S13, look.ink_2).boxed()).push(segmented_small(
+                draft.numbering.as_str(),
+                &[("AUTO", "Work it out"), ("SEASONAL", "Per season"), ("ABSOLUTE", "From the first episode")],
+                move |v| msg(b, Message::Draft("numbering", v.into())),
+                look,
             ));
-            form = form.push(text("Seeding", ty::S13, look.ink_2).boxed()).push(line(
-                [
+            form = form.push(text("Seeding", ty::S13, look.ink_2).boxed()).push(segmented_small(
+                draft.seeding.as_str(),
+                &[
                     ("default", "Default"),
                     ("none", "Don't seed"),
                     ("ratio", "Ratio 1.0"),
                     ("week", "7 days"),
                     ("forever", "Forever"),
-                ]
-                .into_iter()
-                .map(|(v, l)| chip(l, draft.seeding == v, msg(b, Message::Draft("seeding", v.into())), look))
-                .collect(),
+                ],
+                move |v| msg(b, Message::Draft("seeding", v.into())),
+                look,
             ));
             content = content.push(
                 scrollable(form.padding(Padding { right: 16.0, ..Padding::ZERO }))
@@ -724,15 +717,12 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                     .boxed())
                     .boxed(),
                 )
-                .push(
-                    (line(
-                        [("", "Library provider"), ("TMDB", "TMDB"), ("ANILIST", "AniList")]
-                            .into_iter()
-                            .map(|(v, l)| chip(l, b.provider == v, msg(b, Message::Provider(v.into())), look))
-                            .collect(),
-                    ))
-                    .boxed(),
-                );
+                .push(segmented(
+                    b.provider.as_str(),
+                    &[("", "Library provider"), ("TMDB", "TMDB"), ("ANILIST", "AniList")],
+                    move |v| msg(b, Message::Provider(v.into())),
+                    look,
+                ));
             let key = Key::Match(*id, b.match_query.clone(), b.provider.clone());
             if let Some(c) = b.data(&key).and_then(|d| d.title.as_ref()).and_then(|t| t.match_candidates.as_ref()) {
                 let mut list = Column::<View<'a>>::new().spacing(8);

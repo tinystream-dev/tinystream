@@ -684,36 +684,46 @@ pub fn menu_item<'a, Message: Clone + 'a>(
     .boxed()
 }
 
-/// `<Chip>`: a filter or sort to pick, in a row of them.
-pub fn chip<'a, Message: Clone + 'a>(
+/// `<ToggleChip>`: one of several choices that can be on at the same time (for a single choice, use
+/// `segmented`).
+pub fn toggle_chip<'a, Message: Clone + 'a>(
     label: impl AsRef<str>,
-    active: bool,
+    on: bool,
     message: Message,
     look: &Look,
 ) -> Element<'a, Message> {
     let l = *look;
     let pill = l.style == Style::Glass;
     let widget = pressable(
-        container(inherit(label.as_ref().to_owned(), type_::S13)).center_y(30),
-        if pill { 15.0 } else { 9.0 },
+        container(inherit(label.as_ref().to_owned(), type_::XS)).center_y(28),
+        if pill { 14.0 } else { 8.0 },
         look,
         move |status| {
             let hovered = matches!(status, Status::Hovered | Status::Pressed);
-            let fill = if active { Some(l.press) } else { hovered.then_some(l.hover) };
-            let material = if active {
-                l.control_glass(l.float)
-            } else if hovered {
-                l.control_glass(l.hover)
+            let (fill, material, ink) = if pill {
+                let fill = if on { Some(l.press) } else { hovered.then_some(l.hover) };
+                let material = if on {
+                    l.control_glass(l.float)
+                } else if hovered {
+                    l.control_glass(l.hover)
+                } else {
+                    None
+                };
+                (fill, material, if on || hovered { l.ink } else { l.ink_2 })
             } else {
-                None
+                let ink = if on {
+                    l.canvas
+                } else if hovered {
+                    l.ink
+                } else {
+                    l.ink_2
+                };
+                (Some(if on { l.ink } else { l.panel }), None, ink)
             };
-            Appearance {
-                paint: Paint { fill, material, ..Paint::NONE },
-                ink: if active || hovered { l.ink } else { l.ink_2 },
-            }
+            Appearance { paint: Paint { fill, material, ..Paint::NONE }, ink }
         },
     )
-    .padding([0, 12])
+    .padding([0, 10])
     .on_press(message);
     if pill { widget.round().boxed() } else { widget.boxed() }
 }
@@ -725,12 +735,47 @@ pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str
     message: impl Fn(T) -> Message,
     look: &Look,
 ) -> Element<'a, Message> {
+    segmented_with(value, options, message, 32, type_::S13, 12, false, look)
+}
+
+/// A compact `<Segmented>` (`size="sm"`).
+pub fn segmented_small<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str>>(
+    value: T,
+    options: &[(T, L)],
+    message: impl Fn(T) -> Message,
+    look: &Look,
+) -> Element<'a, Message> {
+    segmented_with(value, options, message, 28, type_::XS, 10, false, look)
+}
+
+/// A full-width compact `<Segmented>` whose choices share the space equally.
+pub fn segmented_fill<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str>>(
+    value: T,
+    options: &[(T, L)],
+    message: impl Fn(T) -> Message,
+    look: &Look,
+) -> Element<'a, Message> {
+    segmented_with(value, options, message, 28, type_::XS, 0, true, look)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn segmented_with<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str>>(
+    value: T,
+    options: &[(T, L)],
+    message: impl Fn(T) -> Message,
+    height: u32,
+    font_size: type_::Size,
+    pad_x: u16,
+    fill: bool,
+    look: &Look,
+) -> Element<'a, Message> {
     let l = *look;
     let glass = l.style == Style::Glass;
     let choices = options.iter().map(|(option, label)| {
         let (option, on) = (*option, *option == value);
-        let content = container(inherit(label.as_ref().to_owned(), type_::S13)).center_y(32).padding([0, 12]);
-        pressable(content, 9.0, &l, move |status| {
+        let content = container(inherit(label.as_ref().to_owned(), font_size)).center_y(height).padding([0, pad_x]);
+        let content = if fill { content.center_x(Length::Fill) } else { content };
+        let item = pressable(content, 9.0, &l, move |status| {
             let ink = if on || matches!(status, Status::Hovered | Status::Pressed) {
                 l.ink
             } else if glass {
@@ -740,22 +785,25 @@ pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<str
             };
             Appearance { paint: Paint::NONE, ink }
         })
-        .on_press(message(option))
-        .boxed()
+        .on_press(message(option));
+        if fill { item.width(Length::Fill).boxed() } else { item.boxed() }
     });
     let on = options.iter().position(|(option, _)| *option == value);
-    let row = Row::with_children(choices);
+    let mut row = Row::with_children(choices);
+    if fill {
+        row = row.width(Length::Fill);
+    }
     let messages = options.iter().map(|(option, _)| message(*option)).collect();
-    if glass {
-        squircle(Segments { row, on, messages, look: l }, 19.0, look)
+    let track = if glass {
+        squircle(Segments { row, on, messages, look: l }, (height as f32 + 6.0) / 2.0, look)
             .round()
             .fill(look.raised)
             .material(look.control_glass(look.canvas))
             .padding(3)
-            .boxed()
     } else {
-        squircle(Segments { row, on, messages, look: l }, 11.0, look).fill(look.raised).edge().padding(2).boxed()
-    }
+        squircle(Segments { row, on, messages, look: l }, 11.0, look).fill(look.raised).edge().padding(2)
+    };
+    if fill { track.width(Length::Fill).boxed() } else { track.boxed() }
 }
 
 /// The choices of a `Segmented`, with the thumb under the chosen one. The thumb's leading edge

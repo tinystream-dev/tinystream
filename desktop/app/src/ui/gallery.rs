@@ -9,8 +9,8 @@ use iced_core::{Alignment, Length};
 use iced_widget::{Column, Element, Row, Widget as _, column, container, image, row, scrollable, space, stack};
 
 use super::controls::{
-    Scale, Tone, badge, banner, button, checkbox, chip, divider, field, icon_button, input, menu_item, or, panel,
-    progress, segmented, spinner, tip, toggle,
+    Scale, Tone, badge, banner, button, checkbox, divider, field, icon_button, input, menu_item, or, panel, progress,
+    segmented, spinner, tip, toggle, toggle_chip,
 };
 use super::effects::{Ambient, Entrance, ambient, bone, bone_rounded, enter, page_transition, veil};
 use super::icon::{Icon, icon};
@@ -40,7 +40,7 @@ pub struct Gallery {
     on: bool,
     checked: bool,
     segment: usize,
-    chip: usize,
+    toggles: [bool; 3],
     name: String,
     password: String,
     place: Option<&'static str>,
@@ -67,7 +67,7 @@ pub enum Message {
     On(bool),
     Checked(bool),
     Segment(usize),
-    Chip(usize),
+    ToggleChip(usize),
     Name(String),
     Password(String),
     Place(&'static str),
@@ -92,7 +92,7 @@ impl Default for Gallery {
             on: true,
             checked: false,
             segment: 0,
-            chip: 0,
+            toggles: [true, false, false],
             name: String::new(),
             password: String::new(),
             place: Some(PLACES[0]),
@@ -149,7 +149,7 @@ impl Gallery {
             Message::On(on) => self.on = on,
             Message::Checked(checked) => self.checked = checked,
             Message::Segment(segment) => self.segment = segment,
-            Message::Chip(chip) => self.chip = chip,
+            Message::ToggleChip(i) => self.toggles[i] = !self.toggles[i],
             Message::Name(name) => self.name = name,
             Message::Password(password) => self.password = password,
             Message::Place(place) => self.place = Some(place),
@@ -404,12 +404,12 @@ impl Gallery {
         .spacing(16)
         .width(Length::Fill);
         let chips = Row::with_children(
-            ["All", "Shows", "Movies", "Unwatched"]
+            ["HEVC", "AV1", "H264"]
                 .iter()
                 .enumerate()
-                .map(|(i, name)| chip(name, self.chip == i, Message::Chip(i), l)),
+                .map(|(i, name)| toggle_chip(name, self.toggles[i], Message::ToggleChip(i), l)),
         )
-        .spacing(4);
+        .spacing(6);
         let right = column![
             row![toggle(self.on, Message::On, l), text("Check for updates", type_::SM, l.ink)]
                 .spacing(12)
