@@ -6,6 +6,7 @@ use async_graphql::{Context, InputObject, Object, Upload};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use sha2::{Digest, Sha256};
 use webauthn_rs::prelude::Uuid;
 
 use super::auth::{Passkey, passkeys};
@@ -334,14 +335,13 @@ pub async fn avatar(
 
 pub(super) async fn avatar_image(state: &AppState, id: i64, headers: &HeaderMap) -> ApiResult<Response> {
     const CACHE: &str = "private, max-age=31536000, immutable";
-    let (mime, data, updated_at): (String, Vec<u8>, i64) =
-        sqlx::query_as("SELECT mime, data, updated_at FROM avatars WHERE user_id = ?")
-            .bind(id)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| ApiError::not_found("picture"))?;
+    let (mime, data): (String, Vec<u8>) = sqlx::query_as("SELECT mime, data FROM avatars WHERE user_id = ?")
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| ApiError::not_found("picture"))?;
 
-    let etag = format!("\"av-{id}-{updated_at}\"");
+    let etag = format!("\"av-{}\"", hex::encode(&Sha256::digest(&data)[..12]));
 
     if super::etag_matches(headers, &etag) {
         return Ok(
