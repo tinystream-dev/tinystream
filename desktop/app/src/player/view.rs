@@ -297,6 +297,17 @@ pub(super) fn downwards(stops: &[(f32, Color)]) -> Background {
     Background::Gradient(Gradient::Linear(linear))
 }
 
+/// Media glass with a rim `bezel` wide, faded to `alpha` as what it's on fades away.
+fn faded_glass(look: &Look, bezel: f32, alpha: f32) -> Option<crate::ui::theme::Material> {
+    look.media_glass().map(|mut m| {
+        m.bezel = bezel;
+        m.tint = m.tint.scale_alpha(alpha);
+        m.light *= alpha;
+        m.shadow *= alpha;
+        m
+    })
+}
+
 /// `ChromeButton`: a 40 px square of an icon on the picture, with its label as a tip. On Glass,
 /// it's a circle of glass under the pointer.
 pub(super) fn chrome_button<'a, M: Clone + 'a>(
@@ -337,11 +348,8 @@ fn button<'a, M: Clone + 'a>(
         glyph = glyph.filled();
     }
     let disabled = message.is_none();
-    let glass = look.media_glass().map(|mut m| {
-        m.bezel = 10.0;
+    let glass = faded_glass(look, 10.0, alpha).map(|mut m| {
         m.blur = 10.0;
-        m.tint = m.tint.scale_alpha(alpha);
-        m.shadow *= alpha;
         m
     });
     let round = glass.is_some();
@@ -607,10 +615,7 @@ fn preview<'a>(player: &'a Player, hover: Hover, docked: bool, look: &Look) -> E
     }
     let label = squircle(label, 8.0, look)
         .fill(l.media_panel.scale_alpha(0.9))
-        .material(l.media_glass().map(|mut m| {
-            m.bezel = 8.0;
-            m
-        }))
+        .material(faded_glass(&l, 8.0, 1.0))
         .padding([4, 8]);
     let mut stacked = Column::new().spacing(6).align_x(Alignment::Center);
     if let Some(frame) = player.preview_shown.and_then(|at| player.previews.get(&at)) {
@@ -634,6 +639,7 @@ fn preview<'a>(player: &'a Player, hover: Hover, docked: bool, look: &Look) -> E
 /// `SkipPill`.
 fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
     let ink = look.media_ink;
+    let glass = faded_glass(look, 12.0, 1.0);
     pressable(
         row![inherit(label, type_::S13).font(MEDIUM), text("S", type_::XS2, ink.scale_alpha(0.5))]
             .spacing(8)
@@ -645,6 +651,12 @@ fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
             Appearance {
                 paint: Paint {
                     fill: Some(ink.scale_alpha(if hovered { 0.2 } else { 0.1 })),
+                    material: glass.map(|mut m| {
+                        if hovered {
+                            m.tint = m.tint.scale_alpha(0.7);
+                        }
+                        m
+                    }),
                     edge: true,
                     ..Paint::NONE
                 },
@@ -660,7 +672,9 @@ fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
 
 /// `UpNext`: the next episode, with the countdown sweeping across its button.
 fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext, look: &Look) -> Element<'a, Message> {
-    let l = *look;
+    let glass = faded_glass(look, 16.0, 1.0);
+    let l = if glass.is_some() { look.on_media() } else { *look };
+    let look = &l;
     let still: Element<'a, Message> = match player.pictures.get(&next.still) {
         Some(still) => image(still.clone())
             .width(112)
@@ -715,8 +729,9 @@ fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext,
             } else {
                 panel_fill.scale_alpha(0.85)
             }),
+            material: glass,
             edge: true,
-            lift: true,
+            lift: glass.is_none(),
             ..Paint::NONE
         },
         ink: on_accent,
@@ -861,7 +876,11 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
     let ink = l.media_ink;
     let shade = l.media_shade;
     let round = |content: Element<'a, M>, size: f32, alpha: f32| -> Element<'a, M> {
-        squircle(container(content).center(size), size / 2.0, look).round().fill(shade.scale_alpha(alpha)).boxed()
+        squircle(container(content).center(size), size / 2.0, look)
+            .round()
+            .fill(shade.scale_alpha(alpha))
+            .material(faded_glass(look, size / 4.0, alpha / 0.45))
+            .boxed()
     };
     match kind {
         HudKind::Seek(amount) => {
@@ -909,6 +928,7 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
             )
             .round()
             .fill(shade.scale_alpha(0.55))
+            .material(faded_glass(look, 12.0, 1.0))
             .padding([10, 16]);
             top_center(pill.boxed())
         },
@@ -916,6 +936,7 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
             let pill = squircle(text(words.clone(), type_::SM, ink).font(MEDIUM), 18.0, look)
                 .round()
                 .fill(shade.scale_alpha(0.55))
+                .material(faded_glass(look, 12.0, 1.0))
                 .padding([8, 16]);
             top_center(pill.boxed())
         },
