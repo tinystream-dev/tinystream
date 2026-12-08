@@ -614,7 +614,7 @@ function TitleBar({ item }: { item: Item }) {
           className="mx-auto flex h-14 w-full max-w-[1400px] items-center gap-3 px-5 text-left md:px-10"
         >
           <Squircle radius={6} className="aspect-[2/3] w-7 shrink-0 bg-panel">
-            {item.poster && <img src={item.poster} alt="" className="size-full object-cover" />}
+            {item.poster && <img src={sizedImage(item.poster, POSTER_WIDTH)} alt="" className="size-full object-cover" />}
           </Squircle>
           <span className="truncate text-[15px] font-semibold tracking-tight">{item.name}</span>
           {item.year && <span className="shrink-0 text-sm text-ink-3">{item.year}</span>}
