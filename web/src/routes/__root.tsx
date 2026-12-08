@@ -172,7 +172,7 @@ function useLiveUpdates(enabled: boolean) {
           case 'ListChanged':
             switch (e.list) {
               case 'DOWNLOADS':
-                invalidate(['downloads'], ['history'])
+                invalidate(['downloads'], ['engine'], ['history'])
                 break
               case 'RENAME_SUGGESTIONS':
                 invalidate(['renames'], ['skipped'])
