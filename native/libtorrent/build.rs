@@ -13,16 +13,26 @@ const PUBLIC_DEFINES: &[(&str, Option<&str>)] = &[
     ("TORRENT_USE_OPENSSL", None),
     ("TORRENT_USE_LIBCRYPTO", None),
     ("TORRENT_SSL_PEERS", None),
-    ("_FILE_OFFSET_BITS", Some("64")),
 ];
+
+// mingw's `_FILE_OFFSET_BITS` makes `stat` a macro, breaking `libtorrent::stat`; Windows' file
+// offsets are 64-bit regardless.
+const POSIX_DEFINES: &[(&str, Option<&str>)] = &[("_FILE_OFFSET_BITS", Some("64"))];
+
+const WINDOWS_DEFINES: &[(&str, Option<&str>)] = &[("_WIN32_WINNT", Some("0x0A00")), ("WIN32_LEAN_AND_MEAN", None)];
 
 fn main() {
     let b = Build::new("libtorrent", VERSION, &["boost"]);
     let boost = PathBuf::from(env::var_os("DEP_BOOST_INCLUDE").unwrap());
     let openssl = openssl();
 
+    let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows");
+    let mut public = PUBLIC_DEFINES.to_vec();
+
+    public.extend(if windows { WINDOWS_DEFINES } else { POSIX_DEFINES });
+
     let defines: Vec<String> =
-        PUBLIC_DEFINES.iter().map(|(k, v)| v.map_or_else(|| k.to_string(), |v| format!("{k}={v}"))).collect();
+        public.iter().map(|(k, v)| v.map_or_else(|| k.to_string(), |v| format!("{k}={v}"))).collect();
 
     let defines = defines.join(" ");
 
@@ -50,7 +60,7 @@ fn main() {
             );
         }
 
-        compile(&b.src, &boost, &openssl.0, &b.prefix.join("lib"));
+        compile(&b.src, &boost, &openssl.0, &public, &b.prefix.join("lib"));
     });
 
     b.licenses(&url, &["COPYING"]);
@@ -63,9 +73,14 @@ fn main() {
 }
 
 /// Where OpenSSL's headers and libraries are, when they aren't on the compiler's default paths;
-/// that's macOS, whose Homebrew OpenSSL is keg-only.
+/// that's macOS, whose Homebrew OpenSSL is keg-only, and Windows, where openssl-sys builds it (and
+/// links it, so there's no library path).
 fn openssl() -> (Vec<PathBuf>, Vec<PathBuf>) {
     println!("cargo::rerun-if-env-changed=PKG_CONFIG_PATH");
+
+    if let Some(include) = env::var_os("DEP_OPENSSL_INCLUDE") {
+        return (vec![include.into()], Vec::new());
+    }
 
     if env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|v| v == "apple") {
         let found = pkg_config::Config::new().cargo_metadata(false).probe("openssl").unwrap_or_else(|e| {
@@ -88,7 +103,7 @@ fn cmake_list(cmake: &str, name: &str) -> Vec<String> {
     body.lines().map(|l| l.split('#').next().unwrap().trim()).filter(|l| !l.is_empty()).map(str::to_string).collect()
 }
 
-fn compile(lt: &Path, boost: &Path, openssl: &[PathBuf], out: &Path) {
+fn compile(lt: &Path, boost: &Path, openssl: &[PathBuf], defines: &[(&str, Option<&str>)], out: &Path) {
     let cmake = fs::read_to_string(lt.join("CMakeLists.txt")).expect("libtorrent's CMakeLists.txt");
     let mut files: Vec<PathBuf> = Vec::new();
 
@@ -131,8 +146,12 @@ fn compile(lt: &Path, boost: &Path, openssl: &[PathBuf], out: &Path) {
         build.include(dir);
     }
 
-    for (k, v) in PUBLIC_DEFINES {
+    for (k, v) in defines {
         build.define(k, *v);
+    }
+
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows") {
+        build.flag("-Wa,-mbig-obj");
     }
 
     build.compile("torrent-rasterbar");

@@ -13,6 +13,10 @@ links = "torrent-rasterbar"
 [dependencies]
 boost-src = { path = "../boost" }
 
+# Windows has no OpenSSL of its own, so openssl-sys builds one, which webauthn-rs uses too.
+[target.'cfg(windows)'.dependencies]
+openssl-sys = { version = "0.9", features = ["vendored"] }
+
 [build-dependencies]
 cc = { version = "1", features = ["parallel"] }
 pkg-config = "0.3"
