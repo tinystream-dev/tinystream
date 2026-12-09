@@ -22,6 +22,10 @@ lame-src = { path = "../lame" }
 [target.'cfg(not(any(target_vendor = "apple", windows)))'.dependencies]
 libva-src = { path = "../libva" }
 
+# Linux and macOS have zlib (for PNG and compressed Matroska tracks); Windows doesn't.
+[target.'cfg(windows)'.dependencies]
+zlib-src = { path = "../zlib" }
+
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 # NVDEC and CUVID decoding, for the desktop app. ffnvcodec loads libcuda at runtime, so the binary
 # still runs on machines without NVIDIA.
