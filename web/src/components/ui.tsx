@@ -743,7 +743,7 @@ export function Segmented<T extends string>({
     const row = ref.current
     if (!row) return
     const place = () => {
-      const on = row.children[index + 1] as HTMLElement | undefined
+      const on = index >= 0 ? (row.children[index + 1] as HTMLElement | undefined) : undefined
       if (!on) return setThumb(null)
       const left = on.offsetLeft
       const right = row.clientWidth - left - on.offsetWidth
@@ -781,6 +781,8 @@ export function Segmented<T extends string>({
     const wanted = x - h.grab
     const clamped = Math.max(half, Math.min(rect.width - half, wanted))
     const past = wanted - clamped
+    // The thumb stays in the row; the choice follows the pointer.
+    const probe = Math.max(0, Math.min(rect.width, wanted))
     const squeeze = 0.25 * (1 - Math.exp(-Math.abs(past) / 90))
     const w = h.width * (1 - squeeze)
     const left = past > 0 ? rect.width - w : past < 0 ? 0 : clamped - half
@@ -788,7 +790,7 @@ export function Segmented<T extends string>({
     let over = options.length - 1
     for (let i = 0; i < options.length; i++) {
       const child = row.children[i + 1] as HTMLElement | undefined
-      if (child && clamped < child.offsetLeft + child.offsetWidth) {
+      if (child && probe < child.offsetLeft + child.offsetWidth) {
         over = i
         break
       }
