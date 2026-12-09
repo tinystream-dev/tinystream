@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use serde::Serialize;
 use sqlx::SqlitePool;
 
@@ -58,14 +58,8 @@ fn replace_ci(hay: &str, needle: &str, with: &str) -> Option<String> {
         return None;
     }
 
-    let lower = hay.to_lowercase();
-    let at = lower.find(&needle.to_lowercase())?;
-
-    if !hay.is_char_boundary(at) || !hay.is_char_boundary(at + needle.len()) {
-        return None;
-    }
-
-    Some(format!("{}{}{}", &hay[..at], with, &hay[at + needle.len()..]))
+    let m = RegexBuilder::new(&regex::escape(needle)).case_insensitive(true).build().ok()?.find(hay)?;
+    Some(format!("{}{}{}", &hay[..m.start()], with, &hay[m.end()..]))
 }
 
 pub fn template_of(stem: &str, show_titles: &[String], year: Option<i64>, title: Option<&str>) -> Option<String> {
@@ -350,6 +344,17 @@ mod tests {
         assert_eq!(t, "{show}.S{season:00}E{episode:00}.{quality}.WEB.{codec}");
         assert_eq!(folder_template_of("Season 01").as_deref(), Some("Season {season:00}"));
         assert_eq!(folder_template_of("S2").as_deref(), Some("S{season}"));
+    }
+
+    #[test]
+    fn replaces_where_the_match_is() {
+        assert_eq!(
+            replace_ci("İstanbul - CHAINSAW MAN - S01E05", "Chainsaw Man", "{show}").unwrap(),
+            "İstanbul - {show} - S01E05"
+        );
+        assert_eq!(replace_ci("Straße S01E05", "STRASSE", "{show}"), None);
+        assert_eq!(replace_ci("Kİng - Kİng", "kİNG", "{show}").unwrap(), "{show} - Kİng");
+        assert_eq!(replace_ci("a.b", ".", "{x}").unwrap(), "a{x}b");
     }
 
     #[test]
