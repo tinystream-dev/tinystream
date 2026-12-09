@@ -201,14 +201,37 @@ impl Primitive for Liquid {
         if area.width <= 0.0 || area.height <= 0.0 {
             return;
         }
-        // Enough around it for the rim's bend, as far as lifted glass reaches, and the blur.
+        // Frame pixels per logical pixel of what's inside, which is scaled with the glass.
+        let inner = scale * self.laid_out.filter(|size| size.width > 0.0).map_or(1.0, |size| bounds.width / size.width);
+        let (left, top) = (bounds.x * scale, bounds.y * scale);
+        // Only what's under the glass is read, not all of where it may draw (its shadow, or a
+        // stage it's dragged around): with enough around it for the rim's bend, as far as lifted
+        // glass reaches, melting boxes and the blur.
+        let glass = self
+            .blobs
+            .iter()
+            .map(|blob| {
+                let b = blob.bounds;
+                Rectangle {
+                    x: left + b.x * inner,
+                    y: top + b.y * inner,
+                    width: b.width.max(0.0) * inner,
+                    height: b.height.max(0.0) * inner,
+                }
+            })
+            .reduce(|a, b| a.union(&b))
+            .unwrap_or(area);
         let sigma = m.blur / 2.0 * scale;
         let down = (sigma / 3.0).floor().clamp(1.0, 8.0);
-        let margin = (m.bezel * 1.35 * 1.6 * m.refraction.max(0.0) * scale + sigma * 3.0).ceil() + 2.0;
-        let x0 = (area.x - margin).floor().max(0.0);
-        let y0 = (area.y - margin).floor().max(0.0);
-        let x1 = (area.x + area.width + margin).ceil().min(fw);
-        let y1 = (area.y + area.height + margin).ceil().min(fh);
+        let margin =
+            (m.bezel * 1.35 * 1.6 * m.refraction.max(0.0) * scale + m.merge * inner + sigma * 3.0).ceil() + 2.0;
+        let x0 = (glass.x.max(area.x) - margin).floor().max(0.0);
+        let y0 = (glass.y.max(area.y) - margin).floor().max(0.0);
+        let x1 = ((glass.x + glass.width).min(area.x + area.width) + margin).ceil().min(fw);
+        let y1 = ((glass.y + glass.height).min(area.y + area.height) + margin).ceil().min(fh);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
         let region = [x0, y0, x1 - x0, y1 - y0];
         // Clear glass never reads the blur's scratch textures, so they stay a texel.
         let texels = if sigma > 0.0 {
@@ -227,9 +250,6 @@ impl Primitive for Liquid {
         slot.frosted = sigma > 0.0;
         slot.resize(device, frame, texels, &pipeline.layout, &pipeline.sampler);
 
-        // Frame pixels per logical pixel of what's inside, which is scaled with the glass.
-        let inner = scale * self.laid_out.filter(|size| size.width > 0.0).map_or(1.0, |size| bounds.width / size.width);
-        let (left, top) = (bounds.x * scale, bounds.y * scale);
         let pointer = self.pointer.map_or([0.0, 0.0, 0.0], |p| [left + p.x * inner, top + p.y * inner, 0.6]);
         let mut values = [0.0f32; PARAMS];
         values[..24].copy_from_slice(&[

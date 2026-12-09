@@ -70,7 +70,9 @@ fn down_fs(input: Full) -> @location(0) vec4<f32> {
     for (var i = 0; i < n; i++) {
         for (var j = 0; j < n; j++) {
             let offset = (vec2<f32>(f32(i), f32(j)) + 0.5) / params.taps - 0.5;
-            sum += textureSampleLevel(source, linear, (at + offset * params.down) / params.frame, 0.0);
+            // Only what `inside` lets the glass show goes into the blur.
+            let tap = clamp(at + offset * params.down, params.within.xy + 0.5, params.within.zw - 0.5);
+            sum += textureSampleLevel(source, linear, tap / params.frame, 0.0);
         }
     }
     return sum / f32(n * n);
@@ -153,7 +155,9 @@ fn field(p: vec2<f32>) -> Field {
 
 // Past what it may bend, the pixels at its edge are drawn out instead.
 fn inside(p: vec2<f32>) -> vec2<f32> {
-    return clamp(p, params.within.xy + 0.5, params.within.zw - 0.5) - params.region.xy;
+    let low = max(params.within.xy, params.region.xy) + 0.5;
+    let high = max(min(params.within.zw, params.region.xy + params.region.zw) - 0.5, low);
+    return clamp(p, low, high) - params.region.xy;
 }
 
 fn sharp(p: vec2<f32>) -> vec3<f32> {
