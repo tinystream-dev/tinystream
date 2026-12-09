@@ -140,8 +140,13 @@ pub fn snapshot(
         if frame == 3
             && let Some(Event::Mouse(mouse::Event::CursorMoved { position })) = input.iter().find(moved)
         {
+            let there = Event::Mouse(mouse::Event::CursorMoved { position: *position });
+            if matches!(cursor, mouse::Cursor::Available(_)) {
+                events[0] = there;
+            } else {
+                events.insert(0, there);
+            }
             cursor = mouse::Cursor::Available(*position);
-            events[0] = Event::Mouse(mouse::Event::CursorMoved { position: *position });
         }
         let (_, statuses) = interface.update(&window::Headless, &waker, &events, cursor, &mut renderer, &mut messages);
         interface.draw(&mut renderer, &theme, &renderer::Style { text_color: look.ink }, cursor);
