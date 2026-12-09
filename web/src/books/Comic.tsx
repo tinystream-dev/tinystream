@@ -962,7 +962,7 @@ function EndCard({ book, next, onAgain }: { book: BookDetail; next: { id: number
           </ButtonLink>
           <button
             onClick={onAgain}
-            className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-[11px] bg-media-ink/10 px-4 text-[15px] font-medium text-media-ink transition-colors hover:bg-media-ink/15"
+            className="inline-flex h-11 whitespace-nowrap flex-1 items-center justify-center gap-2 rounded-[11px] bg-media-ink/10 px-4 text-[15px] font-medium text-media-ink transition-colors hover:bg-media-ink/15"
           >
             <RotateCcw className="size-4" /> Start over
           </button>
