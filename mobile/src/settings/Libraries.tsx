@@ -215,7 +215,7 @@ function LibraryForm({ library, onDone }: { library: ConfigLibrary | null; onDon
           <Text className="font-sans text-xs leading-4 text-ink-3">Albums and artists come from the files' tags, however the folders are laid out.</Text>
         ) : !video ? (
           <Text className="font-sans text-xs leading-4 text-ink-3">
-            EPUB, FB2 and plain text books, in any folders. What a book doesn't say about itself is looked up on Apple Books and Open Library.
+            EPUB, FB2 and plain text books, and comics and manga as CBZ, in any folders. What a book doesn't say about itself is looked up on Apple Books and Open Library.
           </Text>
         ) : (
           <Field label="Metadata provider">
