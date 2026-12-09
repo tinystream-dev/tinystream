@@ -502,7 +502,7 @@ function LibraryDialog({ library, onClose, onSaved }: { library: ConfigLibrary |
           <p className="text-xs leading-relaxed text-ink-3">Albums and artists come from the files' tags, however the folders are laid out.</p>
         ) : !video ? (
           <p className="text-xs leading-relaxed text-ink-3">
-            EPUB, FB2 and plain text books, in any folders. What a book doesn't say about itself is looked up on Apple Books and Open Library.
+            EPUB, FB2 and plain text books, and comics and manga as CBZ, in any folders. What a book doesn't say about itself is looked up on Apple Books and Open Library.
           </p>
         ) : (
           <Field label="Metadata provider">
