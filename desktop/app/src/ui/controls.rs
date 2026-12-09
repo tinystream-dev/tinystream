@@ -543,8 +543,16 @@ impl<Message: Clone> CoreWidget<Message, Theme, Renderer> for Knob<Message> {
                 }
             },
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if thumb.held() => {
-                // Tapped, it toggles; dragged, it's on if it was let go past the middle.
-                let on = if state.dragged { thumb.let_go() > Self::SIZE.width / 2.0 } else { !self.on };
+                // Tapped, it toggles unless let go off it; dragged, it's on if it was let go past
+                // the middle.
+                let inside = cursor.observe().position().is_some_and(|p| bounds.contains(p));
+                let on = if state.dragged {
+                    thumb.let_go() > Self::SIZE.width / 2.0
+                } else if inside {
+                    !self.on
+                } else {
+                    self.on
+                };
                 if !state.dragged {
                     thumb.let_go();
                 }
@@ -771,8 +779,9 @@ fn segmented_with<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<st
 ) -> Element<'a, Message> {
     let l = *look;
     let glass = l.style == Style::Glass;
-    let choices = options.iter().map(|(option, label)| {
-        let (option, on) = (*option, *option == value);
+    let messages: Vec<Message> = options.iter().map(|(option, _)| message(*option)).collect();
+    let choices = options.iter().zip(&messages).map(|((option, label), chosen)| {
+        let on = *option == value;
         let content = container(inherit(label.as_ref().to_owned(), font_size)).center_y(height).padding([0, pad_x]);
         let content = if fill { content.center_x(Length::Fill) } else { content };
         let item = pressable(content, 9.0, &l, move |status| {
@@ -785,15 +794,14 @@ fn segmented_with<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a, L: AsRef<st
             };
             Appearance { paint: Paint::NONE, ink }
         })
-        .on_press(message(option));
+        .on_press(chosen.clone());
         if fill { item.width(Length::Fill).boxed() } else { item.boxed() }
     });
     let on = options.iter().position(|(option, _)| *option == value);
-    let mut row = Row::with_children(choices);
+    let mut row = Row::with_children(choices.collect::<Vec<_>>());
     if fill {
         row = row.width(Length::Fill);
     }
-    let messages = options.iter().map(|(option, _)| message(*option)).collect();
     let track = if glass {
         squircle(Segments { row, on, messages, look: l }, (height as f32 + 6.0) / 2.0, look)
             .round()
@@ -822,6 +830,9 @@ struct Slide {
     /// The thumb, relative to the choices, and when it last moved.
     thumb: Option<Thumb>,
     then: Option<Instant>,
+    /// Where it was grabbed, and whether it's been dragged since.
+    grabbed: Option<f32>,
+    dragged: bool,
 }
 
 impl<Message> Segments<'_, Message> {
@@ -875,23 +886,35 @@ impl<Message> Segments<'_, Message> {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if cursor.position().is_some_and(|p| shape.contains(p)) =>
             {
-                thumb.hold(cursor.position().map_or(0.0, |p| p.x - track.x));
+                let x = cursor.position().map_or(0.0, |p| p.x - track.x);
+                thumb.hold(x);
+                slide.grabbed = Some(x);
+                slide.dragged = false;
                 return (true, true, None);
             },
             Event::Mouse(mouse::Event::CursorMoved { .. }) if thumb.held() => {
                 // Followed out of a scrollable too, where the cursor only levitates.
                 if let Some(p) = cursor.observe().position() {
-                    thumb.drag(p.x - track.x, 0.0, track.width);
+                    let x = p.x - track.x;
+                    slide.dragged |= slide.grabbed.is_some_and(|from| (x - from).abs() > 3.0);
+                    thumb.drag(x, 0.0, track.width);
                     redraw = true;
                 }
             },
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if thumb.held() => {
-                // Let go, it goes to the choice its middle was over.
+                // Dragged, it goes to the choice its middle was over; clicked, to the one clicked.
                 let middle = track.x + thumb.let_go();
+                slide.grabbed = None;
                 let rects: Vec<_> = row.iter(choices).map(|(layout, _)| layout.bounds()).collect();
-                let chosen = rects.iter().position(|choice| middle < choice.x + choice.width);
-                let chosen = chosen.unwrap_or(rects.len().saturating_sub(1));
-                let picked = if Some(chosen) != self.on && chosen < self.messages.len() {
+                let chosen = if std::mem::take(&mut slide.dragged) {
+                    rects.iter().position(|choice| middle < choice.x + choice.width).or(rects.len().checked_sub(1))
+                } else {
+                    cursor.observe().position().and_then(|p| rects.iter().position(|choice| choice.contains(p)))
+                };
+                let picked = if let Some(chosen) = chosen
+                    && Some(chosen) != self.on
+                    && chosen < self.messages.len()
+                {
                     Some(chosen)
                 } else {
                     thumb.go(left, right);
@@ -1453,5 +1476,37 @@ mod tests {
             assert!(captured);
             assert_eq!(picked, Some(2), "style {style:?}");
         }
+    }
+
+    #[test]
+    fn clicking_a_choice_the_moving_thumb_covers_picks_it() {
+        let mut choices = [Tree::empty(), Tree::empty(), Tree::empty()];
+        for (choice, (x, width)) in choices.iter_mut().zip(CHOICES) {
+            choice.size = Size::new(width, 32.0);
+            choice.translation = Vector::new(x, 0.0);
+        }
+        // The second was just chosen, and the thumb hasn't left the first yet.
+        let segments = Segments { row: Row::new(), on: Some(1), messages: vec![0usize, 1, 2], look: Look::default() };
+        let row = Layout::new(Size::new(190.0, 32.0));
+        let (x, width) = CHOICES[0];
+        let mut slide = Slide { thumb: Some(Thumb::new(x, x + width)), ..Slide::default() };
+        let at = mouse::Cursor::Available(Point::new(x + width / 2.0, 16.0));
+
+        let (captured, _, _) = segments.update_thumb(
+            &mut slide,
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            row,
+            &choices,
+            at,
+        );
+        assert!(captured);
+        let (_, _, picked) = segments.update_thumb(
+            &mut slide,
+            &Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            row,
+            &choices,
+            at,
+        );
+        assert_eq!(picked, Some(0));
     }
 }

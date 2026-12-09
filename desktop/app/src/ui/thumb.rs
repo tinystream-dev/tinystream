@@ -146,7 +146,10 @@ impl Thumb {
     pub fn flat_bounds(&self, top: f32, height: f32, track: f32) -> Rectangle {
         let x = self.edges[0].value.clamp(0.0, track);
         let far = self.edges[1].value.clamp(x, track);
-        self.squeeze.apply(Rectangle { x, y: top, width: (far - x).max(0.0), height }, 0.0)
+        let squeezed = self.squeeze.apply(Rectangle { x, y: top, width: (far - x).max(0.0), height }, 0.0);
+        let x = squeezed.x.clamp(0.0, track);
+        let far = (squeezed.x + squeezed.width).clamp(x, track);
+        Rectangle { x, width: far - x, ..squeezed }
     }
 
     /// Its glass, at `bounds` (relative to where it's drawn) over a track `room` tall inside:
