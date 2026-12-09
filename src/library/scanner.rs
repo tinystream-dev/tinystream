@@ -647,7 +647,7 @@ async fn prune_removed_libraries(state: &AppState, names: &[String]) -> anyhow::
     let removed = q.execute(&state.db).await?.rows_affected();
     q2.execute(&state.db).await?;
 
-    for table in ["tracks", "albums", "artists"] {
+    for table in ["tracks", "albums", "artists", "books"] {
         let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.replace("items", table)));
 
         if names.is_empty() {
