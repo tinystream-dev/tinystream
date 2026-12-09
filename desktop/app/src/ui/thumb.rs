@@ -16,6 +16,8 @@ pub struct Thumb {
     lift: Spring,
     /// Where on it it was grabbed, from its middle, while it's held.
     grab: Option<f32>,
+    /// Where its middle was dragged to, past the track's ends too.
+    aim: Option<f32>,
     squeeze: Squeeze,
 }
 
@@ -25,6 +27,7 @@ impl Thumb {
             edges: [Spring::new(left), Spring::new(right)],
             lift: Spring::new(0.0),
             grab: None,
+            aim: None,
             squeeze: Squeeze::new(),
         }
     }
@@ -47,6 +50,7 @@ impl Thumb {
     /// Grabbed at `x`.
     pub fn hold(&mut self, x: f32) {
         self.grab = Some(x - self.middle());
+        self.aim = None;
     }
 
     /// Held and dragged to `x`, between `start` and `end`: past them, it's squeezed against them.
@@ -57,12 +61,15 @@ impl Thumb {
         let middle = wanted.clamp(start + half, (end - half).max(start + half));
         self.go(middle - half, middle + half);
         self.squeeze.push(wanted - middle);
+        self.aim = Some(wanted);
     }
 
-    /// Let go: where its middle was headed.
+    /// Let go: where its middle was dragged to, even past where it could go, or where it was headed
+    /// if it wasn't dragged; so a wide thumb pulled hard against an end still reaches a narrow
+    /// choice there.
     pub fn let_go(&mut self) -> f32 {
         self.grab = None;
-        (self.edges[0].target + self.edges[1].target) / 2.0
+        self.aim.take().unwrap_or((self.edges[0].target + self.edges[1].target) / 2.0)
     }
 
     fn middle(&self) -> f32 {
@@ -273,7 +280,7 @@ mod tests {
         assert!(squeezed.height > held.height);
         assert!((squeezed.x + squeezed.width - (held.x + held.width)).abs() < 0.5, "came off the end");
 
-        assert_eq!(thumb.let_go(), 350.0);
+        assert_eq!(thumb.let_go(), 520.0, "lets go where it was pulled, past the end");
         let mut widest = 0.0f32;
         for _ in 0..120 {
             thumb.step(1.0 / 120.0, false);

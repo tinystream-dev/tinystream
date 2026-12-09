@@ -1479,6 +1479,41 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_thumb_dragged_hard_against_an_end_reaches_a_narrow_choice() {
+        let mut choices = [Tree::empty(), Tree::empty(), Tree::empty()];
+        for (choice, (x, width)) in choices.iter_mut().zip([(0.0, 40.0), (40.0, 110.0), (150.0, 70.0)]) {
+            choice.size = Size::new(width, 32.0);
+            choice.translation = Vector::new(x, 0.0);
+        }
+        let segments = Segments { row: Row::new(), on: Some(1), messages: vec![0usize, 1, 2], look: Look::default() };
+        let row = Layout::new(Size::new(220.0, 32.0));
+        let mut slide = Slide::default();
+        let press = |x: f32| mouse::Cursor::Available(Point::new(x, 16.0));
+        segments.update_thumb(
+            &mut slide,
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            row,
+            &choices,
+            press(95.0),
+        );
+        segments.update_thumb(
+            &mut slide,
+            &Event::Mouse(mouse::Event::CursorMoved { position: Point::new(-40.0, 16.0) }),
+            row,
+            &choices,
+            press(-40.0),
+        );
+        let (_, _, picked) = segments.update_thumb(
+            &mut slide,
+            &Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            row,
+            &choices,
+            press(-40.0),
+        );
+        assert_eq!(picked, Some(0));
+    }
+
+    #[test]
     fn clicking_a_choice_the_moving_thumb_covers_picks_it() {
         let mut choices = [Tree::empty(), Tree::empty(), Tree::empty()];
         for (choice, (x, width)) in choices.iter_mut().zip(CHOICES) {
