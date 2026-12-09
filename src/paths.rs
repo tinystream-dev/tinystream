@@ -92,15 +92,22 @@ fn absolute(p: &Path) -> anyhow::Result<PathBuf> {
     if p.is_absolute() { Ok(p) } else { Ok(std::env::current_dir()?.join(p)) }
 }
 
+/// The variable `~` stands for.
+pub const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os(HOME).filter(|h| !h.is_empty()).map(PathBuf::from)
+}
+
 pub fn expand_tilde(p: &Path) -> anyhow::Result<PathBuf> {
     let Ok(rest) = p.strip_prefix("~") else {
         return Ok(p.to_path_buf());
     };
 
-    match std::env::var_os("HOME").filter(|h| !h.is_empty()) {
-        Some(home) => Ok(PathBuf::from(home).join(rest)),
+    match home() {
+        Some(home) => Ok(home.join(rest)),
         None => bail!(
-            "`{}` starts with `~`, but $HOME is not set. When running as a service, set HOME in \
+            "`{}` starts with `~`, but {HOME} is not set. When running as a service, set {HOME} in \
              the service definition (e.g. `export HOME=/home/you` in your runit `run` script) or \
              use an absolute path",
             p.display()

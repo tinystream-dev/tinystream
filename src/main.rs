@@ -107,9 +107,9 @@ fn print_paths(paths: &Paths) {
     println!("logs      {}, {}", paths.current_log().display(), paths.previous_log().display());
     println!("key       {}", paths.secret_key.display());
 
-    match std::env::var("HOME") {
-        Ok(h) if !h.is_empty() => println!("$HOME     {h}"),
-        _ => println!("$HOME     (not set: `~` in config.toml won't work)"),
+    match paths::home() {
+        Some(h) => println!("home      {}", h.display()),
+        None => println!("home      (${} isn't set: `~` in config.toml won't work)", paths::HOME),
     }
 }
 
