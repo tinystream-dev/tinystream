@@ -78,12 +78,18 @@ impl Spring {
         let stiffness = (std::f32::consts::TAU / response.max(1e-3)).powi(2);
         let friction = 2.0 * damping * stiffness.sqrt();
         let most = (1.0 / 480.0f32).min(0.1 / stiffness.sqrt().max(friction));
-        let mut left = dt.clamp(0.0, 1.0 / 20.0);
-        while left > 0.0 {
-            let h = left.min(most);
-            self.velocity += (stiffness * (self.target - self.value) - friction * self.velocity) * h;
+        let left = dt.clamp(0.0, 1.0 / 20.0);
+        if left.is_nan() || left <= 0.0 || !most.is_finite() || most <= 0.0 {
+            return;
+        }
+        // However it's tuned, a step takes no more than this many substeps.
+        let steps = (left / most).ceil().min(4096.0);
+        let h = left / steps;
+        // Implicit in the velocity, so it can't blow up even when a substep is long for the spring.
+        for _ in 0..steps as u32 {
+            self.velocity =
+                (self.velocity + stiffness * (self.target - self.value) * h) / (1.0 + friction * h + stiffness * h * h);
             self.value += self.velocity * h;
-            left -= h;
         }
     }
 
@@ -149,6 +155,14 @@ mod tests {
             assert!(peak <= 100.01, "a {response}s spring overshot to {peak}");
             assert!((spring.value - 100.0).abs() < 0.01, "a {response}s spring stopped at {}", spring.value);
         }
+    }
+
+    #[test]
+    fn heavily_damped_springs_still_step() {
+        let mut spring = Spring::new(0.0);
+        spring.target = 100.0;
+        spring.step(1.0 / 20.0, 1e-3, 10_000.0);
+        assert!(spring.value.is_finite() && (0.0..=100.0).contains(&spring.value), "{spring:?}");
     }
 
     #[test]
