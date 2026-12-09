@@ -37,5 +37,10 @@ runs:
           ~/.gradle/wrapper
         key: gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'mobile/app.config.ts') }}
         restore-keys: gradle-${{ runner.os }}-
+    # Maven Central rate-limits GitHub's runners (429s); Gradle gets Google's mirror of it instead.
+    - shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        cp "$GITHUB_ACTION_PATH/maven-mirror.gradle" ~/.gradle/init.d/
     - shell: bash
       run: bun install --frozen-lockfile
