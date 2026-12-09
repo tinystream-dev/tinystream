@@ -269,6 +269,13 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
             } else if state.bounce.target != state.bounce.value {
                 shell.request_redraw();
             }
+        } else {
+            let state = tree.state.downcast_mut::<State>();
+            if state.bounce.value != 0.0 || state.bounce.target != 0.0 {
+                state.bounce.jump(0.0);
+                shell.request_redraw();
+            }
+            state.then = None;
         }
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
             self.status = Some(status);
@@ -315,7 +322,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Pressable<'a,
         };
         // About 3 pixels either way, and no more than 4%, so big rows don't lurch.
         let bounce = state.bounce.value * (3.0 / bounds.width.max(bounds.height).max(1.0)).min(0.04);
-        if bounce.abs() < 1e-4 {
+        if bounce.abs() < 1e-4 || self.look.style != Style::Glass || self.look.reduce_motion {
             return draw(renderer);
         }
         let center = bounds.center();

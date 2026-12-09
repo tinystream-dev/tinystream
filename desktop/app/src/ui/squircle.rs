@@ -121,7 +121,13 @@ pub fn draw_under(
                 renderer.draw_primitive(area, Liquid::new([blob], material.into(), pointer).laid_out(area.size()));
             },
             _ => {
-                let fill = if paint.material.is_some() { Some(look.solid_material()) } else { paint.fill };
+                // A control keeps its own fill, which its ink is picked against; a floating
+                // surface's fill turns solid enough to read.
+                let fill = match paint.fill {
+                    Some(fill) if paint.material.is_some() && fill == look.float => Some(look.solid_material()),
+                    None if paint.material.is_some() => Some(look.solid_material()),
+                    fill => fill,
+                };
                 if let Some(fill) = fill.filter(|c| c.a > 0.0) {
                     renderer.draw_primitive(Fill::bounds(bounds), Fill::new(fill, radius, smoothing));
                 }
