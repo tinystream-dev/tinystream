@@ -175,14 +175,17 @@ export type Book = {
   fetched: Scalars['Boolean']['output'];
   /** The file as it is. */
   file: Scalars['String']['output'];
-  /** Where the pictures in `content` are, each at this followed by its `src`. */
+  /**
+   * Where the pictures in `content` are, each at this followed by its `src`. A comic's pages
+   * take `?size=` for a smaller one that many pixels wide.
+   */
   files: Scalars['String']['output'];
   format: BookFormat;
   genres: Array<Scalars['String']['output']>;
   id: Scalars['Int']['output'];
   isbn?: Maybe<Scalars['String']['output']>;
   language?: Maybe<Scalars['String']['output']>;
-  /** Characters of text, which reading positions count in. */
+  /** Characters of text (or a comic's pages), which reading positions count in. */
   length: Scalars['Int']['output'];
   library: Scalars['String']['output'];
   /** Pages in print, when that was found online. */
@@ -209,6 +212,8 @@ export type Book = {
 };
 
 export type BookFormat =
+  /** A comic book archive, whose positions count pages. */
+  | 'CBZ'
   | 'EPUB'
   | 'FB2'
   | 'TXT';
@@ -1269,7 +1274,10 @@ export type Mutation = {
    * offline; an older position never replaces a newer one.
    */
   saveProgress: Video;
-  /** Where someone is in a book, in characters of its `length`; reaching the end finishes it. */
+  /**
+   * Where someone is in a book, in characters (or pages) of its `length`; reaching the end
+   * finishes it.
+   */
   saveReading: Book;
   /** Creates a scheme, or changes one you may edit. */
   saveScheme: ColorScheme;
@@ -2661,7 +2669,7 @@ export type QuoteRange = {
 
 export type ReadingState = {
   finished: Scalars['Boolean']['output'];
-  /** Characters in, of the book's `length`. */
+  /** Characters in (or pages, in a comic), of the book's `length`. */
   position: Scalars['Int']['output'];
   /** From 0 to 1. */
   progress: Scalars['Float']['output'];
