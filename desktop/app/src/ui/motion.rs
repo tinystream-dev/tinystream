@@ -72,13 +72,15 @@ impl Spring {
 
     /// Moves `dt` seconds along a spring that would swing back and forth every `response`
     /// seconds without damping, damped by `damping` (1 settles without overshooting, lower
-    /// overshoots). Long gaps between frames are cut short so nothing jumps.
+    /// overshoots). Long gaps between frames are cut short so nothing jumps, and stiff springs
+    /// take steps short enough to stay stable.
     pub fn step(&mut self, dt: f32, response: f32, damping: f32) {
         let stiffness = (std::f32::consts::TAU / response.max(1e-3)).powi(2);
         let friction = 2.0 * damping * stiffness.sqrt();
+        let most = (1.0 / 480.0f32).min(0.1 / stiffness.sqrt().max(friction));
         let mut left = dt.clamp(0.0, 1.0 / 20.0);
         while left > 0.0 {
-            let h = left.min(1.0 / 480.0);
+            let h = left.min(most);
             self.velocity += (stiffness * (self.target - self.value) - friction * self.velocity) * h;
             self.value += self.velocity * h;
             left -= h;
@@ -132,6 +134,21 @@ mod tests {
         assert!(critical <= 100.01, "critical damping overshot to {critical}");
         let (bouncy, _) = run(0.5);
         assert!(bouncy > 110.0, "a bouncy spring only reached {bouncy}");
+    }
+
+    #[test]
+    fn stiff_springs_stay_stable() {
+        for response in [1e-3, 0.01, 0.05] {
+            let mut spring = Spring::new(0.0);
+            spring.target = 100.0;
+            let mut peak = 0.0f32;
+            for _ in 0..240 {
+                spring.step(1.0 / 480.0, response, 1.0);
+                peak = peak.max(spring.value);
+            }
+            assert!(peak <= 100.01, "a {response}s spring overshot to {peak}");
+            assert!((spring.value - 100.0).abs() < 0.01, "a {response}s spring stopped at {}", spring.value);
+        }
     }
 
     #[test]
