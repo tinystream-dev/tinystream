@@ -109,6 +109,9 @@ struct State {
     /// The pointer's last position and when, to throw the lens with.
     trail: Option<(Point, Instant)>,
     throw: Vector,
+    /// Where the thumb was grabbed, and whether it's been dragged since.
+    thumb_from: Option<f32>,
+    thumb_dragged: bool,
 }
 
 impl State {
@@ -135,6 +138,8 @@ impl State {
             pointer: None,
             trail: None,
             throw: Vector::ZERO,
+            thumb_from: None,
+            thumb_dragged: false,
         }
     }
 
@@ -439,7 +444,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                     state.lens_squeeze[0].push(x - state.lens[0].target);
                     state.lens_squeeze[1].push(y - state.lens[1].target);
                 }
-                if let Some(p) = anywhere {
+                if let Some(p) = anywhere
+                    && state.thumb.held()
+                {
+                    state.thumb_dragged |= state.thumb_from.is_some_and(|from| (p.x - from).abs() > 3.0);
                     state.thumb.drag(p.x, PAD + 4.0, PAD + track_width() - 4.0);
                 }
                 if was.is_some() || at.is_some() {
@@ -459,7 +467,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                         state.grab = Some(Vector::new(p.x - state.lens[0].value, p.y - state.lens[1].value));
                         state.throw = Vector::ZERO;
                     },
-                    Some(Part::Thumb) => state.thumb.hold(p.x),
+                    Some(Part::Thumb) => {
+                        state.thumb.hold(p.x);
+                        state.thumb_from = Some(p.x);
+                        state.thumb_dragged = false;
+                    },
                     Some(Part::Item(_)) => state.show_menu(false),
                     Some(Part::More) => state.show_menu(true),
                     Some(Part::Plus | Part::Tab(_) | Part::Tool) => {},
@@ -486,9 +498,20 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                         state.lens[1].target = (state.lens[1].target + throw.y).clamp(LENS_REACH, HEIGHT - LENS_REACH);
                     },
                     Part::Thumb => {
+                        // Dragged, it goes to the tab its middle was over; clicked, to the one
+                        // clicked.
                         let segment = track_width() / TABS as f32;
                         let middle = state.thumb.let_go();
-                        let tab = (((middle - PAD) / segment) as usize).min(TABS - 1);
+                        state.thumb_from = None;
+                        let tab = if std::mem::take(&mut state.thumb_dragged) {
+                            (((middle - PAD) / segment) as usize).min(TABS - 1)
+                        } else {
+                            let track = Rectangle::new(Point::new(PAD, PAD), Size::new(track_width(), BAR));
+                            match at.filter(|p| track.contains(*p)) {
+                                Some(p) => (((p.x - PAD) / segment) as usize).min(TABS - 1),
+                                None => state.tab,
+                            }
+                        };
                         state.slide(tab);
                         if tab != self.tab {
                             shell.publish((self.on_tab)(tab));
