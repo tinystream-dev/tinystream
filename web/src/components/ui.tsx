@@ -734,9 +734,9 @@ export function Segmented<T extends string>({
   const ref = useRef<HTMLDivElement>(null)
   const index = options.findIndex((o) => o.value === value)
   const [thumb, setThumb] = useState<{ left: number; right: number; index: number; dir: number } | null>(null)
-  const [drag, setDrag] = useState<{ left: number; right: number; over: number } | null>(null)
+  const [drag, setDrag] = useState<{ left: number; right: number; over: T } | null>(null)
   const [settling, setSettling] = useState(false)
-  const hold = useRef<{ id: number; grab: number; width: number; startX: number; moved: boolean; over: number } | null>(null)
+  const hold = useRef<{ id: number; grab: number; width: number; startX: number; moved: boolean; over: T } | null>(null)
   const corners = useCorners()
 
   useLayoutEffect(() => {
@@ -764,10 +764,10 @@ export function Segmented<T extends string>({
     const rightEdge = rect.width - thumb.right
     if (x < thumb.left || x > rightEdge) return
     const width = rightEdge - thumb.left
-    hold.current = { id: e.pointerId, grab: x - (thumb.left + width / 2), width, startX: x, moved: false, over: index }
+    hold.current = { id: e.pointerId, grab: x - (thumb.left + width / 2), width, startX: x, moved: false, over: value }
     row.setPointerCapture(e.pointerId)
     setSettling(false)
-    setDrag({ left: thumb.left, right: thumb.right, over: index })
+    setDrag({ left: thumb.left, right: thumb.right, over: value })
   }
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -795,8 +795,9 @@ export function Segmented<T extends string>({
         break
       }
     }
-    h.over = over
-    setDrag({ left, right, over })
+    // Kept by value, since the options can change while it's held.
+    h.over = options[over].value
+    setDrag({ left, right, over: h.over })
   }
 
   const finish = (e: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
@@ -807,7 +808,7 @@ export function Segmented<T extends string>({
     if (row?.hasPointerCapture(e.pointerId)) row.releasePointerCapture(e.pointerId)
     setDrag(null)
     if (h.moved) setSettling(true)
-    if (commit && h.moved && h.over !== index && options[h.over]) onChange(options[h.over].value)
+    if (commit && h.moved && h.over !== value && options.some((o) => o.value === h.over)) onChange(h.over)
   }
 
   const lead = '340ms cubic-bezier(0.3, 1.35, 0.5, 1)'
@@ -823,7 +824,7 @@ export function Segmented<T extends string>({
         ? `left ${snap}, right ${snap}, transform 200ms ease-out`
         : 'transform 200ms ease-out'
   const shown = drag ?? thumb
-  const active = drag ? drag.over : index
+  const active = drag ? options.findIndex((o) => o.value === drag.over) : index
   return (
     <Squircle radius={11} edge className={`${fill ? 'flex w-full' : 'inline-flex'} bg-raised p-0.5 ${disabled ? 'opacity-40' : ''}`}>
       <div
