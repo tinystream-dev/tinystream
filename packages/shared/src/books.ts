@@ -26,11 +26,15 @@ export type Block = {
   /** An image's path in the book, under the book's `files`. */
   src?: string
   alt?: string
+  /** A picture's size in pixels, when it's known. */
+  w?: number
+  h?: number
 }
 
 export type Chapter = { title: string; block: number; at: number; depth: number }
 
-export type BookDocument = { length: number; chapters: Chapter[]; blocks: Block[] }
+/** `rtl`: read right to left, as manga are. */
+export type BookDocument = { length: number; chapters: Chapter[]; blocks: Block[]; rtl?: boolean }
 
 /** Characters in block `i`. */
 export function lengthOf(doc: BookDocument, i: number): number {
@@ -251,6 +255,14 @@ export function currentOf<B extends Shelved>(books: B[]): B {
   if (reading.length) return reading.reduce((a, b) => (b.reading!.updatedAt > a.reading!.updatedAt ? b : a))
   const last = books.map((b) => !!b.reading?.finished).lastIndexOf(true)
   return books.slice(last + 1).find((b) => !b.reading?.finished) ?? books.find((b) => !b.reading?.finished) ?? books[0]
+}
+
+/** The book after `book` in its series, if there's one. */
+export function nextInSeries<B extends Shelved & { id: number }>(book: B, books: B[]): B | null {
+  const series = book.series?.toLowerCase()
+  if (!series || book.seriesIndex == null) return null
+  const after = books.filter((b) => b.id !== book.id && b.series?.toLowerCase() === series && b.seriesIndex != null && b.seriesIndex > book.seriesIndex!)
+  return inOrder(after)[0] ?? null
 }
 
 /** A series' books in order, the ones without a number last. */
