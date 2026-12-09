@@ -6,12 +6,13 @@ fn main() {
     let version = env!("CARGO_PKG_VERSION").strip_suffix(".0").unwrap_or(env!("CARGO_PKG_VERSION"));
 
     let apple = std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|v| v == "apple");
-    let nvenc = std::env::var_os("CARGO_FEATURE_NVENC").is_some();
-    let nvdec = std::env::var_os("CARGO_FEATURE_NVDEC").is_some();
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows");
+    let nvenc = std::env::var_os("CARGO_FEATURE_NVENC").is_some() && !apple;
+    let nvdec = std::env::var_os("CARGO_FEATURE_NVDEC").is_some() && !apple;
 
     let mut deps = vec!["nasm", "dav1d", "x264", "zimg", "opus", "mp3lame"];
 
-    if !apple {
+    if !apple && !windows {
         deps.push("va");
     }
 
@@ -53,8 +54,20 @@ fn main() {
 
     if apple {
         args.push("--enable-videotoolbox".into());
-    } else {
+    } else if !windows {
         args.push("--enable-vaapi".into());
+    }
+
+    if let Some(triple) = &b.cross {
+        let arch = triple.split('-').next().unwrap();
+
+        args.extend([
+            "--enable-cross-compile".into(),
+            "--target-os=mingw32".into(),
+            format!("--arch={arch}"),
+            format!("--cross-prefix={triple}-"),
+            "--pkg-config=pkg-config".into(),
+        ]);
     }
 
     if nvdec {
@@ -74,7 +87,7 @@ fn main() {
 
     b.once(&args.join(" "), |b| {
         b.fetch(&url, &[]);
-        b.configure(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        b.configure_as_is(&args.iter().map(String::as_str).collect::<Vec<_>>());
     });
 
     b.licenses(&url, &["LICENSE.md", "COPYING.GPLv2", "COPYING.LGPLv2.1"]);

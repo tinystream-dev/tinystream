@@ -19,9 +19,10 @@ opus-src = { path = "../opus" }
 lame-src = { path = "../lame" }
 
 # libva (and with it libdrm) is Linux's; macOS gets VideoToolbox from the system instead.
-[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+[target.'cfg(not(any(target_vendor = "apple", windows)))'.dependencies]
 libva-src = { path = "../libva" }
 
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
 # NVDEC and CUVID decoding, for the desktop app. ffnvcodec loads libcuda at runtime, so the binary
 # still runs on machines without NVIDIA.
 ffnvcodec-src = { path = "../ffnvcodec", optional = true }
