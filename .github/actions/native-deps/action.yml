@@ -9,7 +9,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # glibtoolize is libtool's; zimg's autogen.sh asks for it under that name on macOS.
+    - name: Install Homebrew packages
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install meson ninja autoconf automake libtool pkgconf
+
     - name: Install system packages
+      if: runner.os == 'Linux'
       shell: bash
       run: |
         sudo apt-get update
