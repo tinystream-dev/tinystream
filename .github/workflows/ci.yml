@@ -269,14 +269,18 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends wine wine64
       - uses: ./.github/actions/rust
         with:
-          targets: x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-gnu,wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows
+          workspaces: |
+            . -> target
+            extensions -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
           path: web/dist
+      - run: extensions/fixtures/build.sh
       # Debug builds read the web UI from its Linux path at runtime, which Wine doesn't find.
       - run: cargo test --locked --target x86_64-pc-windows-gnu -- --skip web::tests
