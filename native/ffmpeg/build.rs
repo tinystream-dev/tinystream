@@ -16,6 +16,10 @@ fn main() {
         deps.push("va");
     }
 
+    if windows {
+        deps.push("z");
+    }
+
     if nvdec {
         deps.push("ffnvcodec");
     }
@@ -23,15 +27,31 @@ fn main() {
     let b = Build::variant("ffmpeg", version, if nvenc { Some("nvenc") } else { nvdec.then_some("nvdec") }, &deps);
 
     let lame = std::env::var("DEP_MP3LAME_PREFIX").expect("no metadata from lame-src");
+    let mut includes = format!("-I{lame}/include");
+    let mut libs = format!("-L{lame}/lib");
+
+    if let Ok(zlib) = std::env::var("DEP_Z_PREFIX") {
+        includes.push_str(&format!(" -I{zlib}/include"));
+        libs.push_str(&format!(" -L{zlib}/lib"));
+    }
+
+    // Windows' is static, which ffmpeg-sys links itself: pkg-config would ask for the DLL.
+    let cxx = if apple {
+        "-lc++ "
+    } else if windows {
+        ""
+    } else {
+        "-lstdc++ "
+    };
 
     let mut args = vec![
         "--pkg-config-flags=--static".to_string(),
-        format!("--extra-cflags={} -I{lame}/include", b.cflags()),
-        format!("--extra-ldflags=-L{lame}/lib"),
+        format!("--extra-cflags={} {includes}", b.cflags()),
+        format!("--extra-ldflags={libs}"),
         "--enable-static".into(),
         "--disable-shared".into(),
         "--enable-pic".into(),
-        format!("--extra-libs=-l{} -lm", if apple { "c++" } else { "stdc++" }),
+        format!("--extra-libs={cxx}-lm"),
         "--enable-gpl".into(),
         "--enable-libx264".into(),
         "--enable-libdav1d".into(),
