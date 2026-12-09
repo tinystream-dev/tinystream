@@ -538,6 +538,51 @@ struct Menu<'a, 'b, T, Message> {
     change: &'b dyn Fn(T) -> Message,
 }
 
+/// Where a morphing menu's items are drawn: clipped to the glass, scaled about its middle and
+/// shifted with it.
+struct Shown {
+    clip: Rectangle,
+    scale: f32,
+    pivot: Point,
+    shift: Vector,
+}
+
+impl<T, Message> Menu<'_, '_, T, Message> {
+    /// Where the items are drawn while the glass morphs, if they are.
+    fn shown(&self) -> Option<Shown> {
+        let morph = self.state.morph.as_ref().filter(|morph| self.morphing && morph.items)?;
+        self.look.material()?;
+        let (full, rect) = (self.layout.bounds(), morph.bounds());
+        let clip = rect.intersection(&Rectangle::with_size(self.window))?;
+        let scale = 0.94 + 0.06 * morph.opened(self.anchor, full);
+        Some(Shown { clip, scale, pivot: rect.center(), shift: Vector::new(rect.x - full.x, rect.y - full.y) })
+    }
+
+    /// What the menu takes presses in: the glass as it's drawn while it morphs.
+    fn area(&self) -> Rectangle {
+        match &self.state.morph {
+            Some(morph) if self.morphing && self.look.material().is_some() => morph.bounds(),
+            _ => self.layout.bounds(),
+        }
+    }
+
+    /// The cursor where the items are laid out, from where they're drawn.
+    fn cursor(&self, cursor: mouse::Cursor) -> mouse::Cursor {
+        let morphing = self.morphing && self.look.material().is_some() && self.state.morph.is_some();
+        if !morphing {
+            return cursor;
+        }
+        let Some(Shown { clip, scale, pivot, shift }) = self.shown() else { return mouse::Cursor::Unavailable };
+        match cursor.position() {
+            Some(p) if clip.contains(p) => mouse::Cursor::Available(Point::new(
+                (p.x - pivot.x) / scale + pivot.x - shift.x,
+                (p.y - pivot.y) / scale + pivot.y - shift.y,
+            )),
+            _ => mouse::Cursor::Unavailable,
+        }
+    }
+}
+
 impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, '_, T, Message> {
     fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, cursor: mouse::Cursor) {
         let viewport = Rectangle::with_size(self.window);
@@ -572,19 +617,22 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
                     );
                 });
             }
-            if morph.items
-                && let Some(clip) = rect.intersection(&viewport)
-            {
-                let scale = 0.94 + 0.06 * opened;
-                let pivot = rect.center();
-                let shift = Vector::new(rect.x - full.x, rect.y - full.y);
+            if let Some(Shown { clip, scale, pivot, shift }) = self.shown() {
                 renderer.with_layer(clip, |renderer| {
                     renderer.with_transformation(
                         Transformation::translate(pivot.x, pivot.y)
                             * Transformation::scale(scale)
                             * Transformation::translate(-pivot.x + shift.x, -pivot.y + shift.y),
                         |renderer| {
-                            self.content.draw(self.tree, renderer, theme, style, self.layout, cursor, &clip);
+                            self.content.draw(
+                                self.tree,
+                                renderer,
+                                theme,
+                                style,
+                                self.layout,
+                                self.cursor(cursor),
+                                &clip,
+                            );
                         },
                     );
                 });
@@ -637,13 +685,14 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
             return;
         }
         if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)))
-            && !cursor.is_over(self.layout.bounds())
+            && !cursor.is_over(self.area())
         {
             self.state.open = false;
             shell.capture_event();
             shell.request_redraw();
             return;
         }
+        let cursor = self.cursor(cursor);
         self.content.update(self.tree, event, self.layout, cursor, renderer, shell, &self.layout.bounds());
         if shell.is_event_captured() && matches!(event, Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)))
         {
@@ -656,7 +705,7 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
         if !self.state.open {
             return mouse::Interaction::None;
         }
-        self.content.mouse_interaction(self.tree, self.layout, cursor, &self.layout.bounds(), renderer)
+        self.content.mouse_interaction(self.tree, self.layout, self.cursor(cursor), &self.layout.bounds(), renderer)
     }
 }
 
