@@ -20,6 +20,9 @@ pub struct Build {
     pkgconfig: Vec<PathBuf>,
     path: Vec<PathBuf>,
     started: SystemTime,
+
+    /// The GNU triple of the target, when it isn't the machine running the build.
+    pub cross: Option<String>,
 }
 
 impl Build {
@@ -36,10 +39,18 @@ impl Build {
         let root =
             env::var_os("TINYSTREAM_NATIVE_DIR").map(PathBuf::from).unwrap_or_else(|| manifest.join("../../.native"));
 
-        let work = match variant {
-            Some(variant) => root.join(format!("{name}-{version}-{variant}")),
-            None => root.join(format!("{name}-{version}")),
-        };
+        let cross = cross();
+        let mut dir = format!("{name}-{version}");
+
+        if let Some(variant) = variant {
+            dir.push_str(&format!("-{variant}"));
+        }
+
+        if cross.is_some() {
+            dir.push_str(&format!("-{}", env::var("TARGET").unwrap()));
+        }
+
+        let work = root.join(dir);
         let downloads = root.join("downloads");
         fs::create_dir_all(&work).expect("can't create the native build directory");
         fs::create_dir_all(&downloads).unwrap();
@@ -78,6 +89,7 @@ impl Build {
             pkgconfig,
             path,
             started,
+            cross,
         }
     }
 
@@ -242,17 +254,40 @@ impl Build {
     }
 
     pub fn meson(&self, options: &[&str]) {
-        self.exec(
-            self.cmd("meson")
-                .args(["setup", "build", "--libdir=lib", "--buildtype=release"])
-                .arg(format!("--prefix={}", self.prefix.display()))
-                .args(options),
-        );
+        let mut setup = self.cmd("meson");
+
+        setup
+            .args(["setup", "build", "--libdir=lib", "--buildtype=release"])
+            .arg(format!("--prefix={}", self.prefix.display()))
+            .args(options);
+
+        if let Some(triple) = &self.cross {
+            let file = self.work.join("cross.ini");
+            fs::write(&file, meson_cross(triple)).unwrap();
+            setup.arg(format!("--cross-file={}", file.display()));
+        }
+
+        self.exec(&mut setup);
 
         self.exec(self.cmd("ninja").args(["-C", "build", &format!("-j{}", jobs()), "install"]));
     }
 
     pub fn configure(&self, args: &[&str]) {
+        let mut configure = self.cmd("./configure");
+        configure.arg(format!("--prefix={}", self.prefix.display())).args(args);
+
+        if let Some(triple) = &self.cross {
+            configure.arg(format!("--host={triple}"));
+        }
+
+        self.exec(&mut configure);
+        self.make(&[]);
+        self.make(&["install"]);
+    }
+
+    /// Like [`Build::configure`], without `--host`: for tools the build runs (like NASM), built for
+    /// the machine running it, and configure scripts that aren't autoconf's (like FFmpeg's).
+    pub fn configure_as_is(&self, args: &[&str]) {
         self.exec(self.cmd("./configure").arg(format!("--prefix={}", self.prefix.display())).args(args));
         self.make(&[]);
         self.make(&["install"]);
@@ -272,6 +307,39 @@ impl Build {
     fn log(&self) -> PathBuf {
         self.work.join("build.log")
     }
+}
+
+fn cross() -> Option<String> {
+    let (host, target) = (env::var("HOST").unwrap(), env::var("TARGET").unwrap());
+
+    if host == target {
+        return None;
+    }
+
+    match target.split_once("-pc-windows-gnu") {
+        Some((arch, "")) => Some(format!("{arch}-w64-mingw32")),
+        _ => panic!("cross-compiling the native libraries for {target} isn't set up; build on {target} instead"),
+    }
+}
+
+fn meson_cross(triple: &str) -> String {
+    let arch = triple.split('-').next().unwrap();
+
+    format!(
+        "[binaries]\n\
+         c = '{triple}-gcc'\n\
+         cpp = '{triple}-g++'\n\
+         ar = '{triple}-ar'\n\
+         strip = '{triple}-strip'\n\
+         windres = '{triple}-windres'\n\
+         pkg-config = 'pkg-config'\n\
+         \n\
+         [host_machine]\n\
+         system = 'windows'\n\
+         cpu_family = '{arch}'\n\
+         cpu = '{arch}'\n\
+         endian = 'little'\n"
+    )
 }
 
 fn jobs() -> String {
