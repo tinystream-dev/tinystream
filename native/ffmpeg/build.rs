@@ -31,7 +31,8 @@ fn main() {
         "--enable-static".into(),
         "--disable-shared".into(),
         "--enable-pic".into(),
-        format!("--extra-libs=-l{} -lm", if apple { "c++" } else { "stdc++" }),
+        // Windows' is static, which ffmpeg-sys links itself: pkg-config would ask for the DLL.
+        format!("--extra-libs={}-lm", if apple { "-lc++ " } else if windows { "" } else { "-lstdc++ " }),
         "--enable-gpl".into(),
         "--enable-libx264".into(),
         "--enable-libdav1d".into(),

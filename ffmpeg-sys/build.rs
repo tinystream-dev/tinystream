@@ -30,6 +30,10 @@ fn main() {
 
     includes.dedup();
 
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows") {
+        println!("cargo:rustc-link-lib=static:-bundle,+verbatim=libstdc++.a");
+    }
+
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("bindings.rs");
 
     bindgen::builder()

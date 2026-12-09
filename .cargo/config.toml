@@ -1,0 +1,3 @@
+# Windows builds link mingw's runtime (libstdc++, winpthread) statically, so the .exe runs on its own.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "target-feature=+crt-static"]
