@@ -377,7 +377,7 @@ export function Segmented<T extends string>({
   // Where a drag lets go: the choice it was over, found by value, since the choices can change during it.
   const latest = useRef({ boxes, row, index, options, pick, scrolls })
   latest.current = { boxes, row, index, options, pick, scrolls }
-  const land = (target: string) => {
+  const land = (target: string | null) => {
     const { boxes: b, row: w, index: current, options: choices, pick: choose } = latest.current
     const found = choices.findIndex((o) => o.value === target)
     const i = found >= 0 ? found : current
@@ -471,11 +471,12 @@ export function Segmented<T extends string>({
         scheduleOnRN(haptic, 'tick')
       }
     })
-    .onFinalize(() => {
+    .onFinalize((_, success) => {
       if (!dragging.value) return
       dragging.value = false
       lift.value = reduced ? 0 : withSpring(0, { stiffness: 380, damping: 30, mass: 1 })
-      scheduleOnRN(land, over.value)
+      // Cancelled, it goes back to what's chosen.
+      scheduleOnRN(land, success ? over.value : null)
     })
 
   const thumb = useAnimatedStyle(() => ({
