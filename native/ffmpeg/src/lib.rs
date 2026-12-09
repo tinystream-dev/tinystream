@@ -10,3 +10,5 @@ use nasm_src as _;
 use opus_src as _;
 use x264_src as _;
 use zimg_src as _;
+#[cfg(windows)]
+use zlib_src as _;
