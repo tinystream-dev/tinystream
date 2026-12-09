@@ -58,20 +58,6 @@ const SORTS: { value: AlbumSort; label: string }[] = [
   { value: 'RECENT', label: 'Played' },
 ]
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <Squircle
-      as="button"
-      radius={9}
-      onClick={onClick}
-      aria-pressed={active}
-      className={`h-7.5 px-3 text-[13px] transition-colors ${active ? 'bg-press text-ink' : 'text-ink-2 hover:bg-hover hover:text-ink'}`}
-    >
-      {children}
-    </Squircle>
-  )
-}
-
 function Albums({ library }: { library: string }) {
   const [sort, setSort] = useState<AlbumSort>('NAME')
   const { data } = useQuery({
@@ -81,12 +67,8 @@ function Albums({ library }: { library: string }) {
   })
   return (
     <>
-      <div className="mb-7 flex flex-wrap items-center gap-1">
-        {SORTS.map((s) => (
-          <Chip key={s.value} active={sort === s.value} onClick={() => setSort(s.value)}>
-            {s.label}
-          </Chip>
-        ))}
+      <div className="mb-7">
+        <Segmented size="sm" value={sort} onChange={setSort} options={SORTS} />
       </div>
       {!data ? (
         <PosterGridSkeleton />

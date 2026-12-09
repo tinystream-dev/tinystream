@@ -132,8 +132,21 @@ pub fn snapshot(
         if let mouse::Cursor::Available(position) = cursor {
             events.insert(0, Event::Mouse(mouse::Event::CursorMoved { position }));
         }
+        // A cursor move in the input drags the cursor there from the next frame on.
+        let moved = |event: &&Event| matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }));
         if frame == 2 {
-            events.extend_from_slice(input);
+            events.extend(input.iter().filter(|event| !moved(event)).cloned());
+        }
+        if frame == 3
+            && let Some(Event::Mouse(mouse::Event::CursorMoved { position })) = input.iter().find(moved)
+        {
+            let there = Event::Mouse(mouse::Event::CursorMoved { position: *position });
+            if matches!(cursor, mouse::Cursor::Available(_)) {
+                events[0] = there;
+            } else {
+                events.insert(0, there);
+            }
+            cursor = mouse::Cursor::Available(*position);
         }
         let (_, statuses) = interface.update(&window::Headless, &waker, &events, cursor, &mut renderer, &mut messages);
         interface.draw(&mut renderer, &theme, &renderer::Style { text_color: look.ink }, cursor);

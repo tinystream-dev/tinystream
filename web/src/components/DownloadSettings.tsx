@@ -161,7 +161,7 @@ import { ask } from './feedback'
 import { MonitorPicker } from './downloads'
 import { Card, Row, useSave, useSettings } from './SettingsKit'
 import { Squircle } from './Squircle'
-import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle } from './ui'
+import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle, ToggleChip } from './ui'
 
 /** A draft of one config section with save/discard, like the Server tab. */
 function useDraft<K extends Section>(key: K) {
@@ -645,16 +645,10 @@ function OrderedChips({ all, value, onChange, label }: { all: string[]; value: s
       {all.map((x) => {
         const i = value.indexOf(x)
         return (
-          <Squircle
-            key={x}
-            as="button"
-            radius={8}
-            onClick={() => onChange(i >= 0 ? value.filter((v) => v !== x) : [...value, x])}
-            className={`flex h-7 items-center gap-1.5 px-2.5 text-xs transition-colors ${i >= 0 ? 'bg-ink text-canvas' : 'bg-panel text-ink-2 hover:text-ink'}`}
-          >
+          <ToggleChip key={x} on={i >= 0} onClick={() => onChange(i >= 0 ? value.filter((v) => v !== x) : [...value, x])}>
             {i >= 0 && <span className="opacity-50 tabular">{i + 1}</span>}
             {label(x)}
-          </Squircle>
+          </ToggleChip>
         )
       })}
     </div>

@@ -604,9 +604,9 @@ impl Extensions {
                 form =
                     form.push(input(field, value, channel.typed.get(&name), Target::Channel(id.clone()), None, look));
             }
-            let mut kinds = Row::new().spacing(4);
+            let mut kinds = Row::new().spacing(6);
             for (kind, label) in KINDS {
-                kinds = kinds.push(crate::ui::controls::chip(
+                kinds = kinds.push(crate::ui::controls::toggle_chip(
                     label,
                     channel.picked(kind),
                     send(Message::Kind(id.clone(), kind)),

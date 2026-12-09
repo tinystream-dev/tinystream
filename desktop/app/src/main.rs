@@ -13,6 +13,7 @@ mod books;
 mod browsing;
 mod chrome;
 mod clips;
+mod gpu_time;
 mod images;
 mod keys;
 mod music;
@@ -227,7 +228,8 @@ struct Flags {
     scroll: f32,
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     scene: Option<String>,
-    /// `--snapshot <file.png>`, with `--size <w>x<h>`, `--scale <factor>` and `--pointer <x>,<y>`.
+    /// `--snapshot <file.png>`, with `--size <w>x<h>`, `--scale <factor>` and `--pointer <x>,<y>`;
+    /// `--drag <x>,<y>` presses at the pointer and holds it there.
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     snapshot: Option<std::path::PathBuf>,
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
@@ -238,7 +240,15 @@ struct Flags {
     pointer: Option<iced_core::Point>,
     click: bool,
     right_click: bool,
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
+    drag: Option<iced_core::Point>,
     key: Option<String>,
+}
+
+/// `<x>,<y>`.
+fn point(p: &str) -> Option<iced_core::Point> {
+    let (x, y) = p.split_once(',')?;
+    Some(iced_core::Point::new(x.parse().ok()?, y.parse().ok()?))
 }
 
 impl Flags {
@@ -256,6 +266,12 @@ impl Flags {
             events.extend([
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+        }
+        if let Some(position) = self.drag {
+            events.extend([
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::CursorMoved { position }),
             ]);
         }
         // Several keys, one after another, are separated by commas (`Tab,Tab`).
@@ -298,6 +314,7 @@ impl Flags {
             pointer: None,
             click: false,
             right_click: false,
+            drag: None,
             key: None,
         };
         let mut args = std::env::args().skip(1);
@@ -327,13 +344,8 @@ impl Flags {
                     }
                 },
                 "--scale" => flags.scale = args.next().and_then(|s| s.parse().ok()).unwrap_or(1.0),
-                "--pointer" => {
-                    flags.pointer = args
-                        .next()
-                        .as_deref()
-                        .and_then(|p| p.split_once(','))
-                        .and_then(|(x, y)| Some(iced_core::Point::new(x.parse().ok()?, y.parse().ok()?)))
-                },
+                "--pointer" => flags.pointer = args.next().as_deref().and_then(point),
+                "--drag" => flags.drag = args.next().as_deref().and_then(point),
                 _ => flags.argument = Some(arg),
             }
         }

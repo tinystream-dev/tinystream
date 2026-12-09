@@ -220,6 +220,8 @@ impl Chrome {
             material.saturate = 1.0 + (material.saturate - 1.0) * alpha;
             material.tint = material.tint.scale_alpha(alpha);
             material.bezel *= alpha;
+            material.light *= alpha;
+            material.shadow *= alpha;
             material
         });
         let mut look = *look;

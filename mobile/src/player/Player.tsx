@@ -795,10 +795,13 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
 
       <PlayerSheet open={sheet === 'settings'} onClose={() => setSheet(null)}>
         <SheetHeading>Speed</SheetHeading>
-        <View className="flex-row flex-wrap gap-1 px-1 pb-2">
-          {RATES.map((r) => (
-            <SpeedChip key={r} rate={r} active={rate === r} onPress={() => changeRate(r)} />
-          ))}
+        <View className="px-1 pb-2">
+          <Segmented
+            size="sm"
+            value={String(rate)}
+            onChange={(v) => changeRate(Number(v))}
+            options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))}
+          />
         </View>
         <SheetHeading>Picture</SheetHeading>
         <View className="px-1 pb-2">
@@ -828,20 +831,5 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
         ))}
       </PlayerSheet>
     </View>
-  )
-}
-
-function SpeedChip({ rate, active, onPress }: { rate: number; active: boolean; onPress: () => void }) {
-  return (
-    <Text
-      onPress={() => {
-        haptic('press')
-        onPress()
-      }}
-      className={`font-sans overflow-hidden rounded-lg px-3 py-1.5 text-xs ${active ? 'bg-ink text-canvas' : 'bg-raised text-ink-2'}`}
-      style={{ fontVariant: ['tabular-nums'] }}
-    >
-      {rate}×
-    </Text>
   )
 }

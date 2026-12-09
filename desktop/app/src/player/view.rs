@@ -14,7 +14,7 @@ use iced_widget::{
 };
 
 use super::{Hover, HudKind, Menu, Message, Player, QUALITIES, Quality, RATES, number, skip_label, timeline};
-use crate::ui::controls::{divider, menu_item, panel, spinner, tip};
+use crate::ui::controls::{divider, menu_item, panel, segmented_fill, spinner, tip};
 use crate::ui::effects::{Entrance, enter};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::pressable::{Appearance, Status, pressable};
@@ -1052,27 +1052,8 @@ fn tracks_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
 /// The speed and quality menu (`Settings2`).
 fn quality_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     let l = *look;
-    let mut speeds = Row::new().spacing(2).padding([0, 4]);
-    for rate in RATES {
-        let on = player.rate == rate;
-        speeds = speeds.push(
-            pressable(
-                container(inherit(format!("{}×", number(rate)), type_::XS)).center_x(Fill).center_y(28),
-                8.0,
-                look,
-                move |status| {
-                    let hovered = matches!(status, Status::Hovered | Status::Pressed);
-                    Appearance {
-                        paint: Paint { fill: if on { Some(l.ink) } else { hovered.then_some(l.hover) }, ..Paint::NONE },
-                        ink: if on { l.canvas } else { l.ink_2 },
-                    }
-                },
-            )
-            .width(Fill)
-            .on_press(Message::Rate(rate))
-            .boxed(),
-        );
-    }
+    let rates: Vec<_> = RATES.into_iter().map(|rate| (rate, format!("{}×", number(rate)))).collect();
+    let speeds = container(segmented_fill(player.rate, &rates, Message::Rate, look)).padding([0, 4]);
     let mut menu = Column::new()
         .push(
             container(text("Speed", type_::XS, l.ink_3))

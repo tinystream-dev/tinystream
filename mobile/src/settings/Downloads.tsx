@@ -13,7 +13,7 @@ import { MonitorPicker } from '../components/downloads'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, Checkbox, Chip, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Spinner, Toggle } from '../components/ui'
+import { Badge, Button, Checkbox, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Spinner, Toggle, ToggleChip } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { DetectSourceQuery } from '../gql/graphql'
@@ -636,9 +636,9 @@ function OrderedChips({ all, value, onChange, label }: { all: string[]; value: s
       {all.map((x) => {
         const i = value.indexOf(x)
         return (
-          <Chip key={x} on={i >= 0} onPress={() => onChange(i >= 0 ? value.filter((v) => v !== x) : [...value, x])}>
+          <ToggleChip key={x} on={i >= 0} onPress={() => onChange(i >= 0 ? value.filter((v) => v !== x) : [...value, x])}>
             {i >= 0 ? `${i + 1}  ${label(x)}` : label(x)}
-          </Chip>
+          </ToggleChip>
         )
       })}
     </View>

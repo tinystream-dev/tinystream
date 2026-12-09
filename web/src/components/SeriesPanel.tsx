@@ -11,7 +11,7 @@ import { useMe } from '../lib/hooks'
 import { DeleteItems, ReleaseDialog, useDeleteDownloaded, useLookForAgain } from './downloads'
 import { ask, toastError } from './feedback'
 import { Squircle } from './Squircle'
-import { Button, Dialog, Field, IconButton, Input, MenuItem, Panel, Popover, Segmented, Select } from './ui'
+import { Button, Dialog, Field, IconButton, Input, MenuItem, Panel, Popover, Segmented, Select, ToggleChip } from './ui'
 import { Link } from './Link'
 
 const TitleSeriesQuery = graphql(`
@@ -339,16 +339,16 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         <div>
           <p className="mb-1.5 text-[13px] text-ink-2">Sources</p>
           <div className="flex flex-wrap gap-1.5">
-            <Chip on={sources.length === 0} onClick={() => setSources([])}>
+            <ToggleChip on={sources.length === 0} onClick={() => setSources([])}>
               All sources
-            </Chip>
+            </ToggleChip>
             {allSources.map((s) => {
               const on = sources.includes(s.name)
               return (
-                <Chip key={s.name} on={on} onClick={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
+                <ToggleChip key={s.name} on={on} onClick={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
                   {sources.indexOf(s.name) >= 0 && <span className="opacity-60">{sources.indexOf(s.name) + 1}</span>}
                   {s.name}
-                </Chip>
+                </ToggleChip>
               )
             })}
             {allSources.length === 0 && (
@@ -434,19 +434,5 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         </Button>
       </div>
     </Dialog>
-  )
-}
-
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <Squircle
-      as="button"
-      radius={8}
-      aria-pressed={on}
-      onClick={onClick}
-      className={`flex h-7 items-center gap-1.5 px-2.5 text-xs transition-colors ${on ? 'bg-ink text-canvas' : 'bg-panel text-ink-2 hover:text-ink'}`}
-    >
-      {children}
-    </Squircle>
   )
 }

@@ -11,7 +11,7 @@ use super::model::{self, Track};
 use super::{Card, Dialog, Message, Music, Sort, Tab};
 use crate::images::Picture;
 use crate::route::Route;
-use crate::ui::controls::{Tone, badge, button, chip, input, menu_item, segmented, tip};
+use crate::ui::controls::{Tone, badge, button, input, menu_item, segmented, segmented_small, tip};
 use crate::ui::effects::{self, Ambient};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::pressable::{Appearance, Status, pressable};
@@ -130,17 +130,18 @@ fn library<'a>(music: &'a Music, name: &'a str, counts: Option<(i64, i64)>, look
     let l = *look;
     let body = match music.tab {
         Tab::Albums => {
-            let sorts = Row::with_children(
-                [
+            let sorts = segmented_small(
+                music.sort,
+                &[
                     (Sort::Name, "A–Z"),
                     (Sort::Artist, "Artist"),
                     (Sort::Newest, "Added"),
                     (Sort::Year, "Year"),
                     (Sort::Recent, "Played"),
-                ]
-                .map(|(sort, label)| chip(label, music.sort == sort, Message::Sort(sort), look)),
-            )
-            .spacing(4);
+                ],
+                Message::Sort,
+                look,
+            );
             let albums = if music.cards.is_empty() {
                 waiting(
                     music,

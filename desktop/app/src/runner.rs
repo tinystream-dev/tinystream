@@ -201,7 +201,7 @@ impl Runner {
 
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("tinystream"),
-            required_features: adapter.features() & wgpu::Features::SHADER_F16,
+            required_features: adapter.features() & wgpu::Features::SHADER_F16 | crate::gpu_time::features(&adapter),
             required_limits: wgpu::Limits { max_non_sampler_bindings: 2048, ..wgpu::Limits::default() }
                 .using_resolution(adapter.limits()),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
@@ -216,6 +216,9 @@ impl Runner {
                     .map_err(|error| format!("can't open the GPU: {error}"))?,
             },
         };
+        if self.gpu.is_none() {
+            crate::gpu_time::start(&device, &queue);
+        }
         self.gpu = Some(Gpu {
             instance: instance.clone(),
             adapter: adapter.clone(),
@@ -877,6 +880,9 @@ impl Window {
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return true,
             _ => return false,
         };
+        if let Some(start) = crate::gpu_time::begin(&self.device) {
+            self.queue.submit([start]);
+        }
         match &self.frame {
             Some(frame) => {
                 let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
@@ -891,6 +897,10 @@ impl Window {
                 let view = surface.texture.create_view(&wgpu::TextureViewDescriptor::default());
                 self.renderer.present(Some(background), self.format, &view, &self.viewport);
             },
+        }
+        if let Some(end) = crate::gpu_time::end(&self.device) {
+            self.queue.submit([end]);
+            crate::gpu_time::submitted();
         }
         self.raw.pre_present_notify();
         self.queue.present(surface);
