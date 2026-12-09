@@ -2399,7 +2399,6 @@ dependencies = [
  "cc",
  "native-support",
  "openssl-sys",
- "pkg-config",
 ]
 
 [[package]]

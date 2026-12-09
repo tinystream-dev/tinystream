@@ -72,25 +72,13 @@ fn main() {
     b.export("openssl-lib", env::join_paths(&openssl.1).unwrap());
 }
 
-/// Where OpenSSL's headers and libraries are, when they aren't on the compiler's default paths;
-/// that's macOS, whose Homebrew OpenSSL is keg-only, and Windows, where openssl-sys builds it (and
-/// links it, so there's no library path).
+/// Where OpenSSL's headers and libraries are, when they aren't on the compiler's default paths:
+/// on macOS and Windows, where openssl-sys builds it (and links it, so there's no library path).
 fn openssl() -> (Vec<PathBuf>, Vec<PathBuf>) {
-    println!("cargo::rerun-if-env-changed=PKG_CONFIG_PATH");
-
-    if let Some(include) = env::var_os("DEP_OPENSSL_INCLUDE") {
-        return (vec![include.into()], Vec::new());
+    match env::var_os("DEP_OPENSSL_INCLUDE") {
+        Some(include) => (vec![include.into()], Vec::new()),
+        None => (Vec::new(), Vec::new()),
     }
-
-    if env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|v| v == "apple") {
-        let found = pkg_config::Config::new().cargo_metadata(false).probe("openssl").unwrap_or_else(|e| {
-            panic!("libtorrent needs OpenSSL; install it (brew install openssl@3 pkg-config): {e}")
-        });
-
-        return (found.include_paths, found.link_paths);
-    }
-
-    (Vec::new(), Vec::new())
 }
 
 fn cmake_list(cmake: &str, name: &str) -> Vec<String> {

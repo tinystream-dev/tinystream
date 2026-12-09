@@ -42,8 +42,8 @@ fn main() {
     let apple = env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|v| v == "apple");
     let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows");
 
-    // On Windows, OpenSSL is openssl-sys's static build, which it links itself.
-    if !windows {
+    // On Windows and macOS, OpenSSL is openssl-sys's static build, which it links itself.
+    if !windows && !apple {
         println!("cargo:rustc-link-lib=dylib=ssl");
         println!("cargo:rustc-link-lib=dylib=crypto");
     }
