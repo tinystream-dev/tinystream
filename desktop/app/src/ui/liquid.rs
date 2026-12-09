@@ -210,7 +210,12 @@ impl Primitive for Liquid {
         let x1 = (area.x + area.width + margin).ceil().min(fw);
         let y1 = (area.y + area.height + margin).ceil().min(fh);
         let region = [x0, y0, x1 - x0, y1 - y0];
-        let texels = (((x1 - x0) / down).ceil().max(1.0) as u32, ((y1 - y0) / down).ceil().max(1.0) as u32);
+        // Clear glass never reads the blur's scratch textures, so they stay a texel.
+        let texels = if sigma > 0.0 {
+            (((x1 - x0) / down).ceil().max(1.0) as u32, ((y1 - y0) / down).ceil().max(1.0) as u32)
+        } else {
+            (1, 1)
+        };
 
         let index = pipeline.prepared.len();
         pipeline.prepared.insert(self.id, index);

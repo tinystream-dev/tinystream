@@ -153,15 +153,17 @@ fn field(p: vec2<f32>) -> Field {
 
 // Past what it may bend, the pixels at its edge are drawn out instead.
 fn inside(p: vec2<f32>) -> vec2<f32> {
-    return (clamp(p, params.within.xy + 0.5, params.within.zw - 0.5) - params.region.xy) / params.region.zw;
+    return clamp(p, params.within.xy + 0.5, params.within.zw - 0.5) - params.region.xy;
 }
 
 fn sharp(p: vec2<f32>) -> vec3<f32> {
-    return textureSampleLevel(source, linear, inside(p), 0.0).rgb;
+    return textureSampleLevel(source, linear, inside(p) / params.region.zw, 0.0).rgb;
 }
 
+// The blurred texels cover whole steps of `down`, a little past the region.
 fn soft(p: vec2<f32>) -> vec3<f32> {
-    return textureSampleLevel(blurred, linear, inside(p), 0.0).rgb;
+    let covered = vec2<f32>(textureDimensions(blurred, 0)) * params.down;
+    return textureSampleLevel(blurred, linear, inside(p) / covered, 0.0).rgb;
 }
 
 fn behind(p: vec2<f32>, frost: f32) -> vec3<f32> {
@@ -209,16 +211,18 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     } else {
         u = 1.0 - depth / bezel;
         let incidence = asin(min(u, 0.999));
-        var bend = tan(incidence - asin(sin(incidence) / 1.5)) * bezel * 1.2 * params.refraction;
-        if params.beyond.x <= 0.0 {
-            bend = depth * bend / (depth + bend + 1e-4);
-        }
-        let out = normal * bend;
+        let bend = tan(incidence - asin(sin(incidence) / 1.5)) * bezel * 1.2 * params.refraction;
         let split = params.dispersion;
+        // Each colour bends its own way, and when it mustn't show past the edge each is kept inside.
+        let bends = vec3<f32>(bend * (1.0 - split), bend, bend * (1.0 + split));
+        var kept = bends;
+        if params.beyond.x <= 0.0 {
+            kept = depth * bends / (depth + bends + 1e-4);
+        }
         c = vec3<f32>(
-            behind(base + out * (1.0 - split), frost).r,
-            behind(base + out, frost).g,
-            behind(base + out * (1.0 + split), frost).b,
+            behind(base + normal * kept.r, frost).r,
+            behind(base + normal * kept.g, frost).g,
+            behind(base + normal * kept.b, frost).b,
         );
     }
 
