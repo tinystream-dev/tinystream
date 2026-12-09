@@ -547,6 +547,25 @@ struct Shown {
     shift: Vector,
 }
 
+impl Shown {
+    /// Where a point drawn at `p` is laid out.
+    fn unmap(&self, p: Point) -> Point {
+        Point::new(
+            (p.x - self.pivot.x) / self.scale + self.pivot.x - self.shift.x,
+            (p.y - self.pivot.y) / self.scale + self.pivot.y - self.shift.y,
+        )
+    }
+
+    /// The clip, where the items are laid out.
+    fn laid_out_clip(&self) -> Rectangle {
+        let (a, b) = (
+            self.unmap(self.clip.position()),
+            self.unmap(Point::new(self.clip.x + self.clip.width, self.clip.y + self.clip.height)),
+        );
+        Rectangle::new(a, Size::new(b.x - a.x, b.y - a.y))
+    }
+}
+
 impl<T, Message> Menu<'_, '_, T, Message> {
     /// Where the items are drawn while the glass morphs, if they are.
     fn shown(&self) -> Option<Shown> {
@@ -572,12 +591,9 @@ impl<T, Message> Menu<'_, '_, T, Message> {
         if !morphing {
             return cursor;
         }
-        let Some(Shown { clip, scale, pivot, shift }) = self.shown() else { return mouse::Cursor::Unavailable };
+        let Some(shown) = self.shown() else { return mouse::Cursor::Unavailable };
         match cursor.position() {
-            Some(p) if clip.contains(p) => mouse::Cursor::Available(Point::new(
-                (p.x - pivot.x) / scale + pivot.x - shift.x,
-                (p.y - pivot.y) / scale + pivot.y - shift.y,
-            )),
+            Some(p) if shown.clip.contains(p) => mouse::Cursor::Available(shown.unmap(p)),
             _ => mouse::Cursor::Unavailable,
         }
     }
@@ -617,7 +633,11 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
                     );
                 });
             }
-            if let Some(Shown { clip, scale, pivot, shift }) = self.shown() {
+            if let Some(shown) = self.shown() {
+                let Shown { clip, scale, pivot, shift } = shown;
+                // The items are drawn where they're laid out, so they're culled against the clip
+                // there.
+                let laid_out = shown.laid_out_clip();
                 renderer.with_layer(clip, |renderer| {
                     renderer.with_transformation(
                         Transformation::translate(pivot.x, pivot.y)
@@ -631,7 +651,7 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
                                 style,
                                 self.layout,
                                 self.cursor(cursor),
-                                &clip,
+                                &laid_out,
                             );
                         },
                     );
