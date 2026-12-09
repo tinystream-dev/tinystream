@@ -4,7 +4,7 @@
 //! that a toolbar melts out of, one that swells into a menu, and a lens to drag around, which
 //! melts into whatever glass it touches. Everything moves on springs.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{Tree, tree};
@@ -192,6 +192,11 @@ impl State {
         self.plus_press.target = press(Part::Plus, self);
         self.more_press.target = press(Part::More, self);
         if still {
+            if self.grab.is_none() {
+                for squeeze in &mut self.lens_squeeze {
+                    squeeze.amount.target = 0.0;
+                }
+            }
             for spring in self.springs() {
                 spring.jump(spring.target);
             }
@@ -238,8 +243,11 @@ impl State {
     fn hit(&self, p: Point) -> Option<Part> {
         let scene = self.scene();
         if self.menu_open {
+            // Only as much of each item as the opening menu shows.
+            let inside = Rectangle { x: scene.menu.x + 4.0, width: (scene.menu.width - 8.0).max(0.0), ..scene.menu };
             for i in 0..3 {
-                if item_box(&scene.menu, i).contains(p) {
+                let item = item_box(&Rectangle::new(scene.menu.position(), MENU), i);
+                if item.intersection(&inside).is_some_and(|shown| shown.contains(p)) {
                     return Some(Part::Item(i));
                 }
             }
@@ -378,6 +386,14 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
         let state = tree.state.downcast_mut::<State>();
         if state.width == 0.0 {
             state.lens[0].jump(width.min(1100.0) - PAD - LENS * 1.4);
+        } else if width < state.width {
+            // Narrowed, the lens is kept on the stage.
+            let most = (width - LENS_REACH).max(LENS_REACH);
+            let lens = &mut state.lens[0];
+            if lens.target > most || lens.value > most {
+                lens.target = lens.target.min(most);
+                lens.value = lens.value.min(most);
+            }
         }
         state.width = width;
     }
@@ -462,7 +478,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for Stage<'a, Mes
                 match part {
                     Part::Lens => {
                         state.grab = None;
-                        let throw = state.throw * 0.14;
+                        // Thrown only if it was still moving when let go.
+                        let fresh = state.trail.is_some_and(|(_, when)| when.elapsed() < Duration::from_millis(80));
+                        let throw = if fresh { state.throw * 0.14 } else { Vector::ZERO };
                         let width = state.width;
                         state.lens[0].target = (state.lens[0].target + throw.x).clamp(LENS_REACH, width - LENS_REACH);
                         state.lens[1].target = (state.lens[1].target + throw.y).clamp(LENS_REACH, HEIGHT - LENS_REACH);
