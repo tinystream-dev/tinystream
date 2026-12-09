@@ -150,8 +150,15 @@ fn run(req: &StreamRequest, hw: Option<&BufferRef>, hardware_decode: bool, sink:
     let v_idx = v_idx as usize;
 
     let a_idx = match req.audio_stream {
-        Some(i) => Some(i),
-        None => {
+    let is_audio =
+        |i: usize| input.stream(i).is_some_and(|st| unsafe { (*st.codecpar).codec_type } == ffi::AVMEDIA_TYPE_AUDIO);
+
+        Some(i) if is_audio(i) => Some(i),
+        requested => {
+            if let Some(i) = requested {
+                tracing::warn!("{} has no audio track #{i}; playing the default one", req.path.display());
+            }
+
             let i = unsafe {
                 ffi::av_find_best_stream(input.0, ffi::AVMEDIA_TYPE_AUDIO, -1, v_idx as c_int, ptr::null_mut(), 0)
             };
@@ -1018,4 +1025,23 @@ mod tests {
     fn never_starved() {
         assert_eq!(bitrate_for(720, source(300_000, 1080, 1.25)), MIN_BITRATE);
     }
+    #[tokio::test]
+    #[ignore = "streams TINYSTREAM_TEST_VIDEO (a short fixture with its video at stream 0 and an audio track)"]
+    async fn non_audio_index_plays_the_default_audio() {
+        let path = PathBuf::from(std::env::var("TINYSTREAM_TEST_VIDEO").unwrap());
+        let output = std::env::temp_dir().join(format!("ts-audio-{}.mp4", uuid::Uuid::new_v4()));
+        let mut rx = spawn(
+            StreamRequest { path, start: 0.0, video: VideoMode::Copy, audio_stream: Some(0), audio: AudioMode::Copy },
+            None,
+        );
+        let mut bytes = Vec::new();
+        while let Some(chunk) = rx.recv().await {
+            bytes.extend_from_slice(&chunk.unwrap());
+        }
+        std::fs::write(&output, bytes).unwrap();
+        let input = Input::open(&output, true).unwrap();
+        assert_eq!(unsafe { (*input.stream(1).unwrap().codecpar).codec_type }, ffi::AVMEDIA_TYPE_AUDIO);
+        std::fs::remove_file(output).unwrap();
+    }
+
 }
