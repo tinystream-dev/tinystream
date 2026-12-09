@@ -37,13 +37,7 @@ jobs:
       - uses: ./.github/actions/native-deps
         with:
           cache: ${{ matrix.exe && 'native-windows' || 'native' }}
-      # libstdc++'s threads need mingw's posix flavour, not the win32 one Ubuntu picks by default.
-      - name: mingw
-        if: matrix.exe
-        run: |
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
-          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+          mingw: ${{ matrix.exe && 'true' || 'false' }}
       # rustyass, in burn-in and the web player's subtitles, is on nightly.
       - uses: ./.github/actions/rust
         with:

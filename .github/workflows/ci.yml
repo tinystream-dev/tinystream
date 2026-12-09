@@ -249,3 +249,34 @@ jobs:
       - run: cargo check --locked --no-default-features --features metadata
       - run: cargo check --locked --no-default-features --features web-ui,metadata
       - run: cargo check --locked --no-default-features --features extensions
+
+  # The Windows server, cross-compiled like its release, with the tests run under Wine.
+  windows:
+    name: Windows build and test
+    needs: [changes, web]
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      TINYSTREAM_SKIP_WEB_BUILD: "1"
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-deps
+        with:
+          cache: native-windows
+          mingw: "true"
+      - run: sudo apt-get install -y --no-install-recommends wine wine64
+      - uses: ./.github/actions/rust
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      # Debug builds read the web UI from its Linux path at runtime, which Wine doesn't find.
+      - run: cargo test --locked --target x86_64-pc-windows-gnu -- --skip web::tests
