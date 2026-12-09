@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 use anyhow::{Context, bail};
 use serde::Serialize;
@@ -176,25 +176,27 @@ async fn move_with_progress(db: &SqlitePool, src: &Path, dst: &Path) -> anyhow::
     sqlx::query(
         "INSERT INTO progress (user_id, media_path, position, duration, finished, updated_at)
          SELECT user_id, ?2 || substr(media_path, length(?1) + 1), position, duration, finished, updated_at
-         FROM progress WHERE media_path = ?1 OR substr(media_path, 1, length(?1) + 1) = ?1 || '/'
+         FROM progress WHERE media_path = ?1 OR substr(media_path, 1, length(?1) + 1) = ?1 || ?3
          ON CONFLICT(user_id, media_path) DO UPDATE SET position = excluded.position, duration = excluded.duration,
              finished = excluded.finished, updated_at = excluded.updated_at
          WHERE excluded.updated_at > progress.updated_at",
     )
     .bind(old.as_ref())
     .bind(new.as_ref())
+    .bind(MAIN_SEPARATOR_STR)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM progress WHERE media_path = ?1 OR substr(media_path, 1, length(?1) + 1) = ?1 || '/'")
+    sqlx::query("DELETE FROM progress WHERE media_path = ?1 OR substr(media_path, 1, length(?1) + 1) = ?1 || ?2")
         .bind(old.as_ref())
+        .bind(MAIN_SEPARATOR_STR)
         .execute(&mut *tx)
         .await?;
     for query in [
-        "UPDATE media SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
-        "UPDATE items SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
-        "UPDATE series SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
+        "UPDATE media SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || ?3",
+        "UPDATE items SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || ?3",
+        "UPDATE series SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || ?3",
     ] {
-        sqlx::query(query).bind(old.as_ref()).bind(new.as_ref()).execute(&mut *tx).await?;
+        sqlx::query(query).bind(old.as_ref()).bind(new.as_ref()).bind(MAIN_SEPARATOR_STR).execute(&mut *tx).await?;
     }
     move_file(src, dst).await?;
     if let Err(error) = tx.commit().await {
