@@ -15,7 +15,7 @@ import { useApi } from '../../src/session'
 
 const icon =
   (Icon: LucideIcon) =>
-  ({ color, size }: { color: string; size: number }) => <Icon color={color} size={size - 2} />
+  ({ color, size }: { color: string; size: number }) => <Icon color={color} size={size} />
 
 const AttentionQuery = graphql(`
   query Attention($requests: Boolean!, $downloads: Boolean!) {

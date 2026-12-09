@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { relative } from '@tinystream/shared/downloads'
 import {
   ArrowDownToLine,
+  ChevronRight,
   Clock3,
   Crown,
   Gauge,
@@ -31,20 +32,22 @@ import {
   Wand2,
   Zap,
 } from 'lucide-react-native'
-import { type ReactNode, useEffect, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Children, Fragment, type ReactNode, isValidElement, useEffect, useState } from 'react'
+import { ScrollView, Text, View } from 'react-native'
 import { Avatar } from '../components/Avatar'
 import { AvatarPicker } from '../components/AvatarPicker'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, Divider, ErrorText, Field, Group, Input, ListRow, Segmented, Stepper, Toggle, ToggleChip } from '../components/ui'
+import { Badge, Button, ErrorText, Field, Input, Press, Rule, Segmented, Stepper, Toggle, ToggleChip } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { PermissionOverridesInput, UserPatch } from '../gql/graphql'
 import { type Permissions, type User, useMe, useSettings, useStatus } from '../queries'
 import { useApi } from '../session'
+import { withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
+import { Card } from './kit'
 
 const UsersQuery = graphql(`
   query Users {
@@ -185,20 +188,28 @@ export function Users() {
   if (!users) return <ListSkeleton rows={3} height={64} />
   return (
     <>
-      <Button variant="primary" onPress={() => setAdding(true)} icon={<Plus size={17} color={tokens['on-accent']} />}>
-        Add someone
-      </Button>
-      <Group title="Users">
-        {users.map((u, i) => {
-          const custom = u.isAdmin ? 0 : customCount(u.overrides)
-          return (
-            <View key={u.id}>
-              {i > 0 && <Divider inset={64} />}
-              <ListRow
-                icon={<Avatar user={u} size={36} />}
-                label={
+      <Card
+        title="Users"
+        aside={
+          <Button variant="primary" onPress={() => setAdding(true)} icon={<Plus size={16} color={tokens['on-accent']} />}>
+            Add someone
+          </Button>
+        }
+      >
+        <View className="-mx-2 gap-0.5">
+          {users.map((u) => {
+            const custom = u.isAdmin ? 0 : customCount(u.overrides)
+            return (
+              <Press
+                key={u.id}
+                radius={12}
+                onPress={() => setOpen(u.id)}
+                contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 10 }}
+              >
+                <Avatar user={u} size={36} />
+                <View className="min-w-0 flex-1">
                   <View className="flex-row flex-wrap items-center gap-2">
-                    <Text className="font-sans text-[15px] font-medium text-ink">{u.username}</Text>
+                    <Text className="font-sans text-sm font-medium text-ink">{u.username}</Text>
                     {u.id === me?.id && <Text className="font-sans text-sm text-ink-3">you</Text>}
                     {u.isAdmin && (
                       <Badge tone="strong" icon={<Crown size={11} color={tokens.canvas} />}>
@@ -207,20 +218,21 @@ export function Users() {
                     )}
                     {custom > 0 && <Badge tone="live">{`${custom} custom`}</Badge>}
                   </View>
-                }
-                hint={`${summary(u.permissions, u.isAdmin, libraries, downloads)}\n${u.lastSeen ? `Active ${relative(u.lastSeen)}` : 'Never signed in'}`}
-                onPress={() => setOpen(u.id)}
-              />
-            </View>
-          )
-        })}
-      </Group>
+                  <Text className="font-sans mt-0.5 text-xs text-ink-3" numberOfLines={2}>
+                    {summary(u.permissions, u.isAdmin, libraries, downloads)}
+                  </Text>
+                  <Text className="font-sans text-xs text-ink-3">{u.lastSeen ? `Active ${relative(u.lastSeen)}` : 'Never signed in'}</Text>
+                </View>
+                <ChevronRight size={16} color={tokens['ink-3']} />
+              </Press>
+            )
+          })}
+        </View>
+      </Card>
       {defaults && (
-        <Group title="Default permissions">
-          <View className="px-4 pb-2">
-            <DefaultsEditor defaults={defaults} users={users} libraries={libraries} downloads={downloads} />
-          </View>
-        </Group>
+        <Card title="Default permissions">
+          <DefaultsEditor defaults={defaults} users={users} libraries={libraries} downloads={downloads} />
+        </Card>
       )}
       <Sheet open={adding} onClose={() => setAdding(false)}>
         {adding && <AddPerson onAdded={(id) => (setAdding(false), setOpen(id))} />}
@@ -278,23 +290,23 @@ function PermissionEditor(props: EditorProps) {
   )
   return (
     <View style={{ opacity: disabled ? 0.45 : 1 }} pointerEvents={disabled ? 'none' : 'auto'}>
-      <Heading>Watching</Heading>
-      <Setting {...row(LIBRARY_KEYS)} icon={Library} label="Libraries" was={(d) => (d.allLibraries ? 'All libraries' : d.libraries.length ? d.libraries.join(', ') : 'None')} wide>
-        <LibraryPicker value={p} libraries={libraries} onChange={onChange} />
-      </Setting>
-      <Setting {...row(['watchTogether'])} icon={UsersIcon} label="Watch together" was={(d) => onOff(d.watchTogether)}>
-        {toggle('watchTogether', 'Watch together')}
-      </Setting>
-      <Setting {...row(['shareLinks'])} icon={Link2} label="Public links" hint="For their rooms" was={(d) => onOff(d.shareLinks)} dim={!p.watchTogether}>
-        {toggle('shareLinks', 'Public links')}
-      </Setting>
-      <Setting {...row(['offlineDownloads'])} icon={HardDriveDownload} label="Offline downloads" hint="Keep copies in the desktop app" was={(d) => onOff(d.offlineDownloads)}>
-        {toggle('offlineDownloads', 'Offline downloads')}
-      </Setting>
+      <Block title="Watching" first>
+        <Setting {...row(LIBRARY_KEYS)} icon={Library} label="Libraries" was={(d) => (d.allLibraries ? 'All libraries' : d.libraries.length ? d.libraries.join(', ') : 'None')} wide>
+          <LibraryPicker value={p} libraries={libraries} onChange={onChange} />
+        </Setting>
+        <Setting {...row(['watchTogether'])} icon={UsersIcon} label="Watch together" was={(d) => onOff(d.watchTogether)}>
+          {toggle('watchTogether', 'Watch together')}
+        </Setting>
+        <Setting {...row(['shareLinks'])} icon={Link2} label="Public links" hint="For their rooms" was={(d) => onOff(d.shareLinks)} dim={!p.watchTogether}>
+          {toggle('shareLinks', 'Public links')}
+        </Setting>
+        <Setting {...row(['offlineDownloads'])} icon={HardDriveDownload} label="Offline downloads" hint="Keep copies in the desktop app" was={(d) => onOff(d.offlineDownloads)}>
+          {toggle('offlineDownloads', 'Offline downloads')}
+        </Setting>
+      </Block>
 
       {downloads && (
-        <>
-          <Heading>Requests</Heading>
+        <Block title="Requests">
           <Setting {...row(['request'])} icon={Inbox} label="Request shows" was={(d) => onOff(d.request)}>
             {toggle('request', 'Request shows')}
           </Setting>
@@ -304,58 +316,73 @@ function PermissionEditor(props: EditorProps) {
           <Setting {...row(['requestLimit'])} icon={Gauge} label="Waiting requests" was={(d) => limit(d.requestLimit)} dim={!p.request || p.autoApprove}>
             <Stepper label="Waiting requests" value={p.requestLimit} onChange={(n) => onChange({ requestLimit: n })} />
           </Setting>
-        </>
+        </Block>
       )}
 
-      <Heading>Clips</Heading>
-      <Setting {...row(['clip'])} icon={Scissors} label="Make clips" was={(d) => onOff(d.clip)}>
-        {toggle('clip', 'Make clips')}
-      </Setting>
-      <Setting {...row(['clipMaxLength'])} icon={Clock3} label="Longest clip" hint="In seconds" was={(d) => (d.clipMaxLength ? `${d.clipMaxLength} s` : 'No limit')} dim={!p.clip}>
-        <Stepper label="Longest clip, in seconds" value={p.clipMaxLength} step={5} max={3600} onChange={(n) => onChange({ clipMaxLength: n })} />
-      </Setting>
-      <Setting {...row(['clipStorage'])} icon={HardDrive} label="Space for clips" hint="In GB" was={(d) => (d.clipStorage ? `${gb(d.clipStorage)} GB` : 'No limit')} dim={!p.clip}>
-        <Stepper label="Space for clips, in GB" value={Math.round(p.clipStorage / 1024)} max={10000} onChange={(n) => onChange({ clipStorage: n * 1024 })} />
-      </Setting>
-      <Setting {...row(['clipLimit'])} icon={Layers} label="Rendered clips" was={(d) => limit(d.clipLimit)} dim={!p.clip}>
-        <Stepper label="Rendered clips" value={p.clipLimit} max={9999} onChange={(n) => onChange({ clipLimit: n })} />
-      </Setting>
-      <Setting {...row(['clipLinks'])} icon={Link2} label="Public clip links" was={(d) => onOff(d.clipLinks)} dim={!p.clip}>
-        {toggle('clipLinks', 'Public clip links')}
-      </Setting>
+      <Block title="Clips">
+        <Setting {...row(['clip'])} icon={Scissors} label="Make clips" was={(d) => onOff(d.clip)}>
+          {toggle('clip', 'Make clips')}
+        </Setting>
+        <Setting {...row(['clipMaxLength'])} icon={Clock3} label="Longest clip" hint="In seconds" was={(d) => (d.clipMaxLength ? `${d.clipMaxLength} s` : 'No limit')} dim={!p.clip}>
+          <Stepper label="Longest clip, in seconds" value={p.clipMaxLength} step={5} max={3600} onChange={(n) => onChange({ clipMaxLength: n })} />
+        </Setting>
+        <Setting {...row(['clipStorage'])} icon={HardDrive} label="Space for clips" hint="In GB" was={(d) => (d.clipStorage ? `${gb(d.clipStorage)} GB` : 'No limit')} dim={!p.clip}>
+          <Stepper label="Space for clips, in GB" value={Math.round(p.clipStorage / 1024)} max={10000} onChange={(n) => onChange({ clipStorage: n * 1024 })} />
+        </Setting>
+        <Setting {...row(['clipLimit'])} icon={Layers} label="Rendered clips" was={(d) => limit(d.clipLimit)} dim={!p.clip}>
+          <Stepper label="Rendered clips" value={p.clipLimit} max={9999} onChange={(n) => onChange({ clipLimit: n })} />
+        </Setting>
+        <Setting {...row(['clipLinks'])} icon={Link2} label="Public clip links" was={(d) => onOff(d.clipLinks)} dim={!p.clip}>
+          {toggle('clipLinks', 'Public clip links')}
+        </Setting>
+      </Block>
 
-      <Heading>Management</Heading>
-      {downloads && (
-        <>
-          <Setting {...row(['manageRequests'])} icon={ListChecks} label="Approve requests" was={(d) => onOff(d.manageRequests)}>
-            {toggle('manageRequests', 'Approve requests')}
-          </Setting>
-          <Setting {...row(['manageShows'])} icon={Sparkles} label="Manage shows" hint="Add, monitor and search" was={(d) => onOff(d.manageShows)}>
-            {toggle('manageShows', 'Manage shows')}
-          </Setting>
-          <Setting {...row(['downloads'])} icon={ArrowDownToLine} label="Downloads" hint="Everyone's, and grab releases" was={(d) => onOff(d.downloads)}>
-            {toggle('downloads', 'Downloads')}
-          </Setting>
-        </>
-      )}
-      <Setting {...row(['editMetadata'])} icon={Wand2} label="Fix details" hint="Rematch and refresh titles" was={(d) => onOff(d.editMetadata)}>
-        {toggle('editMetadata', 'Fix details')}
-      </Setting>
-      <Setting {...row(['manageExtensions'])} icon={Puzzle} label="Manage extensions" hint="Install, set up and remove them" was={(d) => onOff(d.manageExtensions)}>
-        {toggle('manageExtensions', 'Manage extensions')}
-      </Setting>
-      <Setting {...row(['invite'])} icon={UserPlus} label="Invite people" hint="With no more than they have themselves" was={(d) => onOff(d.invite)}>
-        {toggle('invite', 'Invite people')}
-      </Setting>
-      <Setting {...row(['inviteLimit'])} icon={Ticket} label="Working invites" hint="At once" was={(d) => limit(d.inviteLimit)} dim={!p.invite}>
-        <Stepper label="Working invites" value={p.inviteLimit} onChange={(n) => onChange({ inviteLimit: n })} />
-      </Setting>
+      <Block title="Management">
+        {downloads && (
+          <>
+            <Setting {...row(['manageRequests'])} icon={ListChecks} label="Approve requests" was={(d) => onOff(d.manageRequests)}>
+              {toggle('manageRequests', 'Approve requests')}
+            </Setting>
+            <Setting {...row(['manageShows'])} icon={Sparkles} label="Manage shows" hint="Add, monitor and search" was={(d) => onOff(d.manageShows)}>
+              {toggle('manageShows', 'Manage shows')}
+            </Setting>
+            <Setting {...row(['downloads'])} icon={ArrowDownToLine} label="Downloads" hint="Everyone's, and grab releases" was={(d) => onOff(d.downloads)}>
+              {toggle('downloads', 'Downloads')}
+            </Setting>
+          </>
+        )}
+        <Setting {...row(['editMetadata'])} icon={Wand2} label="Fix details" hint="Rematch and refresh titles" was={(d) => onOff(d.editMetadata)}>
+          {toggle('editMetadata', 'Fix details')}
+        </Setting>
+        <Setting {...row(['manageExtensions'])} icon={Puzzle} label="Manage extensions" hint="Install, set up and remove them" was={(d) => onOff(d.manageExtensions)}>
+          {toggle('manageExtensions', 'Manage extensions')}
+        </Setting>
+        <Setting {...row(['invite'])} icon={UserPlus} label="Invite people" hint="With no more than they have themselves" was={(d) => onOff(d.invite)}>
+          {toggle('invite', 'Invite people')}
+        </Setting>
+        <Setting {...row(['inviteLimit'])} icon={Ticket} label="Working invites" hint="At once" was={(d) => limit(d.inviteLimit)} dim={!p.invite}>
+          <Stepper label="Working invites" value={p.inviteLimit} onChange={(n) => onChange({ inviteLimit: n })} />
+        </Setting>
+      </Block>
     </View>
   )
 }
 
-function Heading({ children }: { children: string }) {
-  return <Text className="font-sans mb-1 mt-5 text-2xs font-medium uppercase tracking-wider text-ink-3">{children}</Text>
+/** A permissions block's settings: fragments opened up, and a hairline between them. */
+const settingsOf = (children: ReactNode): ReactNode[] =>
+  Children.toArray(children).flatMap((c) => (isValidElement<{ children?: ReactNode }>(c) && c.type === Fragment ? settingsOf(c.props.children) : [c]))
+
+function Block({ title, first, children }: { title: string; first?: boolean; children: ReactNode }) {
+  return (
+    <View className={first ? '' : 'mt-5'}>
+      <Text className="font-sans mb-1 text-2xs font-medium uppercase tracking-wide text-ink-3">{title}</Text>
+      {settingsOf(children).map((row, i) => (
+        <View key={i} className={i > 0 ? 'border-t border-line' : ''}>
+          {row}
+        </View>
+      ))}
+    </View>
+  )
 }
 
 function Setting({
@@ -376,8 +403,8 @@ function Setting({
   const custom = !!overrides && keys.some((k) => k in overrides)
   const line = note?.(keys)
   return (
-    <View className="border-t border-line py-3" style={{ opacity: dim ? 0.45 : 1 }}>
-      {custom && <View className="absolute bottom-3 top-3 w-0.5 rounded-full bg-info/70" style={{ left: -10 }} />}
+    <View className="py-3" style={{ opacity: dim ? 0.45 : 1 }}>
+      {custom && <View className="absolute -left-3 bottom-3 top-3 w-0.5 rounded-full bg-info/70" />}
       <View className="flex-row items-center gap-3">
         <View className="h-7 w-7 items-center justify-center rounded-lg bg-panel">
           <Icon size={14} color={tokens['ink-2']} />
@@ -386,10 +413,15 @@ function Setting({
           <View className="flex-row flex-wrap items-center gap-2">
             <Text className="font-sans text-sm text-ink">{label}</Text>
             {custom && defaults && onReset && (
-              <Pressable onPress={() => onReset(keys)} className="flex-row items-center gap-1 rounded-md bg-info-deep/15 px-1.5 py-0.5">
+              <Press
+                radius={6}
+                hitSlop={8}
+                onPress={() => onReset(keys)}
+                contentStyle={{ height: 20, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, backgroundColor: withAlpha(tokens['info-deep'], 0.12) }}
+              >
                 <RotateCcw size={11} color={tokens.info} />
                 <Text className="font-sans text-2xs font-medium text-info">Use default: {was(defaults)}</Text>
-              </Pressable>
+              </Press>
             )}
           </View>
           {hint && <Text className="font-sans mt-0.5 text-xs text-ink-3">{hint}</Text>}
@@ -505,6 +537,7 @@ function PersonForm({ person, defaults, libraries, downloads, onClose }: { perso
             )}
           </View>
         )}
+        <Rule />
         <View className="pl-3">
           <PermissionEditor
             value={person.permissions}
@@ -517,6 +550,7 @@ function PersonForm({ person, defaults, libraries, downloads, onClose }: { perso
             onReset={(keys) => setOverrides(without(person.overrides, keys))}
           />
         </View>
+        <Rule />
         <PasswordReset person={person} self={self} />
         {!self && (
           <Button
@@ -567,7 +601,7 @@ function PasswordReset({ person, self }: { person: ManagedUser; self: boolean })
   if (!open)
     return (
       <View className="flex-row">
-        <Button size="sm" variant="plain" onPress={() => setOpen(true)} icon={<KeyRound size={14} color={tokens['ink-2']} />}>
+        <Button size="sm" variant="plain" fit onPress={() => setOpen(true)} icon={<KeyRound size={14} color={tokens['ink-2']} />}>
           Set a new password
         </Button>
       </View>

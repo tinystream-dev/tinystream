@@ -8,6 +8,7 @@ import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture
 import Animated, { type SharedValue, interpolate, useAnimatedReaction, useAnimatedStyle } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
+import { Squircle } from '../effects/Squircle'
 
 export type SwipeAction = { label: string; icon: ReactNode; color: string; text?: string; run: () => void }
 
@@ -50,11 +51,13 @@ function Side({ action, progress, side }: { action: SwipeAction; progress: Share
   }))
   return (
     <View style={{ width: WIDTH, justifyContent: 'center', alignItems: side === 'left' ? 'flex-start' : 'flex-end', paddingHorizontal: 8 }}>
-      <Animated.View style={[{ alignItems: 'center', gap: 4, width: WIDTH - 16, paddingVertical: 10, borderRadius: 16, backgroundColor: action.color }, style]}>
-        {action.icon}
-        <Text className="font-sans text-xs font-medium" style={{ color: action.text ?? '#fff' }}>
-          {action.label}
-        </Text>
+      <Animated.View style={[{ width: WIDTH - 16 }, style]}>
+        <Squircle radius={14} style={{ alignItems: 'center', gap: 4, paddingVertical: 10, backgroundColor: action.color }}>
+          {action.icon}
+          <Text className="font-sans text-xs font-medium" style={{ color: action.text ?? '#fff' }}>
+            {action.label}
+          </Text>
+        </Squircle>
       </Animated.View>
     </View>
   )

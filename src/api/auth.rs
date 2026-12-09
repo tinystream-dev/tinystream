@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Json, Object, SimpleObject};
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
 use serde_json::Value;
 use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential, SecurityKey, Uuid};
@@ -189,13 +189,14 @@ impl AuthQuery {
 pub async fn profile_avatar(
     State(state): State<Arc<AppState>>,
     Path(key): Path<String>,
+    headers: HeaderMap,
 ) -> ApiResult<impl IntoResponse> {
     let id: Option<i64> = match profiles_on(&state) {
         true => sqlx::query_scalar("SELECT id FROM users WHERE handle = ?").bind(key).fetch_optional(&state.db).await?,
         false => None,
     };
 
-    super::users::avatar_image(&state, id.ok_or_else(|| ApiError::not_found("picture"))?).await
+    super::users::avatar_image(&state, id.ok_or_else(|| ApiError::not_found("picture"))?, &headers).await
 }
 
 #[derive(Default)]

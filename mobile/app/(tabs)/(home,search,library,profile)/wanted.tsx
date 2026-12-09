@@ -7,11 +7,11 @@ import { EllipsisVertical, Search } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
 import { Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
-import { ReleaseSheet, StateBadge, deleteItems, useDeleteDownloaded } from '../../../src/components/downloads'
+import { ReleaseSheet, deleteItems, useDeleteDownloaded } from '../../../src/components/downloads'
 import { Menu } from '../../../src/components/Menu'
 import { Page } from '../../../src/components/Page'
 import { ListSkeleton, useArrived } from '../../../src/components/Skeleton'
-import { Badge, Button, Empty, IconButton, Segmented, Swap } from '../../../src/components/ui'
+import { Button, Empty, IconButton, Segmented, Swap } from '../../../src/components/ui'
 import { Squircle } from '../../../src/effects/Squircle'
 import { useMotion } from '../../../src/effects/motion'
 import { graphql } from '../../../src/gql'
@@ -19,6 +19,7 @@ import type { WantedQuery } from '../../../src/gql/graphql'
 import { useGo } from '../../../src/nav'
 import { useMe, useNow } from '../../../src/queries'
 import { useApi } from '../../../src/session'
+import { STACK } from '../../../src/theme/layout'
 import { useTheme } from '../../../src/theme/ThemeProvider'
 
 const WantedQueryDoc = graphql(`
@@ -46,6 +47,14 @@ type WantedEntry = WantedQuery['wanted'][number]
 type Filter = 'all' | 'wanted' | 'upcoming' | 'missing' | 'grabbed'
 const FILTERS: Filter[] = ['all', 'wanted', 'grabbed', 'upcoming', 'missing']
 const FILTER_LABELS: Record<Filter, string> = { all: 'All', wanted: 'Searching', grabbed: 'Downloading', upcoming: 'Upcoming', missing: 'Missing' }
+
+const STATUS: Record<string, { text: string; dot: string; ink: string }> = {
+  upcoming: { text: 'Upcoming', dot: 'bg-ink-3', ink: 'text-ink-2' },
+  WANTED: { text: 'Searching', dot: 'bg-warn', ink: 'text-warn' },
+  GRABBED: { text: 'Downloading', dot: 'bg-info', ink: 'text-info' },
+  MISSING: { text: 'Missing', dot: 'bg-danger', ink: 'text-danger' },
+  SKIPPED: { text: 'Skipped', dot: 'bg-ink-3', ink: 'text-ink-2' },
+}
 
 /** Wanted episodes that haven't aired aren't being searched for yet. */
 const filterOf = (e: WantedEntry): Filter => (e.state === 'WANTED' && !e.aired ? 'upcoming' : (e.state.toLowerCase() as Filter))
@@ -76,14 +85,25 @@ export default function Wanted() {
     <Page
       title="Wanted"
       onRefresh={() => refetch()}
-      header={data && <Segmented size="sm" value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ value: f, label: `${FILTER_LABELS[f]} ${count(f)}` }))} />}
+      header={
+        data && (
+          <View style={{ paddingBottom: STACK }}>
+            <Segmented
+              size="sm"
+              value={filter}
+              onChange={setFilter}
+              options={FILTERS.map((f) => ({ value: f, label: count(f) > 0 ? `${FILTER_LABELS[f]} ${count(f)}` : FILTER_LABELS[f] }))}
+            />
+          </View>
+        )
+      }
     >
       {!data && <ListSkeleton rows={3} height={140} />}
       {data && groups.length === 0 && <Empty title={filter === 'all' ? 'Nothing is missing' : 'Nothing here'} />}
-      <Swap value={filter} order={FILTERS} style={{ gap: 12 }}>
+      <Swap value={filter} order={FILTERS} style={{ gap: 16 }}>
         {groups.map((list, i) => (
           <Animated.View key={`${list[0].seriesId}:${list[0].season}`} style={arrived ? motion.developIn(i) : undefined}>
-            <Group list={list} now={now} onSearch={setSearching} />
+            <Season list={list} now={now} onSearch={setSearching} />
           </Animated.View>
         ))}
       </Swap>
@@ -94,7 +114,7 @@ export default function Wanted() {
   )
 }
 
-function Group({ list, now, onSearch }: { list: WantedEntry[]; now: number; onSearch: (s: Searching) => void }) {
+function Season({ list, now, onSearch }: { list: WantedEntry[]; now: number; onSearch: (s: Searching) => void }) {
   const go = useGo()
   const { tokens } = useTheme()
   const canDelete = !!useMe()?.permissions.downloads
@@ -102,17 +122,19 @@ function Group({ list, now, onSearch }: { list: WantedEntry[]; now: number; onSe
   const [menu, setMenu] = useState(false)
   const first = list[0]
   return (
-    <Squircle radius={16} edge className="bg-raised p-4">
-      <View className="mb-2 flex-row items-center gap-2">
+    <Squircle radius={20} edge className="bg-raised p-5">
+      <View className="mb-1 flex-row items-center gap-3">
         <View className="min-w-0 flex-1">
           <Text
-            className="font-sans text-[15px] font-semibold tracking-tight text-ink"
+            className="font-sans text-xl font-semibold tracking-tight text-ink"
             numberOfLines={2}
             onPress={first.title ? () => go(`title/${first.title!.id}`) : undefined}
           >
             {first.show}
           </Text>
-          <Text className="font-sans text-sm text-ink-3">Season {first.season}</Text>
+          <Text className="font-sans mt-0.5 text-[13px] text-ink-2">
+            Season {first.season} · {list.length} {list.length === 1 ? 'episode' : 'episodes'}
+          </Text>
         </View>
         <Button
           size="sm"
@@ -123,24 +145,30 @@ function Group({ list, now, onSearch }: { list: WantedEntry[]; now: number; onSe
         </Button>
         {canDelete && (
           <IconButton label="More" onPress={() => setMenu(true)}>
-            <EllipsisVertical size={18} color={tokens['ink-2']} />
+            <EllipsisVertical size={16} color={tokens['ink-2']} />
           </IconButton>
         )}
       </View>
       {list.map((e, i) => {
         const upcoming = filterOf(e) === 'upcoming'
+        const s = STATUS[upcoming ? 'upcoming' : e.state] ?? { text: 'Waiting', dot: 'bg-ink-3', ink: 'text-ink-2' }
         const when = upcoming ? '' : e.state === 'WANTED' && e.nextSearch ? `next look ${countdown(e.nextSearch, now).replace('airing now', 'now')}` : e.searchedAt ? `looked ${relative(e.searchedAt, now)}` : ''
         return (
-          <View key={e.episode} className={`gap-1 py-2.5 ${i > 0 ? 'border-t border-line' : ''}`}>
-            <View className="flex-row items-center gap-3">
-              <Text className="font-sans w-16 text-xs text-ink-3">{episodeCode(e.season, e.episode)}</Text>
+          <View key={e.episode} className={`gap-1 py-[11px] ${i > 0 ? 'border-t border-line' : ''}`}>
+            <View className="flex-row items-center gap-4">
+              <Text className="font-sans w-16 text-xs text-ink-3" style={{ fontVariant: ['tabular-nums'] }}>
+                {episodeCode(e.season, e.episode)}
+              </Text>
               <Text className="font-sans min-w-0 flex-1 text-sm text-ink" numberOfLines={1}>
                 {e.name ?? `Episode ${e.episode}`}
               </Text>
-              {upcoming ? <Badge>Not aired</Badge> : <StateBadge state={e.state} />}
+              <View className="flex-row items-center gap-2">
+                <View className={`h-[7px] w-[7px] rounded-full ${s.dot}`} />
+                <Text className={`font-sans text-[13px] ${s.ink}`}>{s.text}</Text>
+              </View>
             </View>
             {(e.airAt || when) && (
-              <Text className="font-sans pl-[76px] text-xs text-ink-3" numberOfLines={1}>
+              <Text className="font-sans pl-20 text-xs text-ink-3" numberOfLines={1}>
                 {[e.airAt ? airs(e.airAt, now) : null, when].filter(Boolean).join(' · ')}
               </Text>
             )}

@@ -14,14 +14,14 @@ import { ask, toast, toastError } from '../components/Feedback'
 import { Menu } from '../components/Menu'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, Divider, ErrorText, Field, Group, IconButton, Input, ListRow, Progress, Segmented, Select, Toggle } from '../components/ui'
+import { Badge, Button, ErrorText, Field, Input, Press, Progress, Segmented, Select, Toggle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { AppearanceSettingsInput, ComponentStyle, SchemeChoiceInput, SchemeFieldsFragment, SchemeMode } from '../gql/graphql'
 import { useMe } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
-import { Labeled } from './kit'
+import { Card, FormRow } from './kit'
 
 type Scheme = SchemeFieldsFragment
 
@@ -240,8 +240,8 @@ export function Appearance() {
 
   return (
     <>
-      <Group title="Colours" description={mine.colors ? undefined : `Following the server: ${describe(server.colors)}.`}>
-        <View className="p-4">
+      <Card title="Colours" description={mine.colors ? undefined : `Following the server: ${describe(server.colors)}.`}>
+        <View className="gap-4">
           <Segmented
             value={mine.colors ? 'own' : 'server'}
             options={[
@@ -250,46 +250,45 @@ export function Appearance() {
             ]}
             onChange={(v) => set({ colors: v === 'own' ? { ...server.colors } : null })}
           />
+          {mine.colors && <ChoiceEditor value={mine.colors} schemes={schemes} onChange={(colors) => set({ colors })} />}
         </View>
-        {mine.colors && <ChoiceEditor value={mine.colors} schemes={schemes} onChange={(colors) => set({ colors })} />}
-      </Group>
+      </Card>
 
-      <Group title="Style">
-        <Labeled label="Surfaces">
-          <Select
-            title="Surfaces"
-            value={mine.style ?? ''}
-            options={[{ value: '', label: `Server default (${styleName(server.style)})` }, ...STYLES]}
-            onChange={(v) => set({ style: (v || null) as ComponentStyle | null })}
-          />
-        </Labeled>
-        <Divider />
-        <ListRow
-          label="Tint controls over artwork and video"
-          right={<Toggle label="Tint controls over artwork and video" value={mine.mediaTint} onChange={(mediaTint) => set({ mediaTint })} />}
-        />
-      </Group>
+      <Card title="Style">
+        <View className="gap-4">
+          <Field label="Surfaces">
+            <Select
+              title="Surfaces"
+              value={mine.style ?? ''}
+              options={[{ value: '', label: `Server default (${styleName(server.style)})` }, ...STYLES]}
+              onChange={(v) => set({ style: (v || null) as ComponentStyle | null })}
+            />
+          </Field>
+          <FormRow label="Tint controls over artwork and video">
+            <Toggle label="Tint controls over artwork and video" value={mine.mediaTint} onChange={(mediaTint) => set({ mediaTint })} />
+          </FormRow>
+        </View>
+      </Card>
 
-      <Group
+      <Card
         title="Colour schemes"
         aside={
-          <View className="flex-row gap-1">
-            <IconButton label="Import" size={32} onPress={() => setImporting(true)}>
-              <Upload size={16} color={tokens['ink-2']} />
-            </IconButton>
-            <IconButton label="New" size={32} disabled={!grey} onPress={() => setEditing('new')}>
-              <Plus size={18} color={tokens['ink-2']} />
-            </IconButton>
+          <View className="flex-row gap-2">
+            <Button icon={<Upload size={14} color={tokens.ink} />} onPress={() => setImporting(true)}>
+              Import
+            </Button>
+            <Button variant="primary" icon={<Plus size={16} color={tokens['on-accent']} />} disabled={!grey} onPress={() => setEditing('new')}>
+              New
+            </Button>
           </View>
         }
       >
-        {schemes.map((s, i) => (
-          <View key={s.id}>
-            {i > 0 && <Divider />}
-            <SchemeRow scheme={s} admin={!!me?.isAdmin} onEdit={setEditing} />
-          </View>
-        ))}
-      </Group>
+        <View className="-mx-2 gap-0.5">
+          {schemes.map((s) => (
+            <SchemeRow key={s.id} scheme={s} admin={!!me?.isAdmin} onEdit={setEditing} />
+          ))}
+        </View>
+      </Card>
 
       {me?.isAdmin && <ServerDefaults value={server} schemes={schemes.filter((s) => s.builtIn || s.published)} />}
 
@@ -309,28 +308,26 @@ function ChoiceEditor({ value, schemes, onChange }: { value: SchemeChoiceInput; 
   const known = (id: string) => (schemes.some((s) => s.id === id) ? id : 'grey')
   return (
     <>
-      <View className="px-4 pb-1">
-        <Segmented<SchemeMode>
-          value={value.mode}
-          options={[
-            { value: 'SINGLE', label: 'One scheme' },
-            { value: 'SYSTEM', label: 'Match system' },
-          ]}
-          onChange={(mode) => onChange({ ...value, mode })}
-        />
-      </View>
+      <Segmented<SchemeMode>
+        value={value.mode}
+        options={[
+          { value: 'SINGLE', label: 'One scheme' },
+          { value: 'SYSTEM', label: 'Match system' },
+        ]}
+        onChange={(mode) => onChange({ ...value, mode })}
+      />
       {value.mode === 'SINGLE' ? (
-        <Labeled label="Scheme">
+        <Field label="Scheme">
           <Select title="Scheme" value={known(value.single)} options={options} onChange={(single) => onChange({ ...value, single })} />
-        </Labeled>
+        </Field>
       ) : (
         <>
-          <Labeled label="When the system is light">
+          <Field label="When the system is light">
             <Select title="When the system is light" value={known(value.light)} options={options} onChange={(light) => onChange({ ...value, light })} />
-          </Labeled>
-          <Labeled label="When the system is dark">
+          </Field>
+          <Field label="When the system is dark">
             <Select title="When the system is dark" value={known(value.dark)} options={options} onChange={(dark) => onChange({ ...value, dark })} />
-          </Labeled>
+          </Field>
         </>
       )}
     </>
@@ -346,14 +343,14 @@ function ServerDefaults({ value, schemes }: { value: { colors: SchemeChoiceInput
     onError: toastError,
   })
   return (
-    <Group title="Server default" description="What everyone sees who hasn't picked their own.">
-      <View className="pt-3">
+    <Card title="Server default" description="What everyone sees who hasn't picked their own.">
+      <View className="gap-4">
         <ChoiceEditor value={value.colors} schemes={schemes} onChange={(colors) => save.mutate({ ...value, colors })} />
+        <Field label="Style">
+          <Select title="Style" value={value.style} options={STYLES} onChange={(style) => save.mutate({ ...value, style })} />
+        </Field>
       </View>
-      <Labeled label="Style">
-        <Select title="Style" value={value.style} options={STYLES} onChange={(style) => save.mutate({ ...value, style })} />
-      </Labeled>
-    </Group>
+    </Card>
   )
 }
 
@@ -384,27 +381,20 @@ function SchemeRow({ scheme: s, admin, onEdit }: { scheme: Scheme; admin: boolea
   const warnings = s.palette.warnings.length
   return (
     <>
-      <ListRow
-        icon={undefined}
-        onPress={() => setMenu(true)}
-        chevron={false}
-        label={
-          <View className="flex-row items-center gap-3">
-            <Swatches tokens={toRecord(s.palette.tokens)} />
-            <View className="min-w-0 flex-1">
-              <View className="flex-row flex-wrap items-center gap-1.5">
-                <Text className="font-sans text-[15px] text-ink" numberOfLines={1}>
-                  {s.name}
-                </Text>
-                {s.builtIn && <Badge>Built in</Badge>}
-                {s.published && <Badge tone="live">Published</Badge>}
-                {warnings > 0 && <CircleAlert size={14} color={tokens.warn} />}
-              </View>
-              {s.forkedFrom && <Text className="font-sans text-xs text-ink-3">Forked from {s.forkedFrom.name}</Text>}
-            </View>
+      <Press radius={12} onPress={() => setMenu(true)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 8, minHeight: 44 }}>
+        <Swatches tokens={toRecord(s.palette.tokens)} />
+        <View className="min-w-0 flex-1">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Text className="font-sans text-sm text-ink" numberOfLines={1}>
+              {s.name}
+            </Text>
+            {s.builtIn && <Badge>Built in</Badge>}
+            {s.published && <Badge tone="live">Published</Badge>}
+            {warnings > 0 && <CircleAlert size={14} color={tokens.warn} />}
           </View>
-        }
-      />
+          {s.forkedFrom && <Text className="font-sans text-xs text-ink-3">Forked from {s.forkedFrom.name}</Text>}
+        </View>
+      </Press>
       <Menu
         open={menu}
         onClose={() => setMenu(false)}

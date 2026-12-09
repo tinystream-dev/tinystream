@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { bytes, episodeCode, monitorLabels, relative, stateLabels } from '@tinystream/shared/downloads'
 import { ArrowDownToLine, Check, CircleAlert, ExternalLink, Layers, RefreshCw, Search, Sprout, Trash2, Users } from 'lucide-react-native'
 import { useState } from 'react'
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
+import { Linking, ScrollView, Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { Squircle } from '../effects/Squircle'
 import { useMotion } from '../effects/motion'
@@ -19,7 +19,7 @@ import { useTheme } from '../theme/ThemeProvider'
 import { ask, toast, toastError } from './Feedback'
 import type { MenuItem } from './Menu'
 import { Sheet } from './Sheet'
-import { Badge, Button, IconButton, Input, Segmented, Spinner, type Tone } from './ui'
+import { Badge, Button, Field, IconButton, Input, Press, Segmented, Spinner, type Tone } from './ui'
 
 const stateTones: Record<EpisodeState, Tone> = {
   IDLE: 'quiet',
@@ -231,7 +231,7 @@ function Releases({ seriesId, season, episodes, title }: { seriesId: number; sea
     <View style={{ maxHeight: 640 }}>
       <View className="flex-row items-start gap-3">
         <View className="min-w-0 flex-1">
-          <Text className="font-sans text-[17px] font-semibold text-ink" numberOfLines={2}>
+          <Text className="font-sans text-[15px] font-medium text-ink" numberOfLines={2}>
             {title} <Text className="text-ink-3">{what}</Text>
           </Text>
           <Text className="font-sans mt-0.5 text-sm text-ink-3">
@@ -242,30 +242,36 @@ function Releases({ seriesId, season, episodes, title }: { seriesId: number; sea
           <RefreshCw size={18} color={tokens['ink-2']} />
         </IconButton>
       </View>
-      <View className="mt-3 flex-row gap-2">
+      <View className="mt-3 flex-row items-center gap-2">
         <View className="flex-1">
           <Input value={draft} onChangeText={setDraft} onSubmitEditing={submit} returnKeyType="search" placeholder={`${title}, or your own words`} />
         </View>
-        <Button onPress={submit} disabled={isFetching} icon={<Search size={16} color={tokens.ink} />} className="self-center" />
+        <Button onPress={submit} disabled={isFetching} icon={<Search size={14} color={tokens.ink} />}>
+          Search
+        </Button>
       </View>
       {manual && (
-        <Squircle radius={12} className="mt-3 gap-2 bg-panel p-3">
+        <Squircle radius={12} className="mt-3 gap-3 bg-panel p-3">
           <Text className="font-sans text-sm text-ink-2">Couldn't resolve the episode for {manual.release.title}. Choose it below, or search for another release.</Text>
           <Text className="font-sans text-xs text-ink-3">For a single-episode release only.</Text>
           <View className="flex-row items-end gap-2">
-            <View className="w-20">
-              <Input keyboardType="number-pad" value={manualSeason} onChangeText={setManualSeason} placeholder="Season" />
+            <View className="w-24">
+              <Field label="Season">
+                <Input keyboardType="number-pad" value={manualSeason} onChangeText={setManualSeason} />
+              </Field>
             </View>
-            <View className="w-20">
-              <Input keyboardType="number-pad" value={manualEpisode} onChangeText={setManualEpisode} placeholder="Episode" />
+            <View className="w-24">
+              <Field label="Episode">
+                <Input keyboardType="number-pad" value={manualEpisode} onChangeText={setManualEpisode} />
+              </Field>
             </View>
-            <Button variant="primary" size="sm" disabled={grab.isPending} onPress={submitManual} className="self-center">
+            <Button variant="primary" disabled={grab.isPending} onPress={submitManual}>
               Download
             </Button>
           </View>
         </Squircle>
       )}
-      <ScrollView className="mt-3" style={{ flexGrow: 0 }} nestedScrollEnabled>
+      <ScrollView className="mt-4" style={{ flexGrow: 0, marginHorizontal: -8 }} contentContainerStyle={{ paddingHorizontal: 8 }} nestedScrollEnabled>
         {isFetching && !data && (
           <View className="items-center py-14">
             <Spinner />
@@ -282,11 +288,18 @@ function Releases({ seriesId, season, episodes, title }: { seriesId: number; sea
           <ReleaseRow key={c.release.link} c={c} best={i === 0 && !c.verdict.nonstandard} done={grabbed.has(c.release.link)} busy={grab.isPending} onGrab={() => void download(c)} />
         ))}
         {rejected.length > 0 && (
-          <Pressable onPress={() => setShowRejected((s) => !s)} className="py-3">
+          <Press
+            radius={8}
+            tint="hover"
+            feel="tick"
+            onPress={() => setShowRejected((s) => !s)}
+            style={{ marginHorizontal: -8, marginTop: 4 }}
+            contentStyle={{ height: 40, paddingHorizontal: 8, justifyContent: 'center' }}
+          >
             <Text className="font-sans text-xs text-ink-3">
               {showRejected ? 'Hide' : 'Show'} {rejected.length} that don't fit
             </Text>
-          </Pressable>
+          </Press>
         )}
         {showRejected &&
           rejected.map((c) => (

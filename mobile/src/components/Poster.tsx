@@ -11,7 +11,7 @@ import { useGo } from '../nav'
 import { type Card, titleQuery, useMe } from '../queries'
 import { useApi } from '../session'
 import { toast, toastError } from './Feedback'
-import { Img } from './Img'
+import { Img, POSTER_WIDTH, sizedImage } from './Img'
 import { Menu } from './Menu'
 
 const SetTitleWatched = graphql(`
@@ -47,7 +47,7 @@ export const Poster = memo(function Poster({ card, width, caption }: { card: Car
   const api = useApi()
   const qc = useQueryClient()
   const [broken, setBroken] = useState(false)
-  const [menu, setMenu] = useState(false)
+  const [menu, setMenu] = useState<boolean | null>(null)
   useEffect(() => setBroken(false), [card.poster])
   const done = card.videoCount > 0 && card.watchedCount >= card.videoCount
   const unwatched = card.kind === 'SHOW' ? card.videoCount - card.watchedCount : 0
@@ -63,34 +63,36 @@ export const Poster = memo(function Poster({ card, width, caption }: { card: Car
         onLongPress={() => setMenu(true)}
       >
         <View className="flex-1 bg-raised">
-          {card.poster && !broken ? <Img src={card.poster} style={{ flex: 1 }} onError={() => setBroken(true)} /> : <Fallback title={card.name} />}
+          {card.poster && !broken ? <Img src={sizedImage(card.poster, POSTER_WIDTH)} style={{ flex: 1 }} onError={() => setBroken(true)} /> : <Fallback title={card.name} />}
         </View>
         {card.progress !== null && !done && (
-          <View className="absolute bottom-2 left-2 right-2 h-1 overflow-hidden rounded-full bg-media-shade/50">
+          <View className="absolute bottom-2.5 left-2.5 right-2.5 h-1 overflow-hidden rounded-full bg-media-shade/50">
             <View className="h-full bg-media-ink" style={{ width: `${Math.max(4, card.progress * 100)}%` }} />
           </View>
         )}
         {badge && (
-          <View className="absolute right-1.5 top-1.5 flex-row items-center gap-1 rounded-md bg-media-shade/60 px-1.5 py-0.5">
+          <View className="absolute right-2 top-2 flex-row items-center gap-1 rounded-md bg-media-shade/60 px-1.5 py-0.5">
             {fresh && <View className="h-1.5 w-1.5 rounded-full bg-warn" />}
-            <Text className="font-sans text-2xs font-medium text-media-ink">{badge}</Text>
+            <Text className="font-sans text-2xs font-medium text-media-ink" style={{ fontVariant: ['tabular-nums'] }}>
+              {badge}
+            </Text>
           </View>
         )}
       </Tilt>
       <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>
         {card.name}
       </Text>
-      <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
+      <Text className="font-sans text-xs text-ink-3" style={{ fontVariant: ['tabular-nums'] }} numberOfLines={1}>
         {caption ??
           (done
             ? 'Watched'
             : card.kind === 'SHOW'
               ? card.watchedCount > 0
-                ? `${card.watchedCount} of ${card.videoCount} watched`
+                ? (card.year ?? '')
                 : `${card.videoCount} episode${card.videoCount === 1 ? '' : 's'}`
               : (card.year ?? 'Movie'))}
       </Text>
-      <PosterMenu card={card} done={done} open={menu} onClose={() => setMenu(false)} />
+      {menu !== null && <PosterMenu card={card} done={done} open={menu} onClose={() => setMenu(false)} />}
     </View>
   )
 })
@@ -120,7 +122,7 @@ function PosterMenu({ card, done, open, onClose }: { card: Card; done: boolean; 
       header={
         <View className="flex-row items-center gap-3 px-1">
           <Squircle radius={8} className="bg-panel" style={{ width: 40, aspectRatio: 2 / 3 }}>
-            {card.poster && <Img src={card.poster} style={{ flex: 1 }} />}
+            {card.poster && <Img src={sizedImage(card.poster, POSTER_WIDTH)} style={{ flex: 1 }} />}
           </Squircle>
           <View className="flex-1">
             <Text className="font-sans text-[15px] font-semibold text-ink" numberOfLines={2}>

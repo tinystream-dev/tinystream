@@ -1,0 +1,49 @@
+session_impl::abort() closes every UDP listen socket without aborting the uTP
+sockets running over them, then session_impl::on_tick() keeps the network
+thread alive until m_utp_socket_manager.num_sockets() drops to zero. Because
+the UDP socket is already closed, any in-flight or active uTP socket sits until
+its connect/FIN retransmit timer expires (~3s) before shutting down.
+
+Abort all uTP sockets in session_impl::abort() once the UDP listen sockets are
+closed so shutdown completes on the next tick.
+
+--- a/include/libtorrent/aux_/utp_socket_manager.hpp
++++ b/include/libtorrent/aux_/utp_socket_manager.hpp
+@@ -100,6 +100,7 @@
+ 		void subscribe_writable(utp_socket_impl* s);
+ 
+ 		void remove_udp_socket(std::weak_ptr<utp_socket_interface> sock);
++		void abort();
+ 
+ 		// internal, used by utp_stream
+ 		void remove_socket(std::uint16_t id);
+--- a/src/utp_socket_manager.cpp
++++ b/src/utp_socket_manager.cpp
+@@ -302,6 +302,13 @@
+ 		}
+ 	}
+ 
++	void utp_socket_manager::abort()
++	{
++		for (auto& s : m_utp_sockets)
++			s.second->abort();
++		writable();
++	}
++
+ 	void utp_socket_manager::remove_socket(std::uint16_t const id)
+ 	{
+ 		auto const i = m_utp_sockets.find(id);
+--- a/src/session_impl.cpp
++++ b/src/session_impl.cpp
+@@ -1147,6 +1147,11 @@
+ 			}
+ 		}
+ 
++		m_utp_socket_manager.abort();
++#ifdef TORRENT_SSL_PEERS
++		m_ssl_utp_socket_manager.abort();
++#endif
++
+ 		// we need to give all the sockets an opportunity to actually have their handlers
+ 		// called and cancelled before we continue the shutdown. This is a bit
+ 		// complicated, if there are no "undead" peers, it's safe to resume the

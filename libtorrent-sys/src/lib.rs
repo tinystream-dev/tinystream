@@ -112,3 +112,97 @@ unsafe impl Sync for ffi::Session {}
 
 pub use cxx::UniquePtr;
 pub use ffi::*;
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, UdpSocket};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    fn make_torrent(tracker: &str) -> Vec<u8> {
+        let piece_hash = [0u8; 20];
+        let mut out = Vec::new();
+        out.extend_from_slice(b"d8:announce");
+        out.extend_from_slice(format!("{}:{tracker}", tracker.len()).as_bytes());
+        out.extend_from_slice(b"4:infod6:lengthi16384e4:name10:sample.bin12:piece lengthi16384e6:pieces20:");
+        out.extend_from_slice(&piece_hash);
+        out.extend_from_slice(b"ee");
+        out
+    }
+
+    #[test]
+    fn session_drop_does_not_wait_on_utp_timeouts() {
+        let blackhole = UdpSocket::bind("127.0.0.1:0").unwrap();
+        blackhole.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let peer_port = blackhole.local_addr().unwrap().port();
+
+        let tracker = TcpListener::bind("127.0.0.1:0").unwrap();
+        let tracker_port = tracker.local_addr().unwrap().port();
+        tracker.set_nonblocking(false).unwrap();
+
+        let tracker_thread = thread::spawn(move || {
+            let mut peer = [127u8, 0, 0, 1, 0, 0];
+            peer[4..6].copy_from_slice(&peer_port.to_be_bytes());
+            let mut body = Vec::new();
+            body.extend_from_slice(b"d8:intervali60e5:peers6:");
+            body.extend_from_slice(&peer);
+            body.push(b'e');
+
+            // Serve initial announce and any stopped announce immediately.
+            for _ in 0..4 {
+                let Ok((mut stream, _)) = tracker.accept() else { break };
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut req = [0u8; 2048];
+                let n = stream.read(&mut req).unwrap_or(0);
+                let is_stopped = std::str::from_utf8(&req[..n]).is_ok_and(|s| s.contains("event=stopped"));
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.write_all(&body);
+                if is_stopped {
+                    break;
+                }
+            }
+        });
+
+        let dir = std::env::temp_dir().join(format!("ts-utp-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+
+        let session = new_session(&Settings {
+            listen_interfaces: "127.0.0.1:0".into(),
+            enable_upnp: false,
+            enable_natpmp: false,
+            enable_dht: false,
+            enable_lsd: false,
+            active_downloads: 4,
+            active_seeds: 4,
+            active_limit: 8,
+            ..Default::default()
+        })
+        .unwrap();
+
+        let torrent = make_torrent(&format!("http://127.0.0.1:{tracker_port}/announce"));
+        session
+            .add(&AddParams { torrent, save_path: dir.to_string_lossy().into_owned(), ..Default::default() })
+            .unwrap();
+
+        // Wait until libtorrent actually sends a uTP SYN to the blackhole UDP socket.
+        let mut buf = [0u8; 256];
+        let (n, _) = blackhole.recv_from(&mut buf).expect("expected outgoing uTP SYN packet");
+        assert!(n > 0);
+
+        let started = Instant::now();
+        drop(session);
+        let elapsed = started.elapsed();
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = tracker_thread.join();
+
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "libtorrent Session drop took {elapsed:?} with an in-flight uTP socket"
+        );
+    }
+}

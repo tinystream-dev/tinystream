@@ -12,6 +12,7 @@ import { haptic } from '../../modules/haptics'
 import { Glass } from '../effects/Glass'
 import { Squircle } from '../effects/Squircle'
 import { useMotion } from '../effects/motion'
+import { GUTTER } from '../theme/layout'
 import { useTheme } from '../theme/ThemeProvider'
 import { Img } from './Img'
 import { Sheet } from './Sheet'
@@ -82,22 +83,22 @@ export function Feedback({ bottom }: { bottom: number }) {
   if (question && question !== shown) setShown(question)
   return (
     <>
-      <View pointerEvents="box-none" style={{ position: 'absolute', left: 12, right: 12, bottom, gap: 8 }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', left: GUTTER, right: GUTTER, bottom, gap: 8 }}>
         {list.map((t) => (
           <ToastView key={t.id} t={t} />
         ))}
       </View>
       <Sheet open={!!question} onClose={() => answer(false)}>
         {shown && (
-          <View className="gap-1.5 pt-1">
-            <Text className="font-sans text-lg font-semibold text-ink">{shown.title}</Text>
-            {typeof shown.body === 'string' ? <Text className="font-sans text-sm leading-5 text-ink-2">{shown.body}</Text> : shown.body}
-            <View className="mt-4 gap-2">
-              <Button variant={shown.danger ? 'danger-solid' : 'primary'} size="lg" onPress={() => answer(true)}>
-                {shown.confirm ?? 'Continue'}
-              </Button>
-              <Button variant="plain" size="lg" onPress={() => answer(false)}>
+          <View className="pt-1">
+            <Text className="font-sans text-[15px] font-medium text-ink">{shown.title}</Text>
+            {typeof shown.body === 'string' ? <Text className="font-sans mt-1.5 text-sm leading-[23px] text-ink-2">{shown.body}</Text> : shown.body}
+            <View className="mt-6 flex-row gap-2">
+              <Button className="flex-1" variant="plain" size="lg" onPress={() => answer(false)}>
                 Cancel
+              </Button>
+              <Button className="flex-1" variant={shown.danger ? 'danger-solid' : 'primary'} size="lg" onPress={() => answer(true)}>
+                {shown.confirm ?? 'Continue'}
               </Button>
             </View>
           </View>
@@ -142,7 +143,7 @@ function ToastView({ t }: { t: Toast }) {
             className="flex-row items-center gap-3"
           >
             {t.image && !broken ? (
-              <Squircle radius={8} style={{ width: 32, aspectRatio: 2 / 3 }} className="bg-panel">
+              <Squircle radius={8} style={{ width: 36, aspectRatio: 2 / 3 }} className="bg-panel">
                 <Img src={t.image} style={{ width: '100%', height: '100%' }} onError={() => setBroken(true)} />
               </Squircle>
             ) : (
@@ -153,7 +154,7 @@ function ToastView({ t }: { t: Toast }) {
                 {t.title}
               </Text>
               {t.body ? (
-                <Text className="font-sans mt-0.5 text-xs leading-4 text-ink-2" numberOfLines={2}>
+                <Text className="font-sans mt-0.5 text-xs leading-[19px] text-ink-2" numberOfLines={2}>
                   {t.body}
                 </Text>
               ) : null}
@@ -167,7 +168,7 @@ function ToastView({ t }: { t: Toast }) {
                   dismiss(t.id)
                 }}
               >
-                <Text className="font-sans text-[13px] font-semibold text-ink">{t.action.label}</Text>
+                <Text className="font-sans text-[13px] font-medium text-ink">{t.action.label}</Text>
               </Button>
             )}
           </Pressable>

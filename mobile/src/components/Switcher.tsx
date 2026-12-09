@@ -6,17 +6,18 @@
 import { useRouter } from 'expo-router'
 import { Check, LogOut, Plus, Trash2 } from 'lucide-react-native'
 import { type ReactNode, createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
-import { Alert, Pressable, Text, View } from 'react-native'
+import { Alert, Text, View } from 'react-native'
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
 import Animated, { type SharedValue, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { haptic } from '../../modules/haptics'
 import { activate, remove, type Server, signOut, tokenOf, useServers } from '../servers'
 import { ConnectionProvider } from '../session'
+import { withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Avatar } from './Avatar'
 import { Sheet } from './Sheet'
-import { Button } from './ui'
+import { Button, Press } from './ui'
 
 type Switcher = {
   open: () => void
@@ -59,7 +60,7 @@ export function SwitcherProvider({ children }: { children: ReactNode }) {
   return (
     <SwitcherContext.Provider value={value}>
       <Animated.View style={[{ flex: 1 }, faded]}>{children}</Animated.View>
-      <Sheet open={open} onClose={() => setOpen(false)}>
+      <Sheet open={open} onClose={() => setOpen(false)} inset={8}>
         <ServerList onDone={() => setOpen(false)} switchTo={switchTo} />
       </Sheet>
     </SwitcherContext.Provider>
@@ -73,7 +74,7 @@ function ServerList({ onDone, switchTo }: { onDone: () => void; switchTo: (id: s
 
   return (
     <View>
-      <Text className="font-sans mb-3 mt-1 text-lg font-semibold text-ink">Servers</Text>
+      <Text className="font-sans mb-3 mt-1 px-3 text-lg font-semibold text-ink">Servers</Text>
       <View className="gap-1">
         {servers.map((s) => (
           <Row
@@ -88,17 +89,18 @@ function ServerList({ onDone, switchTo }: { onDone: () => void; switchTo: (id: s
           />
         ))}
       </View>
-      <Button
-        className="mt-4"
-        size="lg"
-        icon={<Plus size={18} color={tokens.ink} />}
-        onPress={() => {
-          onDone()
-          router.push('/connect')
-        }}
-      >
-        Add server
-      </Button>
+      <View className="mt-4 px-3">
+        <Button
+          size="lg"
+          icon={<Plus size={18} color={tokens.ink} />}
+          onPress={() => {
+            onDone()
+            router.push('/connect')
+          }}
+        >
+          Add server
+        </Button>
+      </View>
     </View>
   )
 }
@@ -110,7 +112,7 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
   const confirmRemove = () =>
     Alert.alert(`Remove ${server.name}?`, 'You’ll have to connect and sign in again to use it.', [
       { text: 'Cancel', style: 'cancel', onPress: () => swipe.current?.close() },
-      { text: 'Remove', style: 'destructive', onPress: () => void remove(server.id) },
+      { text: 'Remove', style: 'destructive', onPress: () => remove(server.id) },
     ])
 
   const actions = (progress: SharedValue<number>) => (
@@ -121,7 +123,7 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
           icon={<LogOut size={18} color={tokens.ink} />}
           onPress={() => {
             swipe.current?.close()
-            void signOut(server.id)
+            signOut(server.id)
           }}
         />
       )}
@@ -137,13 +139,11 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
       rightThreshold={40}
       onSwipeableWillOpen={() => haptic('reveal')}
     >
-      <Pressable
+      <Press
+        radius={16}
         onPress={onPress}
-        onLongPress={() => {
-          haptic('longPressOpen')
-          swipe.current?.openRight()
-        }}
-        className="flex-row items-center gap-3 rounded-2xl bg-float px-2 py-2.5 active:bg-press"
+        onLongPress={() => swipe.current?.openRight()}
+        contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: tokens.float }}
       >
         <ConnectionProvider value={{ origin: server.url, token: tokenOf(server.id) }}>
           <View style={{ opacity: signedIn ? 1 : 0.5 }}>
@@ -162,7 +162,7 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
           </Text>
         </View>
         {active && <Check size={20} color={tokens.ink} />}
-      </Pressable>
+      </Press>
     </ReanimatedSwipeable>
   )
 }
@@ -182,16 +182,16 @@ function Actions({ progress, children }: { progress: SharedValue<number>; childr
 }
 
 function Action({ label, icon, danger = false, onPress }: { label: string; icon: ReactNode; danger?: boolean; onPress: () => void }) {
+  const { tokens } = useTheme()
   return (
-    <Pressable
-      onPress={() => {
-        haptic('press')
-        onPress()
-      }}
-      className={`ml-1.5 w-20 items-center justify-center gap-1 rounded-2xl ${danger ? 'bg-danger/15 active:bg-danger/25' : 'bg-raised active:bg-press'}`}
+    <Press
+      radius={16}
+      onPress={onPress}
+      style={{ marginLeft: 6, width: 80 }}
+      contentStyle={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: danger ? withAlpha(tokens.danger, 0.15) : tokens.raised }}
     >
       {icon}
       <Text className={`font-sans text-xs font-medium ${danger ? 'text-danger' : 'text-ink'}`}>{label}</Text>
-    </Pressable>
+    </Press>
   )
 }

@@ -23,7 +23,7 @@ const CalendarQuery = graphql(`
 const calendar = async (from: number, to: number) => (await request(CalendarQuery, { from: Math.floor(from), to: Math.floor(to) })).calendar
 import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay, useNow } from '../lib/downloads'
 import { useTitle } from '../lib/title'
-import { Img } from '../components/Img'
+import { BACKDROP_WIDTH, CARD_WIDTH, Img, POSTER_WIDTH, sizedImage } from '../components/Img'
 import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/calendar')({ component: CalendarPage })
@@ -151,11 +151,11 @@ function DayCard({ e, now }: { e: CalendarEntry; now: number }) {
       <Squircle radius={12} className="flex gap-2.5 p-2 transition-colors group-hover:bg-hover md:flex-col md:gap-2">
         <Squircle radius={8} className="relative aspect-[2/3] w-11 shrink-0 bg-panel md:aspect-video md:w-full">
           {e.poster && (
-            <Img src={e.poster} loading="lazy" className="absolute inset-0 size-full object-cover md:hidden" />
+            <Img src={sizedImage(e.poster, POSTER_WIDTH)} loading="lazy" className="absolute inset-0 size-full object-cover md:hidden" />
           )}
           {(e.backdrop || e.poster) && !broken && (
             <Img
-              src={e.backdrop ?? e.poster!}
+              src={sizedImage(e.backdrop ?? e.poster!, CARD_WIDTH)}
               loading="lazy"
               onError={() => setBroken(true)}
               className="absolute inset-0 hidden size-full object-cover md:block"
@@ -250,7 +250,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
       <Squircle radius={22} edge className="relative min-h-52 overflow-hidden bg-raised md:h-60">
         {image && !broken && (
           <img
-            src={image}
+            src={sizedImage(image, BACKDROP_WIDTH)}
             alt=""
             onError={() => setBroken(true)}
             className="absolute inset-0 size-full object-cover opacity-55 transition-transform duration-700 ease-out group-hover:scale-[1.015]"

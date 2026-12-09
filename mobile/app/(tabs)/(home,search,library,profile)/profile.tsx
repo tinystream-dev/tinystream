@@ -10,7 +10,7 @@ import { Avatar } from '../../../src/components/Avatar'
 import { ask } from '../../../src/components/Feedback'
 import { Page } from '../../../src/components/Page'
 import { useSwitcher } from '../../../src/components/Switcher'
-import { Badge, Divider, Group, ListRow } from '../../../src/components/ui'
+import { Badge, Group, ListRow } from '../../../src/components/ui'
 import { Ticker } from '../../../src/effects/Ticker'
 import { graphql } from '../../../src/gql'
 import { useGo } from '../../../src/nav'
@@ -42,6 +42,8 @@ const RequestCountQuery = graphql(`
     }
   }
 `)
+
+const ICON_INSET = 50
 
 export default function Profile() {
   const api = useApi()
@@ -82,57 +84,41 @@ export default function Profile() {
       </View>
 
       {features && (
-        <Group title="Shows">
+        <Group title="Shows" divided dividerInset={ICON_INSET}>
           <ListRow icon={icon(CalendarDays)} label="Calendar" onPress={() => go('calendar')} />
           {(can?.request || can?.manageRequests) && (
-            <>
-              <Divider inset={52} />
-              <ListRow
-                icon={icon(Inbox)}
-                label="Requests"
-                onPress={() => go('requests')}
-                right={pending > 0 ? <Badge tone="warn">{`${pending} waiting`}</Badge> : undefined}
-                chevron
-              />
-            </>
+            <ListRow
+              icon={icon(Inbox)}
+              label="Requests"
+              onPress={() => go('requests')}
+              right={pending > 0 ? <Badge tone="warn">{`${pending} waiting`}</Badge> : undefined}
+              chevron
+            />
           )}
-          {can?.manageShows && (
-            <>
-              <Divider inset={52} />
-              <ListRow icon={icon(ListTodo)} label="Wanted" onPress={() => go('wanted')} />
-            </>
-          )}
+          {can?.manageShows && <ListRow icon={icon(ListTodo)} label="Wanted" onPress={() => go('wanted')} />}
           {can?.downloads && (
-            <>
-              <Divider inset={52} />
-              <ListRow
-                icon={icon(ArrowDownToLine)}
-                label="Downloads"
-                onPress={() => go('downloads')}
-                chevron
-                right={
-                  engine?.killSwitch ? (
-                    <Text className="font-sans text-sm text-danger">VPN down</Text>
-                  ) : (
-                    <View className="flex-row items-center gap-2">
-                      {failing > 0 && <Badge tone="danger">{`${failing} failed`}</Badge>}
-                      {engine && engine.downloadRate > 0 && <Ticker value={speed(engine.downloadRate)} className="font-sans text-sm text-info" />}
-                    </View>
-                  )
-                }
-              />
-            </>
+            <ListRow
+              icon={icon(ArrowDownToLine)}
+              label="Downloads"
+              onPress={() => go('downloads')}
+              chevron
+              right={
+                engine?.killSwitch ? (
+                  <Text className="font-sans text-sm text-danger">VPN down</Text>
+                ) : (
+                  <View className="flex-row items-center gap-2">
+                    {failing > 0 && <Badge tone="danger">{`${failing} failed`}</Badge>}
+                    {engine && engine.downloadRate > 0 && <Ticker value={speed(engine.downloadRate)} className="font-sans text-sm text-info" />}
+                  </View>
+                )
+              }
+            />
           )}
         </Group>
       )}
 
-      <Group>
-        {clipsOn && (
-          <>
-            <ListRow icon={icon(Scissors)} label="Clips" onPress={() => go('clips')} />
-            <Divider inset={52} />
-          </>
-        )}
+      <Group divided dividerInset={ICON_INSET}>
+        {clipsOn && <ListRow icon={icon(Scissors)} label="Clips" onPress={() => go('clips')} />}
         <ListRow
           icon={icon(Bell)}
           label="Notifications"
@@ -140,20 +126,18 @@ export default function Profile() {
           chevron
           right={inbox && inbox.unread > 0 ? <Badge tone="strong">{String(inbox.unread)}</Badge> : undefined}
         />
-        <Divider inset={52} />
         <ListRow icon={icon(Settings)} label="Settings" onPress={() => go('settings')} />
       </Group>
 
-      <Group>
+      <Group divided dividerInset={ICON_INSET}>
         <ListRow icon={icon(Server)} label="Switch server" onPress={open} />
-        <Divider inset={52} />
         <ListRow
           icon={<LogOut size={20} color={tokens.danger} />}
-          label={`Sign out ${me?.username ?? server.username}`}
+          label={`Sign out of ${me?.username ?? server.username}`}
           danger
           chevron={false}
           onPress={async () => {
-            if (await ask({ title: 'Sign out?', body: `You'll have to sign in to ${server.name} again to use it.`, confirm: 'Sign out', danger: true })) void signOut(server.id)
+            if (await ask({ title: 'Sign out?', body: `You'll have to sign in to ${server.name} again to use it.`, confirm: 'Sign out', danger: true })) signOut(server.id)
           }}
         />
       </Group>

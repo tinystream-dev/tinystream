@@ -10,7 +10,7 @@ import { ReleaseDialog, StateBadge, useLookForAgain } from '../components/downlo
 import { NextEpisode, SeriesPanel, useItemSeries } from '../components/SeriesPanel'
 import { toast, toastError } from '../components/feedback'
 import { Empty, Page, Section } from '../components/Page'
-import { Img } from '../components/Img'
+import { BACKDROP_WIDTH, Img, POSTER_WIDTH, STILL_WIDTH, sizedImage } from '../components/Img'
 import { ArtworkEditor, useArtwork } from '../components/ArtworkEditor'
 import { Overview } from '../components/Overview'
 import { Poster, morphFrom } from '../components/Poster'
@@ -20,7 +20,8 @@ import { TitleSkeleton } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
 import { Button, ButtonLink, IconButton, Input, MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { graphql } from '../gql'
-import { type Download, type Episode, type Item, type Provider, type SeriesEpisode, request } from '../lib/api'
+import type { TitleDownloadsQuery } from '../gql/graphql'
+import { type Episode, type Item, type Provider, type SeriesEpisode, request } from '../lib/api'
 import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { remember } from '../lib/recents'
@@ -75,7 +76,19 @@ const MatchCandidatesQuery = graphql(`
 const DownloadsQuery = graphql(`
   query TitleDownloads {
     downloads {
-      ...DownloadFields
+      id
+      state
+      seriesId
+      episodes {
+        season
+        episode
+      }
+      live {
+        stage
+        progress
+        downloadRate
+        eta
+      }
     }
   }
 `)
@@ -134,7 +147,7 @@ export const Route = createFileRoute('/title/$id')({
     if (typeof window === 'undefined') return
     const ready = queryClient
       .ensureQueryData(titleQuery(Number(params.id)))
-      .then((item) => preload([item?.poster], 1200))
+      .then((item) => preload([sizedImage(item?.poster, POSTER_WIDTH)], 1200))
       .catch(() => {})
     return Promise.race([ready, new Promise<void>((r) => setTimeout(r, 1500))])
   },
@@ -219,7 +232,7 @@ function TitlePage() {
   const ambient = titleTint(item)
   const can = me?.permissions
   const { data: downloads } = useQuery({
-    queryKey: ['downloads'],
+    queryKey: ['downloads', 'title'],
     queryFn: async () => (await request(DownloadsQuery)).downloads,
     enabled: !!can?.downloads && !!series && 'counts' in series && series.counts.grabbed > 0,
     refetchInterval: 2000,
@@ -271,7 +284,7 @@ function TitlePage() {
       onSuccess: () =>
         toast({
           title: target ? `Marked ${item.name} watched` : `Marked ${item.name} not watched`,
-          image: item.poster,
+          image: sizedImage(item.poster, POSTER_WIDTH),
           action: {
             label: 'Undo',
             run: async () => {
@@ -334,7 +347,7 @@ function TitlePage() {
               <div className="parallax size-full">
                 <img
                   key={item.backdrop}
-                  src={item.backdrop}
+                  src={sizedImage(item.backdrop, BACKDROP_WIDTH)}
                   alt=""
                   onError={() => setBackdropBroken(true)}
                   className="size-full animate-[fade_900ms_ease-out] object-cover opacity-40 [mask-composite:intersect] [mask-image:linear-gradient(to_right,transparent,black_50%),linear-gradient(to_bottom,black_30%,transparent)]"
@@ -360,7 +373,7 @@ function TitlePage() {
           <div className="lift w-36 shrink-0 sm:w-38">
             <Squircle radius={16} edge className="aspect-[2/3] bg-panel" style={{ viewTransitionName: 'poster' }}>
               <div className="refreshable size-full" style={refreshing(0, 16, 1.08)}>
-                {item.poster && <img src={item.poster} alt="" className="size-full object-cover" />}
+                {item.poster && <img src={sizedImage(item.poster, POSTER_WIDTH)} alt="" className="size-full object-cover" />}
               </div>
               <div className="sheen" />
             </Squircle>
@@ -601,7 +614,7 @@ function TitleBar({ item }: { item: Item }) {
           className="mx-auto flex h-14 w-full max-w-[1400px] items-center gap-3 px-5 text-left md:px-10"
         >
           <Squircle radius={6} className="aspect-[2/3] w-7 shrink-0 bg-panel">
-            {item.poster && <img src={item.poster} alt="" className="size-full object-cover" />}
+            {item.poster && <img src={sizedImage(item.poster, POSTER_WIDTH)} alt="" className="size-full object-cover" />}
           </Squircle>
           <span className="truncate text-[15px] font-semibold tracking-tight">{item.name}</span>
           {item.year && <span className="shrink-0 text-sm text-ink-3">{item.year}</span>}
@@ -743,7 +756,7 @@ function EpisodeRow({
         <Squircle radius={14} edge={next} className={`flex gap-4 p-3 transition-colors group-hover:bg-hover ${next ? 'bg-raised' : ''}`}>
           <Squircle radius={10} edge className="relative aspect-video w-36 shrink-0 bg-panel md:w-44" data-morph>
             {e.still && !broken ? (
-              <Img src={e.still} loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
+              <Img src={sizedImage(e.still, STILL_WIDTH)} loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
             ) : (
               <div className="grid size-full place-items-center text-sm text-ink-3 tabular">{e.episode}</div>
             )}
@@ -822,7 +835,7 @@ function GhostRow({
 }: {
   e: SeriesEpisode
   admin: boolean
-  download?: Download
+  download?: TitleDownloadsQuery['downloads'][number]
   onSearch: () => void
   onLookAgain: () => void
 }) {

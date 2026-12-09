@@ -7,16 +7,28 @@ use std::ptr;
 use super::ff::{self, Codec, Dict, FilterGraph, Frame, Input, Packet, ffi};
 
 pub fn capture(path: &Path, width: i32) -> anyhow::Result<Vec<u8>> {
-    grab(path, width, None, 3, None)
+    grab(path, width, None, 5, None)
 }
 
 pub fn preview(path: &Path, at: f64, width: i32) -> anyhow::Result<Vec<u8>> {
     grab(path, width, Some(at), 6, None)
 }
 
-/// A picture made `width` wide.
-pub fn picture(path: &Path, width: i32) -> anyhow::Result<Vec<u8>> {
-    grab(path, width, Some(0.0), 3, None)
+/// A picture made at most `width` pixels wide, or `None` when it is already that small.
+pub fn picture(path: &Path, width: i32) -> anyhow::Result<Option<Vec<u8>>> {
+    let (mut frame, tb) = decode(path, Some(0.0), true)?;
+    let f = frame.get();
+
+    if f.width <= width {
+        return Ok(None);
+    }
+
+    let height = scaled_height(f.width, f.height, width);
+    let mut graph = FilterGraph::video(f, tb, &format!("scale={width}:{height}:flags=bicubic,format=yuvj420p"), None)?;
+    graph.push(Some(&mut frame))?;
+    let mut out = Frame::new();
+    anyhow::ensure!(graph.pull(&mut out)?, "scaling failed");
+    Ok(Some(encode(&mut out, ffi::AV_CODEC_ID_MJPEG, Some(5))?))
 }
 
 /// A picture squashed to `size`×`size`, as packed RGB.
@@ -87,8 +99,10 @@ pub(super) fn decode(path: &Path, at: Option<f64>, keyframe: bool) -> anyhow::Re
     let at = at.unwrap_or(if duration > 0 { duration as f64 / ffi::AV_TIME_BASE as f64 / 3.0 } else { 60.0 });
     let target = (at / ff::q2d(tb)) as i64;
 
-    unsafe {
-        ffi::av_seek_frame(input.0, -1, (at * ffi::AV_TIME_BASE as f64) as i64, ffi::AVSEEK_FLAG_BACKWARD as c_int);
+    if at > 0.0 {
+        unsafe {
+            ffi::av_seek_frame(input.0, -1, (at * ffi::AV_TIME_BASE as f64) as i64, ffi::AVSEEK_FLAG_BACKWARD as c_int);
+        }
     }
 
     let mut decoder = unsafe { ffi::avcodec_find_decoder(par.codec_id) };
@@ -163,7 +177,9 @@ pub(super) fn encode(frame: &mut Frame, codec: ffi::AVCodecID, quality: Option<c
         }
     }
 
-    enc.open(&mut Dict::new(&[]))?;
+    let mut opts = if codec == ffi::AV_CODEC_ID_MJPEG { Dict::new(&[("huffman", "optimal")]) } else { Dict::new(&[]) };
+
+    enc.open(&mut opts)?;
 
     if let Some(q) = quality {
         frame.get_mut().quality = q * ffi::FF_QP2LAMBDA as c_int;
@@ -175,4 +191,48 @@ pub(super) fn encode(frame: &mut Frame, codec: ffi::AVCodecID, quality: Option<c
     let mut image = Packet::new();
     anyhow::ensure!(enc.receive_packet(&mut image)?, "encoding failed");
     Ok(image.data().to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    fn write_jpeg(w: u32, h: u32) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tinystream-thumb-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("art.jpg");
+        let mut img = image::RgbImage::new(w, h);
+
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            *px = image::Rgb([
+                ((x * 255 / w.max(1)) ^ (y * 17)) as u8,
+                ((y * 255 / h.max(1)) ^ (x * 13)) as u8,
+                (((x + y) * 7) % 256) as u8,
+            ]);
+        }
+
+        let mut buf = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(img).write_to(&mut buf, image::ImageFormat::Jpeg).unwrap();
+        std::fs::write(&path, buf.into_inner()).unwrap();
+        path
+    }
+
+    #[test]
+    fn picture_scales_down_and_never_upscales() {
+        let path = write_jpeg(1000, 1500);
+        let scaled = picture(&path, 384).unwrap().expect("should scale 1000px image to 384px");
+        let decoded = image::load_from_memory(&scaled).unwrap();
+        assert_eq!(decoded.width(), 384);
+        assert_eq!(decoded.height(), 576);
+
+        assert!(picture(&path, 1000).unwrap().is_none());
+        assert!(picture(&path, 1280).unwrap().is_none());
+
+        let rgb = pixels(&path, 16).unwrap();
+        assert_eq!(rgb.len(), 16 * 16 * 3);
+
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
 }

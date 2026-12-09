@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import { MoreHorizontal, Star as StarIcon } from 'lucide-react-native'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { haptic } from '../../modules/haptics'
 import { Img } from '../components/Img'
 import { Menu } from '../components/Menu'
@@ -17,9 +17,10 @@ import { cover, duration, Star, type MusicTrack } from './api'
 import { useMusic } from './context'
 import { CreatePlaylist, Playlist, Playlists, UpdatePlaylist } from './queries'
 
-export function Artwork({ src, size = 64, gyro = false }: { src?: string | null; size?: number; gyro?: boolean }) {
+export function Artwork({ src, size = 64, gyro = false, preview }: { src?: string | null; size?: number; gyro?: boolean; preview?: number }) {
   return (
     <Tilt gyro={gyro} radius={size > 100 ? 24 : 12} style={{ width: size, height: size }}>
+      {preview != null && <Img src={cover(src, preview)} style={StyleSheet.absoluteFill} contentFit="cover" />}
       <Img src={cover(src, size)} style={{ width: size, height: size }} contentFit="cover" />
     </Tilt>
   )

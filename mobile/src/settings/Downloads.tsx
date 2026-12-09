@@ -5,22 +5,22 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { bytes, relative } from '@tinystream/shared/downloads'
-import { ArrowRight, Check, CircleAlert, Plus, RefreshCw, Rss, Trash2, Undo2, Zap } from 'lucide-react-native'
+import { ArrowRight, Check, ChevronRight, CircleAlert, Plus, RefreshCw, Rss, Trash2, Undo2, Zap } from 'lucide-react-native'
 import { type ReactNode, useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import { haptic } from '../../modules/haptics'
 import { MonitorPicker } from '../components/downloads'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, Checkbox, Divider, ErrorText, Field, Group, IconButton, Input, ListRow, Segmented, Select, Spinner, Toggle, ToggleChip } from '../components/ui'
+import { Badge, Button, Checkbox, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Spinner, Toggle, ToggleChip } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { DetectSourceQuery } from '../gql/graphql'
 import { type ProfileConfig, type Seeding, type SourceConfig, useSettings } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
-import { Labeled, csv, num, uncsv, useDraft, useSaved } from './kit'
+import { Card, FormRow, csv, num, uncsv, useDraft, useSaved } from './kit'
 
 const EngineQuery = graphql(`
   query SettingsEngine {
@@ -238,7 +238,7 @@ function SeedingEditor({ value, onChange }: { value: Seeding; onChange: (s: Seed
   )
 }
 
-const Row2 = ({ children }: { children: ReactNode }) => <View className="flex-row gap-2">{children}</View>
+const Row2 = ({ children }: { children: ReactNode }) => <View className="flex-row gap-4">{children}</View>
 const Half = ({ children }: { children: ReactNode }) => <View className="flex-1">{children}</View>
 
 export function Torrents() {
@@ -254,55 +254,57 @@ export function Torrents() {
     footer: bar,
     body: (
       <>
-        <Group title="Storage">
-          <Labeled label="Download folder">
-            <Input value={d.path ?? ''} autoCapitalize="none" placeholder={engine?.downloadPath} onChangeText={(v) => set((c) => void (c.path = v.trim() || null))} />
-          </Labeled>
-          <Labeled
-            label="Import method"
-            hint={
-              {
-                AUTO: 'Hardlink on the same disk, otherwise copy while seeding or move.',
-                HARDLINK: 'Same disk only.',
-                COPY: 'Reflinks on btrfs and xfs.',
-                MOVE: 'Can’t seed afterwards.',
-              }[d.import]
-            }
-          >
-            <Segmented
-              size="sm"
-              value={d.import}
-              onChange={(v) => set((c) => void (c.import = v))}
-              options={[
-                { value: 'AUTO', label: 'Automatic' },
-                { value: 'HARDLINK', label: 'Hardlink' },
-                { value: 'COPY', label: 'Copy' },
-                { value: 'MOVE', label: 'Move' },
-              ]}
-            />
-          </Labeled>
-        </Group>
-
-        <Group title="Seeding">
-          <View className="p-4">
-            <SeedingEditor value={d.seeding} onChange={(s) => set((c) => void (c.seeding = s))} />
+        <Card title="Storage">
+          <View className="gap-4">
+            <Field label="Download folder">
+              <Input value={d.path ?? ''} autoCapitalize="none" placeholder={engine?.downloadPath} onChangeText={(v) => set((c) => void (c.path = v.trim() || null))} />
+            </Field>
+            <Field
+              label="Import method"
+              hint={
+                {
+                  AUTO: 'Hardlink on the same disk, otherwise copy while seeding or move.',
+                  HARDLINK: 'Same disk only.',
+                  COPY: 'Reflinks on btrfs and xfs.',
+                  MOVE: 'Can’t seed afterwards.',
+                }[d.import]
+              }
+            >
+              <Segmented
+                size="sm"
+                value={d.import}
+                onChange={(v) => set((c) => void (c.import = v))}
+                options={[
+                  { value: 'AUTO', label: 'Automatic' },
+                  { value: 'HARDLINK', label: 'Hardlink' },
+                  { value: 'COPY', label: 'Copy' },
+                  { value: 'MOVE', label: 'Move' },
+                ]}
+              />
+            </Field>
           </View>
-        </Group>
+        </Card>
 
-        <Group title="Speed">
-          <Labeled label="Download limit (KB/s)">
-            <Input keyboardType="number-pad" value={kib(d.downloadLimit)} placeholder="unlimited" onChangeText={(v) => set((c) => void (c.downloadLimit = num(v)))} />
-          </Labeled>
-          <Labeled label="Upload limit (KB/s)">
-            <Input keyboardType="number-pad" value={kib(d.uploadLimit)} placeholder="unlimited" onChangeText={(v) => set((c) => void (c.uploadLimit = num(v)))} />
-          </Labeled>
-          <Labeled label="Active downloads">
-            <Input keyboardType="number-pad" value={d.maxActive ? String(d.maxActive) : ''} placeholder="no limit" onChangeText={(v) => set((c) => void (c.maxActive = num(v)))} />
-          </Labeled>
-        </Group>
+        <Card title="Seeding">
+          <SeedingEditor value={d.seeding} onChange={(s) => set((c) => void (c.seeding = s))} />
+        </Card>
 
-        <Group title="Scheduled limits">
-          <View className="gap-3 p-4">
+        <Card title="Speed">
+          <View className="gap-4">
+            <Field label="Download limit (KB/s)">
+              <Input keyboardType="number-pad" value={kib(d.downloadLimit)} placeholder="unlimited" onChangeText={(v) => set((c) => void (c.downloadLimit = num(v)))} />
+            </Field>
+            <Field label="Upload limit (KB/s)">
+              <Input keyboardType="number-pad" value={kib(d.uploadLimit)} placeholder="unlimited" onChangeText={(v) => set((c) => void (c.uploadLimit = num(v)))} />
+            </Field>
+            <Field label="Active downloads">
+              <Input keyboardType="number-pad" value={d.maxActive ? String(d.maxActive) : ''} placeholder="no limit" onChangeText={(v) => set((c) => void (c.maxActive = num(v)))} />
+            </Field>
+          </View>
+        </Card>
+
+        <Card title="Scheduled limits">
+          <View className="gap-4">
             <Row2>
               <Half>
                 <Field label="From">
@@ -328,22 +330,27 @@ export function Torrents() {
               </Half>
             </Row2>
           </View>
-        </Group>
+        </Card>
 
-        <Group title="Network" description={engine?.killSwitch ? `${engine.killSwitch} is down right now; every torrent is paused.` : undefined}>
-          <Labeled label="Bind to interface">
-            <Input value={d.bindInterface ?? ''} autoCapitalize="none" placeholder="wg0" onChangeText={(v) => set((c) => void (c.bindInterface = v.trim() || null))} />
-          </Labeled>
-          <Labeled label="Proxy" hint="socks5://user:pass@host:1080 or http://host:8080">
-            <Input value={d.proxy ?? ''} autoCapitalize="none" placeholder="none" onChangeText={(v) => set((c) => void (c.proxy = v.trim() || null))} />
-          </Labeled>
-          <Labeled label="Port">
-            <Input keyboardType="number-pad" value={String(d.port)} onChangeText={(v) => set((c) => void (c.port = num(v)))} />
-          </Labeled>
-          <ListRow label="Open the port on the router (UPnP)" right={<Toggle label="UPnP" value={d.upnp} onChange={(v) => set((c) => void (c.upnp = v))} />} />
-          <Divider />
-          <ListRow label="Find peers without trackers (DHT)" right={<Toggle label="DHT" value={d.dht} onChange={(v) => set((c) => void (c.dht = v))} />} />
-        </Group>
+        <Card title="Network" description={engine?.killSwitch ? `${engine.killSwitch} is down right now; every torrent is paused.` : undefined}>
+          <View className="gap-4">
+            <Field label="Bind to interface">
+              <Input value={d.bindInterface ?? ''} autoCapitalize="none" placeholder="wg0" onChangeText={(v) => set((c) => void (c.bindInterface = v.trim() || null))} />
+            </Field>
+            <Field label="Proxy" hint="socks5://user:pass@host:1080 or http://host:8080">
+              <Input value={d.proxy ?? ''} autoCapitalize="none" placeholder="none" onChangeText={(v) => set((c) => void (c.proxy = v.trim() || null))} />
+            </Field>
+            <Field label="Port">
+              <Input keyboardType="number-pad" value={String(d.port)} onChangeText={(v) => set((c) => void (c.port = num(v)))} />
+            </Field>
+            <FormRow label="Open the port on the router (UPnP)">
+              <Toggle label="UPnP" value={d.upnp} onChange={(v) => set((c) => void (c.upnp = v))} />
+            </FormRow>
+            <FormRow label="Find peers without trackers (DHT)">
+              <Toggle label="DHT" value={d.dht} onChange={(v) => set((c) => void (c.dht = v))} />
+            </FormRow>
+          </View>
+        </Card>
       </>
     ),
   }
@@ -363,43 +370,46 @@ export function Sources() {
   if (!data) return <ListSkeleton rows={3} height={64} />
   return (
     <>
-      <Button variant="primary" onPress={() => setEditing({ source: null })} icon={<Plus size={17} color={tokens['on-accent']} />}>
-        Add a source
-      </Button>
-      {data.sources.length === 0 ? (
-        <View className="items-center gap-3 py-8">
-          <Rss size={24} color={tokens['ink-3']} />
-          <Text className="font-sans text-sm text-ink-2">No sources yet</Text>
-        </View>
-      ) : (
-        <Group>
-          {data.sources.map((s, i) => (
-            <View key={s.name}>
-              {i > 0 && <Divider inset={60} />}
-              <ListRow
-                icon={
-                  <View className="h-8 w-8 items-center justify-center rounded-lg bg-panel">
-                    {s.kind === 'TORZNAB' ? <Zap size={16} color={tokens['ink-3']} /> : <Rss size={16} color={tokens['ink-3']} />}
-                  </View>
-                }
-                label={
-                  <Text className={`font-sans text-[15px] ${s.enabled ? 'text-ink' : 'text-ink-3'}`} numberOfLines={1}>
-                    {s.name} <Text className="text-xs text-ink-3">{s.kind === 'TORZNAB' ? 'Torznab' : 'RSS'}</Text>
-                  </Text>
-                }
-                hint={s.url.replace(/(apikey|passkey)=[^&]+/i, '$1=…')}
+      <Card
+        title="Sources"
+        aside={
+          <Button variant="primary" onPress={() => setEditing({ source: null })} icon={<Plus size={16} color={tokens['on-accent']} />}>
+            Add
+          </Button>
+        }
+      >
+        {data.sources.length === 0 ? (
+          <View className="items-center gap-3 py-6">
+            <Rss size={24} color={tokens['ink-3']} />
+            <Text className="font-sans text-sm text-ink-2">No sources yet</Text>
+          </View>
+        ) : (
+          <View className="-mx-2 gap-0.5">
+            {data.sources.map((s) => (
+              <Press
+                key={s.name}
+                radius={12}
                 onPress={() => setEditing({ source: s })}
-                right={
-                  <View className="flex-row items-center gap-2">
-                    {s.seeding && <Badge>own seeding</Badge>}
-                    <Toggle label={`Use ${s.name}`} value={s.enabled} onChange={() => toggle.mutate(s)} />
-                  </View>
-                }
-              />
-            </View>
-          ))}
-        </Group>
-      )}
+                contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 }}
+              >
+                <View className="h-8 w-8 items-center justify-center rounded-lg bg-panel">
+                  {s.kind === 'TORZNAB' ? <Zap size={16} color={tokens['ink-3']} /> : <Rss size={16} color={tokens['ink-3']} />}
+                </View>
+                <View className="min-w-0 flex-1">
+                  <Text className={`font-sans text-sm font-medium ${s.enabled ? 'text-ink' : 'text-ink-3'}`} numberOfLines={1}>
+                    {s.name} <Text className="text-xs font-normal text-ink-3">{s.kind === 'TORZNAB' ? 'Torznab' : 'RSS'}</Text>
+                  </Text>
+                  <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
+                    {s.url.replace(/(apikey|passkey)=[^&]+/i, '$1=…')}
+                  </Text>
+                </View>
+                {s.seeding && <Badge>own seeding</Badge>}
+                <Toggle label={`Use ${s.name}`} value={s.enabled} onChange={() => toggle.mutate(s)} />
+              </Press>
+            ))}
+          </View>
+        )}
+      </Card>
       <Sheet open={!!editing} onClose={() => setEditing(null)}>
         {editing && <SourceForm source={editing.source} onClose={() => setEditing(null)} />}
       </Sheet>
@@ -519,14 +529,13 @@ function SourceForm({ source, onClose }: { source: SourceConfig | null; onClose:
             <Field label="Download folder">
               <Input value={s.downloadPath ?? ''} onChangeText={(v) => set({ downloadPath: v.trim() || null })} autoCapitalize="none" />
             </Field>
-            <View className="flex-row items-center gap-3">
-              <Text className="font-sans flex-1 text-[15px] text-ink">Custom seeding rules</Text>
+            <FormRow label="Custom seeding rules">
               <Toggle
                 label="Own seeding rules"
                 value={!!s.seeding}
                 onChange={(v) => set({ seeding: v ? (global ?? { ratio: 1, time: null, idle: null, then: 'REMOVE' }) : null })}
               />
-            </View>
+            </FormRow>
             {s.seeding && <SeedingEditor value={s.seeding} onChange={(seeding) => set({ seeding })} />}
           </>
         )}
@@ -573,37 +582,46 @@ export function Profiles() {
   if (!data) return <ListSkeleton rows={3} height={64} />
   return (
     <>
-      <Button variant="primary" onPress={() => setEditing({ existing: false, profile: blankProfile })} icon={<Plus size={17} color={tokens['on-accent']} />}>
-        Add a profile
-      </Button>
-      {data.profiles.length === 0 ? (
-        <Text className="font-sans text-sm text-ink-3">Built-in: 1080p › 720p › 2160p › 480p</Text>
-      ) : (
-        <Group>
-          {data.profiles.map((p, i) => (
-            <View key={p.name}>
-              {i > 0 && <Divider />}
-              <ListRow
-                label={p.name}
-                hint={[p.resolutions.join(' › ') || 'any resolution', p.groups.length ? p.groups.join(' › ') : null, p.preferDualAudio && 'dual audio', !p.batches && 'no packs']
-                  .filter(Boolean)
-                  .join(' · ')}
-                right={
-                  <View className="flex-row gap-1">
-                    {data.libraries
-                      .filter((l) => l.profile === p.name)
-                      .map((l) => (
-                        <Badge key={l.name}>{l.name}</Badge>
-                      ))}
-                  </View>
-                }
-                chevron
+      <Card
+        title="Quality profiles"
+        aside={
+          <Button variant="primary" onPress={() => setEditing({ existing: false, profile: blankProfile })} icon={<Plus size={16} color={tokens['on-accent']} />}>
+            Add
+          </Button>
+        }
+      >
+        {data.profiles.length === 0 ? (
+          <Text className="font-sans text-sm text-ink-3">Built-in: 1080p › 720p › 2160p › 480p</Text>
+        ) : (
+          <View className="-mx-2 gap-0.5">
+            {data.profiles.map((p) => (
+              <Press
+                key={p.name}
+                radius={12}
                 onPress={() => setEditing({ existing: true, profile: p })}
-              />
-            </View>
-          ))}
-        </Group>
-      )}
+                contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 }}
+              >
+                <View className="min-w-0 flex-1">
+                  <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                  <Text className="font-sans text-xs text-ink-3" numberOfLines={2}>
+                    {[p.resolutions.join(' › ') || 'any resolution', p.groups.length ? p.groups.join(' › ') : null, p.preferDualAudio && 'dual audio', !p.batches && 'no packs'].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+                <View className="flex-row gap-1">
+                  {data.libraries
+                    .filter((l) => l.profile === p.name)
+                    .map((l) => (
+                      <Badge key={l.name}>{l.name}</Badge>
+                    ))}
+                </View>
+                <ChevronRight size={16} color={tokens['ink-3']} />
+              </Press>
+            ))}
+          </View>
+        )}
+      </Card>
       <Sheet open={!!editing} onClose={() => setEditing(null)}>
         {editing && <ProfileForm existing={editing.existing} initial={editing.profile} onClose={() => setEditing(null)} />}
       </Sheet>
@@ -683,14 +701,12 @@ function ProfileForm({ existing, initial, onClose }: { existing: boolean; initia
         <Field label="Codecs, best first">
           <OrderedChips all={CODECS} value={p.codecs} onChange={(codecs) => set({ codecs })} label={(x) => x.toUpperCase()} />
         </Field>
-        <View className="flex-row items-center gap-3">
-          <Text className="font-sans flex-1 text-[15px] text-ink">Prefer dual audio</Text>
+        <FormRow label="Prefer dual audio">
           <Toggle label="Prefer dual audio" value={p.preferDualAudio} onChange={(v) => set({ preferDualAudio: v })} />
-        </View>
-        <View className="flex-row items-center gap-3">
-          <Text className="font-sans flex-1 text-[15px] text-ink">Allow season packs</Text>
+        </FormRow>
+        <FormRow label="Allow season packs">
           <Toggle label="Season packs" value={p.batches} onChange={(v) => set({ batches: v })} />
-        </View>
+        </FormRow>
         {save.error && <ErrorText>{(save.error as Error).message}</ErrorText>}
         {remove.error && <ErrorText>{(remove.error as Error).message}</ErrorText>}
         <Button variant="primary" size="lg" disabled={!p.name.trim() || save.isPending} onPress={() => save.mutate()}>
@@ -724,50 +740,45 @@ export function Automation() {
     footer: auto.dirty ? auto.bar : req.bar,
     body: (
       <>
-        <Group title="Default monitoring">
-          <View className="p-4">
-            <MonitorPicker value={a.defaultMonitor} onChange={(m) => auto.set((c) => void (c.defaultMonitor = m))} />
-          </View>
-        </Group>
-        <Group title="Episode search">
-          <View className="gap-2 p-4">
-            {a.retry.map((step, i) => (
-              <View key={i} className="flex-row items-center gap-2">
-                <Text className="font-sans text-sm text-ink-3">every</Text>
-                <View className="flex-1">
-                  <Input value={step.every} autoCapitalize="none" onChangeText={(v) => auto.set((c) => void (c.retry[i].every = v))} />
+        <Card title="Default monitoring">
+          <MonitorPicker value={a.defaultMonitor} onChange={(m) => auto.set((c) => void (c.defaultMonitor = m))} />
+        </Card>
+        <Card title="Episode search">
+          <View className="gap-4">
+            <View className="gap-2">
+              {a.retry.map((step, i) => (
+                <View key={i} className="flex-row items-center gap-2">
+                  <Text className="font-sans text-sm text-ink-3">every</Text>
+                  <View className="min-w-0 flex-1">
+                    <Input value={step.every} autoCapitalize="none" onChangeText={(v) => auto.set((c) => void (c.retry[i].every = v))} />
+                  </View>
+                  <Text className="font-sans text-sm text-ink-3">until</Text>
+                  <View className="min-w-0 flex-1">
+                    <Input value={step.until} autoCapitalize="none" onChangeText={(v) => auto.set((c) => void (c.retry[i].until = v))} />
+                  </View>
+                  <IconButton label="Remove step" onPress={() => auto.set((c) => void c.retry.splice(i, 1))}>
+                    <Trash2 size={16} color={tokens['ink-2']} />
+                  </IconButton>
                 </View>
-                <Text className="font-sans text-sm text-ink-3">until</Text>
-                <View className="flex-1">
-                  <Input value={step.until} autoCapitalize="none" onChangeText={(v) => auto.set((c) => void (c.retry[i].until = v))} />
-                </View>
-                <IconButton label="Remove step" onPress={() => auto.set((c) => void c.retry.splice(i, 1))}>
-                  <Trash2 size={17} color={tokens['ink-3']} />
-                </IconButton>
-              </View>
-            ))}
-            <Text className="font-sans text-xs text-ink-3">…after it airs</Text>
-            <View className="flex-row">
-              <Button size="sm" variant="plain" icon={<Plus size={14} color={tokens['ink-2']} />} onPress={() => auto.set((c) => void c.retry.push({ every: '1day', until: '14days' }))}>
+              ))}
+              <Text className="font-sans text-xs text-ink-3">…after it airs</Text>
+              <Button size="sm" variant="plain" fit icon={<Plus size={14} color={tokens['ink-2']} />} onPress={() => auto.set((c) => void c.retry.push({ every: '1day', until: '14days' }))}>
                 Add a step
               </Button>
             </View>
+            <Field label="RSS check interval" hint="e.g. 15m">
+              <Input value={a.rssInterval} autoCapitalize="none" onChangeText={(v) => auto.set((c) => void (c.rssInterval = v))} />
+            </Field>
           </View>
-          <Labeled label="RSS check interval" hint="e.g. 15m">
-            <Input value={a.rssInterval} autoCapitalize="none" onChangeText={(v) => auto.set((c) => void (c.rssInterval = v))} />
-          </Labeled>
-        </Group>
-        <Group title="Renames">
-          <ListRow
-            label="Suggest renames for badly named files"
-            right={<Toggle label="Rename suggestions" value={a.renameSuggestions} onChange={(v) => auto.set((c) => void (c.renameSuggestions = v))} />}
-          />
-        </Group>
-        <Group title="Requests" description="Monitoring for approved requests">
-          <View className="p-4">
-            <MonitorPicker size="sm" value={r.monitor} onChange={(m) => req.set((c) => void (c.monitor = m))} />
-          </View>
-        </Group>
+        </Card>
+        <Card title="Renames">
+          <FormRow label="Suggest renames for badly named files">
+            <Toggle label="Rename suggestions" value={a.renameSuggestions} onChange={(v) => auto.set((c) => void (c.renameSuggestions = v))} />
+          </FormRow>
+        </Card>
+        <Card title="Requests" description="Monitoring for approved requests">
+          <MonitorPicker size="sm" value={r.monitor} onChange={(m) => req.set((c) => void (c.monitor = m))} />
+        </Card>
       </>
     ),
   }
@@ -837,15 +848,15 @@ export function Renames() {
   if (!data) return <ListSkeleton rows={3} height={80} />
   return (
     <>
-      <Group
+      <Card
         title="Suggestions"
         aside={
-          <IconButton label="Look again" size={32} onPress={() => refresh.mutate()} disabled={refresh.isPending}>
+          <IconButton label="Look again" onPress={() => refresh.mutate()} disabled={refresh.isPending}>
             <RefreshCw size={16} color={tokens['ink-2']} />
           </IconButton>
         }
       >
-        <View className="gap-3 p-4">
+        <View className="gap-4">
           {visible.length === 0 && <Text className="font-sans text-sm text-ink-3">{data.length === 0 ? 'Nothing to fix.' : 'Only guesses left; show them below.'}</Text>}
           {visible.length > 0 && (
             <View className="flex-row flex-wrap items-center gap-2">
@@ -868,67 +879,72 @@ export function Renames() {
             <View key={lib} className="gap-1">
               <Text className="font-sans text-xs font-medium text-ink-3">{lib}</Text>
               {visible.some((s) => s.library === lib && !s.managed) && <Text className="font-sans text-xs text-warn">Not managed; can't rename.</Text>}
-              {visible
-                .filter((s) => s.library === lib)
-                .map((s) => (
-                  <Pressable key={s.id} onPress={() => toggle(s.id)} className="flex-row items-start gap-3 py-2">
-                    <Checkbox checked={selected.has(s.id)} />
-                    <View className="min-w-0 flex-1 gap-1">
-                      <Diff from={s.src} to={s.dst} root={s.root} />
-                      <View className="flex-row items-center gap-2">
-                        <Text className="font-sans text-xs text-ink-3">{s.reason}</Text>
-                        {s.confidence === 'LOW' && <Badge tone="warn">guess</Badge>}
+              <View className="-mx-2">
+                {visible
+                  .filter((s) => s.library === lib)
+                  .map((s) => (
+                    <Press
+                      key={s.id}
+                      radius={12}
+                      feel={null}
+                      onPress={() => toggle(s.id)}
+                      contentStyle={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 8, paddingVertical: 8 }}
+                    >
+                      <Checkbox checked={selected.has(s.id)} />
+                      <View className="min-w-0 flex-1 gap-1">
+                        <Diff from={s.src} to={s.dst} root={s.root} />
+                        <View className="flex-row items-center gap-2">
+                          <Text className="font-sans text-xs text-ink-3">{s.reason}</Text>
+                          {s.confidence === 'LOW' && <Badge tone="warn">guess</Badge>}
+                        </View>
                       </View>
-                    </View>
-                  </Pressable>
-                ))}
+                    </Press>
+                  ))}
+              </View>
             </View>
           ))}
           {low > 0 && (
-            <Pressable onPress={() => setShowLow((v) => !v)}>
+            <Press hitSlop={8} feel="tick" onPress={() => setShowLow((v) => !v)} style={{ alignSelf: 'flex-start' }}>
               <Text className="font-sans text-xs text-ink-3">
                 {showLow ? 'Hide' : 'Show'} {low} less certain suggestion{low === 1 ? '' : 's'}
               </Text>
-            </Pressable>
+            </Press>
           )}
         </View>
-      </Group>
+      </Card>
 
-      <Group title="History">
-        {history?.length === 0 && <Text className="font-sans p-4 text-sm text-ink-3">Nothing yet.</Text>}
-        {history?.map((b, i) => (
-          <View key={b.batch}>
-            {i > 0 && <Divider />}
-            <ListRow
-              label={
-                <Text className={`font-sans text-[15px] ${b.undone ? 'text-ink-3 line-through' : 'text-ink'}`} numberOfLines={2}>
+      <Card title="History">
+        {history?.length === 0 && <Text className="font-sans text-sm text-ink-3">Nothing yet.</Text>}
+        <View className="-mx-2 gap-0.5">
+          {history?.map((b) => (
+            <View key={b.batch} className="flex-row items-center gap-3 px-2 py-2.5">
+              <View className="min-w-0 flex-1">
+                <Text className={`font-sans text-sm ${b.undone ? 'text-ink-3 line-through' : 'text-ink'}`} numberOfLines={2}>
                   {b.label}
                 </Text>
-              }
-              hint={`${relative(b.at)} · ${b.count} change${b.count === 1 ? '' : 's'}`}
-              right={
-                !b.undone ? (
-                  <Button
-                    size="sm"
-                    variant="plain"
-                    disabled={undo.isPending}
-                    icon={<Undo2 size={14} color={tokens['ink-2']} />}
-                    onPress={async () =>
-                      (await ask(
-                        b.batch.startsWith('import')
-                          ? { title: 'Undo this import?', body: 'The imported files are removed from the library (the download keeps its copy).', confirm: 'Undo import' }
-                          : { title: 'Put these files back the way they were?', confirm: 'Undo' },
-                      )) && undo.mutate(b.batch)
-                    }
-                  >
-                    Undo
-                  </Button>
-                ) : undefined
-              }
-            />
-          </View>
-        ))}
-      </Group>
+                <Text className="font-sans text-xs text-ink-3">{`${relative(b.at)} · ${b.count} change${b.count === 1 ? '' : 's'}`}</Text>
+              </View>
+              {!b.undone && (
+                <Button
+                  size="sm"
+                  variant="plain"
+                  disabled={undo.isPending}
+                  icon={<Undo2 size={14} color={tokens['ink-2']} />}
+                  onPress={async () =>
+                    (await ask(
+                      b.batch.startsWith('import')
+                        ? { title: 'Undo this import?', body: 'The imported files are removed from the library (the download keeps its copy).', confirm: 'Undo import' }
+                        : { title: 'Put these files back the way they were?', confirm: 'Undo' },
+                    )) && undo.mutate(b.batch)
+                  }
+                >
+                  Undo
+                </Button>
+              )}
+            </View>
+          ))}
+        </View>
+      </Card>
       {undo.data && undo.data.problems.length > 0 && <ErrorText>{undo.data.problems.join(' ')}</ErrorText>}
     </>
   )

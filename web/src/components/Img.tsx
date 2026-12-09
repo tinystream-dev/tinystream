@@ -4,6 +4,21 @@ import { type ImgHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } 
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
+/** Shared display widths so grids, title pages and bars reuse the same cached image. */
+export const POSTER_WIDTH = 192
+export const STILL_WIDTH = 180
+export const CARD_WIDTH = 320
+export const BACKDROP_WIDTH = 640
+
+/** A server artwork URL scaled to `width` CSS pixels (capped at 2x DPR); external URLs stay as-is. */
+export function sizedImage(url: string | null | undefined, width: number): string | undefined {
+  if (!url) return undefined
+  if (!url.startsWith('/api/')) return url
+  const dpr = typeof devicePixelRatio === 'number' ? Math.min(devicePixelRatio, 2) : 1
+  const px = Math.round(width * dpr)
+  return `${url}${url.includes('?') ? '&' : '?'}size=${px}`
+}
+
 /**
  * Artwork that develops as it arrives: blurry and washed out, then sharp.
  * Artwork the browser already has is shown as-is, so going back to a page

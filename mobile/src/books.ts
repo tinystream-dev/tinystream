@@ -22,6 +22,13 @@ export const BooksQuery = graphql(`
   }
 `)
 
+/** A book library's books; kept long enough that switching back to one finds it still here. */
+export const booksQuery = (api: Api, library: string) => ({
+  queryKey: ['books', 'library', library],
+  queryFn: async () => (await api.request(BooksQuery, { library })).books,
+  gcTime: 30 * 60_000,
+})
+
 const BookQuery = graphql(`
   query Book($id: Int!) {
     book(id: $id) {

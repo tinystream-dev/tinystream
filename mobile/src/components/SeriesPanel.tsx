@@ -3,8 +3,8 @@
 // for everyone, and for people who manage shows, the controls and settings.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { airs, countdown, episodeCode, relative } from '@tinystream/shared/downloads'
-import { CalendarClock, CircleAlert, EllipsisVertical, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react-native'
+import { airs, countdown, episodeCode, monitorLabels } from '@tinystream/shared/downloads'
+import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { Squircle } from '../effects/Squircle'
@@ -14,11 +14,11 @@ import { useGo } from '../nav'
 import { type Item, type Seeding, type Series, useMe, useNow, useSettings } from '../queries'
 import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
-import { MonitorPicker, ReleaseSheet, deleteItems, useDeleteDownloaded, useLookForAgain } from './downloads'
+import { ReleaseSheet, deleteItems, useDeleteDownloaded, useLookForAgain } from './downloads'
 import { ask, toastError } from './Feedback'
 import { Menu } from './Menu'
 import { Sheet } from './Sheet'
-import { Button, ErrorText, Field, IconButton, Input, Segmented, Select, ToggleChip } from './ui'
+import { Button, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Spinner } from './ui'
 
 const TitleSeriesQuery = graphql(`
   query TitleSeries($id: Int!) {
@@ -115,7 +115,10 @@ export function NextEpisode({ series }: { series: Pick<Series, 'next'> }) {
       <Text className="font-sans flex-1 text-sm leading-5 text-ink-2">
         <Text className="text-ink">{n.name ? `${episodeCode(n.season, n.episode)} “${n.name}”` : `Episode ${n.episode}`}</Text> airs{' '}
         {airs(n.airAt, now).replace(/^Today/, 'today').replace(/^Tomorrow/, 'tomorrow')}
-        <Text className={soon ? 'text-warn' : 'text-ink-3'}> · {countdown(n.airAt, now)}</Text>
+        <Text className={soon ? 'text-warn' : 'text-ink-3'} style={{ fontVariant: ['tabular-nums'] }}>
+          {' '}
+          · {countdown(n.airAt, now)}
+        </Text>
       </Text>
     </View>
   )
@@ -128,7 +131,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
   const { tokens } = useTheme()
   const [settings, setSettings] = useState(false)
   const [searching, setSearching] = useState(false)
-  const [more, setMore] = useState(false)
+  const [menu, setMenu] = useState(false)
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['series'] })
     void qc.invalidateQueries({ queryKey: ['calendar'] })
@@ -150,59 +153,91 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
   const unmatched = !item.providerId
   const monitor = series?.monitor ?? 'NONE'
   const c = series?.counts
+  const status =
+    !c || c.total === 0
+      ? null
+      : c.grabbed > 0
+        ? { tone: tokens.info, text: `${c.grabbed} downloading` }
+        : c.missing > 0
+          ? { tone: tokens.danger, text: `${c.missing} missing` }
+          : c.wanted > 0
+            ? { tone: tokens.warn, text: `${c.wanted} to find` }
+            : c.have >= c.total
+              ? { tone: tokens.ok, text: `All ${c.total} episodes are in the library` }
+              : { tone: tokens['ink-3'], text: `${c.have} of ${c.total} in the library` }
+  const more = c
+    ? [
+        (c.grabbed > 0 || c.missing > 0 || c.wanted > 0) && c.have < c.total && `${c.have} of ${c.total} in the library`,
+        c.grabbed > 0 && c.wanted > 0 && `${c.wanted} to find`,
+        c.upcoming > 0 && `${c.upcoming} not aired yet`,
+        c.skipped > 0 && `${c.skipped} skipped`,
+      ].filter(Boolean)
+    : []
 
   return (
-    <Squircle radius={18} edge className="gap-3 bg-raised p-4">
-      <View>
-        <Text className="font-sans text-sm font-medium text-ink">Download automatically</Text>
-        {unmatched && <Text className="font-sans text-xs text-ink-3">Match this show to AniList or TMDB first.</Text>}
+    <Squircle radius={16} edge className="bg-raised p-4">
+      <View className="flex-row items-center justify-between gap-3">
+        <Text className="font-sans text-sm font-medium text-ink">Downloads</Text>
+        <View style={{ width: 160 }}>
+          <Select
+            title="Download automatically"
+            value={monitor}
+            options={(['NONE', 'FUTURE', 'MISSING'] as const).map((m) => ({ value: m, label: monitorLabels[m].label }))}
+            onChange={(m) => manage.mutate(m)}
+          />
+        </View>
       </View>
-      <MonitorPicker value={monitor} onChange={(m) => manage.mutate(m)} />
-      {manage.error && <ErrorText>{(manage.error as Error).message}</ErrorText>}
+      {unmatched && <Text className="font-sans mt-3 text-xs text-ink-3">Match this show to AniList or TMDB first.</Text>}
+      {manage.error && (
+        <View className="mt-3">
+          <ErrorText>{(manage.error as Error).message}</ErrorText>
+        </View>
+      )}
       {series && (
         <>
           {!series.managed && monitor !== 'NONE' && (
-            <View className="flex-row items-start gap-2">
+            <View className="mt-3 flex-row items-start gap-2">
               <CircleAlert size={14} color={tokens.warn} style={{ marginTop: 1 }} />
               <Text className="font-sans flex-1 text-xs text-warn">{series.library} isn't managed; can't import.</Text>
             </View>
           )}
-          <View className="flex-row flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3">
-            {c && c.total > 0 && (
-              <Text className="font-sans text-xs text-ink-3">
-                <Text className="text-ink-2">{c.have}</Text> of {c.total} in library
+          {status && (
+            <View className="mt-3 flex-row items-center gap-2.5">
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: status.tone }} />
+              <Text className="font-sans flex-1 text-[13px] text-ink-2" style={{ fontVariant: ['tabular-nums'] }}>
+                {status.text}
               </Text>
-            )}
-            {c && c.grabbed > 0 && <Text className="font-sans text-xs text-info">{c.grabbed} downloading</Text>}
-            {c && c.wanted > 0 && <Text className="font-sans text-xs text-warn">{c.wanted} to find</Text>}
-            {c && c.missing > 0 && <Text className="font-sans text-xs text-danger">{c.missing} missing</Text>}
-            {c && c.upcoming > 0 && <Text className="font-sans text-xs text-ink-3">{c.upcoming} not aired yet</Text>}
-            {c && c.skipped > 0 && <Text className="font-sans text-xs text-ink-3">{c.skipped} skipped</Text>}
-            <Text className="font-sans text-xs text-ink-3">{series.effectiveProfile}</Text>
-            {series.scheduleAt && <Text className="font-sans text-xs text-ink-3">schedule {relative(series.scheduleAt)}</Text>}
-          </View>
-          <View className="flex-row items-center gap-2">
-            <Button size="sm" onPress={() => setSearching(true)} disabled={season === null} icon={<Search size={14} color={tokens.ink} />}>
-              Search
-            </Button>
-            <Button size="sm" onPress={() => setSettings(true)} icon={<SlidersHorizontal size={14} color={tokens.ink} />}>
-              Settings
-            </Button>
-            <View className="flex-1" />
-            <IconButton label="Refresh the schedule" onPress={() => schedule.mutate()} disabled={schedule.isPending}>
-              <RefreshCw size={17} color={tokens['ink-2']} />
+            </View>
+          )}
+          {more.length > 0 && (
+            <Text className="font-sans mt-1 pl-4 text-xs text-ink-3" style={{ fontVariant: ['tabular-nums'] }}>
+              {more.join(', ')}
+            </Text>
+          )}
+          <View className="mt-3 flex-row items-center gap-1 border-t border-line pt-2.5">
+            <Text className="font-sans min-w-0 flex-1 text-[13px] text-ink-3" numberOfLines={1}>
+              {series.effectiveProfile}
+            </Text>
+            <IconButton label="Search for releases" onPress={() => setSearching(true)} disabled={season === null}>
+              <Search size={16} color={tokens['ink-2']} />
             </IconButton>
-            {(canDelete || (c && c.skipped > 0)) && (
-              <IconButton label="More" onPress={() => setMore(true)}>
-                <EllipsisVertical size={18} color={tokens['ink-2']} />
-              </IconButton>
-            )}
+            <IconButton label="Settings" onPress={() => setSettings(true)}>
+              <SlidersHorizontal size={16} color={tokens['ink-2']} />
+            </IconButton>
+            <IconButton label="More" onPress={() => setMenu(true)}>
+              {schedule.isPending ? <Spinner /> : <Ellipsis size={16} color={tokens['ink-2']} />}
+            </IconButton>
           </View>
-          {schedule.error && <ErrorText>{(schedule.error as Error).message}</ErrorText>}
+          {schedule.error && (
+            <View className="mt-2">
+              <ErrorText>{(schedule.error as Error).message}</ErrorText>
+            </View>
+          )}
           <Menu
-            open={more}
-            onClose={() => setMore(false)}
+            open={menu}
+            onClose={() => setMenu(false)}
             items={[
+              { label: 'Refresh the schedule', icon: (col) => <RefreshCw size={18} color={col} />, onPress: () => schedule.mutate(), disabled: schedule.isPending },
               !!c &&
                 c.skipped > 0 && {
                   label: 'Look for skipped episodes again',
@@ -219,6 +254,27 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
         </>
       )}
     </Squircle>
+  )
+}
+
+/** A source to pick, numbered by its place in the order they're tried (web's Chip in SeriesPanel). */
+function SourceChip({ on, onPress, order, children }: { on: boolean; onPress: () => void; order?: number; children: string }) {
+  const { tokens } = useTheme()
+  return (
+    <Press
+      radius={8}
+      feel="tick"
+      onPress={onPress}
+      accessibilityState={{ selected: on }}
+      contentStyle={{ height: 28, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? tokens.ink : tokens.panel }}
+    >
+      {order !== undefined && (
+        <Text className="font-sans text-xs text-canvas" style={{ opacity: 0.6, fontVariant: ['tabular-nums'] }}>
+          {order}
+        </Text>
+      )}
+      <Text className={`font-sans text-xs ${on ? 'text-canvas' : 'text-ink-2'}`}>{children}</Text>
+    </Press>
   )
 }
 
@@ -300,8 +356,8 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
 
   return (
     <ScrollView style={{ maxHeight: 620 }} keyboardShouldPersistTaps="handled">
-      <View className="gap-4 pb-2">
-        <Text className="font-sans text-lg font-semibold text-ink">{series.name}</Text>
+      <View className="gap-5 pb-2">
+        <Text className="font-sans text-[15px] font-medium text-ink">{series.name}</Text>
         <Field label="Quality profile">
           <Select
             title="Quality profile"
@@ -315,15 +371,15 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         </Field>
         <Field label="Sources">
           <View className="flex-row flex-wrap gap-1.5">
-            <ToggleChip on={sources.length === 0} onPress={() => setSources([])}>
+            <SourceChip on={sources.length === 0} onPress={() => setSources([])}>
               All sources
-            </ToggleChip>
+            </SourceChip>
             {allSources.map((s) => {
               const on = sources.includes(s.name)
               return (
-                <ToggleChip key={s.name} on={on} onPress={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
-                  {on ? `${sources.indexOf(s.name) + 1}  ${s.name}` : s.name}
-                </ToggleChip>
+                <SourceChip key={s.name} on={on} order={on ? sources.indexOf(s.name) + 1 : undefined} onPress={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
+                  {s.name}
+                </SourceChip>
               )
             })}
             {allSources.length === 0 && (
@@ -366,7 +422,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <Input value={naming} onChangeText={setNaming} autoCapitalize="none" autoCorrect={false} style={{ fontFamily: 'monospace', fontSize: 13 }} />
         </Field>
         {preview && (
-          <Squircle radius={10} className="bg-canvas px-3 py-2">
+          <Squircle radius={10} className="bg-canvas px-3 py-2" style={{ marginTop: -8 }}>
             {preview.error ? (
               <Text className="font-sans text-xs text-danger">{preview.error}</Text>
             ) : (

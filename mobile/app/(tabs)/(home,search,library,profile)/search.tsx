@@ -30,17 +30,16 @@ import {
   X,
 } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ScrollView, Text, TextInput, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { haptic } from '../../../modules/haptics'
 import { DiscoverShelf, PickSheet, ResultCard, useAction } from '../../../src/components/Discover'
 import { toast, toastError } from '../../../src/components/Feedback'
 import { Img } from '../../../src/components/Img'
 import { BAR, TopFade } from '../../../src/components/Page'
 import { PosterGridSkeleton, RowSkeleton, useColumnWidth } from '../../../src/components/Skeleton'
 import { useTabBarSpace } from '../../../src/components/TabBar'
-import { Button, Empty, ErrorText, Select, Spinner } from '../../../src/components/ui'
+import { Button, Empty, ErrorText, IconButton, Press, Select, Spinner } from '../../../src/components/ui'
 import { Glass, ScreenBlurArea } from '../../../src/effects/Glass'
 import { Squircle } from '../../../src/effects/Squircle'
 import { useMotion } from '../../../src/effects/motion'
@@ -49,6 +48,7 @@ import { useGo, useWatch } from '../../../src/nav'
 import { type DiscoverResult, useClipsOn, useFeatures, useLibraries, useMe } from '../../../src/queries'
 import { prune, recents } from '../../../src/recents'
 import { useApi, useSession } from '../../../src/session'
+import { GUTTER, STACK } from '../../../src/theme/layout'
 import { useTheme } from '../../../src/theme/ThemeProvider'
 
 const SearchQuery = graphql(`
@@ -150,6 +150,10 @@ const ForYouQuery = graphql(`
   }
 `)
 
+/** The side padding of a result row; the row bleeds out by it so its text lines up with the page. */
+const ROW = 12
+const GAP = 12
+
 type Command = {
   key: string
   group: string
@@ -208,14 +212,14 @@ export default function Search() {
           ref={scroll}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ paddingTop: top + 8, paddingBottom: bottom + 32, paddingHorizontal: 20, gap: 24 }}
+          contentContainerStyle={{ paddingTop: top + 8, paddingBottom: bottom + 32, paddingHorizontal: GUTTER, gap: STACK }}
         >
           {!debounced ? (
             <Browse query="" />
           ) : discover ? (
             <>
-              <View className="flex-row">
-                <Button variant="quiet" size="sm" onPress={() => setDiscover(false)}>
+              <View className="flex-row" style={{ marginLeft: -ROW }}>
+                <Button variant="plain" size="sm" onPress={() => setDiscover(false)}>
                   ‹ Back to results
                 </Button>
               </View>
@@ -230,7 +234,7 @@ export default function Search() {
         <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
           <TopFade height={insets.top + 40} />
         </View>
-        <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16 }}>
+        <View style={{ paddingTop: insets.top + 8, paddingHorizontal: GUTTER }}>
           <Glass radius={24} style={{ height: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
             <SearchIcon size={18} color={tokens['ink-3']} />
             <TextInput
@@ -246,17 +250,17 @@ export default function Search() {
               style={{ flex: 1, color: tokens.ink, fontFamily: 'Geist', fontSize: 16, padding: 0 }}
             />
             {q.length > 0 && (
-              <Pressable
-                accessibilityLabel="Clear"
-                hitSlop={10}
-                onPress={() => {
-                  haptic('tick')
-                  setQ('')
-                  input.current?.focus()
-                }}
-              >
-                <X size={18} color={tokens['ink-3']} />
-              </Pressable>
+              <View style={{ marginRight: -8 }}>
+                <IconButton
+                  label="Clear"
+                  onPress={() => {
+                    setQ('')
+                    input.current?.focus()
+                  }}
+                >
+                  <X size={18} color={tokens['ink-3']} />
+                </IconButton>
+              </View>
             )}
           </Glass>
         </View>
@@ -396,39 +400,36 @@ function useCommands(): Command[] {
 function CommandList({ commands }: { commands: Command[] }) {
   const { tokens } = useTheme()
   const motion = useMotion()
+  if (commands.length === 0) return null
   return (
     <Animated.View style={motion.fade}>
       {commands.map((c, i) => (
         <View key={c.key}>
           {(i === 0 || commands[i - 1].group !== c.group) && (
-            <Text className={`font-sans ${i === 0 ? '' : 'mt-4'} mb-1 px-1 text-2xs font-medium uppercase tracking-wider text-ink-3`}>{c.group}</Text>
+            <Text className={`font-sans ${i === 0 ? '' : 'mt-4'} mb-1 text-2xs font-medium uppercase tracking-wide text-ink-3`}>{c.group}</Text>
           )}
-          <Pressable
-            onPress={() => {
-              haptic('press')
-              c.go()
-            }}
+          <Press
+            radius={10}
+            onPress={c.go}
+            style={{ marginHorizontal: -ROW }}
+            contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: ROW, paddingVertical: 8, minHeight: 48 }}
           >
-            {({ pressed }) => (
-              <Squircle radius={12} className={pressed ? 'bg-press' : ''} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 9 }}>
-                {c.image !== undefined ? (
-                  <Squircle radius={6} className="bg-panel" style={{ width: 30, aspectRatio: c.square ? 1 : 2 / 3, alignItems: 'center', justifyContent: 'center' }}>
-                    {c.image ? <Img src={c.image} style={{ position: 'absolute', inset: 0 }} /> : c.icon && <c.icon size={14} color={tokens['ink-3']} />}
-                  </Squircle>
-                ) : (
-                  <View style={{ width: 30, alignItems: 'center' }}>{c.icon && <c.icon size={18} color={tokens['ink-3']} />}</View>
-                )}
-                <Text className="font-sans min-w-0 flex-1 text-[15px] text-ink" numberOfLines={1}>
-                  {c.title}
-                </Text>
-                {c.meta && (
-                  <Text className="font-sans max-w-[40%] text-xs text-ink-3" numberOfLines={1}>
-                    {c.meta}
-                  </Text>
-                )}
+            {c.image !== undefined ? (
+              <Squircle radius={6} className="bg-panel" style={{ width: 30, aspectRatio: c.square ? 1 : 2 / 3, alignItems: 'center', justifyContent: 'center' }}>
+                {c.image ? <Img src={c.image} style={{ position: 'absolute', inset: 0 }} /> : c.icon && <c.icon size={14} color={tokens['ink-3']} />}
               </Squircle>
+            ) : (
+              <View style={{ width: 30, alignItems: 'center' }}>{c.icon && <c.icon size={18} color={tokens['ink-3']} />}</View>
             )}
-          </Pressable>
+            <Text className="font-sans min-w-0 flex-1 text-[15px] text-ink" numberOfLines={1}>
+              {c.title}
+            </Text>
+            {c.meta && (
+              <Text className="font-sans max-w-[40%] text-xs text-ink-3" numberOfLines={1}>
+                {c.meta}
+              </Text>
+            )}
+          </Press>
         </View>
       ))}
     </Animated.View>
@@ -441,7 +442,7 @@ function Browse({ query }: { query: string }) {
   const me = useMe()
   const go = useGo()
   const { server } = useSession()
-  const column = useColumnWidth()
+  const column = useColumnWidth(3, GUTTER, GAP)
   const { data: libraries } = useLibraries()
   const [library, setLibrary] = useState('')
   const [category, setCategory] = useState('')
@@ -484,8 +485,10 @@ function Browse({ query }: { query: string }) {
       {allowed && (
         <>
           <View>
-            <Text className="font-sans text-[22px] font-semibold tracking-tight text-ink">{manage ? 'Add shows' : 'Request shows'}</Text>
-            <View className="mt-3 flex-row gap-2">
+            <Text className="font-sans text-[28px] font-semibold text-ink" style={{ lineHeight: 35, letterSpacing: -0.56 }}>
+              {manage ? 'Add shows' : 'Request shows'}
+            </Text>
+            <View className="mt-4 flex-row gap-2">
               {videoLibraries.length > 1 && (
                 <View className="flex-1">
                   <Select
@@ -509,14 +512,16 @@ function Browse({ query }: { query: string }) {
                   .filter((row) => ofMediaType(row.results, category).length > 0)
                   .map((row) => <DiscoverShelf key={row.key} title={row.name} results={ofMediaType(row.results, category)} />)
               : forYou.isPending && <RowSkeleton />)}
-          {!query && data && results.length > 0 && <Text className="font-sans text-[17px] font-semibold tracking-tight text-ink">Popular right now</Text>}
           {!data && !error && <PosterGridSkeleton count={9} />}
           {data && results.length === 0 && <Empty title={query ? `Nothing called “${query}”${category ? ' of this type' : ''}` : 'No titles of this type'} />}
           {data && (
-            <View className="flex-row flex-wrap" style={{ gap: 12, rowGap: 22 }}>
-              {results.map((r) => (
-                <ResultCard key={`${r.provider}${r.category}${r.id}`} r={r} width={column} action={action} onPick={() => setPicked(r)} />
-              ))}
+            <View>
+              {!query && results.length > 0 && <Text className="font-sans mb-4 text-[15px] font-semibold tracking-tight text-ink">Popular right now</Text>}
+              <View className="flex-row flex-wrap" style={{ gap: GAP, rowGap: 20 }}>
+                {results.map((r) => (
+                  <ResultCard key={`${r.provider}${r.category}${r.id}`} r={r} width={column} action={action} onPick={() => setPicked(r)} />
+                ))}
+              </View>
             </View>
           )}
           <PickSheet r={picked} action={action} onClose={() => setPicked(null)} />
