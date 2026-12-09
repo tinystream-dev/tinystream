@@ -39,11 +39,22 @@ fn main() {
         println!("cargo:rustc-link-search=native={}", dir.display());
     }
 
-    println!("cargo:rustc-link-lib=dylib=ssl");
-    println!("cargo:rustc-link-lib=dylib=crypto");
-
     let apple = env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|v| v == "apple");
+    let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows");
+
+    // On Windows, OpenSSL is openssl-sys's static build, which it links itself.
+    if !windows {
+        println!("cargo:rustc-link-lib=dylib=ssl");
+        println!("cargo:rustc-link-lib=dylib=crypto");
+    }
+
     println!("cargo:rustc-link-lib=dylib={}", if apple { "c++" } else { "stdc++" });
+
+    if windows {
+        for lib in ["bcrypt", "mswsock", "ws2_32", "iphlpapi", "dbghelp", "crypt32"] {
+            println!("cargo:rustc-link-lib=dylib={lib}");
+        }
+    }
 
     if apple {
         println!("cargo:rustc-link-lib=framework=CoreFoundation");
