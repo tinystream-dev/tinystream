@@ -297,7 +297,11 @@ fn sync_tray(window: HWND, again: bool) {
     let data = tray_data(window);
     unsafe {
         match (wanted, *shown && !again) {
-            (true, false) => *shown = Shell_NotifyIconW(NIM_ADD, &data).as_bool(),
+            (true, false) => {
+                // Without the icon, closing the window mustn't leave the app unreachable.
+                *shown = Shell_NotifyIconW(NIM_ADD, &data).as_bool();
+                (shell.send)(Command::Tray(*shown));
+            },
             (true, true) => {
                 let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
             },
@@ -416,6 +420,8 @@ fn span(seconds: f64) -> TimeSpan {
 
 async fn media_loop(window: isize, controls: Option<SystemMediaTransportControls>, mut state: watch::Receiver<Media>) {
     let mut previous = Media::default();
+    // What Windows was last told, kept apart from `previous` so a failed update is sent again.
+    let mut applied = Media::default();
     // Windows doesn't move the timeline on by itself, so it's refreshed every few seconds.
     let mut timeline_at = f64::NAN;
     loop {
@@ -429,17 +435,24 @@ async fn media_loop(window: isize, controls: Option<SystemMediaTransportControls
             }
         }
         if let Some(controls) = &controls {
-            let timeline = current.discontinuities != previous.discontinuities
-                || current.playing != previous.playing
-                || current.track != previous.track
-                || current.rate != previous.rate
+            let timeline = current.discontinuities != applied.discontinuities
+                || current.playing != applied.playing
+                || current.track != applied.track
+                || current.rate != applied.rate
                 || (current.position - timeline_at).abs() >= 5.0
                 || timeline_at.is_nan();
-            if timeline {
-                timeline_at = current.position;
-            }
-            if let Err(error) = update_controls(controls, &current, &previous, timeline) {
-                tracing::debug!("media controls: {error}");
+            match update_controls(controls, &current, &applied, timeline) {
+                Ok(()) => {
+                    if timeline {
+                        timeline_at = current.position;
+                    }
+                    applied = current.clone();
+                },
+                Err(error) => {
+                    tracing::debug!("media controls: {error}");
+                    applied = Media::default();
+                    timeline_at = f64::NAN;
+                },
             }
         }
         previous = current;
