@@ -22,6 +22,7 @@ use super::{Desktop, VideoSurface};
 
 mod integration;
 mod secrets;
+mod webauthn;
 mod wgl;
 
 pub struct Windows;
@@ -86,6 +87,10 @@ impl Desktop for Windows {
 
     fn secrets() -> crate::secrets::Store {
         Arc::new(secrets::WindowsSecrets::default())
+    }
+
+    fn authenticator() -> Option<Box<dyn crate::passkeys::Authenticator>> {
+        Some(Box::new(webauthn::WebAuthn))
     }
 
     fn open_url(url: String) -> BoxFuture<'static, Result<(), String>> {

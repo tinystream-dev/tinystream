@@ -18,8 +18,9 @@ use url::Url;
 use crate::api;
 use crate::platform::{self, Desktop};
 
-pub mod cbor;
 // Windows only lets webauthn.dll talk to security keys.
+#[cfg(not(windows))]
+pub mod cbor;
 #[cfg(not(windows))]
 mod ctap;
 #[cfg(not(windows))]
@@ -44,6 +45,10 @@ impl From<api::Error> for Error {
 
 /// `authenticatorMakeCredential`, as the server asked for it.
 pub struct MakeCredential {
+    /// What `client_data_hash` is the hash of, for webauthn.dll, which hashes it itself.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub client_data: Vec<u8>,
+    #[cfg_attr(windows, allow(dead_code))]
     pub client_data_hash: [u8; 32],
     pub rp_id: String,
     pub rp_name: String,
@@ -62,6 +67,9 @@ pub struct Attestation {
 
 /// `authenticatorGetAssertion`, as the server asked for it.
 pub struct GetAssertion {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub client_data: Vec<u8>,
+    #[cfg_attr(windows, allow(dead_code))]
     pub client_data_hash: [u8; 32],
     pub rp_id: String,
     pub allow: Vec<Vec<u8>>,
@@ -83,7 +91,9 @@ pub trait Authenticator: Send + Sync {
     fn get_assertion(&self, request: &GetAssertion, prompt: &dyn Prompt) -> Result<Assertion, Error>;
 }
 
-/// What the key needs from the person while a ceremony runs.
+/// What the key needs from the person while a ceremony runs. Windows asks for the key and its PIN
+/// itself.
+#[cfg_attr(windows, allow(dead_code))]
 pub trait Prompt: Sync {
     /// Set once the person closes the prompt.
     fn cancel(&self) -> &AtomicBool;
@@ -102,6 +112,7 @@ pub trait Prompt: Sync {
 
 /// What the prompt shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(windows, allow(dead_code))]
 pub enum Stage {
     Waiting,
     Insert,
@@ -334,6 +345,7 @@ fn registration(options: &Value, origin: &Url) -> Result<(MakeCredential, Vec<u8
         return Err(invalid());
     }
     let request = MakeCredential {
+        client_data: client_data.clone(),
         client_data_hash: hash(&client_data),
         rp_id: relying_party(options["rp"]["id"].as_str(), origin)?,
         rp_name: options["rp"]["name"].as_str().unwrap_or("tinystream").to_owned(),
@@ -351,6 +363,7 @@ fn sign_in(options: &Value, origin: &Url) -> Result<(GetAssertion, Vec<u8>), Err
     let options = &options["publicKey"];
     let client_data = client_data("webauthn.get", &bytes(&options["challenge"])?, origin);
     let request = GetAssertion {
+        client_data: client_data.clone(),
         client_data_hash: hash(&client_data),
         rp_id: relying_party(options["rpId"].as_str(), origin)?,
         allow: credentials(&options["allowCredentials"])?,
