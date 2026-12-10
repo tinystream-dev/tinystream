@@ -146,8 +146,12 @@ jobs:
         working-directory: desktop
         run: cargo build --release --locked --target x86_64-pc-windows-gnu
 
-      - name: Check imported DLLs
-        run: desktop/packaging/check-dlls.sh desktop/target/x86_64-pc-windows-gnu/release/tinystream-desktop.exe
+      - name: Check the linker and imported DLLs
+        run: |
+          exe=desktop/target/x86_64-pc-windows-gnu/release/tinystream-desktop.exe
+          # LLD stamps itself as linker 14.0, GNU ld as its own version.
+          x86_64-w64-mingw32-objdump -p "$exe" | grep -q 'MajorLinkerVersion.*14$'
+          desktop/packaging/check-dlls.sh "$exe"
 
       - name: Package
         run: |
