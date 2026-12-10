@@ -55,7 +55,9 @@ use crate::window_state::{MIN_SIZE, WindowState};
 const APP_ID: &str = "dev.tinystream.app";
 
 fn main() -> ExitCode {
+    // The Windows console shows escape codes as they are.
     tracing_subscriber::fmt()
+        .with_ansi(cfg!(not(windows)))
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,wgpu=warn,naga=warn")),
         )
