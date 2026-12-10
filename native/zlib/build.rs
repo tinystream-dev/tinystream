@@ -26,7 +26,7 @@ const SOURCES: [&str; 15] = [
 
 fn main() {
     let b = Build::new("zlib", VERSION, &[]);
-    let url = format!("https://zlib.net/fossils/zlib-{VERSION}.tar.gz");
+    let url = format!("https://github.com/madler/zlib/releases/download/v{VERSION}/zlib-{VERSION}.tar.gz");
     let (include, lib) = (b.prefix.join("include"), b.prefix.join("lib"));
 
     b.once("", |b| {
