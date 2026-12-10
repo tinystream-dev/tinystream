@@ -7,6 +7,8 @@
 pub enum Command {
     Open(Vec<String>),
     Show,
+    /// macOS' menu bar item only opens its menu.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     ToggleWindow,
     Quit,
     Play,

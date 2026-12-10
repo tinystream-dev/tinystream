@@ -40,6 +40,8 @@ use tokio::sync::{mpsc, watch};
 use crate::platform::integration::{Command, Integration, Media, Notification};
 
 type Sender = Arc<dyn Fn(Command) + Send + Sync>;
+/// What a remote command asks the app to do, if it can.
+type Handler = Box<dyn Fn(&MPRemoteCommandEvent) -> Option<Command>>;
 
 const SKIP: f64 = 10.0;
 /// `'GURL'`, both the event class and ID of a link to open.
@@ -209,8 +211,7 @@ fn bundled() -> bool {
 fn remote_commands(send: Sender, track: Arc<Mutex<String>>) -> Vec<Retained<AnyObject>> {
     let center = unsafe { MPRemoteCommandCenter::sharedCommandCenter() };
     let mut targets = Vec::new();
-    let mut add = |command: Retained<MPRemoteCommand>,
-                   handler: Box<dyn Fn(&MPRemoteCommandEvent) -> Option<Command>>| {
+    let mut add = |command: Retained<MPRemoteCommand>, handler: Handler| {
         let send = send.clone();
         let block =
             RcBlock::new(move |event: NonNull<MPRemoteCommandEvent>| match handler(unsafe { event.as_ref() }) {
@@ -237,10 +238,10 @@ fn remote_commands(send: Sender, track: Arc<Mutex<String>>) -> Vec<Retained<AnyO
         let interval = NSArray::from_retained_slice(&[NSNumber::new_f64(SKIP)]);
         forward.setPreferredIntervals(&interval);
         backward.setPreferredIntervals(&interval);
-        let skip = |sign: f64| -> Box<dyn Fn(&MPRemoteCommandEvent) -> Option<Command>> {
+        let skip = |sign: f64| -> Handler {
             Box::new(move |event| {
-                let event = unsafe { &*(event as *const MPRemoteCommandEvent as *const MPSkipIntervalCommandEvent) };
-                Some(Command::Seek(sign * unsafe { event.interval() }))
+                let event = &*(event as *const MPRemoteCommandEvent as *const MPSkipIntervalCommandEvent);
+                Some(Command::Seek(sign * event.interval()))
             })
         };
         add(Retained::into_super(forward), skip(1.0));
