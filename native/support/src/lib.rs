@@ -337,6 +337,7 @@ fn meson_cross(triple: &str) -> String {
          ar = '{triple}-ar'\n\
          strip = '{triple}-strip'\n\
          windres = '{triple}-windres'\n\
+         dlltool = '{triple}-dlltool'\n\
          pkg-config = 'pkg-config'\n\
          \n\
          [host_machine]\n\
