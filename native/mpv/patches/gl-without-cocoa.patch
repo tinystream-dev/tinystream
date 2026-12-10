@@ -3,11 +3,11 @@ Lets libmpv use CGL without Cocoa (-Dcocoa=disabled -Dgl-cocoa=enabled), against
 tinystream draws libmpv's video through its own CGL context, and hands VideoToolbox frames to it
 with videotoolbox-gl, which only needs OpenGL.framework. Cocoa brings mpv's window, menus and
 clipboard, which need its Swift sources; without this, gl-cocoa (and so videotoolbox-gl) requires
-Cocoa. Only applied on macOS.
+Cocoa, and Core Audio's string helpers come with Cocoa. Only applied on macOS.
 
 --- a/meson.build
 +++ b/meson.build
-@@ -1139,7 +1139,7 @@
+@@ -1139,10 +1139,14 @@
  endif
  
  gl_cocoa = get_option('gl-cocoa').require(
@@ -16,3 +16,10 @@ Cocoa. Only applied on macOS.
      error_message: 'cocoa and GL were not found!',
  )
  features += {'gl-cocoa': gl_cocoa.allowed()}
++# Core Audio's string helpers, which Cocoa builds otherwise.
++if darwin and not features['cocoa']
++    sources += files('osdep/utils-mac.c')
++endif
+ if features['gl-cocoa']
+     dependencies += GL
+     features += {'gl': true}
