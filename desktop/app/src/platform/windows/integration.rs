@@ -42,6 +42,9 @@ use crate::platform::integration::{Command, Integration, Media, Notification};
 const APP: &str = "dev.tinystream.app";
 type Sender = Arc<dyn Fn(Command) + Send + Sync>;
 
+/// How far fast forward and rewind go, in seconds.
+const SKIP: f64 = 10.0;
+
 /// The tray icon's messages to the window.
 const TRAY: u32 = WM_APP + 1;
 /// Asks the window to show or hide the tray icon, after `media.tray` changed.
@@ -253,7 +256,7 @@ fn icon() -> Option<HICON> {
     unsafe {
         let color = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
         let pixels = std::slice::from_raw_parts_mut(bits.cast::<u8>(), (width * height * 4) as usize);
-        for (out, pixel) in pixels.chunks_exact_mut(4).zip(image.pixels()) {
+        for (out, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(image.pixels()) {
             // Premultiplied BGRA.
             let alpha = pixel[3] as u16;
             let scale = |channel: u8| (channel as u16 * alpha / 255) as u8;
@@ -378,6 +381,8 @@ fn media_controls(window: HWND, send: Sender) -> windows::core::Result<SystemMed
             SystemMediaTransportControlsButton::Stop => Command::Stop,
             SystemMediaTransportControlsButton::Next => Command::Next,
             SystemMediaTransportControlsButton::Previous => Command::Previous,
+            SystemMediaTransportControlsButton::FastForward => Command::Seek(SKIP),
+            SystemMediaTransportControlsButton::Rewind => Command::Seek(-SKIP),
             _ => return Ok(()),
         };
         buttons(command);
@@ -468,6 +473,8 @@ fn update_controls(
     })?;
     controls.SetIsNextEnabled(current.next)?;
     controls.SetIsPreviousEnabled(current.previous)?;
+    controls.SetIsFastForwardEnabled(current.seek)?;
+    controls.SetIsRewindEnabled(current.seek)?;
     if current.rate.is_finite() && current.rate > 0.0 {
         controls.SetPlaybackRate(current.rate)?;
     }
