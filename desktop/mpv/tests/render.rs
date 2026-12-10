@@ -3,6 +3,8 @@
 //! Plays a short file through the render API into an offscreen OpenGL framebuffer, on EGL's
 //! surfaceless platform (Mesa's, so llvmpipe works without a GPU).
 
+#![cfg(target_os = "linux")]
+
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
