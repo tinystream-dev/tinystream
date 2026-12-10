@@ -32,7 +32,9 @@ fn read(id: u64) -> Result<Option<Token>> {
         return Err(anyhow!("Can't read the saved credential."));
     }
     let token = unsafe {
-        let blob = std::slice::from_raw_parts((*credential).CredentialBlob, (*credential).CredentialBlobSize as usize);
+        let (blob, size) = ((*credential).CredentialBlob, (*credential).CredentialBlobSize as usize);
+        // An empty credential has no blob at all.
+        let blob = if blob.is_null() { &[][..] } else { std::slice::from_raw_parts(blob, size) };
         let token = String::from_utf8(blob.to_vec());
         CredFree(credential.cast());
         token
