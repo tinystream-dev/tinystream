@@ -5,7 +5,6 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
-use std::os::fd::RawFd;
 use std::ptr::{self, NonNull};
 use std::sync::{Arc, Mutex};
 
@@ -535,7 +534,7 @@ pub struct GlInit<'a> {
     pub get_proc_address: &'a dyn Fn(&CStr) -> *mut c_void,
     /// A DRM render node for VA-API to decode on: the one of the GPU the context is on. mpv keeps
     /// using it, so it must stay open as long as the [`RenderContext`].
-    pub drm_render_fd: Option<RawFd>,
+    pub drm_render_fd: Option<c_int>,
 }
 
 /// mpv's renderer, drawing video into the app's OpenGL framebuffers. Everything on it, dropping it
