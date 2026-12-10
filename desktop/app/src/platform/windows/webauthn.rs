@@ -107,17 +107,25 @@ fn failure(api: &Api, code: HRESULT) -> Error {
     Error::Failed(format!("Windows couldn't use the security key ({name})."))
 }
 
-/// Runs `ceremony` while cancelling it if the person closes the app's prompt.
-fn cancellable<T>(api: &Api, prompt: &dyn Prompt, ceremony: impl FnOnce(*mut GUID) -> T) -> T {
+/// Runs `ceremony` while cancelling it if the person closes the app's prompt, before or after
+/// Windows' own prompt opens.
+fn cancellable<T>(
+    api: &Api,
+    prompt: &dyn Prompt,
+    ceremony: impl FnOnce(*mut GUID) -> Result<T, Error>,
+) -> Result<T, Error> {
+    if prompt.cancel().load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
+    }
     let mut id = GUID::default();
     let _ = unsafe { (api.cancellation_id)(&mut id) };
     let (done, watched) = (AtomicBool::new(false), id);
     std::thread::scope(|scope| {
         let watch = scope.spawn(|| {
+            // Cancelling before the operation exists does nothing, so it's repeated until it ends.
             while !done.load(Ordering::Relaxed) {
                 if prompt.cancel().load(Ordering::Relaxed) {
                     let _ = unsafe { (api.cancel)(&watched) };
-                    return;
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
