@@ -12,6 +12,7 @@ use super::{Desktop, VideoSurface};
 use crate::chrome::{ButtonLayout, Control};
 
 mod cgl;
+mod hid;
 mod secrets;
 
 pub struct Mac;
@@ -62,6 +63,10 @@ impl Desktop for Mac {
 
     fn secrets() -> crate::secrets::Store {
         Arc::new(secrets::MacSecrets::default())
+    }
+
+    fn authenticator() -> Option<Box<dyn crate::passkeys::Authenticator>> {
+        Some(Box::new(crate::passkeys::Ctap2::new(hid::find)))
     }
 
     fn open_url(url: String) -> BoxFuture<'static, Result<(), String>> {
