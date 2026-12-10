@@ -13,6 +13,7 @@ use crate::chrome::{ButtonLayout, Control};
 
 mod cgl;
 mod hid;
+mod integration;
 mod secrets;
 
 pub struct Mac;
@@ -27,6 +28,13 @@ impl Desktop for Mac {
         _runtime: tokio::runtime::Handle,
     ) -> Option<Box<dyn super::IdleInhibit>> {
         Some(Box::new(Inhibit(None)))
+    }
+
+    fn integration(
+        arguments: Vec<String>,
+        send: Arc<dyn Fn(super::integration::Command) + Send + Sync>,
+    ) -> BoxFuture<'static, Result<Option<super::integration::Integration>, String>> {
+        Box::pin(integration::start(arguments, send))
     }
 
     fn choose_image() -> BoxFuture<'static, Result<Option<PathBuf>, String>> {

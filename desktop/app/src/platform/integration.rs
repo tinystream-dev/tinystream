@@ -18,6 +18,8 @@ pub enum Command {
     Seek(f64),
     Position(String, f64),
     Rate(f64),
+    /// macOS' Now Playing has no volume.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Volume(f64),
     Notification(String),
     Tray(bool),
