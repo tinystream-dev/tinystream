@@ -11,7 +11,7 @@ use windows::Win32::System::Power::{
     PowerSetRequest,
 };
 use windows::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
-use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
@@ -122,7 +122,7 @@ impl Desktop for Windows {
         let mut local = windows::Win32::Foundation::FILETIME::default();
         let converted = unsafe {
             FileTimeToSystemTime(&utc, &mut utc_time).is_ok()
-                && SystemTimeToTzSpecificLocalTimeEx(None, &utc_time, &mut local_time).is_ok()
+                && SystemTimeToTzSpecificLocalTime(None, &utc_time, &mut local_time).is_ok()
                 && SystemTimeToFileTime(&local_time, &mut local).is_ok()
         };
         if !converted {
