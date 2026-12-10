@@ -73,7 +73,8 @@ fn main() {
     ];
 
     if apple {
-        args.push("--enable-videotoolbox".into());
+        // Homebrew's X11 would otherwise be found and linked, which no Mac has.
+        args.extend(["--enable-videotoolbox".into(), "--disable-xlib".into(), "--disable-libxcb".into()]);
     } else if !windows {
         args.push("--enable-vaapi".into());
     }
