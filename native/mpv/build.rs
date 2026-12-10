@@ -61,34 +61,36 @@ fn main() {
             "-Dcuda-interop=enabled",
             "-Dwasapi=enabled",
         ][..],
-        // CGL, VideoToolbox decoding into IOSurfaces GL can draw, and Core Audio.
+        // CGL, VideoToolbox decoding into IOSurfaces GL can draw, and Core Audio. Cocoa is mpv's own
+        // window, which needs its Swift sources; gl-without-cocoa.patch lets CGL go without it.
         "macos" => &[
             "-Dgl-cocoa=enabled",
             "-Dvideotoolbox-gl=enabled",
             "-Dvideotoolbox-pl=disabled",
             "-Dcoreaudio=enabled",
-            "-Dcocoa=enabled",
-            "-Dmacos-cocoa-cb=disabled",
-            "-Dswift-build=disabled",
+            "-Dcocoa=disabled",
             "-Diconv=enabled",
         ][..],
         other => panic!("libmpv isn't set up for {other}"),
     });
 
-    let patches = ["patches/no-libass.patch"];
+    let mut patches = vec!["patches/no-libass.patch"];
+    if os == "macos" {
+        patches.push("patches/gl-without-cocoa.patch");
+    }
     let url = "https://github.com/mpv-player/mpv.git";
     let tag = format!("v{VERSION}");
 
-    for patch in patches {
+    for patch in &patches {
         println!("cargo::rerun-if-changed={patch}");
     }
 
-    let applied = patches.map(|patch| fs::read_to_string(patch).unwrap()).concat();
+    let applied: String = patches.iter().map(|patch| fs::read_to_string(patch).unwrap()).collect();
 
     b.once(&format!("{} {applied}", options.join(" ")), |b| {
         b.git(url, &tag);
 
-        for patch in patches {
+        for patch in &patches {
             b.exec(b.cmd("git").args(["apply", "--whitespace=nowarn"]).arg(fs::canonicalize(patch).unwrap()));
         }
 
