@@ -85,6 +85,8 @@ windows = { version = "0.62", features = [
 ] }
 
 [build-dependencies]
+# Renders the Windows executable's icon from the app's SVG.
+resvg = { version = "0.51", default-features = false }
 graphql_client_codegen = "=0.14.0"
 graphql-parser = "=0.4.1"
 syn = "=1.0.109"

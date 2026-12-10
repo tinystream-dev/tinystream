@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use graphql_client_codegen::{CodegenMode, GraphQLClientCodegenOptions, generate_module_token_stream_from_string};
@@ -12,6 +12,7 @@ fn main() {
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     logo(&output);
     icons(&output);
+    windows_icon(&output);
 
     let schema = "../../packages/shared/schema.graphql";
     let fragments = "../../packages/shared/fragments.graphql";
@@ -432,4 +433,60 @@ fn arc(from: (f32, f32), to: (f32, f32), rx: f32, ry: f32, rotation: f32, large:
             )
         })
         .collect()
+}
+
+/// The app's icon as an .ico in the Windows executable, rendered from its SVG at the sizes Windows
+/// picks from.
+fn windows_icon(output: &Path) {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let svg = "resources/dev.tinystream.app.svg";
+    println!("cargo:rerun-if-changed={svg}");
+    let data = fs::read(svg).expect("app icon");
+    let tree = resvg::usvg::Tree::from_data(&data, &Default::default(), &Default::default()).expect("app icon");
+    let sizes = [16u32, 24, 32, 48, 64, 128, 256];
+    let images: Vec<Vec<u8>> = sizes
+        .iter()
+        .map(|&size| {
+            let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).expect("icon size");
+            let scale = size as f32 / tree.size().width();
+            resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+            pixmap.encode_png().expect("icon png")
+        })
+        .collect();
+
+    // An ICONDIR, one entry per size, then each size as a PNG.
+    let mut ico = vec![0, 0, 1, 0];
+    ico.extend((sizes.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * sizes.len();
+    for (&size, png) in sizes.iter().zip(&images) {
+        let side = if size >= 256 { 0 } else { size as u8 };
+        ico.extend([side, side, 0, 0]);
+        ico.extend(1u16.to_le_bytes());
+        ico.extend(32u16.to_le_bytes());
+        ico.extend((png.len() as u32).to_le_bytes());
+        ico.extend((offset as u32).to_le_bytes());
+        offset += png.len();
+    }
+    for png in &images {
+        ico.extend(png);
+    }
+    fs::write(output.join("tinystream.ico"), ico).expect("writing the icon");
+    fs::write(output.join("tinystream.rc"), "1 ICON \"tinystream.ico\"\n").expect("writing the resource script");
+
+    let (host, target) = (env::var("HOST").unwrap(), env::var("TARGET").unwrap());
+    let windres = match target.split_once("-pc-windows-gnu") {
+        Some((arch, "")) if host != target => format!("{arch}-w64-mingw32-windres"),
+        _ => "windres".into(),
+    };
+    let object = output.join("tinystream-icon.o");
+    let status = std::process::Command::new(&windres)
+        .current_dir(output)
+        .args(["tinystream.rc", "-O", "coff", "-o"])
+        .arg(&object)
+        .status()
+        .unwrap_or_else(|e| panic!("can't run {windres}: {e}"));
+    assert!(status.success(), "{windres} failed on the icon");
+    println!("cargo:rustc-link-arg-bins={}", object.display());
 }
