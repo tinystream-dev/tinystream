@@ -123,6 +123,10 @@ jobs:
         with:
           cache: native-desktop
       - run: brew install librsvg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
       - uses: ./.github/actions/rust
       - uses: Swatinem/rust-cache@v2
         with:
