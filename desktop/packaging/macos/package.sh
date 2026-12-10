@@ -45,5 +45,7 @@ cp "$licenses" "$work/THIRD_PARTY_LICENSES"
 cp "$here/README-macos.md" "$work/README.md"
 ln -s /Applications "$work/Applications"
 
-hdiutil create -volname tinystream -srcfolder "$work" -ov -format UDZO "$out/$name.dmg"
+# hdiutil's own guess at the image's size can come up short.
+size=$(($(du -sm "$work" | cut -f1) + 32))
+hdiutil create -volname tinystream -srcfolder "$work" -size "${size}m" -ov -format UDZO "$out/$name.dmg"
 (cd "$out" && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
