@@ -204,7 +204,7 @@ impl Inhibit {
             Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(reason.as_mut_ptr()) },
         };
         match unsafe { PowerCreateRequest(&context) } {
-            Ok(request) => Some(Self { request, active: false }),
+            Ok(request) => Some(Self { request, active: [false; 2] }),
             Err(error) => {
                 tracing::warn!("can't keep the display on while playing: {error}");
                 None
@@ -215,16 +215,16 @@ impl Inhibit {
 
 impl super::IdleInhibit for Inhibit {
     fn set(&mut self, active: bool) {
-        if active == self.active {
-            return;
-        }
-        self.active = active;
-        for kind in KINDS {
+        for (kind, set) in KINDS.into_iter().zip(&mut self.active) {
+            if *set == active {
+                continue;
+            }
             let result = unsafe {
                 if active { PowerSetRequest(self.request, kind) } else { PowerClearRequest(self.request, kind) }
             };
-            if let Err(error) = result {
-                tracing::debug!("power request {kind:?}: {error}");
+            match result {
+                Ok(()) => *set = active,
+                Err(error) => tracing::debug!("power request {kind:?}: {error}"),
             }
         }
     }
