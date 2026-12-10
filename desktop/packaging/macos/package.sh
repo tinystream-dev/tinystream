@@ -3,7 +3,7 @@
 #
 # Packages a built desktop app as tinystream.app in a disk image, with its checksum:
 #
-#   desktop/packaging/macos/package.sh <binary> <THIRD_PARTY_LICENSES> <version> <out-dir>
+#   desktop/packaging/macos/package.sh <binary> <THIRD_PARTY_LICENSES> <version> <arch> <out-dir>
 #
 # Run it on macOS from the repository root; it needs rsvg-convert (librsvg) for the icon. The app is
 # signed ad hoc, which Apple silicon needs to run it at all; it isn't notarized, so the first launch
@@ -14,9 +14,10 @@ set -eu
 binary=$1
 licenses=$2
 version=$3
-out=$4
+arch=$4
+out=$5
 here=desktop/packaging/macos
-name=tinystream-desktop-$version-aarch64-macos
+name=tinystream-desktop-$version-$arch-macos
 work=$out/$name
 app=$work/tinystream.app
 

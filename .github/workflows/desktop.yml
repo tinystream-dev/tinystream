@@ -103,11 +103,17 @@ jobs:
 
   # Built on Apple silicon, like the macOS server.
   macos:
-    name: Package aarch64-macos
-    runs-on: macos-15
+    name: Package ${{ matrix.arch }}-macos
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: aarch64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
     concurrency:
-      group: desktop-macos-${{ github.ref }}
+      group: desktop-macos-${{ matrix.arch }}-${{ github.ref }}
       cancel-in-progress: ${{ github.ref_type != 'tag' }}
     steps:
       - uses: actions/checkout@v4
@@ -121,7 +127,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
-          key: release-macos
+          key: release-macos-${{ matrix.arch }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
@@ -149,13 +155,13 @@ jobs:
 
       - name: Package
         run: |
-          licenses/collect.sh .native aarch64-apple-darwin desktop > "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
+          licenses/collect.sh .native ${{ matrix.arch }}-apple-darwin desktop > "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
           desktop/packaging/macos/package.sh desktop/target/release/tinystream-desktop "$RUNNER_TEMP/THIRD_PARTY_LICENSES" \
-            "${{ steps.version.outputs.version }}" dist
+            "${{ steps.version.outputs.version }}" ${{ matrix.arch }} dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tinystream-desktop-aarch64-macos
+          name: tinystream-desktop-${{ matrix.arch }}-macos
           path: |
             dist/*.dmg
             dist/*.dmg.sha256

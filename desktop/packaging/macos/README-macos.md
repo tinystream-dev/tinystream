@@ -15,7 +15,7 @@ Your servers and settings are in `~/Library/Application Support/tinystream`, and
 
 ## Requirements
 
-- A Mac with Apple silicon, on macOS 11 (Big Sur) or later.
+- A Mac with Apple silicon or Intel, on macOS 11 (Big Sur) or later.
 
 ## Licenses
 
