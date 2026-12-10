@@ -25,7 +25,9 @@ pub enum Shortcut {
 
 /// Zoom remains available when a field or modal has captured keyboard input.
 pub fn zoom(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
-    if !modifiers.control() || modifiers.alt() || modifiers.logo() {
+    // Command is Cmd on macOS and Ctrl elsewhere; the other of the two stays free.
+    let other = if cfg!(target_os = "macos") { modifiers.control() } else { modifiers.logo() };
+    if !modifiers.command() || modifiers.alt() || other {
         return None;
     }
     match key.as_ref() {
@@ -187,8 +189,8 @@ mod tests {
         let mut keys = Keys::default();
         let now = Instant::now();
 
-        assert_eq!(press(&mut keys, "K", Modifiers::CTRL, now), Some(Shortcut::ToggleSearch));
-        assert_eq!(press(&mut keys, "/", Modifiers::CTRL, now), None);
+        assert_eq!(press(&mut keys, "K", Modifiers::COMMAND, now), Some(Shortcut::ToggleSearch));
+        assert_eq!(press(&mut keys, "/", Modifiers::COMMAND, now), None);
         assert_eq!(press(&mut keys, "?", Modifiers::SHIFT, now), Some(Shortcut::ToggleShortcuts));
     }
 }
