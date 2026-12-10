@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What differs between desktops. Each platform implements [`Desktop`]; only Linux exists so far,
-//! and every other platform gets the defaults.
+//! What differs between desktops. Each platform implements [`Desktop`]; Linux and Windows exist so
+//! far, and every other platform gets the defaults.
 
 use std::sync::Arc;
 
@@ -18,6 +18,8 @@ mod linux;
 mod video;
 #[cfg(any(target_os = "linux", windows))]
 mod vulkan;
+#[cfg(windows)]
+mod windows;
 
 pub trait IdleInhibit {
     fn set(&mut self, active: bool);
@@ -142,23 +144,26 @@ pub struct VideoFrame {
 #[cfg(target_os = "linux")]
 pub type Current = linux::Linux;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub type Current = windows::Windows;
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub type Current = Fallback;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub struct Fallback;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl Desktop for Fallback {
     fn secrets() -> crate::secrets::Store {
         std::sync::Arc::new(UnavailableSecrets)
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 struct UnavailableSecrets;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl crate::secrets::Secrets for UnavailableSecrets {
     fn get(&self, _: u64) -> BoxFuture<'_, anyhow::Result<crate::secrets::Stored>> {
         Box::pin(async { anyhow::bail!("Credential storage is not supported on this platform.") })

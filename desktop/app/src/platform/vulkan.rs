@@ -336,9 +336,13 @@ impl<C: Context + 'static> Interop for Shared<C> {
             let dedicated = 1;
             (imports.memory_object_parameteriv)(memory_object, GL_DEDICATED_MEMORY_OBJECT_EXT, &dedicated);
             // OpenGL owns a descriptor from here, but a Windows handle stays ours to close.
+            #[cfg(unix)]
             (imports.import_memory)(memory_object, requirements.size, GL_HANDLE_TYPE, handle);
             #[cfg(windows)]
-            super::windows::close_handle(handle);
+            {
+                (imports.import_memory)(memory_object, requirements.size, GL_HANDLE_TYPE, handle as *mut c_void);
+                super::windows::close_handle(handle as *mut c_void);
+            }
             (gl.gen_textures)(1, &mut gl_texture);
             (gl.bind_texture)(GL_TEXTURE_2D, gl_texture);
             (gl.tex_parameteri)(GL_TEXTURE_2D, GL_TEXTURE_TILING_EXT, GL_OPTIMAL_TILING_EXT as c_int);

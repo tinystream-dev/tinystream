@@ -13,7 +13,6 @@ name = "tinystream-desktop"
 path = "src/main.rs"
 
 [dependencies]
-aes = "=0.8.4"
 cpal = { version = "=0.17.3", default-features = false }
 tinystream-decoder-core = { path = "../../decoder/core" }
 anyhow = "1"
@@ -42,6 +41,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
 
+# The CTAP2 PIN protocol, which Windows leaves to webauthn.dll.
+[target.'cfg(not(windows))'.dependencies]
+aes = "=0.8.4"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 ash = "0.38"
 libc = "0.2"
@@ -50,6 +53,35 @@ wayland-protocols = { version = "=0.32.13", features = ["client", "unstable"] }
 # Vulkan only: mpv's frames reach wgpu through Vulkan-allocated memory (#86).
 wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+ash = "0.38"
+rfd = { version = "0.18", default-features = false }
+wgpu = { version = "30", default-features = false, features = ["vulkan", "dx12"] }
+windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "Media",
+    "Storage_Streams",
+    "UI_Notifications",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_OpenGL",
+    "Win32_Networking_WindowsWebServices",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_System_WinRT",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 graphql_client_codegen = "=0.14.0"

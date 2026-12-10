@@ -19,10 +19,14 @@ use crate::api;
 use crate::platform::{self, Desktop};
 
 pub mod cbor;
+// Windows only lets webauthn.dll talk to security keys.
+#[cfg(not(windows))]
 mod ctap;
+#[cfg(not(windows))]
 mod pin;
 pub mod view;
 
+#[cfg(not(windows))]
 pub use ctap::{Ctap2, Hid};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
