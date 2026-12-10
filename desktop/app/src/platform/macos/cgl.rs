@@ -89,7 +89,9 @@ impl Surfaces {
 }
 
 /// Keeps an IOSurface alive until OpenGL is done with it.
-struct Owned(CFRetained<IOSurfaceRef>);
+struct Owned {
+    _surface: CFRetained<IOSurfaceRef>,
+}
 
 // SAFETY: IOSurfaces may be used and released from any thread.
 unsafe impl Send for Owned {}
@@ -217,7 +219,7 @@ impl Interop for Surfaces {
             unsafe { (gl.delete_textures)(1, &gl_texture) };
             return Err(format!("OpenGL can't use the video IOSurface (CGL error {error})"));
         }
-        let owned = Owned(surface);
+        let owned = Owned { _surface: surface };
         let release = Box::new(move || drop(owned));
         let slot = Slot::new(gl, GL_TEXTURE_RECTANGLE, gl_texture, width, height, Some(release))?;
         Ok((slot, texture))

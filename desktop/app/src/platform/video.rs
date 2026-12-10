@@ -359,7 +359,10 @@ impl Slot {
     }
 }
 
+/// Vulkan's memory is imported as plain 2D textures; macOS' IOSurfaces are rectangles.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const GL_TEXTURE_2D: c_uint = 0x0DE1;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const GL_RGBA8: c_uint = 0x8058;
 const GL_FRAMEBUFFER: c_uint = 0x8D40;
 const GL_FRAMEBUFFER_COMPLETE: c_uint = 0x8CD5;
@@ -373,12 +376,14 @@ pub struct Gl {
     pub gen_textures: unsafe extern "system" fn(c_int, *mut c_uint),
     pub delete_textures: unsafe extern "system" fn(c_int, *const c_uint),
     pub bind_texture: unsafe extern "system" fn(c_uint, c_uint),
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub tex_parameteri: unsafe extern "system" fn(c_uint, c_uint, c_int),
     gen_framebuffers: unsafe extern "system" fn(c_int, *mut c_uint),
     delete_framebuffers: unsafe extern "system" fn(c_int, *const c_uint),
     bind_framebuffer: unsafe extern "system" fn(c_uint, c_uint),
     framebuffer_texture_2d: unsafe extern "system" fn(c_uint, c_uint, c_uint, c_uint, c_int),
     check_framebuffer_status: unsafe extern "system" fn(c_uint) -> c_uint,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub extensions: Vec<String>,
 }
 
@@ -419,6 +424,7 @@ impl Gl {
         })
     }
 
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn has(&self, extension: &str) -> bool {
         self.extensions.iter().any(|name| name == extension)
     }
