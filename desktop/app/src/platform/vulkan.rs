@@ -449,7 +449,7 @@ mod tests {
         while !matches!(second_mpv.wait_event(0.1), Some(mpv::Event::FileLoaded)) {
             assert!(Instant::now() < deadline, "second file did not load");
         }
-        let mut before = before;
+        let mut before = pixels(&second_mpv, &*second, before);
         for size in [(128, 72), (64, 36)] {
             second.resize(size.0, size.1);
             let deadline = Instant::now() + Duration::from_secs(5);
