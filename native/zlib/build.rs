@@ -48,6 +48,19 @@ fn main() {
             .compile("z");
     });
 
+    // For meson builds (like mpv's), which look zlib up with pkg-config.
+    let pkgconfig = lib.join("pkgconfig");
+    fs::create_dir_all(&pkgconfig).unwrap();
+    fs::write(
+        pkgconfig.join("zlib.pc"),
+        format!(
+            "Name: zlib\nDescription: zlib compression library\nVersion: {VERSION}\nLibs: -L{} -lz\nCflags: -I{}\n",
+            lib.display(),
+            include.display()
+        ),
+    )
+    .unwrap();
+
     b.licenses(&url, &["LICENSE"]);
 
     println!("cargo::rustc-link-search=native={}", lib.display());
