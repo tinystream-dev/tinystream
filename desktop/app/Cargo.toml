@@ -51,6 +51,24 @@ wayland-protocols = { version = "=0.32.13", features = ["client", "unstable"] }
 wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+objc2-io-surface = "0.3"
+objc2-media-player = "0.3"
+objc2-metal = { version = "0.3", features = ["objc2-io-surface"] }
+objc2-user-notifications = "0.3"
+rfd = { version = "0.18", default-features = false }
+security-framework = "3"
+# Metal only: mpv's frames reach wgpu as IOSurfaces.
+wgpu = { version = "30", default-features = false, features = ["metal"] }
+
 [build-dependencies]
 graphql_client_codegen = "=0.14.0"
 graphql-parser = "=0.4.1"
