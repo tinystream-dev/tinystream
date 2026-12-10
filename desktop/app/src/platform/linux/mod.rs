@@ -11,12 +11,11 @@ mod file_picker;
 mod idle;
 mod integration;
 
-mod gpu;
+mod egl;
 mod hidraw;
 mod pip;
 mod portal;
 mod secrets;
-mod video;
 
 pub struct Linux;
 
@@ -84,7 +83,7 @@ impl Desktop for Linux {
         adapter: &wgpu::Adapter,
         descriptor: &wgpu::DeviceDescriptor<'_>,
     ) -> Option<(wgpu::Device, wgpu::Queue)> {
-        gpu::request_device(adapter, descriptor)
+        super::vulkan::request_device(adapter, descriptor)
     }
 
     fn utc_offset(at: i64) -> i64 {
@@ -108,7 +107,9 @@ impl Desktop for Linux {
         mpv: &mpv::Mpv,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<Box<dyn VideoSurface>, String> {
-        video::Surface::start(device, mpv, wake).map(|surface| Box::new(surface) as Box<dyn VideoSurface>)
+        let interop = super::vulkan::Shared::<egl::Egl>::new(device)?;
+        super::video::Surface::start(device, mpv, wake, interop)
+            .map(|surface| Box::new(surface) as Box<dyn VideoSurface>)
     }
 
     fn watch_button_layout(send: Box<dyn Fn(ButtonLayout) + Send + Sync>) -> BoxFuture<'static, ()> {
