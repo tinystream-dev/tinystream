@@ -14,6 +14,10 @@ pub mod integration;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+mod video;
+#[cfg(any(target_os = "linux", windows))]
+mod vulkan;
 
 pub trait IdleInhibit {
     fn set(&mut self, active: bool);
