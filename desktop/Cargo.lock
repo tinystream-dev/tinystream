@@ -2121,6 +2121,7 @@ dependencies = [
  "libdrm-src",
  "libplacebo-src",
  "native-support",
+ "zlib-src",
 ]
 
 [[package]]
