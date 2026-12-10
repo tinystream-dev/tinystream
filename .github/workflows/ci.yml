@@ -214,6 +214,33 @@ jobs:
           path: dist/tinystream-desktop-linux-x86_64-test.tar.gz
           retention-days: 14
 
+  # The macOS app, on Apple silicon like its release.
+  desktop-macos:
+    name: Desktop app (macOS)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true' && !github.event.pull_request.draft
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-deps
+        with:
+          cache: native-desktop
+      - uses: ./.github/actions/rust
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+          workspaces: desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --all-targets
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: packaging/macos/check-dylibs.sh target/debug/tinystream-desktop
+
   # One job for the server: the feature sets share the build's dependencies, native libraries and
   # cache, so checking each alone after it costs little more than the server itself.
   rust:
