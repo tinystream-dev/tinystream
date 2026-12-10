@@ -225,6 +225,11 @@ impl Build {
             .env("PATH", prepend(&self.path, "PATH"))
             .env("PKG_CONFIG_PATH", prepend(&self.pkgconfig, "PKG_CONFIG_PATH"));
 
+        // The machine's own .pc files describe its libraries, not the target's.
+        if self.cross.is_some() {
+            cmd.env("PKG_CONFIG_LIBDIR", env::join_paths(&self.pkgconfig).unwrap());
+        }
+
         cmd
     }
 
