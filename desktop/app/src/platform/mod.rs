@@ -79,6 +79,15 @@ pub trait Desktop {
         Box::pin(async { Err("Opening links is not supported on this platform.".into()) })
     }
 
+    /// Picks the GPU adapter, or leaves it to wgpu's defaults with `None`.
+    fn request_adapter(
+        _instance: &wgpu::Instance,
+        _surface: &wgpu::Surface<'_>,
+        _preference: wgpu::PowerPreference,
+    ) -> Option<wgpu::Adapter> {
+        None
+    }
+
     /// Opens the GPU device, or leaves it to wgpu's defaults with `None`.
     fn request_device(
         _adapter: &wgpu::Adapter,

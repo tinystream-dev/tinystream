@@ -105,6 +105,23 @@ impl Desktop for Windows {
         })
     }
 
+    fn request_adapter(
+        instance: &wgpu::Instance,
+        surface: &wgpu::Surface<'_>,
+        preference: wgpu::PowerPreference,
+    ) -> Option<wgpu::Adapter> {
+        // Video only reaches wgpu through Vulkan, so a Vulkan adapter wins over a DX12 one that
+        // wgpu might rank higher; DX12 is left for machines without a Vulkan driver.
+        let adapters = futures::executor::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+        let rank = |adapter: &wgpu::Adapter| match (adapter.get_info().device_type, preference) {
+            (wgpu::DeviceType::DiscreteGpu, wgpu::PowerPreference::HighPerformance)
+            | (wgpu::DeviceType::IntegratedGpu, wgpu::PowerPreference::LowPower) => 0,
+            (wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu, _) => 1,
+            _ => 2,
+        };
+        adapters.into_iter().filter(|adapter| adapter.is_surface_supported(surface)).min_by_key(rank)
+    }
+
     fn request_device(
         adapter: &wgpu::Adapter,
         descriptor: &wgpu::DeviceDescriptor<'_>,
