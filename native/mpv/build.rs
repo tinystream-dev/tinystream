@@ -65,7 +65,7 @@ fn main() {
         "macos" => &[
             "-Dgl-cocoa=enabled",
             "-Dvideotoolbox-gl=enabled",
-            "-Dvideotoolbox-pl=enabled",
+            "-Dvideotoolbox-pl=disabled",
             "-Dcoreaudio=enabled",
             "-Dcocoa=enabled",
             "-Dmacos-cocoa-cb=disabled",
