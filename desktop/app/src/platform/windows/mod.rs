@@ -90,7 +90,7 @@ impl Desktop for Windows {
     }
 
     fn authenticator() -> Option<Box<dyn crate::passkeys::Authenticator>> {
-        Some(Box::new(webauthn::WebAuthn))
+        webauthn::WebAuthn::new().map(|api| Box::new(api) as Box<dyn crate::passkeys::Authenticator>)
     }
 
     fn open_url(url: String) -> BoxFuture<'static, Result<(), String>> {

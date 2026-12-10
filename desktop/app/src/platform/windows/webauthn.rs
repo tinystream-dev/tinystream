@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Security keys through `webauthn.dll`, the only way Windows lets apps reach them. Windows shows
-//! its own prompts for the PIN and the touch, so the app's only says to follow them.
+//! its own prompts for the PIN and the touch, so the app's only says to follow them. It's loaded
+//! when first used, so Windows builds without it (and Wine) still start, only without passkeys.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{ERROR_CANCELLED, NTE_USER_CANCELLED};
+use windows::Win32::Foundation::{ERROR_CANCELLED, HMODULE, HWND, NTE_USER_CANCELLED};
 use windows::Win32::Networking::WindowsWebServices::{
     WEBAUTHN_ASSERTION, WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_NONE,
     WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM, WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS,
@@ -17,38 +19,104 @@ use windows::Win32::Networking::WindowsWebServices::{
     WEBAUTHN_CREDENTIAL_ATTESTATION, WEBAUTHN_CREDENTIAL_CURRENT_VERSION, WEBAUTHN_CREDENTIALS,
     WEBAUTHN_HASH_ALGORITHM_SHA_256, WEBAUTHN_RP_ENTITY_INFORMATION, WEBAUTHN_RP_ENTITY_INFORMATION_CURRENT_VERSION,
     WEBAUTHN_USER_ENTITY_INFORMATION, WEBAUTHN_USER_ENTITY_INFORMATION_CURRENT_VERSION,
-    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED, WebAuthNAuthenticatorGetAssertion,
-    WebAuthNAuthenticatorMakeCredential, WebAuthNCancelCurrentOperation, WebAuthNFreeAssertion,
-    WebAuthNFreeCredentialAttestation, WebAuthNGetCancellationId, WebAuthNGetErrorName,
+    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED,
 };
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-use windows::core::{GUID, HSTRING, PCWSTR, w};
+use windows::core::{GUID, HRESULT, HSTRING, PCSTR, PCWSTR, s, w};
 
 use crate::passkeys::{Assertion, Attestation, Authenticator, Error, GetAssertion, MakeCredential, Prompt};
 
-pub struct WebAuthn;
+/// The parts of webauthn.dll the app calls.
+struct Api {
+    make_credential: unsafe extern "system" fn(
+        HWND,
+        *const WEBAUTHN_RP_ENTITY_INFORMATION,
+        *const WEBAUTHN_USER_ENTITY_INFORMATION,
+        *const WEBAUTHN_COSE_CREDENTIAL_PARAMETERS,
+        *const WEBAUTHN_CLIENT_DATA,
+        *const WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS,
+        *mut *mut WEBAUTHN_CREDENTIAL_ATTESTATION,
+    ) -> HRESULT,
+    get_assertion: unsafe extern "system" fn(
+        HWND,
+        PCWSTR,
+        *const WEBAUTHN_CLIENT_DATA,
+        *const WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS,
+        *mut *mut WEBAUTHN_ASSERTION,
+    ) -> HRESULT,
+    free_attestation: unsafe extern "system" fn(*mut WEBAUTHN_CREDENTIAL_ATTESTATION),
+    free_assertion: unsafe extern "system" fn(*mut WEBAUTHN_ASSERTION),
+    cancellation_id: unsafe extern "system" fn(*mut GUID) -> HRESULT,
+    cancel: unsafe extern "system" fn(*const GUID) -> HRESULT,
+    error_name: unsafe extern "system" fn(HRESULT) -> PCWSTR,
+}
+
+impl Api {
+    fn get() -> Option<&'static Api> {
+        static API: OnceLock<Option<Api>> = OnceLock::new();
+        API.get_or_init(|| {
+            let api = unsafe { Api::load() };
+            if api.is_none() {
+                tracing::info!("webauthn.dll isn't available, so security keys aren't either");
+            }
+            api
+        })
+        .as_ref()
+    }
+
+    unsafe fn load() -> Option<Api> {
+        let dll = unsafe { LoadLibraryExW(w!("webauthn.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.ok()?;
+        unsafe {
+            Some(Api {
+                make_credential: symbol(dll, s!("WebAuthNAuthenticatorMakeCredential"))?,
+                get_assertion: symbol(dll, s!("WebAuthNAuthenticatorGetAssertion"))?,
+                free_attestation: symbol(dll, s!("WebAuthNFreeCredentialAttestation"))?,
+                free_assertion: symbol(dll, s!("WebAuthNFreeAssertion"))?,
+                cancellation_id: symbol(dll, s!("WebAuthNGetCancellationId"))?,
+                cancel: symbol(dll, s!("WebAuthNCancelCurrentOperation"))?,
+                error_name: symbol(dll, s!("WebAuthNGetErrorName"))?,
+            })
+        }
+    }
+}
+
+/// `name` from `dll`, as the function pointer type `F`.
+unsafe fn symbol<F: Copy>(dll: HMODULE, name: PCSTR) -> Option<F> {
+    let address = unsafe { GetProcAddress(dll, name) }?;
+    assert_eq!(size_of::<F>(), size_of_val(&address));
+    Some(unsafe { std::mem::transmute_copy(&address) })
+}
+
+pub struct WebAuthn(&'static Api);
+
+impl WebAuthn {
+    pub fn new() -> Option<WebAuthn> {
+        Api::get().map(WebAuthn)
+    }
+}
 
 /// Windows' error, as the person should see it.
-fn failure(error: windows::core::Error) -> Error {
-    let code = error.code();
+fn failure(api: &Api, code: HRESULT) -> Error {
     if code == NTE_USER_CANCELLED || code == ERROR_CANCELLED.to_hresult() {
         return Error::Cancelled;
     }
-    let name = unsafe { WebAuthNGetErrorName(code) };
+    let name = unsafe { (api.error_name)(code) };
     let name = if name.is_null() { String::new() } else { unsafe { name.to_string() }.unwrap_or_default() };
     tracing::warn!("webauthn.dll: {name} ({code:?})");
     Error::Failed(format!("Windows couldn't use the security key ({name})."))
 }
 
 /// Runs `ceremony` while cancelling it if the person closes the app's prompt.
-fn cancellable<T>(prompt: &dyn Prompt, ceremony: impl FnOnce(*mut GUID) -> T) -> T {
-    let mut id = unsafe { WebAuthNGetCancellationId() }.unwrap_or_default();
+fn cancellable<T>(api: &Api, prompt: &dyn Prompt, ceremony: impl FnOnce(*mut GUID) -> T) -> T {
+    let mut id = GUID::default();
+    let _ = unsafe { (api.cancellation_id)(&mut id) };
     let (done, watched) = (AtomicBool::new(false), id);
     std::thread::scope(|scope| {
         let watch = scope.spawn(|| {
             while !done.load(Ordering::Relaxed) {
                 if prompt.cancel().load(Ordering::Relaxed) {
-                    let _ = unsafe { WebAuthNCancelCurrentOperation(&watched) };
+                    let _ = unsafe { (api.cancel)(&watched) };
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -125,7 +193,8 @@ impl Authenticator for WebAuthn {
         let data = client_data(&request.client_data);
         prompt.touch();
 
-        cancellable(prompt, |cancel| {
+        let api = self.0;
+        cancellable(api, prompt, |cancel| {
             let options = WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS {
                 dwVersion: WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS_VERSION_3,
                 dwTimeoutMilliseconds: request.timeout.as_millis().min(u32::MAX as u128) as u32,
@@ -139,17 +208,13 @@ impl Authenticator for WebAuthn {
                 pCancellationId: cancel,
                 ..Default::default()
             };
-            let made = unsafe {
-                WebAuthNAuthenticatorMakeCredential(
-                    GetForegroundWindow(),
-                    &rp,
-                    &user,
-                    &parameters,
-                    &data,
-                    Some(&options),
-                )
+            let mut made = std::ptr::null_mut();
+            let code = unsafe {
+                (api.make_credential)(GetForegroundWindow(), &rp, &user, &parameters, &data, &options, &mut made)
+            };
+            if code.is_err() || made.is_null() {
+                return Err(failure(api, code));
             }
-            .map_err(failure)?;
             let attestation: &WEBAUTHN_CREDENTIAL_ATTESTATION = unsafe { &*made };
             let result = unsafe {
                 Attestation {
@@ -157,7 +222,7 @@ impl Authenticator for WebAuthn {
                     credential_id: bytes(attestation.pbCredentialId, attestation.cbCredentialId),
                 }
             };
-            unsafe { WebAuthNFreeCredentialAttestation(Some(made)) };
+            unsafe { (api.free_attestation)(made) };
             Ok(result)
         })
     }
@@ -168,7 +233,8 @@ impl Authenticator for WebAuthn {
         let data = client_data(&request.client_data);
         prompt.touch();
 
-        cancellable(prompt, |cancel| {
+        let api = self.0;
+        cancellable(api, prompt, |cancel| {
             let options = WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS {
                 dwVersion: WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS_VERSION_3,
                 dwTimeoutMilliseconds: request.timeout.as_millis().min(u32::MAX as u128) as u32,
@@ -181,9 +247,13 @@ impl Authenticator for WebAuthn {
                 pCancellationId: cancel,
                 ..Default::default()
             };
-            let signed =
-                unsafe { WebAuthNAuthenticatorGetAssertion(GetForegroundWindow(), &rp_id, &data, Some(&options)) }
-                    .map_err(failure)?;
+            let mut signed = std::ptr::null_mut();
+            let code = unsafe {
+                (api.get_assertion)(GetForegroundWindow(), PCWSTR(rp_id.as_ptr()), &data, &options, &mut signed)
+            };
+            if code.is_err() || signed.is_null() {
+                return Err(failure(api, code));
+            }
             let assertion: &WEBAUTHN_ASSERTION = unsafe { &*signed };
             let result = unsafe {
                 Assertion {
@@ -193,7 +263,7 @@ impl Authenticator for WebAuthn {
                     user_handle: Some(bytes(assertion.pbUserId, assertion.cbUserId)).filter(|id| !id.is_empty()),
                 }
             };
-            unsafe { WebAuthNFreeAssertion(signed) };
+            unsafe { (api.free_assertion)(signed) };
             Ok(result)
         })
     }
