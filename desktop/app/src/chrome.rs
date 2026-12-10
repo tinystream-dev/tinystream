@@ -55,6 +55,7 @@ impl Default for ButtonLayout {
 impl ButtonLayout {
     /// Parses a layout like `appmenu:minimize,maximize,close`. Everything before the colon is on
     /// the left; without a colon, everything is.
+    #[cfg(any(target_os = "linux", test))]
     pub fn parse(layout: &str) -> Self {
         let side = |s: &str| {
             s.split(',')
