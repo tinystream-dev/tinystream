@@ -13,9 +13,14 @@ links = "mpv"
 
 [dependencies]
 ffmpeg-src = { path = "../ffmpeg", features = ["nvdec"] }
+libplacebo-src = { path = "../libplacebo" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
 libdisplay-info-src = { path = "../libdisplay-info" }
 libdrm-src = { path = "../libdrm" }
-libplacebo-src = { path = "../libplacebo" }
+
+[target.'cfg(windows)'.dependencies]
+zlib-src = { path = "../zlib" }
 
 [build-dependencies]
 native-support = { path = "../support" }

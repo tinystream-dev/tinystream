@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::fs;
+use std::{env, fs};
 
 use native_support::Build;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
-    let b = Build::new("mpv", VERSION, &["ffmpeg", "placebo", "drm", "display-info"]);
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
 
-    // Only what the app uses: libmpv's render API on OpenGL through EGL, VA-API (with a DRM render
-    // node the app passes in, so it works on Wayland, X11 and offscreen alike) and NVDEC, and the
-    // PipeWire and ALSA outputs. No windows of its own, scripting or discs, and no libass: text
-    // subtitles are rustyass's.
-    let options = [
+    let deps: &[&str] = match os.as_str() {
+        "linux" => &["ffmpeg", "placebo", "drm", "display-info"],
+        "windows" => &["ffmpeg", "placebo", "z"],
+        _ => &["ffmpeg", "placebo"],
+    };
+
+    let b = Build::new("mpv", VERSION, deps);
+
+    // Only what the app uses: libmpv's render API on OpenGL and the platform's hardware decoding
+    // and audio output. No windows of its own, scripting or discs, and no libass: text subtitles
+    // are rustyass's.
+    let mut options = vec![
         "--default-library=static",
         "--auto-features=disabled",
         "-Dlibmpv=true",
@@ -24,18 +31,49 @@ fn main() {
         "-Dlibass=disabled",
         "-Dgl=enabled",
         "-Dplain-gl=enabled",
-        "-Degl=enabled",
-        "-Ddrm=enabled",
-        "-Dvaapi=enabled",
-        "-Dvaapi-drm=enabled",
-        "-Dcuda-hwaccel=enabled",
-        "-Dcuda-interop=enabled",
-        "-Dpipewire=enabled",
-        "-Dalsa=enabled",
-        "-Diconv=enabled",
         "-Dzlib=enabled",
         "-Dvector=enabled",
     ];
+
+    options.extend(match os.as_str() {
+        // EGL, VA-API (with a DRM render node the app passes in, so it works on Wayland, X11 and
+        // offscreen alike) and NVDEC, and the PipeWire and ALSA outputs.
+        "linux" => &[
+            "-Degl=enabled",
+            "-Ddrm=enabled",
+            "-Dvaapi=enabled",
+            "-Dvaapi-drm=enabled",
+            "-Dcuda-hwaccel=enabled",
+            "-Dcuda-interop=enabled",
+            "-Dpipewire=enabled",
+            "-Dalsa=enabled",
+            "-Diconv=enabled",
+        ][..],
+        // WGL, NVDEC, and D3D11/DXVA2 decoding, shared with GL through WGL_NV_DX_interop.
+        "windows" => &[
+            "-Dwin32-threads=enabled",
+            "-Dgl-win32=enabled",
+            "-Dgl-dxinterop=enabled",
+            "-Dd3d-hwaccel=enabled",
+            "-Dd3d9-hwaccel=enabled",
+            "-Dgl-dxinterop-d3d9=enabled",
+            "-Dcuda-hwaccel=enabled",
+            "-Dcuda-interop=enabled",
+            "-Dwasapi=enabled",
+        ][..],
+        // CGL, VideoToolbox decoding into IOSurfaces GL can draw, and Core Audio.
+        "macos" => &[
+            "-Dgl-cocoa=enabled",
+            "-Dvideotoolbox-gl=enabled",
+            "-Dvideotoolbox-pl=enabled",
+            "-Dcoreaudio=enabled",
+            "-Dcocoa=enabled",
+            "-Dmacos-cocoa-cb=disabled",
+            "-Dswift-build=disabled",
+            "-Diconv=enabled",
+        ][..],
+        other => panic!("libmpv isn't set up for {other}"),
+    });
 
     let patches = ["patches/no-libass.patch"];
     let url = "https://github.com/mpv-player/mpv.git";
