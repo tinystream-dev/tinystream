@@ -1716,6 +1716,7 @@ pub(crate) mod tests {
         player
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn live_player(api: Api, id: i64, runtime: tokio::runtime::Handle, effects: &mut Vec<Effect>) -> Player {
         let mut prefs = Prefs::default();
         prefs.set("volume", "0");
