@@ -11,7 +11,10 @@ use windows::Win32::System::Power::{
     PowerSetRequest,
 };
 use windows::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
-use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
+use windows::Win32::System::Time::{
+    FileTimeToSystemTime, GetTimeZoneInformationForYear, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
+    TIME_ZONE_INFORMATION,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
@@ -138,8 +141,11 @@ impl Desktop for Windows {
         let (mut utc_time, mut local_time) = (SYSTEMTIME::default(), SYSTEMTIME::default());
         let mut local = windows::Win32::Foundation::FILETIME::default();
         let converted = unsafe {
+            // The year's own rules, so dates from before a daylight saving change stay right.
+            let mut zone = TIME_ZONE_INFORMATION::default();
             FileTimeToSystemTime(&utc, &mut utc_time).is_ok()
-                && SystemTimeToTzSpecificLocalTime(None, &utc_time, &mut local_time).is_ok()
+                && GetTimeZoneInformationForYear(utc_time.wYear, None, &mut zone).is_ok()
+                && SystemTimeToTzSpecificLocalTime(Some(&zone), &utc_time, &mut local_time).is_ok()
                 && SystemTimeToFileTime(&local_time, &mut local).is_ok()
         };
         if !converted {
@@ -187,7 +193,8 @@ impl Desktop for Windows {
 /// `powercfg /requests`.
 struct Inhibit {
     request: HANDLE,
-    active: bool,
+    /// Which of `KINDS` are set, so a failed call is retried without counting a request twice.
+    active: [bool; 2],
 }
 
 // SAFETY: a power request handle can be used from any thread.
