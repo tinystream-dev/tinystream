@@ -62,7 +62,7 @@ impl Screen {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub fn drawn_frame(&self) -> u64 {
         self.drawn.load(std::sync::atomic::Ordering::Relaxed)
     }
