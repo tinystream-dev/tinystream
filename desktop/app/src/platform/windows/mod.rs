@@ -20,6 +20,7 @@ use windows::core::{HSTRING, PWSTR, w};
 
 use super::{Desktop, VideoSurface};
 
+mod integration;
 mod secrets;
 mod wgl;
 
@@ -42,6 +43,13 @@ impl Desktop for Windows {
         _runtime: tokio::runtime::Handle,
     ) -> Option<Box<dyn super::IdleInhibit>> {
         Inhibit::new().map(|inhibit| Box::new(inhibit) as Box<dyn super::IdleInhibit>)
+    }
+
+    fn integration(
+        arguments: Vec<String>,
+        send: Arc<dyn Fn(super::integration::Command) + Send + Sync>,
+    ) -> BoxFuture<'static, Result<Option<super::integration::Integration>, String>> {
+        Box::pin(integration::start(arguments, send))
     }
 
     fn choose_image() -> BoxFuture<'static, Result<Option<PathBuf>, String>> {

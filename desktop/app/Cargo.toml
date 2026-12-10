@@ -57,6 +57,7 @@ zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 [target.'cfg(windows)'.dependencies]
 ash = "0.38"
 rfd = { version = "0.18", default-features = false }
+tokio = { version = "1", features = ["net"] }
 wgpu = { version = "30", default-features = false, features = ["vulkan", "dx12"] }
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
