@@ -3,7 +3,11 @@
 use std::env;
 
 fn main() {
-    unsafe { env::set_var("PKG_CONFIG_PATH", env::var_os("DEP_MPV_PKGCONFIG").expect("no metadata from mpv-src")) };
+    // Only native/mpv's own build is on this path, made for the target, so cross-compiling is fine.
+    unsafe {
+        env::set_var("PKG_CONFIG_PATH", env::var_os("DEP_MPV_PKGCONFIG").expect("no metadata from mpv-src"));
+        env::set_var("PKG_CONFIG_ALLOW_CROSS", "1");
+    }
 
     pkg_config::Config::new()
         .statik(true)
