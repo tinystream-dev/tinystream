@@ -1,7 +1,7 @@
 name: Desktop app
 
-# The desktop app's tarball and AppImage. Releases call this from release.yml; manual runs upload the
-# same files as workflow artifacts, so testers can try a branch.
+# The desktop app's tarball and AppImage, and its Windows zip. Releases call this from release.yml;
+# manual runs upload the same files as workflow artifacts, so testers can try a branch.
 on:
   workflow_dispatch:
   workflow_call:
@@ -100,3 +100,67 @@ jobs:
             dist/*.tar.gz.sha256
             dist/*.AppImage
             dist/*.AppImage.sha256
+
+  # Cross-compiled with mingw, like the Windows server.
+  windows:
+    name: Package x86_64-windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: desktop-windows-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref_type != 'tag' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-deps
+        with:
+          cache: native-desktop-windows
+          mingw: "true"
+      - uses: ./.github/actions/rust
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+          key: release-windows
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Version
+        id: version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "desktop/Cargo.toml is $version, but the tag is $GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+          else
+            version="$version-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        working-directory: desktop
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu
+
+      - name: Check imported DLLs
+        run: desktop/packaging/check-dlls.sh desktop/target/x86_64-pc-windows-gnu/release/tinystream-desktop.exe
+
+      - name: Package
+        run: |
+          name="tinystream-desktop-${{ steps.version.outputs.version }}-x86_64-windows"
+          mkdir -p "dist/$name"
+          licenses/collect.sh .native x86_64-pc-windows-gnu desktop > "dist/$name/THIRD_PARTY_LICENSES"
+          cp desktop/target/x86_64-pc-windows-gnu/release/tinystream-desktop.exe LICENSE "dist/$name/"
+          cp desktop/packaging/README-windows.md "dist/$name/README.md"
+          (cd dist && zip -qr "$name.zip" "$name" && sha256sum "$name.zip" > "$name.zip.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinystream-desktop-x86_64-windows
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
