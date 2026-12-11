@@ -287,6 +287,8 @@ async fn media_loop(mut state: watch::Receiver<Media>, track: Arc<Mutex<String>>
             || current.track != previous.track
             || current.rate != previous.rate
             || (current.position - timeline_at).abs() >= 5.0
+            // Paused, the timeline stands still, so any move is a seek.
+            || (!current.playing && current.position != previous.position)
             || timeline_at.is_nan();
         if timeline {
             timeline_at = current.position;
