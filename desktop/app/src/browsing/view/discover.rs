@@ -158,12 +158,12 @@ pub(super) fn discover_card<'a>(b: &'a Browsing, r: &'a Discover, look: &Look) -
         panel(
             column![
                 text(&r.name, ty::S15, look.ink).font(SEMIBOLD),
-                text(r.overview.as_deref().unwrap_or(""), ty::S13, look.ink_2),
+                text(r.overview.as_deref().unwrap_or(""), ty::S13, look.ink),
                 if r.category == "MOVIES" {
                     text(
                         "Place a movie folder in your library to watch. Automatic downloads are available for shows.",
                         ty::XS,
-                        look.ink_3,
+                        look.ink_2,
                     )
                     .boxed()
                 } else {
