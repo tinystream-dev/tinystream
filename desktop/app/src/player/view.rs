@@ -153,11 +153,14 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         layers.push(shot_card(player, shot, look));
     }
 
+    // Panels get a stack of their own over the rest, so layers that come and go under them, like
+    // the scrub preview, don't move them in the widget tree and replay their entrance.
+    let mut panels = Vec::new();
     if let Some(room) = player.room.as_ref().filter(|room| room.panel) {
         let dismiss =
             mouse_area(space().width(Fill).height(Fill)).on_press(Message::Room(super::room::Message::Panel(false)));
-        layers.push(dismiss.boxed());
-        layers.push(
+        panels.push(dismiss.boxed());
+        panels.push(
             container(opaque(enter(
                 super::room::panel_view(room, &player.pictures, Message::Room, look),
                 Entrance::pop(look),
@@ -175,8 +178,8 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
             Menu::Tracks => tracks_menu(player, look),
             Menu::Quality => quality_menu(player, look),
         };
-        layers.push(dismiss.boxed());
-        layers.push(
+        panels.push(dismiss.boxed());
+        panels.push(
             container(opaque(enter(panel, Entrance::pop(look), look)))
                 .align_right(Fill)
                 .align_bottom(Fill)
@@ -186,6 +189,10 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     }
 
     let shade = l.media_shade;
+    let layers = [
+        Stack::with_children(layers).width(Fill).height(Fill).boxed(),
+        Stack::with_children(panels).width(Fill).height(Fill).boxed(),
+    ];
     let stage = container(Stack::with_children(layers).width(Fill).height(Fill))
         .width(Fill)
         .height(Fill)
