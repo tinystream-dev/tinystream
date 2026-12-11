@@ -25,7 +25,9 @@ pub enum Shortcut {
 
 /// Zoom remains available when a field or modal has captured keyboard input.
 pub fn zoom(key: &Key, modifiers: Modifiers) -> Option<Shortcut> {
-    if !modifiers.control() || modifiers.alt() || modifiers.logo() {
+    // Command is Cmd on macOS and Ctrl elsewhere; the other of the two stays free.
+    let other = if cfg!(target_os = "macos") { modifiers.control() } else { modifiers.logo() };
+    if !modifiers.command() || modifiers.alt() || other {
         return None;
     }
     match key.as_ref() {
@@ -98,14 +100,31 @@ impl Keys {
     }
 }
 
+/// How the shortcuts with Command read: ⌘ on macOS, Ctrl elsewhere.
+#[cfg(target_os = "macos")]
+pub mod label {
+    pub const SEARCH: &str = "⌘K";
+    pub const SEARCH_HINT: &str = "⌘ K";
+    pub const SCALE: &str = "⌘+  ⌘−";
+    pub const RESET: &str = "⌘0";
+}
+
+#[cfg(not(target_os = "macos"))]
+pub mod label {
+    pub const SEARCH: &str = "Ctrl+K";
+    pub const SEARCH_HINT: &str = "Ctrl K";
+    pub const SCALE: &str = "Ctrl++  Ctrl+−";
+    pub const RESET: &str = "Ctrl+0";
+}
+
 /// The shortcuts sheet's contents, as on web.
 pub const SHEET: &[(&str, &[(&str, &str)])] = &[
     (
         "Anywhere",
         &[
-            ("Ctrl+K", "Search and commands"),
-            ("Ctrl++  Ctrl+−", "Scale the UI"),
-            ("Ctrl+0", "Reset UI scale"),
+            (label::SEARCH, "Search and commands"),
+            (label::SCALE, "Scale the UI"),
+            (label::RESET, "Reset UI scale"),
             ("/", "Search"),
             ("?", "This list"),
             ("N", "Notifications"),
@@ -187,8 +206,8 @@ mod tests {
         let mut keys = Keys::default();
         let now = Instant::now();
 
-        assert_eq!(press(&mut keys, "K", Modifiers::CTRL, now), Some(Shortcut::ToggleSearch));
-        assert_eq!(press(&mut keys, "/", Modifiers::CTRL, now), None);
+        assert_eq!(press(&mut keys, "K", Modifiers::COMMAND, now), Some(Shortcut::ToggleSearch));
+        assert_eq!(press(&mut keys, "/", Modifiers::COMMAND, now), None);
         assert_eq!(press(&mut keys, "?", Modifiers::SHIFT, now), Some(Shortcut::ToggleShortcuts));
     }
 }

@@ -257,7 +257,7 @@ mod tests {
             1.5,
             None,
             &path,
-            &[press(Key::Character("+".into()), Modifiers::CTRL)],
+            &[press(Key::Character("+".into()), Modifiers::COMMAND)],
         )
         .unwrap();
         assert_eq!(app.ui_scale(), 1.1);

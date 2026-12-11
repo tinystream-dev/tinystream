@@ -38,6 +38,11 @@ pub fn close_handle(handle: *mut c_void) {
 }
 
 impl Desktop for Windows {
+    /// Undecorated windows lose the shadow and Snap layouts otherwise.
+    fn window_settings() -> iced_core::window::settings::PlatformSpecific {
+        iced_core::window::settings::PlatformSpecific { undecorated_shadow: true, ..Default::default() }
+    }
+
     fn audio_output() -> anyhow::Result<crate::music::output::Output> {
         crate::music::output::Output::open()
     }

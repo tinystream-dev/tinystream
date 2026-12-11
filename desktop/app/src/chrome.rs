@@ -85,6 +85,8 @@ pub enum Side {
 pub enum Message {
     Press,
     Move(Point),
+    /// The pointer left the drag area.
+    Exit,
     Release,
     DoubleClick,
     Menu,
@@ -131,6 +133,8 @@ impl Chrome {
                 },
                 _ => None,
             },
+            // Leaving the area with the button still down is a move, however short the way out.
+            Message::Exit => self.pressed.take().map(|_| Action::Drag),
             Message::Release => {
                 self.pressed = None;
                 None
@@ -166,6 +170,7 @@ impl Chrome {
         mouse_area(content)
             .on_press(to(Message::Press))
             .on_move(move |point| to(Message::Move(point)))
+            .on_exit(to(Message::Exit))
             .on_release(to(Message::Release))
             .on_double_click(to(Message::DoubleClick))
             .on_right_press(to(Message::Menu))
@@ -208,6 +213,19 @@ impl Chrome {
         });
 
         Some(row(buttons).spacing(2).boxed())
+    }
+
+    /// How far from `side`'s edge the floating controls pill reaches, or 0 when that side has none.
+    pub fn pill_clearance(&self, side: Side) -> f32 {
+        let controls = match side {
+            Side::Left => &self.layout.left,
+            Side::Right => &self.layout.right,
+        };
+        if controls.is_empty() || !self.controls_visible() {
+            return 0.0;
+        }
+        let n = controls.len() as f32;
+        PILL_INSET + 2.0 * PILL_PADDING + n * CONTROL + (n - 1.0).max(0.0) * 2.0
     }
 
     /// The controls in their floating pill, of the same material as menus.
@@ -318,10 +336,38 @@ mod tests {
     }
 
     #[test]
+    fn leaving_the_drag_area_while_pressed_moves_the_window() {
+        let mut chrome = Chrome::default();
+        assert!(chrome.update(Message::Exit).is_none());
+
+        chrome.update(Message::Press);
+        chrome.update(Message::Move(Point::new(10.0, 4.0)));
+        chrome.update(Message::Move(Point::new(10.0, 5.0)));
+        assert!(matches!(chrome.update(Message::Exit), Some(Action::Drag)));
+        assert!(chrome.update(Message::Exit).is_none());
+
+        chrome.update(Message::Press);
+        chrome.update(Message::Release);
+        assert!(chrome.update(Message::Exit).is_none());
+    }
+
+    #[test]
     fn hides_controls_when_fullscreen() {
         let chrome = Chrome { fullscreen: true, ..Chrome::default() };
 
         assert!(chrome.controls(Side::Right, &Look::default()).is_none());
         assert!(Chrome::default().controls(Side::Right, &Look::default()).is_some());
+    }
+
+    #[test]
+    fn pill_clearance_tracks_side_and_fullscreen() {
+        let mut chrome = Chrome {
+            layout: ButtonLayout { left: vec![Control::Close, Control::Minimize, Control::Maximize], right: vec![] },
+            ..Chrome::default()
+        };
+        assert_eq!(chrome.pill_clearance(Side::Left), 102.0);
+        assert_eq!(chrome.pill_clearance(Side::Right), 0.0);
+        chrome.fullscreen = true;
+        assert_eq!(chrome.pill_clearance(Side::Left), 0.0);
     }
 }

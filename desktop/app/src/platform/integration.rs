@@ -7,6 +7,8 @@
 pub enum Command {
     Open(Vec<String>),
     Show,
+    /// macOS' menu bar item only opens its menu.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     ToggleWindow,
     Quit,
     Play,
@@ -18,8 +20,8 @@ pub enum Command {
     Seek(f64),
     Position(String, f64),
     Rate(f64),
-    /// Windows' media controls have no volume.
-    #[cfg_attr(windows, allow(dead_code))]
+    /// Windows' media controls and macOS' Now Playing have no volume.
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
     Volume(f64),
     Notification(String),
     Tray(bool),

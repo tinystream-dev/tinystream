@@ -14,9 +14,11 @@ use iced_widget::{
 };
 
 use super::{Hover, HudKind, Menu, Message, Player, QUALITIES, Quality, RATES, number, skip_label, timeline};
+use crate::chrome::PILL_BOTTOM;
 use crate::ui::controls::{divider, menu_item, panel, segmented_fill, spinner, tip};
 use crate::ui::effects::{Entrance, enter};
 use crate::ui::icon::{Icon, icon};
+use crate::ui::popover::{Align, Place, Sheet, popover};
 use crate::ui::pressable::{Appearance, Status, pressable};
 use crate::ui::squircle::{Paint, squircle};
 use crate::ui::text::{self as type_, MEDIUM, SEMIBOLD, Size, inherit, text, truncate};
@@ -28,9 +30,9 @@ const FINALE: Size = Size { px: 30.0, line: 37.5 };
 /// `text-[52px] leading-[1.05]`, the title while paused.
 const RESTING: Size = Size { px: 52.0, line: 54.6 };
 
-pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
+pub fn view<'a>(player: &'a Player, insets: (f32, f32), look: &Look) -> Element<'a, Message> {
     if let Some(editor) = &player.clipping {
-        return super::clip::view(player, editor, look);
+        return super::clip::view(player, editor, insets, look);
     }
     if player.pip {
         let placeholder = container(
@@ -50,7 +52,10 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         )
         .center(Fill)
         .boxed();
-        return Stack::with_children([placeholder, top_bar(player, 1.0, look)]).width(Fill).height(Fill).boxed();
+        return Stack::with_children([placeholder, top_bar(player, 1.0, insets, look)])
+            .width(Fill)
+            .height(Fill)
+            .boxed();
     }
     let l = *look;
     let alpha = if look.reduce_motion { f32::from(player.show_chrome()) } else { player.chrome_alpha() };
@@ -71,6 +76,15 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     {
         layers.push(image(still.clone()).width(Fill).height(Fill).content_fit(ContentFit::Contain).boxed());
     }
+
+    // Presses on the picture play and pause, but the band at the top is left to move the window.
+    layers.push(
+        column![
+            space().height(PILL_BOTTOM),
+            mouse_area(space().width(Fill).height(Fill)).on_press(Message::Toggle).on_double_click(Message::Fullscreen),
+        ]
+        .boxed(),
+    );
 
     if let Some(pb) = &player.pb
         && player.rested.is_some()
@@ -101,7 +115,7 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     }
 
     if chrome {
-        layers.push(top_bar(player, alpha, look));
+        layers.push(top_bar(player, alpha, insets, look));
     }
 
     if let Some(room) = &player.room
@@ -153,44 +167,12 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         layers.push(shot_card(player, shot, look));
     }
 
-    if let Some(room) = player.room.as_ref().filter(|room| room.panel) {
-        let dismiss =
-            mouse_area(space().width(Fill).height(Fill)).on_press(Message::Room(super::room::Message::Panel(false)));
-        layers.push(dismiss.boxed());
-        layers.push(
-            container(opaque(enter(
-                super::room::panel_view(room, &player.pictures, Message::Room, look),
-                Entrance::pop(look),
-                look,
-            )))
-            .align_right(Fill)
-            .padding(Padding { top: 64.0, right: room_inset(player), ..Padding::ZERO })
-            .boxed(),
-        );
-    }
-
-    if let Some(menu) = player.menu {
-        let dismiss = mouse_area(space().width(Fill).height(Fill)).on_press(Message::Menu(None));
-        let panel = match menu {
-            Menu::Tracks => tracks_menu(player, look),
-            Menu::Quality => quality_menu(player, look),
-        };
-        layers.push(dismiss.boxed());
-        layers.push(
-            container(opaque(enter(panel, Entrance::pop(look), look)))
-                .align_right(Fill)
-                .align_bottom(Fill)
-                .padding(Padding { right: 20.0, bottom: 72.0, ..Padding::ZERO })
-                .boxed(),
-        );
-    }
-
     let shade = l.media_shade;
     let stage = container(Stack::with_children(layers).width(Fill).height(Fill))
         .width(Fill)
         .height(Fill)
         .style(move |_| container::Style { background: Some(shade.into()), ..container::Style::default() });
-    let stage = mouse_area(stage).on_press(Message::Toggle).on_double_click(Message::Fullscreen);
+    let stage = mouse_area(stage);
     if player.show_chrome() || player.menu.is_some() {
         stage.boxed()
     } else {
@@ -323,7 +305,7 @@ pub(super) fn chrome_button<'a, M: Clone + 'a>(
     tip(button, label, look)
 }
 
-fn top_bar<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Message> {
+fn top_bar<'a>(player: &'a Player, alpha: f32, insets: (f32, f32), look: &Look) -> Element<'a, Message> {
     let l = *look;
     let pb = player.pb.as_ref();
     let title = pb.map_or("", |pb| pb.title.name.as_str());
@@ -340,11 +322,21 @@ fn top_bar<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Messa
     .spacing(12)
     .align_y(Alignment::Start);
     if let Some(room) = &player.room {
-        bar = bar.push(super::room::button_view(room, &player.pictures, alpha, Message::Room, look));
+        let l = *look;
+        bar = bar.push(popover(
+            super::room::button_view(room, &player.pictures, alpha, Message::Room, look),
+            room.panel,
+            move || super::room::panel_view(room, &player.pictures, Message::Room, &l),
+            super::room::PANEL,
+            Place::Below(Align::End),
+            Message::Room(super::room::Message::Panel(false)),
+            look,
+        ));
     }
+    let left = if insets.0 > 0.0 && !player.fullscreen { insets.0 + 12.0 } else { 20.0 };
     container(bar)
         .width(Fill)
-        .padding(Padding { top: 16.0, right: room_inset(player), bottom: 64.0, left: 20.0 })
+        .padding(Padding { top: 16.0, right: room_inset(player, insets.1), bottom: 64.0, left })
         .style(move |_| container::Style {
             background: Some(downwards(&[(0.0, shade.scale_alpha(0.7 * alpha)), (1.0, Color::TRANSPARENT)])),
             ..container::Style::default()
@@ -353,8 +345,8 @@ fn top_bar<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Messa
 }
 
 /// How far in from the right the room's button sits, clear of the window's controls.
-fn room_inset(player: &Player) -> f32 {
-    if player.room.is_some() && !player.fullscreen { 120.0 } else { 20.0 }
+fn room_inset(player: &Player, right_clearance: f32) -> f32 {
+    if player.room.is_some() && right_clearance > 0.0 && !player.fullscreen { right_clearance + 18.0 } else { 20.0 }
 }
 
 /// The episode's code and name, under the show's (`subtitleLine`).
@@ -457,20 +449,29 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
     }
     buttons = buttons.push(space().width(Fill).boxed());
     if pb.is_some() {
+        let l = *look;
         let open = player.menu == Some(Menu::Tracks);
         let toggle = Message::Menu(if open { None } else { Some(Menu::Tracks) });
-        buttons = buttons.push(chrome_button(
-            (Icon::Captions, 20.0, false),
-            "Audio & subtitles (c)",
-            Some(toggle),
+        buttons = buttons.push(popover(
+            chrome_button((Icon::Captions, 20.0, false), "Audio & subtitles (c)", Some(toggle), open, alpha, look),
             open,
-            alpha,
+            move || tracks_menu(player, &l),
+            TRACKS,
+            Place::Above(Align::End),
+            Message::Menu(None),
             look,
         ));
         let open = player.menu == Some(Menu::Quality);
         let toggle = Message::Menu(if open { None } else { Some(Menu::Quality) });
-        buttons =
-            buttons.push(chrome_button((Icon::Settings2, 20.0, false), "Quality", Some(toggle), open, alpha, look));
+        buttons = buttons.push(popover(
+            chrome_button((Icon::Settings2, 20.0, false), "Quality", Some(toggle), open, alpha, look),
+            open,
+            move || quality_menu(player, &l),
+            QUALITY,
+            Place::Above(Align::End),
+            Message::Menu(None),
+            look,
+        ));
     }
     if player.can_together && pb.is_some() {
         buttons = buttons.push(chrome_button(
@@ -988,6 +989,11 @@ fn shot_card<'a>(player: &'a Player, shot: &'a super::Shot, look: &Look) -> Elem
 }
 
 /// The audio and subtitles menu (`Captions`).
+/// The audio and subtitles menu's panel.
+const TRACKS: Sheet = Sheet { radius: 14.0, padding: 6.0, width: 544.0 };
+/// The speed and quality menu's panel.
+const QUALITY: Sheet = Sheet { radius: 14.0, padding: 6.0, width: 256.0 };
+
 fn tracks_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     let l = *look;
     let Some(pb) = &player.pb else { return space().boxed() };
@@ -1046,7 +1052,7 @@ fn tracks_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
             look,
         ));
     }
-    panel(row![audio.boxed(), subtitles.boxed()].spacing(4), 14.0, look).padding(6).width(544).boxed()
+    row![audio.boxed(), subtitles.boxed()].spacing(4).boxed()
 }
 
 /// The speed and quality menu (`Settings2`).
@@ -1083,7 +1089,7 @@ fn quality_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
             look,
         ));
     }
-    panel(menu, 14.0, look).padding(6).width(256).boxed()
+    menu.boxed()
 }
 
 /// How many channels a track has, as its menu hint.

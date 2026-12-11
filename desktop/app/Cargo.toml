@@ -83,6 +83,23 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+objc2-io-surface = "0.3"
+objc2-media-player = "0.3"
+objc2-metal = { version = "0.3", features = ["objc2-io-surface"] }
+objc2-user-notifications = "0.3"
+rfd = { version = "0.18", default-features = false }
+security-framework = "3"
+# Metal only: mpv's frames reach wgpu as IOSurfaces.
+wgpu = { version = "30", default-features = false, features = ["metal"] }
 
 [build-dependencies]
 # Renders the Windows executable's icon from the app's SVG.

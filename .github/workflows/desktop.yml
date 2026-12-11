@@ -1,7 +1,7 @@
 name: Desktop app
 
-# The desktop app's tarball and AppImage, and its Windows zip. Releases call this from release.yml;
-# manual runs upload the same files as workflow artifacts, so testers can try a branch.
+# The desktop app's tarball and AppImage, its Windows zip and its macOS disk image. Releases call this
+# from release.yml; manual runs upload the same files as workflow artifacts, so testers can try a branch.
 on:
   workflow_dispatch:
   workflow_call:
@@ -100,6 +100,75 @@ jobs:
             dist/*.tar.gz.sha256
             dist/*.AppImage
             dist/*.AppImage.sha256
+
+  # Built on Apple silicon, like the macOS server.
+  macos:
+    name: Package ${{ matrix.arch }}-macos
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: aarch64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    concurrency:
+      group: desktop-macos-${{ matrix.arch }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref_type != 'tag' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-deps
+        with:
+          cache: native-desktop
+      - run: brew install librsvg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+          key: release-macos-${{ matrix.arch }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Version
+        id: version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+              echo "desktop/Cargo.toml is $version, but the tag is $GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+          else
+            version="$version-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        working-directory: desktop
+        run: cargo build --release --locked
+
+      - name: Check linked libraries
+        run: desktop/packaging/macos/check-dylibs.sh desktop/target/release/tinystream-desktop
+
+      - name: Package
+        run: |
+          licenses/collect.sh .native ${{ matrix.arch }}-apple-darwin desktop > "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
+          desktop/packaging/macos/package.sh desktop/target/release/tinystream-desktop "$RUNNER_TEMP/THIRD_PARTY_LICENSES" \
+            "${{ steps.version.outputs.version }}" ${{ matrix.arch }} dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinystream-desktop-${{ matrix.arch }}-macos
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
 
   # Cross-compiled with mingw, like the Windows server.
   windows:
