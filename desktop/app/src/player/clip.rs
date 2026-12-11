@@ -715,7 +715,12 @@ struct AllowanceData {
     clip_allowance: Allowance,
 }
 
-pub fn view<'a>(player: &'a Player, editor: &'a Editor, look: &Look) -> Element<'a, super::Message> {
+pub fn view<'a>(
+    player: &'a Player,
+    editor: &'a Editor,
+    insets: (f32, f32),
+    look: &Look,
+) -> Element<'a, super::Message> {
     let l = *look;
     let canvas = l.media_canvas;
     let content: Element<'a, super::Message> = if !editor.ready() {
@@ -723,7 +728,7 @@ pub fn view<'a>(player: &'a Player, editor: &'a Editor, look: &Look) -> Element<
     } else if let Some(made) = &editor.made {
         rendering(player, made, look)
     } else {
-        editing(player, editor, look)
+        editing(player, editor, insets, look)
     };
     container(content)
         .width(Fill)
@@ -736,7 +741,7 @@ fn msg(message: Message) -> super::Message {
     super::Message::Editor(message)
 }
 
-fn editing<'a>(player: &'a Player, editor: &'a Editor, look: &Look) -> Element<'a, super::Message> {
+fn editing<'a>(player: &'a Player, editor: &'a Editor, insets: (f32, f32), look: &Look) -> Element<'a, super::Message> {
     let l = *look;
     let pb = player.pb.as_ref().expect("a clip has playback metadata");
     let duration = player.duration();
@@ -1037,9 +1042,9 @@ fn editing<'a>(player: &'a Player, editor: &'a Editor, look: &Look) -> Element<'
         // Clear of the window's controls in the corner.
         container(header).padding(Padding {
             top: 16.0,
-            right: if player.fullscreen { 20.0 } else { 120.0 },
+            right: if insets.1 > 0.0 && !player.fullscreen { insets.1 + 18.0 } else { 20.0 },
             bottom: 12.0,
-            left: 20.0,
+            left: if insets.0 > 0.0 && !player.fullscreen { insets.0 + 12.0 } else { 20.0 },
         }),
         container(stage).height(Fill).padding([0, 20]),
         container(body).padding(Padding { top: 16.0, right: 20.0, bottom: 20.0, left: 20.0 }),
