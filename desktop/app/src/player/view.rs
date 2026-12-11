@@ -14,6 +14,7 @@ use iced_widget::{
 };
 
 use super::{Hover, HudKind, Menu, Message, Player, QUALITIES, Quality, RATES, number, skip_label, timeline};
+use crate::chrome::PILL_BOTTOM;
 use crate::ui::controls::{divider, menu_item, panel, segmented_fill, spinner, tip};
 use crate::ui::effects::{Entrance, enter};
 use crate::ui::icon::{Icon, icon};
@@ -71,6 +72,15 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     {
         layers.push(image(still.clone()).width(Fill).height(Fill).content_fit(ContentFit::Contain).boxed());
     }
+
+    // Presses on the picture play and pause, but the band at the top is left to move the window.
+    layers.push(
+        column![
+            space().height(PILL_BOTTOM),
+            mouse_area(space().width(Fill).height(Fill)).on_press(Message::Toggle).on_double_click(Message::Fullscreen),
+        ]
+        .boxed(),
+    );
 
     if let Some(pb) = &player.pb
         && player.rested.is_some()
@@ -197,7 +207,7 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         .width(Fill)
         .height(Fill)
         .style(move |_| container::Style { background: Some(shade.into()), ..container::Style::default() });
-    let stage = mouse_area(stage).on_press(Message::Toggle).on_double_click(Message::Fullscreen);
+    let stage = mouse_area(stage);
     if player.show_chrome() || player.menu.is_some() {
         stage.boxed()
     } else {

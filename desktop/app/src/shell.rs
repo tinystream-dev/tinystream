@@ -158,13 +158,18 @@ fn screen(app: &App) -> Element<'_, Message> {
 /// over it, and whatever overlay is open.
 fn chrome<'a>(app: &'a App, base: Element<'a, Message>, focus: bool, look: &Look) -> Element<'a, Message> {
     let canvas = look.canvas;
-    let mut layers = vec![
+    let mut layers = vec![];
+    // Wherever a focus screen leaves its top band free, that band moves the window too.
+    if focus {
+        layers.push(app.chrome.drag_area(space().width(Fill).height(PILL_BOTTOM), Message::Chrome));
+    }
+    layers.push(
         container(base)
             .style(move |_| container::Style { background: Some(canvas.into()), ..container::Style::default() })
             .width(Fill)
             .height(Fill)
             .boxed(),
-    ];
+    );
     if focus {
         layers.push(app.chrome.drag_area(space().width(Fill).height(DRAG_STRIP), Message::Chrome));
     }
