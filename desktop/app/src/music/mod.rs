@@ -1120,8 +1120,8 @@ impl Music {
             art: self
                 .api
                 .as_ref()
-                .and_then(|a| current.track.cover.as_ref().and_then(|p| a.origin.join(p).ok()))
-                .map_or(String::new(), |u| u.to_string()),
+                .zip(current.track.cover.as_ref())
+                .map_or(String::new(), |(api, path)| crate::images::shared_url(api, path)),
             length: current.track.duration,
             position: self.player.shown(),
             playing: self.player.playing,

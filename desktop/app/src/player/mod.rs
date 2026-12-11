@@ -497,7 +497,7 @@ impl Player {
                 .unwrap_or_default();
             media.next = pb.next.is_some();
             media.previous = pb.previous.is_some();
-            media.art = self.api.origin.join(&pb.still).map(|url| url.to_string()).unwrap_or_default();
+            media.art = crate::images::shared_url(&self.api, &pb.still);
         }
         media
     }
