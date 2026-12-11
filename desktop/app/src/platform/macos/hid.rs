@@ -157,6 +157,7 @@ pub fn find() -> Result<Vec<Box<dyn Hid>>, Error> {
     if set.is_null() {
         return Ok(Vec::new());
     }
+    let _set = unsafe { CFType::wrap_under_create_rule(set.cast()) };
     let mut devices = vec![std::ptr::null(); unsafe { CFSetGetCount(set) } as usize];
     unsafe {
         CFSetGetValues(set, devices.as_mut_ptr());
@@ -179,6 +180,5 @@ pub fn find() -> Result<Vec<Box<dyn Hid>>, Error> {
             .map_err(|error| Error::Failed(error.to_string()))?;
         keys.push(Box::new(MacHid { device, reports, stop, thread: Some(thread) }));
     }
-    unsafe { CFRelease(set.cast()) };
     Ok(keys)
 }
