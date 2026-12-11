@@ -19,6 +19,7 @@ pub mod modal;
 pub mod motion;
 pub mod numbers;
 pub mod overlay;
+pub mod popover;
 pub mod pressable;
 pub mod reveal;
 pub mod select;
