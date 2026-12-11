@@ -55,6 +55,7 @@ pub fn select<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
         look: *look,
         menu_width: None,
         width: Length::Fill,
+        filled: false,
     }
     .boxed()
 }
@@ -77,6 +78,7 @@ pub fn icon_menu<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
         look: *look,
         menu_width: Some(224.0),
         width: Length::Fixed(36.0),
+        filled: false,
     }
     .boxed()
 }
@@ -100,6 +102,32 @@ pub fn menu<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
         look: *look,
         menu_width: Some(width),
         width: Length::Shrink,
+        filled: false,
+    }
+    .boxed()
+}
+
+/// A `menu` whose button is filled even at rest. `content` is only what's on the button: the
+/// menu draws the fill, so it melts into the glass as the menu opens.
+pub fn filled_menu<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
+    content: Element<'a, Message>,
+    options: impl Into<Cow<'a, [T]>>,
+    label: impl Fn(&T) -> String,
+    on_change: impl Fn(T) -> Message + 'a,
+    width: f32,
+    look: &Look,
+) -> Element<'a, Message> {
+    let options = options.into();
+    Select {
+        labels: options.iter().map(label).collect(),
+        options,
+        chosen: None,
+        on_change: Box::new(on_change),
+        content,
+        look: *look,
+        menu_width: Some(width),
+        width: Length::Shrink,
+        filled: true,
     }
     .boxed()
 }
@@ -114,6 +142,8 @@ struct Select<'a, T: Clone, Message> {
     menu_width: Option<f32>,
     /// How wide the field or button opening the menu is.
     width: Length,
+    /// Whether a menu's button is filled and edged even at rest, like a field.
+    filled: bool,
 }
 
 #[derive(Default)]
@@ -365,13 +395,15 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         let paint = Paint {
             fill: if self.menu_width.is_none() {
                 Some(self.look.raised)
+            } else if self.filled {
+                Some(if hovered { self.look.hover } else { self.look.panel })
             } else if hovered {
                 Some(self.look.hover)
             } else {
                 None
             },
             material: if glass {
-                if self.menu_width.is_none() {
+                if self.menu_width.is_none() || self.filled {
                     self.look.control_glass(if active { self.look.float } else { self.look.panel })
                 } else if active {
                     self.look.control_glass(self.look.hover)
@@ -381,7 +413,7 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
             } else {
                 None
             },
-            edge: self.menu_width.is_none(),
+            edge: self.menu_width.is_none() || self.filled,
             ring: (state.focused && state.focus_ring && !state.open).then_some(self.look.focus),
             ..Paint::NONE
         };
