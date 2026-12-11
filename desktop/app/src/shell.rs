@@ -118,7 +118,7 @@ fn screen(app: &App) -> Element<'_, Message> {
         .boxed()
     };
     let base = chrome(app, base, focus, &look);
-    if let Some(link) = &app.unknown_link {
+    let layer = if let Some(link) = &app.unknown_link {
         use crate::ui::controls::button;
         let mut actions = row![
             button("Cancel", &look).on_press(Message::LinkChoice(0)).boxed(),
@@ -140,22 +140,18 @@ fn screen(app: &App) -> Element<'_, Message> {
             actions
         ]
         .spacing(16);
-        return crate::ui::modal::modal(
-            base,
+        Some((
             iced_widget::center(panel(container(content).padding(24), 24.0, &look).width(480)).boxed(),
             Message::LinkChoice(0),
-        );
-    }
-    if signed_in
+        ))
+    } else if signed_in
         && let Some(server) = app.session.removing.and_then(|id| app.session.config.servers.iter().find(|s| s.id == id))
     {
-        return crate::ui::modal::modal(
-            base,
-            app.session.confirm_remove(server, &look),
-            Message::Session(crate::session::Message::AskRemove(None)),
-        );
-    }
-    base
+        Some((app.session.confirm_remove(server, &look), Message::Session(crate::session::Message::AskRemove(None))))
+    } else {
+        None
+    };
+    crate::ui::modal::optional(base, layer)
 }
 
 /// Everything around the screen: the canvas under it, the window's controls and resize edges
@@ -203,34 +199,34 @@ fn chrome<'a>(app: &'a App, base: Element<'a, Message>, focus: bool, look: &Look
     }
     layers.push(app.chrome.edges().map(Message::Chrome).boxed());
     let base = iced_widget::Stack::with_children(layers).width(Fill).height(Fill).boxed();
+    crate::ui::modal::optional(base, layer(app, look))
+}
+
+/// The dialog or overlay over the screen, if one is open, and what closes it.
+fn layer<'a>(app: &'a App, look: &Look) -> Option<(Element<'a, Message>, Message)> {
     if let Some(dialog) = crate::browsing::dialog(app, look) {
-        return crate::ui::modal::modal(
-            base,
-            dialog,
-            Message::Browsing(app.session.generation, crate::browsing::Message::Dialog(None)),
-        );
+        return Some((dialog, Message::Browsing(app.session.generation, crate::browsing::Message::Dialog(None))));
     }
     if let Some(dialog) = crate::music::dialog(&app.music, look) {
         let generation = app.session.generation;
-        return crate::ui::modal::modal(
-            base,
+        return Some((
             dialog.map(move |m| Message::Music(generation, m)).boxed(),
             Message::Music(generation, crate::music::Message::Dialog(None)),
-        );
+        ));
     }
     if let Some(dialog) = crate::clips::view::dialog(app, look) {
         let close = match app.clips.open.as_ref().filter(|open| open.confirm) {
             Some(_) => Message::Clips(app.session.generation, crate::clips::Message::Confirm(false)),
             None => Message::Clips(app.session.generation, crate::clips::Message::Close),
         };
-        return crate::ui::modal::modal(base, dialog, close);
+        return Some((dialog, close));
     }
     if app.gallery.is_none()
         && let Some(overlay) = app.overlay
     {
-        return crate::ui::modal::modal(base, self::overlay(app, overlay, look), Message::Overlay(None));
+        return Some((self::overlay(app, overlay, look), Message::Overlay(None)));
     }
-    base
+    None
 }
 
 fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message> {
