@@ -110,7 +110,7 @@ pub fn shared_url(api: &Api, path: &str) -> String {
     api.origin
         .join(path)
         .ok()
-        .filter(|url| url.origin() != api.origin.origin())
+        .filter(|url| matches!(url.scheme(), "http" | "https") && url.origin() != api.origin.origin())
         .map_or(String::new(), |url| url.to_string())
 }
 
@@ -289,6 +289,7 @@ mod tests {
         let api = Api::new("http://localhost:9871/".parse().unwrap(), None).unwrap();
         assert_eq!(shared_url(&api, "/api/music/tracks/1/cover?never-cached"), "");
         assert_eq!(shared_url(&api, "https://image.tmdb.org/t/p/w500/a.jpg"), "https://image.tmdb.org/t/p/w500/a.jpg");
+        assert_eq!(shared_url(&api, "file:///etc/passwd"), "");
     }
 
     #[test]
