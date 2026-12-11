@@ -88,7 +88,6 @@ pub async fn start(arguments: Vec<String>, send: Sender) -> Result<Option<Integr
         .spawn(move || shell(thread_send, window))
         .map_err(|error| error.to_string())?;
     let window = opened.recv().map_err(|_| "the shell thread stopped".to_string())??;
-    send(Command::Tray(true));
 
     let controls = media_controls(HWND(window as *mut _), send.clone())
         .inspect_err(|error| tracing::warn!("no media controls: {error}"))
@@ -308,6 +307,7 @@ fn sync_tray(window: HWND, again: bool) {
             (false, _) if *shown => {
                 let _ = Shell_NotifyIconW(NIM_DELETE, &data);
                 *shown = false;
+                (shell.send)(Command::Tray(false));
             },
             _ => {},
         }
