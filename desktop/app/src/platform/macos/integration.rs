@@ -137,6 +137,7 @@ impl Notifications {
 struct Main {
     shell: Retained<Shell>,
     item: Option<Retained<NSStatusItem>>,
+    send: Sender,
     _observer: Retained<ProtocolObject<dyn NSObjectProtocol>>,
     _notifications: Option<Retained<Notifications>>,
     _commands: Vec<Retained<AnyObject>>,
@@ -189,10 +190,15 @@ pub async fn start(_arguments: Vec<String>, send: Sender) -> Result<Option<Integ
 
     let commands = remote_commands(send.clone(), track.clone());
     MAIN.with_borrow_mut(|main| {
-        *main =
-            Some(Main { shell, item: None, _observer: observer, _notifications: notifications, _commands: commands })
+        *main = Some(Main {
+            shell,
+            item: None,
+            send: send.clone(),
+            _observer: observer,
+            _notifications: notifications,
+            _commands: commands,
+        })
     });
-    send(Command::Tray(true));
 
     let (media, state) = watch::channel(Media::default());
     let (notifications, inbox) = mpsc::unbounded_channel();
@@ -272,7 +278,6 @@ async fn media_loop(mut state: watch::Receiver<Media>, track: Arc<Mutex<String>>
     let mut art: Option<(String, Option<Vec<u8>>)> = None;
     loop {
         let current = state.borrow_and_update().clone();
-        *track.lock().unwrap() = current.track.clone();
         if current.art != art.as_ref().map_or("", |(url, _)| url.as_str()) {
             let bytes = artwork(&current.art).await;
             art = Some((current.art.clone(), bytes));
@@ -286,13 +291,21 @@ async fn media_loop(mut state: watch::Receiver<Media>, track: Arc<Mutex<String>>
         if timeline {
             timeline_at = current.position;
         }
-        if timeline || current != previous {
+        // The position moves on its own while playing, which neither the menu nor the rest of
+        // Now Playing needs to hear about between the timeline's updates.
+        let changed = Media { position: 0.0, ..current.clone() } != Media { position: 0.0, ..previous.clone() };
+        if timeline || changed {
             let (media, image) = (current.clone(), art.as_ref().and_then(|(_, bytes)| bytes.clone()));
+            let track = track.clone();
             DispatchQueue::main().exec_async(move || {
                 // SAFETY: the main queue runs on the main thread.
                 let mtm = unsafe { MainThreadMarker::new_unchecked() };
                 now_playing(&media, image.as_deref());
-                menu_bar(mtm, &media);
+                // A seek from Now Playing is for the track it shows.
+                track.lock().unwrap().clone_from(&media.track);
+                if changed {
+                    menu_bar(mtm, &media);
+                }
             });
         }
         previous = current;
@@ -303,11 +316,16 @@ async fn media_loop(mut state: watch::Receiver<Media>, track: Arc<Mutex<String>>
 }
 
 async fn artwork(url: &str) -> Option<Vec<u8>> {
-    if !url.starts_with("http") {
+    let url = url::Url::parse(url).ok()?;
+    if url.scheme() == "file" {
+        return tokio::fs::read(url.to_file_path().ok()?).await.ok();
+    }
+    if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
-    let response = tokio::time::timeout(Duration::from_secs(10), reqwest::get(url)).await.ok()?.ok()?;
-    response.error_for_status().ok()?.bytes().await.ok().map(|bytes| bytes.to_vec())
+    // A host that stalls mid-picture can't hold back what's playing for longer than this.
+    let fetch = async { reqwest::get(url).await?.error_for_status()?.bytes().await };
+    tokio::time::timeout(Duration::from_secs(10), fetch).await.ok()?.ok().map(|bytes| bytes.to_vec())
 }
 
 fn now_playing(media: &Media, art: Option<&[u8]>) {
@@ -378,8 +396,13 @@ fn menu_bar(mtm: MainThreadMarker, media: &Media) {
         if !media.tray {
             if let Some(item) = main.item.take() {
                 NSStatusBar::systemStatusBar().removeStatusItem(&item);
+                (main.send)(Command::Tray(false));
             }
             return;
+        }
+        // Closing the window hides it to the menu bar only once the item is there to bring it back.
+        if main.item.is_none() {
+            (main.send)(Command::Tray(true));
         }
         let item = main.item.get_or_insert_with(|| {
             let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
