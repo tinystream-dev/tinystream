@@ -324,8 +324,8 @@ async fn artwork(url: &str) -> Option<Vec<u8>> {
         return None;
     }
     // A host that stalls mid-picture can't hold back what's playing for longer than this.
-    let fetch = async { reqwest::get(url).await?.error_for_status()?.bytes().await };
-    tokio::time::timeout(Duration::from_secs(10), fetch).await.ok()?.ok().map(|bytes| bytes.to_vec())
+    let fetch = async { crate::images::body(reqwest::get(url).await.ok()?.error_for_status().ok()?).await };
+    tokio::time::timeout(Duration::from_secs(10), fetch).await.ok()?
 }
 
 fn now_playing(media: &Media, art: Option<&[u8]>) {

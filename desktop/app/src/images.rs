@@ -148,6 +148,18 @@ fn sized_path(path: &str) -> Cow<'_, str> {
     Cow::Owned(format!("{path}{sep}size={size}"))
 }
 
+/// A picture's bytes, unless there are more than a picture should have.
+pub async fn body(mut response: reqwest::Response) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > LIMIT {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Some(bytes)
+}
+
 /// `path` from the server, saved to disk for next time.
 pub async fn fetch(api: &Api, path: &str) -> Option<Vec<u8>> {
     fetch_conditional(api, path, None).await
@@ -165,20 +177,17 @@ async fn fetch_conditional(api: &Api, path: &str, if_none_match: Option<&str>) -
     }
     response = response.error_for_status().ok()?;
     let etag = response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if bytes.len() + chunk.len() > LIMIT {
-            return None;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    let bytes = body(response).await?;
     if let Some(file) = file(api, path) {
         if let Some(dir) = file.parent() {
             let _ = tokio::fs::create_dir_all(dir).await;
         }
         let sidecar = file.with_extension("etag");
         let _ = tokio::fs::remove_file(&sidecar).await;
-        if tokio::fs::write(&file, &bytes).await.is_ok()
+        // Written beside it and moved into place, so the media controls never read half a picture.
+        let part = file.with_extension("part");
+        if tokio::fs::write(&part, &bytes).await.is_ok()
+            && tokio::fs::rename(&part, &file).await.is_ok()
             && let Some(etag) = etag
         {
             let _ = tokio::fs::write(&sidecar, etag).await;
