@@ -301,6 +301,12 @@ async fn media_loop(mut state: watch::Receiver<Media>, track: Arc<Mutex<String>>
                 // SAFETY: the main queue runs on the main thread.
                 let mtm = unsafe { MainThreadMarker::new_unchecked() };
                 now_playing(&media, image.as_deref());
+                // Control Center offers only what can happen, as the menu bar's menu does.
+                unsafe {
+                    let center = MPRemoteCommandCenter::sharedCommandCenter();
+                    center.nextTrackCommand().setEnabled(media.next);
+                    center.previousTrackCommand().setEnabled(media.previous);
+                }
                 // A seek from Now Playing is for the track it shows.
                 track.lock().unwrap().clone_from(&media.track);
                 if changed {
