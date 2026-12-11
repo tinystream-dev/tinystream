@@ -46,6 +46,11 @@ pub trait Desktop {
 
     fn secrets() -> crate::secrets::Store;
 
+    /// What the main window needs on this platform alone.
+    fn window_settings() -> iced_core::window::settings::PlatformSpecific {
+        Default::default()
+    }
+
     /// Reaches security keys for passkeys, or `None` where nothing can yet.
     fn authenticator() -> Option<Box<dyn crate::passkeys::Authenticator>> {
         None

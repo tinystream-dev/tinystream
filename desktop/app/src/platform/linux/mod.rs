@@ -7,6 +7,9 @@ use futures::future::BoxFuture;
 use super::{Desktop, VideoSurface};
 use crate::chrome::ButtonLayout;
 
+/// The Wayland app id and X11 class, matching the desktop entry (#96).
+const APP_ID: &str = "dev.tinystream.app";
+
 mod file_picker;
 mod idle;
 mod integration;
@@ -68,6 +71,10 @@ impl Desktop for Linux {
                 .then_some(())
                 .ok_or_else(|| "Couldn't open the link.".into())
         })
+    }
+
+    fn window_settings() -> iced_core::window::settings::PlatformSpecific {
+        iced_core::window::settings::PlatformSpecific { application_id: APP_ID.to_owned(), ..Default::default() }
     }
 
     fn picture_in_picture_attributes() -> iced_winit::winit::window::WindowAttributes {

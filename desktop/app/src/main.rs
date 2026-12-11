@@ -50,10 +50,6 @@ use crate::route::Route;
 use crate::runner::{Runner, UserEvent};
 use crate::window_state::{MIN_SIZE, WindowState};
 
-/// The Wayland app id and X11 class, matching the desktop entry (#96).
-#[cfg(target_os = "linux")]
-const APP_ID: &str = "dev.tinystream.app";
-
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -80,17 +76,12 @@ fn main() -> ExitCode {
     let argument = flags.argument.clone();
     let route = argument.as_deref().and_then(Route::parse).unwrap_or(Route::Home);
     let state = WindowState::load();
-    #[cfg(target_os = "linux")]
-    let platform_specific =
-        window::settings::PlatformSpecific { application_id: APP_ID.to_owned(), ..Default::default() };
-    #[cfg(not(target_os = "linux"))]
-    let platform_specific = window::settings::PlatformSpecific::default();
     let settings = window::Settings {
         size: state.size(),
         maximized: state.maximized,
         min_size: Some(MIN_SIZE),
         decorations: false,
-        platform_specific,
+        platform_specific: platform::Current::window_settings(),
         ..window::Settings::default()
     };
 
