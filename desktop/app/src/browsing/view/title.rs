@@ -471,9 +471,8 @@ fn title_menu<'a>(b: &'a Browsing, t: &'a Title, done: bool, look: &Look) -> Vie
         }
         choices.extend([TitleChoice::Match, TitleChoice::Refresh]);
     }
-    let trigger = squircle(container(icon(Icon::Ellipsis, 18.0)).center(44), 14.0, look).fill(look.panel).edge();
-    crate::ui::select::menu(
-        trigger.boxed(),
+    crate::ui::select::filled_menu(
+        container(icon(Icon::Ellipsis, 18.0)).center(44).boxed(),
         choices,
         |choice| match choice {
             TitleChoice::Watched(true) => "Mark watched".into(),
