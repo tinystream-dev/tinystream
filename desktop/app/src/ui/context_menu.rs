@@ -9,6 +9,7 @@ use iced_widget::{Column, Element, Renderer, Widget as _};
 
 use super::Look;
 use super::controls::{menu_item, panel};
+use super::effects::{Entrance, enter};
 use super::overlay::fit;
 use super::text::{self as ty, text};
 
@@ -131,27 +132,45 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Context<'_, Message> {
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
         if tree.state.downcast_ref::<State>().at.is_none() {
+            // Forgotten while closed, so the next menu grows in again.
+            tree.children[1] = Tree::empty();
             let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("menu target");
             return self.content.overlay(tree, child, renderer, viewport, translation, window);
         }
         let state = tree.state.downcast_mut::<State>();
         let at = state.at.expect("open menu") + translation;
-        let choices = self.items.iter().enumerate().map(|(i, (label, message))| {
-            menu_item(
-                None,
-                text(label.clone(), ty::S13, self.look.ink),
-                None,
-                i == state.active,
-                Some(message.clone()),
-                &self.look,
-            )
-        });
-        let mut content = panel(Column::with_children(choices), 12.0, &self.look).padding(6).width(248).boxed();
+        let active = state.active;
+        let build = |origin| {
+            let choices = self.items.iter().enumerate().map(|(i, (label, message))| {
+                menu_item(
+                    None,
+                    text(label.clone(), ty::S13, self.look.ink),
+                    None,
+                    i == active,
+                    Some(message.clone()),
+                    &self.look,
+                )
+            });
+            let menu = panel(Column::with_children(choices), 12.0, &self.look).padding(6).width(248);
+            enter(menu, Entrance::expand(&self.look, origin), &self.look)
+        };
+        let mut content = build(Vector::ZERO);
         let tree = &mut tree.children[1];
         tree.diff::<Message, Theme, Renderer>(&mut content);
         content.layout(tree, renderer, &layout::Limits::new(Size::ZERO, window));
-        let layout = Layout::new(tree.size)
-            .move_to(Point::new(fit(at.x, tree.size.width, window.width), fit(at.y, tree.size.height, window.height)));
+        let size = tree.size;
+        let position = Point::new(fit(at.x, size.width, window.width), fit(at.y, size.height, window.height));
+        // It grows out of the pointer, wherever the menu had to move to fit in the window.
+        let origin = Vector::new(
+            ((at.x - position.x) / size.width).clamp(0.0, 1.0),
+            ((at.y - position.y) / size.height).clamp(0.0, 1.0),
+        );
+        if origin != Vector::ZERO {
+            content = build(origin);
+            tree.diff::<Message, Theme, Renderer>(&mut content);
+            content.layout(tree, renderer, &layout::Limits::new(Size::ZERO, window));
+        }
+        let layout = Layout::new(tree.size).move_to(position);
         vec![overlay::Element::new(Box::new(Menu { content, tree, state, layout, window, items: &self.items }))]
     }
 }
