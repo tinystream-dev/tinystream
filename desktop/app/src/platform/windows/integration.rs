@@ -420,8 +420,9 @@ fn span(seconds: f64) -> TimeSpan {
 
 async fn media_loop(window: isize, controls: Option<SystemMediaTransportControls>, mut state: watch::Receiver<Media>) {
     let mut previous = Media::default();
-    // What Windows was last told, kept apart from `previous` so a failed update is sent again.
-    let mut applied = Media::default();
+    // What Windows was last told, kept apart from `previous` so a failed update is sent again;
+    // none after a failure, when what Windows shows isn't known.
+    let mut applied = Some(Media::default());
     // Windows doesn't move the timeline on by itself, so it's refreshed every few seconds.
     let mut timeline_at = f64::NAN;
     loop {
@@ -435,28 +436,39 @@ async fn media_loop(window: isize, controls: Option<SystemMediaTransportControls
             }
         }
         if let Some(controls) = &controls {
-            let timeline = current.discontinuities != applied.discontinuities
-                || current.playing != applied.playing
-                || current.track != applied.track
-                || current.rate != applied.rate
-                || (current.position - timeline_at).abs() >= 5.0
+            let timeline = applied.as_ref().is_none_or(|applied| {
+                current.discontinuities != applied.discontinuities
+                    || current.playing != applied.playing
+                    || current.track != applied.track
+                    || current.rate != applied.rate
+            }) || (current.position - timeline_at).abs() >= 5.0
                 || timeline_at.is_nan();
-            match update_controls(controls, &current, &applied, timeline) {
+            match update_controls(controls, &current, applied.as_ref(), timeline) {
                 Ok(()) => {
                     if timeline {
                         timeline_at = current.position;
                     }
-                    applied = current.clone();
+                    applied = Some(current.clone());
                 },
                 Err(error) => {
                     tracing::debug!("media controls: {error}");
-                    applied = Media::default();
+                    applied = None;
                     timeline_at = f64::NAN;
                 },
             }
         }
         previous = current;
-        if state.changed().await.is_err() {
+        // A failed update is tried again after a while, even if nothing else changes.
+        let changed = state.changed();
+        let result = if applied.is_none() {
+            match tokio::time::timeout(Duration::from_secs(5), changed).await {
+                Ok(result) => result,
+                Err(_) => Ok(()),
+            }
+        } else {
+            changed.await
+        };
+        if result.is_err() {
             return;
         }
     }
@@ -465,12 +477,12 @@ async fn media_loop(window: isize, controls: Option<SystemMediaTransportControls
 fn update_controls(
     controls: &SystemMediaTransportControls,
     current: &Media,
-    previous: &Media,
+    previous: Option<&Media>,
     timeline: bool,
 ) -> windows::core::Result<()> {
     let updater = controls.DisplayUpdater()?;
     if current.track.is_empty() {
-        if !previous.track.is_empty() {
+        if previous.is_none_or(|previous| !previous.track.is_empty()) {
             controls.SetPlaybackStatus(MediaPlaybackStatus::Closed)?;
             updater.ClearAll()?;
             updater.Update()?;
@@ -492,12 +504,13 @@ fn update_controls(
         controls.SetPlaybackRate(current.rate)?;
     }
 
-    if current.track != previous.track
-        || current.title != previous.title
-        || current.artist != previous.artist
-        || current.album != previous.album
-        || current.art != previous.art
-    {
+    if previous.is_none_or(|previous| {
+        current.track != previous.track
+            || current.title != previous.title
+            || current.artist != previous.artist
+            || current.album != previous.album
+            || current.art != previous.art
+    }) {
         if current.track.contains("/music/") {
             updater.SetType(MediaPlaybackType::Music)?;
             let music = updater.MusicProperties()?;
