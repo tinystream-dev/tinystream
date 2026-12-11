@@ -300,7 +300,7 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
         row![
             icon(Icon::Search, 16.0),
             inherit("Search", type_::SM).width(Fill),
-            text("Ctrl K", type_::XS2, look.ink_3),
+            text(keys::label::SEARCH_HINT, type_::XS2, look.ink_3),
         ]
         .spacing(10)
         .align_y(Alignment::Center),

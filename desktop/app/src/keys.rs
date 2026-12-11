@@ -100,14 +100,31 @@ impl Keys {
     }
 }
 
+/// How the shortcuts with Command read: ⌘ on macOS, Ctrl elsewhere.
+#[cfg(target_os = "macos")]
+pub mod label {
+    pub const SEARCH: &str = "⌘K";
+    pub const SEARCH_HINT: &str = "⌘ K";
+    pub const SCALE: &str = "⌘+  ⌘−";
+    pub const RESET: &str = "⌘0";
+}
+
+#[cfg(not(target_os = "macos"))]
+pub mod label {
+    pub const SEARCH: &str = "Ctrl+K";
+    pub const SEARCH_HINT: &str = "Ctrl K";
+    pub const SCALE: &str = "Ctrl++  Ctrl+−";
+    pub const RESET: &str = "Ctrl+0";
+}
+
 /// The shortcuts sheet's contents, as on web.
 pub const SHEET: &[(&str, &[(&str, &str)])] = &[
     (
         "Anywhere",
         &[
-            ("Ctrl+K", "Search and commands"),
-            ("Ctrl++  Ctrl+−", "Scale the UI"),
-            ("Ctrl+0", "Reset UI scale"),
+            (label::SEARCH, "Search and commands"),
+            (label::SCALE, "Scale the UI"),
+            (label::RESET, "Reset UI scale"),
             ("/", "Search"),
             ("?", "This list"),
             ("N", "Notifications"),
