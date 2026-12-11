@@ -134,12 +134,7 @@ impl<'a> Batch<'a> {
 }
 
 fn same_inode(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
-    match (std::fs::metadata(a), std::fs::metadata(b)) {
-        (Ok(a), Ok(b)) => a.ino() == b.ino() && a.dev() == b.dev(),
-        _ => false,
-    }
+    same_file::is_same_file(a, b).unwrap_or(false)
 }
 
 async fn copy_into_place(src: &Path, dst: &Path) -> anyhow::Result<()> {

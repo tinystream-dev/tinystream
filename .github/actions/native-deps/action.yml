@@ -9,7 +9,19 @@ inputs:
 runs:
   using: composite
   steps:
+    # glibtoolize is libtool's; zimg's autogen.sh asks for it under that name on macOS. Homebrew has
+    # no bottles for Intel Macs, so upgrading what the image already has would build it from source.
+    - name: Install Homebrew packages
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_UPGRADE: "1"
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      run: brew install meson ninja autoconf automake libtool pkgconf
+
     - name: Install system packages
+      if: runner.os == 'Linux'
       shell: bash
       run: |
         sudo apt-get update

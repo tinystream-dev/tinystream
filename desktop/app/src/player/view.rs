@@ -30,9 +30,9 @@ const FINALE: Size = Size { px: 30.0, line: 37.5 };
 /// `text-[52px] leading-[1.05]`, the title while paused.
 const RESTING: Size = Size { px: 52.0, line: 54.6 };
 
-pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
+pub fn view<'a>(player: &'a Player, insets: (f32, f32), look: &Look) -> Element<'a, Message> {
     if let Some(editor) = &player.clipping {
-        return super::clip::view(player, editor, look);
+        return super::clip::view(player, editor, insets, look);
     }
     if player.pip {
         let placeholder = container(
@@ -52,7 +52,10 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         )
         .center(Fill)
         .boxed();
-        return Stack::with_children([placeholder, top_bar(player, 1.0, look)]).width(Fill).height(Fill).boxed();
+        return Stack::with_children([placeholder, top_bar(player, 1.0, insets, look)])
+            .width(Fill)
+            .height(Fill)
+            .boxed();
     }
     let l = *look;
     let alpha = if look.reduce_motion { f32::from(player.show_chrome()) } else { player.chrome_alpha() };
@@ -112,7 +115,7 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
     }
 
     if chrome {
-        layers.push(top_bar(player, alpha, look));
+        layers.push(top_bar(player, alpha, insets, look));
     }
 
     if let Some(room) = &player.room
@@ -302,7 +305,7 @@ pub(super) fn chrome_button<'a, M: Clone + 'a>(
     tip(button, label, look)
 }
 
-fn top_bar<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Message> {
+fn top_bar<'a>(player: &'a Player, alpha: f32, insets: (f32, f32), look: &Look) -> Element<'a, Message> {
     let l = *look;
     let pb = player.pb.as_ref();
     let title = pb.map_or("", |pb| pb.title.name.as_str());
@@ -330,9 +333,10 @@ fn top_bar<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Messa
             look,
         ));
     }
+    let left = if insets.0 > 0.0 && !player.fullscreen { insets.0 + 12.0 } else { 20.0 };
     container(bar)
         .width(Fill)
-        .padding(Padding { top: 16.0, right: room_inset(player), bottom: 64.0, left: 20.0 })
+        .padding(Padding { top: 16.0, right: room_inset(player, insets.1), bottom: 64.0, left })
         .style(move |_| container::Style {
             background: Some(downwards(&[(0.0, shade.scale_alpha(0.7 * alpha)), (1.0, Color::TRANSPARENT)])),
             ..container::Style::default()
@@ -341,8 +345,8 @@ fn top_bar<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Messa
 }
 
 /// How far in from the right the room's button sits, clear of the window's controls.
-fn room_inset(player: &Player) -> f32 {
-    if player.room.is_some() && !player.fullscreen { 120.0 } else { 20.0 }
+fn room_inset(player: &Player, right_clearance: f32) -> f32 {
+    if player.room.is_some() && right_clearance > 0.0 && !player.fullscreen { right_clearance + 18.0 } else { 20.0 }
 }
 
 /// The episode's code and name, under the show's (`subtitleLine`).

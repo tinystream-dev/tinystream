@@ -55,6 +55,7 @@ impl Default for ButtonLayout {
 impl ButtonLayout {
     /// Parses a layout like `appmenu:minimize,maximize,close`. Everything before the colon is on
     /// the left; without a colon, everything is.
+    #[cfg(any(target_os = "linux", test))]
     pub fn parse(layout: &str) -> Self {
         let side = |s: &str| {
             s.split(',')
@@ -214,6 +215,19 @@ impl Chrome {
         Some(row(buttons).spacing(2).boxed())
     }
 
+    /// How far from `side`'s edge the floating controls pill reaches, or 0 when that side has none.
+    pub fn pill_clearance(&self, side: Side) -> f32 {
+        let controls = match side {
+            Side::Left => &self.layout.left,
+            Side::Right => &self.layout.right,
+        };
+        if controls.is_empty() || !self.controls_visible() {
+            return 0.0;
+        }
+        let n = controls.len() as f32;
+        PILL_INSET + 2.0 * PILL_PADDING + n * CONTROL + (n - 1.0).max(0.0) * 2.0
+    }
+
     /// The controls in their floating pill, of the same material as menus.
     pub fn pill<'a>(&self, side: Side, look: &Look, alpha: f32) -> Option<Element<'a, Message>> {
         let alpha = alpha.clamp(0.0, 1.0);
@@ -343,5 +357,17 @@ mod tests {
 
         assert!(chrome.controls(Side::Right, &Look::default()).is_none());
         assert!(Chrome::default().controls(Side::Right, &Look::default()).is_some());
+    }
+
+    #[test]
+    fn pill_clearance_tracks_side_and_fullscreen() {
+        let mut chrome = Chrome {
+            layout: ButtonLayout { left: vec![Control::Close, Control::Minimize, Control::Maximize], right: vec![] },
+            ..Chrome::default()
+        };
+        assert_eq!(chrome.pill_clearance(Side::Left), 102.0);
+        assert_eq!(chrome.pill_clearance(Side::Right), 0.0);
+        chrome.fullscreen = true;
+        assert_eq!(chrome.pill_clearance(Side::Left), 0.0);
     }
 }

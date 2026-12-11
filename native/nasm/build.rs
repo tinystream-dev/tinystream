@@ -14,6 +14,6 @@ fn main() {
 
     b.once("", |b| {
         b.fetch(&format!("https://www.nasm.us/pub/nasm/releasebuilds/{version}/nasm-{version}.tar.gz"), &[]);
-        b.configure(&[]);
+        b.configure_as_is(&[]);
     });
 }

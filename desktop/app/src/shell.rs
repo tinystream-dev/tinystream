@@ -87,7 +87,9 @@ fn screen(app: &App) -> Element<'_, Message> {
     }
     if let Some(viewer) = &app.local_video {
         let look = app.session.look();
-        return chrome(app, viewer.view(&look).map(Message::LocalVideo).boxed(), true, &look);
+        let left = app.chrome.pill_clearance(Side::Left);
+        let left_inset = if left > 0.0 { left + 12.0 } else { 20.0 };
+        return chrome(app, viewer.view(left_inset, &look).map(Message::LocalVideo).boxed(), true, &look);
     }
     if let Some(gallery) = &app.gallery {
         let look = gallery.look(app.reduce_motion);
@@ -280,16 +282,25 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
         .spacing(10)
         .align_y(Alignment::Center);
 
-    let logo_row: Element<'_, Message> = match app.chrome.controls(Side::Left, look) {
-        Some(controls) => row![controls.map(Message::Chrome), brand].spacing(8).align_y(Alignment::Center).boxed(),
-        None => container(brand).padding(Padding { left: 10.0, ..Padding::ZERO }).boxed(),
+    let brand_row =
+        container(brand).height(36).align_y(Alignment::Center).padding(Padding { left: 10.0, ..Padding::ZERO });
+    let header: Element<'_, Message> = match app.chrome.controls(Side::Left, look) {
+        Some(controls) => column![
+            app.chrome.drag_area(
+                container(controls.map(Message::Chrome)).width(Fill).padding(Padding { bottom: 6.0, ..Padding::ZERO }),
+                Message::Chrome,
+            ),
+            app.chrome.drag_area(brand_row, Message::Chrome),
+        ]
+        .boxed(),
+        None => app.chrome.drag_area(brand_row, Message::Chrome),
     };
 
     let search = pressable(
         row![
             icon(Icon::Search, 16.0),
             inherit("Search", type_::SM).width(Fill),
-            text("Ctrl K", type_::XS2, look.ink_3),
+            text(keys::label::SEARCH_HINT, type_::XS2, look.ink_3),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
@@ -398,7 +409,7 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
     let raised = look.raised.scale_alpha(0.6);
     container(
         column![
-            app.chrome.drag_area(container(logo_row).height(36).align_y(Alignment::Center), Message::Chrome),
+            header,
             container(search).padding(Padding { top: 6.0, bottom: 12.0, ..Padding::ZERO }),
             scrollable(nav).height(Fill),
             account,
@@ -451,7 +462,8 @@ fn page<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
     }
     if let (Route::Watch(..), Some(player)) = (&app.history.current().route, &app.player) {
         let serial = player.serial;
-        return crate::player::view(player, look).map(move |message| Message::Player(serial, message)).boxed();
+        let insets = (app.chrome.pill_clearance(Side::Left), app.chrome.pill_clearance(Side::Right));
+        return crate::player::view(player, insets, look).map(move |message| Message::Player(serial, message)).boxed();
     }
     if let Route::Together(_) = &app.history.current().route {
         return crate::together::view(app, look);
@@ -656,7 +668,8 @@ fn overlay<'a>(app: &'a App, overlay: Overlay, look: &Look) -> Element<'a, Messa
             .height(Fill)
             .boxed(),
         Placement::TopLeft => {
-            container(opaque(content)).padding(Padding { top: 52.0, left: 12.0, ..Padding::ZERO }).boxed()
+            let top = if app.chrome.controls(Side::Left, look).is_some() { 86.0 } else { 52.0 };
+            container(opaque(content)).padding(Padding { top, left: 12.0, ..Padding::ZERO }).boxed()
         },
         Placement::BottomLeft => container(opaque(content))
             .align_bottom(Fill)

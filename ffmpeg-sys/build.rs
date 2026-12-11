@@ -12,7 +12,11 @@ fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo:rerun-if-changed=wrapper.h");
 
-    unsafe { env::set_var("PKG_CONFIG_PATH", env::var_os("DEP_FFMPEG_PKGCONFIG").unwrap()) };
+    // Only native/'s own builds are on this path, made for the target, so cross-compiling is fine.
+    unsafe {
+        env::set_var("PKG_CONFIG_PATH", env::var_os("DEP_FFMPEG_PKGCONFIG").unwrap());
+        env::set_var("PKG_CONFIG_ALLOW_CROSS", "1");
+    }
     let mut includes = Vec::new();
 
     for lib in LIBS {

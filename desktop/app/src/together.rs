@@ -136,7 +136,11 @@ pub fn view<'a>(app: &'a crate::app::App, look: &Look) -> Element<'a, AppMessage
     match &app.player {
         Some(player) if player.room.is_some() && together.snap.room.is_some() => {
             let serial = player.serial;
-            crate::player::view(player, look).map(move |message| AppMessage::Player(serial, message)).boxed()
+            let insets = (
+                app.chrome.pill_clearance(crate::chrome::Side::Left),
+                app.chrome.pill_clearance(crate::chrome::Side::Right),
+            );
+            crate::player::view(player, insets, look).map(move |message| AppMessage::Player(serial, message)).boxed()
         },
         _ => arriving(title, look),
     }
