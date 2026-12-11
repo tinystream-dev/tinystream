@@ -26,6 +26,8 @@ use super::theme::{Look, Rounded};
 pub struct Entrance {
     pub from: Vector,
     pub scale: f32,
+    /// What it grows from, as a fraction of its size: the middle, or the corner by what opened it.
+    pub origin: Vector,
     pub duration: Duration,
     pub curve: Curve,
     pub delay: Duration,
@@ -41,7 +43,18 @@ impl Entrance {
         } else {
             (Duration::from_millis(140), motion::EASE_OUT)
         };
-        Self { from: Vector::new(0.0, y), scale, duration, curve, delay: Duration::ZERO }
+        Self { from: Vector::new(0.0, y), scale, origin: MIDDLE, duration, curve, delay: Duration::ZERO }
+    }
+
+    /// `expand`: panels opened from a button, growing out of the corner `origin` that's by it.
+    /// Glass springs out, overshooting a little, as liquid glass does.
+    pub fn expand(look: &Look, origin: Vector) -> Self {
+        let (scale, duration, curve) = match look.style {
+            super::theme::Style::Glass => (0.82, Duration::from_millis(420), motion::SPRING),
+            super::theme::Style::Layered => (0.94, Duration::from_millis(180), motion::EASE_OUT),
+            super::theme::Style::Flat => (1.0, Duration::from_millis(140), motion::EASE_OUT),
+        };
+        Self { from: Vector::ZERO, scale, origin, duration, curve, delay: Duration::ZERO }
     }
 
     /// `rise`: toasts, from below.
@@ -49,6 +62,7 @@ impl Entrance {
         Self {
             from: Vector::new(0.0, 8.0),
             scale: 0.98,
+            origin: MIDDLE,
             duration: Duration::from_millis(220),
             curve: motion::GLIDE,
             delay: Duration::ZERO,
@@ -60,12 +74,16 @@ impl Entrance {
         Self {
             from: Vector::new(0.0, 6.0),
             scale: 1.0,
+            origin: MIDDLE,
             duration: Duration::from_millis(900),
             curve: motion::SETTLE,
             delay: Duration::from_millis(70 * n.min(5) as u64),
         }
     }
 }
+
+/// The middle of something, as an `Entrance::origin`.
+pub const MIDDLE: Vector = Vector::new(0.5, 0.5);
 
 /// `content`, moving into place the first time it's shown.
 pub fn enter<'a, Message: 'a>(
@@ -169,11 +187,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Enter<'_, Message> {
         let t = self.entrance.curve.at(progress);
         let scale = motion::lerp(self.entrance.scale, 1.0, t);
         let offset = self.entrance.from * (1.0 - t);
-        // Scaled around the middle, as CSS transforms are.
-        let center = bounds.center();
-        let transformation = Transformation::translate(center.x + offset.x, center.y + offset.y)
+        // Scaled around its origin, the middle unless it grows out of a corner.
+        let origin = self.entrance.origin;
+        let pivot = (bounds.x + bounds.width * origin.x, bounds.y + bounds.height * origin.y);
+        let transformation = Transformation::translate(pivot.0 + offset.x, pivot.1 + offset.y)
             * Transformation::scale(scale)
-            * Transformation::translate(-center.x, -center.y);
+            * Transformation::translate(-pivot.0, -pivot.1);
         renderer.with_transformation(transformation, |renderer| {
             self.content.draw(tree, renderer, theme, style, layout, cursor, viewport);
         });

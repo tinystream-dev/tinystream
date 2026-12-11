@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use iced_core::Length::Fill;
-use iced_core::{Alignment, Border, Padding, Theme};
+use iced_core::{Alignment, Border, Padding, Theme, Vector};
 use iced_widget::{
     Column, Element, Row, Widget, center_x, column, container, mouse_area, opaque, responsive, row, scrollable, space,
     stack,
@@ -23,6 +23,7 @@ use crate::ui::icon::{Icon, icon};
 use crate::ui::layout::{PAGE_PADDING, empty, page as page_column};
 use crate::ui::logo::logo;
 use crate::ui::media::avatar;
+use crate::ui::popover::{Align, Place, Sheet, popover};
 use crate::ui::pressable::{Appearance, Status, pressable};
 use crate::ui::squircle::Paint;
 use crate::ui::text::{self as type_, MEDIUM, SEMIBOLD, inherit, text, truncate};
@@ -120,7 +121,7 @@ fn screen(app: &App) -> Element<'_, Message> {
         .boxed()
     };
     let base = chrome(app, base, focus, &look);
-    if let Some(link) = &app.unknown_link {
+    let layer = if let Some(link) = &app.unknown_link {
         use crate::ui::controls::button;
         let mut actions = row![
             button("Cancel", &look).on_press(Message::LinkChoice(0)).boxed(),
@@ -142,35 +143,36 @@ fn screen(app: &App) -> Element<'_, Message> {
             actions
         ]
         .spacing(16);
-        return crate::ui::modal::modal(
-            base,
+        Some((
             iced_widget::center(panel(container(content).padding(24), 24.0, &look).width(480)).boxed(),
             Message::LinkChoice(0),
-        );
-    }
-    if signed_in
+        ))
+    } else if signed_in
         && let Some(server) = app.session.removing.and_then(|id| app.session.config.servers.iter().find(|s| s.id == id))
     {
-        return crate::ui::modal::modal(
-            base,
-            app.session.confirm_remove(server, &look),
-            Message::Session(crate::session::Message::AskRemove(None)),
-        );
-    }
-    base
+        Some((app.session.confirm_remove(server, &look), Message::Session(crate::session::Message::AskRemove(None))))
+    } else {
+        None
+    };
+    crate::ui::modal::optional(base, layer)
 }
 
 /// Everything around the screen: the canvas under it, the window's controls and resize edges
 /// over it, and whatever overlay is open.
 fn chrome<'a>(app: &'a App, base: Element<'a, Message>, focus: bool, look: &Look) -> Element<'a, Message> {
     let canvas = look.canvas;
-    let mut layers = vec![
+    let mut layers = vec![];
+    // Wherever a focus screen leaves its top band free, that band moves the window too.
+    if focus {
+        layers.push(app.chrome.drag_area(space().width(Fill).height(PILL_BOTTOM), Message::Chrome));
+    }
+    layers.push(
         container(base)
             .style(move |_| container::Style { background: Some(canvas.into()), ..container::Style::default() })
             .width(Fill)
             .height(Fill)
             .boxed(),
-    ];
+    );
     if focus {
         layers.push(app.chrome.drag_area(space().width(Fill).height(DRAG_STRIP), Message::Chrome));
     }
@@ -205,66 +207,80 @@ fn chrome<'a>(app: &'a App, base: Element<'a, Message>, focus: bool, look: &Look
     }
     layers.push(app.chrome.edges().map(Message::Chrome).boxed());
     let base = iced_widget::Stack::with_children(layers).width(Fill).height(Fill).boxed();
+    crate::ui::modal::optional(base, layer(app, focus, look))
+}
+
+/// The dialog or overlay over the screen, if one is open, and what closes it. While the sidebar is
+/// there, its popovers grow out of their buttons instead.
+fn layer<'a>(app: &'a App, focus: bool, look: &Look) -> Option<(Element<'a, Message>, Message)> {
     if let Some(dialog) = crate::browsing::dialog(app, look) {
-        return crate::ui::modal::modal(
-            base,
-            dialog,
-            Message::Browsing(app.session.generation, crate::browsing::Message::Dialog(None)),
-        );
+        return Some((dialog, Message::Browsing(app.session.generation, crate::browsing::Message::Dialog(None))));
     }
     if let Some(dialog) = crate::music::dialog(&app.music, look) {
         let generation = app.session.generation;
-        return crate::ui::modal::modal(
-            base,
+        return Some((
             dialog.map(move |m| Message::Music(generation, m)).boxed(),
             Message::Music(generation, crate::music::Message::Dialog(None)),
-        );
+        ));
     }
     if let Some(dialog) = crate::clips::view::dialog(app, look) {
         let close = match app.clips.open.as_ref().filter(|open| open.confirm) {
             Some(_) => Message::Clips(app.session.generation, crate::clips::Message::Confirm(false)),
             None => Message::Clips(app.session.generation, crate::clips::Message::Close),
         };
-        return crate::ui::modal::modal(base, dialog, close);
+        return Some((dialog, close));
     }
     if app.gallery.is_none()
         && let Some(overlay) = app.overlay
+        && (focus || !matches!(overlay, Overlay::Notifications | Overlay::Account))
     {
-        return crate::ui::modal::modal(base, self::overlay(app, overlay, look), Message::Overlay(None));
+        return Some((self::overlay(app, overlay, look), Message::Overlay(None)));
     }
-    base
+    None
 }
 
 fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message> {
     let l = *look;
-    let brand = row![
-        logo(20.0, look),
-        text("tinystream", type_::S15, look.ink).font(SEMIBOLD).width(Fill),
-        stack![
-            icon_button(Icon::Bell, "Notifications", Some(Message::Overlay(Some(Overlay::Notifications))), look),
-            if app.browsing.unread() > 0 {
-                container(
-                    container(text(
-                        if app.browsing.unread() > 9 { "9+".into() } else { app.browsing.unread().to_string() },
-                        type_::Size { px: 9.0, line: 14.0 },
-                        look.canvas,
-                    ))
-                    .center(14)
-                    .style(move |_| container::Style {
-                        background: Some(l.ink.into()),
-                        border: Border::default().rounded(8),
-                        ..Default::default()
-                    }),
-                )
-                .align_right(32)
-                .boxed()
-            } else {
-                space().boxed()
-            }
-        ],
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    let notifications = app.overlay == Some(Overlay::Notifications);
+    let bell = stack![
+        icon_button(
+            Icon::Bell,
+            "Notifications",
+            Some(Message::Overlay((!notifications).then_some(Overlay::Notifications))),
+            look
+        ),
+        if app.browsing.unread() > 0 {
+            container(
+                container(text(
+                    if app.browsing.unread() > 9 { "9+".into() } else { app.browsing.unread().to_string() },
+                    type_::Size { px: 9.0, line: 14.0 },
+                    look.canvas,
+                ))
+                .center(14)
+                .style(move |_| container::Style {
+                    background: Some(l.ink.into()),
+                    border: Border::default().rounded(8),
+                    ..Default::default()
+                }),
+            )
+            .align_right(32)
+            .boxed()
+        } else {
+            space().boxed()
+        }
+    ];
+    let bell = popover(
+        bell.boxed(),
+        notifications && app.gallery.is_none(),
+        move || crate::browsing::notification_list(app, &l),
+        crate::browsing::NOTIFICATIONS,
+        Place::Below(Align::End),
+        Message::Overlay(None),
+        look,
+    );
+    let brand = row![logo(20.0, look), text("tinystream", type_::S15, look.ink).font(SEMIBOLD).width(Fill), bell]
+        .spacing(10)
+        .align_y(Alignment::Center);
 
     let brand_row =
         container(brand).height(36).align_y(Alignment::Center).padding(Padding { left: 10.0, ..Padding::ZERO });
@@ -380,6 +396,15 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
     .height(40)
     .padding([0, 8])
     .on_press(Message::Overlay(if open { None } else { Some(Overlay::Account) }));
+    let account = popover(
+        account.boxed(),
+        open && app.gallery.is_none(),
+        move || account_items(app, &l),
+        ACCOUNT,
+        Place::Above(Align::Start),
+        Message::Overlay(None),
+        look,
+    );
 
     let raised = look.raised.scale_alpha(0.6);
     container(
@@ -563,8 +588,10 @@ fn page<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
         .height(Fill)
         .on_scroll(|scroll| Message::Scrolled(scroll.viewport.absolute_offset().y));
 
-    let strip = column![app.chrome.drag_area(space().width(Fill).height(DRAG_STRIP), Message::Chrome)];
-    let mut layers = vec![scroll.boxed(), strip.boxed()];
+    // The whole band above the page moves the window. It's under the page, so anything there that
+    // takes the pointer, like a header's buttons scrolled under it, still gets it.
+    let strip = column![app.chrome.drag_area(space().width(Fill).height(PAGE_PADDING + clearance), Message::Chrome)];
+    let mut layers = vec![strip.boxed(), scroll.boxed()];
     if let Some((_, veiled, _)) = transition {
         layers.push(veil(veiled, look));
     }
@@ -619,9 +646,15 @@ fn overlay<'a>(app: &'a App, overlay: Overlay, look: &Look) -> Element<'a, Messa
         Overlay::Search => (crate::browsing::search(app, look), true, Placement::Palette),
         Overlay::Shortcuts => (shortcuts(look), true, Placement::Dialog),
         Overlay::Notifications => (crate::browsing::notifications(app, look), false, Placement::TopLeft),
-        Overlay::Account => (account_menu(app, look), false, Placement::BottomLeft),
+        Overlay::Account => (ACCOUNT.wrap(account_items(app, look), look), false, Placement::BottomLeft),
     };
-    let content = enter(content, Entrance::pop(look), look);
+    // Popovers grow out of the corner by the button that opened them; dialogs pop in.
+    let entrance = match at {
+        Placement::TopLeft => Entrance::expand(look, Vector::new(0.0, 0.0)),
+        Placement::BottomLeft => Entrance::expand(look, Vector::new(0.0, 1.0)),
+        Placement::Palette | Placement::Dialog => Entrance::pop(look),
+    };
+    let content = enter(content, entrance, look);
 
     let placed: Element<'_, Message> = match at {
         Placement::Palette => container(opaque(content))
@@ -715,7 +748,11 @@ fn shortcuts<'a>(look: &Look) -> Element<'a, Message> {
 }
 
 /// `AccountMenu`, with the server list from the mobile app's switcher at the top.
-fn account_menu<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
+/// The account menu's panel.
+const ACCOUNT: Sheet = Sheet { radius: 14.0, padding: 6.0, width: 360.0 };
+
+/// What's in the account menu.
+fn account_items<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
     let item = |glyph: Icon, label: &'a str, hint: Option<&'a str>, message: Message| {
         menu_item(Some(glyph), inherit(label, type_::S13), hint, false, Some(message), look)
     };
@@ -734,5 +771,5 @@ fn account_menu<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
     if let Some(id) = app.session.config.active {
         menu = menu.push(item(Icon::LogOut, "Sign out", None, Message::Session(crate::session::Message::SignOut(id))));
     }
-    panel(menu, 14.0, look).padding(6).width(360).boxed()
+    menu.boxed()
 }
