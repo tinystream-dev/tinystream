@@ -547,8 +547,10 @@ fn page<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
         .height(Fill)
         .on_scroll(|scroll| Message::Scrolled(scroll.viewport.absolute_offset().y));
 
-    let strip = column![app.chrome.drag_area(space().width(Fill).height(DRAG_STRIP), Message::Chrome)];
-    let mut layers = vec![scroll.boxed(), strip.boxed()];
+    // The whole band above the page moves the window. It's under the page, so anything there that
+    // takes the pointer, like a header's buttons scrolled under it, still gets it.
+    let strip = column![app.chrome.drag_area(space().width(Fill).height(PAGE_PADDING + clearance), Message::Chrome)];
+    let mut layers = vec![strip.boxed(), scroll.boxed()];
     if let Some((_, veiled, _)) = transition {
         layers.push(veil(veiled, look));
     }
