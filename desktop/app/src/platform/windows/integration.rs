@@ -16,6 +16,7 @@ use windows::Media::{
     MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls, SystemMediaTransportControlsButton,
     SystemMediaTransportControlsTimelineProperties,
 };
+use windows::Storage::StorageFile;
 use windows::Storage::Streams::RandomAccessStreamReference;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 use windows::Win32::Foundation::{ERROR_PIPE_BUSY, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -523,11 +524,20 @@ fn update_controls(
             video.SetTitle(&HSTRING::from(&current.title))?;
             video.SetSubtitle(&HSTRING::from(&current.artist))?;
         }
-        if current.art.starts_with("http") {
-            let uri = Uri::CreateUri(&HSTRING::from(&current.art))?;
-            updater.SetThumbnail(&RandomAccessStreamReference::CreateFromUri(&uri)?)?;
-        } else {
-            updater.SetThumbnail(None)?;
+        match url::Url::parse(&current.art) {
+            // Covers from the server are the copies on disk.
+            Ok(url) if url.scheme() == "file" => match url.to_file_path() {
+                Ok(path) => {
+                    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))?.join()?;
+                    updater.SetThumbnail(&RandomAccessStreamReference::CreateFromFile(&file)?)?;
+                },
+                Err(()) => updater.SetThumbnail(None)?,
+            },
+            Ok(url) if matches!(url.scheme(), "http" | "https") => {
+                let uri = Uri::CreateUri(&HSTRING::from(url.as_str()))?;
+                updater.SetThumbnail(&RandomAccessStreamReference::CreateFromUri(&uri)?)?;
+            },
+            _ => updater.SetThumbnail(None)?,
         }
         updater.Update()?;
     }
