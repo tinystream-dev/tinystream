@@ -23,7 +23,9 @@ pub mod preview;
 mod view;
 
 use model::*;
-pub use view::{allowed, art, dialog, notifications, palette, search, view, watch_image};
+pub use view::{
+    NOTIFICATIONS, allowed, art, dialog, notification_list, notifications, palette, search, view, watch_image,
+};
 pub(crate) use view::{clock_time, medium_date};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

@@ -29,7 +29,7 @@ use discover::{discover, discover_card};
 use downloads::downloads;
 use home::home;
 use library::{book_tile, books, library};
-pub use overlays::{dialog, notifications, palette, search};
+pub use overlays::{NOTIFICATIONS, dialog, notification_list, notifications, palette, search};
 use requests::requests;
 use title::title;
 use wanted::wanted;
