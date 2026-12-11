@@ -98,6 +98,22 @@ fn file(api: &Api, path: &str) -> Option<PathBuf> {
     Some(crate::paths::cache_dir()?.join("images").join(format!("{:016x}", hasher.finish())))
 }
 
+/// Where the system's media controls can show `path` from without the session's token: the copy
+/// on disk once there is one, or the address itself when it isn't on this server.
+pub fn shared_url(api: &Api, path: &str) -> String {
+    let kept = crate::offline::local(api, path)
+        .filter(|kept| kept.exists())
+        .or_else(|| file(api, path).filter(|cached| cached.exists()));
+    if let Some(url) = kept.and_then(|kept| url::Url::from_file_path(kept).ok()) {
+        return url.to_string();
+    }
+    api.origin
+        .join(path)
+        .ok()
+        .filter(|url| url.origin() != api.origin.origin())
+        .map_or(String::new(), |url| url.to_string())
+}
+
 /// What's on disk for `path`, if anything: kept with a download, or from last time.
 pub async fn cached(api: &Api, path: &str) -> Option<Vec<u8>> {
     if let Some(kept) = crate::offline::local(api, path)
@@ -266,6 +282,13 @@ mod tests {
         assert!(images.get("current").is_some());
         assert!(images.get("old").is_none());
         assert!(!images.want("loading"));
+    }
+
+    #[test]
+    fn media_controls_never_get_an_address_that_needs_the_token() {
+        let api = Api::new("http://localhost:9871/".parse().unwrap(), None).unwrap();
+        assert_eq!(shared_url(&api, "/api/music/tracks/1/cover?never-cached"), "");
+        assert_eq!(shared_url(&api, "https://image.tmdb.org/t/p/w500/a.jpg"), "https://image.tmdb.org/t/p/w500/a.jpg");
     }
 
     #[test]
