@@ -159,17 +159,17 @@ struct State {
     morph: Option<Morph>,
 }
 
-struct Morph {
+pub(super) struct Morph {
     /// Current menu rectangle, springing between the trigger and the open menu.
     rect: [Spring; 4],
     /// Whether the menu items are drawn (latched off while closing so they don't flicker on
     /// bounce).
-    items: bool,
+    pub(super) items: bool,
     then: Option<Instant>,
 }
 
 impl Morph {
-    fn from(anchor: Rectangle) -> Self {
+    pub(super) fn from(anchor: Rectangle) -> Self {
         Self {
             rect: [Spring::new(anchor.x), Spring::new(anchor.y), Spring::new(anchor.width), Spring::new(anchor.height)],
             items: true,
@@ -177,14 +177,14 @@ impl Morph {
         }
     }
 
-    fn target(&mut self, to: Rectangle) {
+    pub(super) fn target(&mut self, to: Rectangle) {
         self.rect[0].target = to.x;
         self.rect[1].target = to.y;
         self.rect[2].target = to.width;
         self.rect[3].target = to.height;
     }
 
-    fn bounds(&self) -> Rectangle {
+    pub(super) fn bounds(&self) -> Rectangle {
         Rectangle {
             x: self.rect[0].value,
             y: self.rect[1].value,
@@ -193,7 +193,7 @@ impl Morph {
         }
     }
 
-    fn opened(&self, anchor: Rectangle, full: Rectangle) -> f32 {
+    pub(super) fn opened(&self, anchor: Rectangle, full: Rectangle) -> f32 {
         let dw = (full.width - anchor.width).abs();
         let dh = (full.height - anchor.height).abs();
         if dh >= dw && dh > 1.0 {
@@ -205,7 +205,7 @@ impl Morph {
         }
     }
 
-    fn step(&mut self, now: Instant, open: bool, anchor: Rectangle, full: Rectangle) -> bool {
+    pub(super) fn step(&mut self, now: Instant, open: bool, anchor: Rectangle, full: Rectangle) -> bool {
         let dt = self.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
         self.then = Some(now);
         self.target(if open { full } else { anchor });
@@ -572,16 +572,16 @@ struct Menu<'a, 'b, T, Message> {
 
 /// Where a morphing menu's items are drawn: clipped to the glass, scaled about its middle and
 /// shifted with it.
-struct Shown {
-    clip: Rectangle,
-    scale: f32,
-    pivot: Point,
-    shift: Vector,
+pub(super) struct Shown {
+    pub(super) clip: Rectangle,
+    pub(super) scale: f32,
+    pub(super) pivot: Point,
+    pub(super) shift: Vector,
 }
 
 impl Shown {
     /// Where a point drawn at `p` is laid out.
-    fn unmap(&self, p: Point) -> Point {
+    pub(super) fn unmap(&self, p: Point) -> Point {
         Point::new(
             (p.x - self.pivot.x) / self.scale + self.pivot.x - self.shift.x,
             (p.y - self.pivot.y) / self.scale + self.pivot.y - self.shift.y,
@@ -589,7 +589,7 @@ impl Shown {
     }
 
     /// The clip, where the items are laid out.
-    fn laid_out_clip(&self) -> Rectangle {
+    pub(super) fn laid_out_clip(&self) -> Rectangle {
         let (a, b) = (
             self.unmap(self.clip.position()),
             self.unmap(Point::new(self.clip.x + self.clip.width, self.clip.y + self.clip.height)),
