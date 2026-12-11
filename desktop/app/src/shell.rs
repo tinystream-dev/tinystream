@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use iced_core::Length::Fill;
-use iced_core::{Alignment, Border, Padding, Theme};
+use iced_core::{Alignment, Border, Padding, Theme, Vector};
 use iced_widget::{
     Column, Element, Row, Widget, center_x, column, container, mouse_area, opaque, responsive, row, scrollable, space,
     stack,
@@ -612,7 +612,13 @@ fn overlay<'a>(app: &'a App, overlay: Overlay, look: &Look) -> Element<'a, Messa
         Overlay::Notifications => (crate::browsing::notifications(app, look), false, Placement::TopLeft),
         Overlay::Account => (account_menu(app, look), false, Placement::BottomLeft),
     };
-    let content = enter(content, Entrance::pop(look), look);
+    // Popovers grow out of the corner by the button that opened them; dialogs pop in.
+    let entrance = match at {
+        Placement::TopLeft => Entrance::expand(look, Vector::new(0.0, 0.0)),
+        Placement::BottomLeft => Entrance::expand(look, Vector::new(0.0, 1.0)),
+        Placement::Palette | Placement::Dialog => Entrance::pop(look),
+    };
+    let content = enter(content, entrance, look);
 
     let placed: Element<'_, Message> = match at {
         Placement::Palette => container(opaque(content))

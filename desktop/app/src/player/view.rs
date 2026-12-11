@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use iced_core::Length::Fill;
 use iced_core::gradient::Linear;
-use iced_core::{Alignment, Background, Color, ContentFit, Gradient, Padding, Radians, mouse};
+use iced_core::{Alignment, Background, Color, ContentFit, Gradient, Padding, Radians, Vector, mouse};
 use iced_widget::{
     Column, Element, Row, Stack, Widget, column, container, image, mouse_area, opaque, row, space, stack,
 };
@@ -173,7 +173,7 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         panels.push(
             container(opaque(enter(
                 super::room::panel_view(room, &player.pictures, Message::Room, look),
-                Entrance::pop(look),
+                Entrance::expand(look, Vector::new(1.0, 0.0)),
                 look,
             )))
             .align_right(Fill)
@@ -190,7 +190,7 @@ pub fn view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
         };
         panels.push(dismiss.boxed());
         panels.push(
-            container(opaque(enter(panel, Entrance::pop(look), look)))
+            container(opaque(enter(panel, Entrance::expand(look, Vector::new(1.0, 1.0)), look)))
                 .align_right(Fill)
                 .align_bottom(Fill)
                 .padding(Padding { right: 20.0, bottom: 72.0, ..Padding::ZERO })
