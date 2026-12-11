@@ -4,14 +4,18 @@
 
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{Operation, Tree, tree};
-use iced_core::{Event, Length, Point, Rectangle, Size, Theme, Vector, Widget, keyboard, mouse, overlay, renderer};
-use iced_widget::{Column, Element, Renderer, Widget as _};
+use iced_core::{
+    Event, Length, Point, Rectangle, Size, Theme, Vector, Widget, keyboard, mouse, overlay, renderer, window,
+};
+use iced_widget::{Column, Element, Renderer, Widget as _, container};
 
 use super::Look;
 use super::controls::{menu_item, panel};
-use super::effects::{Entrance, enter};
 use super::overlay::fit;
+use super::popover::Growth;
+use super::select::Morph;
 use super::text::{self as ty, text};
+use super::theme::Style;
 
 pub fn context_menu<'a, Message: Clone + 'a>(
     content: Element<'a, Message>,
@@ -27,7 +31,11 @@ struct Context<'a, Message> {
 }
 #[derive(Default)]
 struct State {
+    /// Where the open menu was asked for.
     at: Option<Point>,
+    /// Where the last one was, which it shrinks back into once closed.
+    from: Point,
+    morph: Option<Morph>,
     active: usize,
 }
 impl<Message> iced_core::widget::Meta for Context<'_, Message> {}
@@ -87,6 +95,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Context<'_, Message> {
             && !self.items.is_empty()
         {
             state.at = cursor.position();
+            state.from = state.at.unwrap_or_default();
+            state.morph = None;
             state.active = 0;
             shell.capture_event();
             shell.request_redraw();
@@ -131,60 +141,86 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Context<'_, Message> {
         translation: Vector,
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
-        if tree.state.downcast_ref::<State>().at.is_none() {
-            // Forgotten while closed, so the next menu grows in again.
-            tree.children[1] = Tree::empty();
+        let moves = self.look.style != Style::Flat && !self.look.reduce_motion;
+        let state = tree.state.downcast_mut::<State>();
+        if state.at.is_none() && (!moves || state.morph.is_none()) {
+            state.morph = None;
             let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("menu target");
             return self.content.overlay(tree, child, renderer, viewport, translation, window);
         }
-        let state = tree.state.downcast_mut::<State>();
-        let at = state.at.expect("open menu") + translation;
-        let active = state.active;
-        let build = |origin| {
-            let choices = self.items.iter().enumerate().map(|(i, (label, message))| {
-                menu_item(
-                    None,
-                    text(label.clone(), ty::S13, self.look.ink),
-                    None,
-                    i == active,
-                    Some(message.clone()),
-                    &self.look,
-                )
-            });
-            let menu = panel(Column::with_children(choices), 12.0, &self.look).padding(6).width(248);
-            enter(menu, Entrance::expand(&self.look, origin), &self.look)
+        let at = state.from + translation;
+        let choices = self.items.iter().enumerate().map(|(i, (label, message))| {
+            menu_item(
+                None,
+                text(label.clone(), ty::S13, self.look.ink),
+                None,
+                i == state.active,
+                Some(message.clone()),
+                &self.look,
+            )
+        });
+        let list = Column::with_children(choices);
+        let mut content = if moves {
+            container(list).padding(6).width(248).boxed()
+        } else {
+            panel(list, 12.0, &self.look).padding(6).width(248).boxed()
         };
-        let mut content = build(Vector::ZERO);
         let tree = &mut tree.children[1];
         tree.diff::<Message, Theme, Renderer>(&mut content);
         content.layout(tree, renderer, &layout::Limits::new(Size::ZERO, window));
         let size = tree.size;
-        let position = Point::new(fit(at.x, size.width, window.width), fit(at.y, size.height, window.height));
-        // It grows out of the pointer, wherever the menu had to move to fit in the window.
-        let origin = Vector::new(
-            ((at.x - position.x) / size.width).clamp(0.0, 1.0),
-            ((at.y - position.y) / size.height).clamp(0.0, 1.0),
-        );
-        if origin != Vector::ZERO {
-            content = build(origin);
-            tree.diff::<Message, Theme, Renderer>(&mut content);
-            content.layout(tree, renderer, &layout::Limits::new(Size::ZERO, window));
+        let layout = Layout::new(size)
+            .move_to(Point::new(fit(at.x, size.width, window.width), fit(at.y, size.height, window.height)));
+        // It grows out of the pointer, and shrinks back into it.
+        let anchor = Rectangle::new(at, Size::new(1.0, 1.0));
+        if moves && state.at.is_some() && state.morph.is_none() {
+            let mut morph = Morph::from(anchor);
+            morph.target(layout.bounds());
+            state.morph = Some(morph);
         }
-        let layout = Layout::new(tree.size).move_to(position);
-        vec![overlay::Element::new(Box::new(Menu { content, tree, state, layout, window, items: &self.items }))]
+        let look = self.look;
+        vec![overlay::Element::new(Box::new(Menu {
+            content,
+            tree,
+            state,
+            layout,
+            anchor,
+            window,
+            look,
+            items: &self.items,
+        }))]
     }
 }
+
 struct Menu<'a, Message> {
     content: Element<'a, Message>,
     tree: &'a mut Tree,
     state: &'a mut State,
     layout: Layout,
+    anchor: Rectangle,
     window: Size,
+    look: Look,
     items: &'a [(String, Message)],
 }
+
+impl<Message> Menu<'_, Message> {
+    fn growth(&self) -> Growth<'_, '_, Message> {
+        Growth {
+            anchor: self.anchor,
+            full: self.layout.bounds(),
+            morph: self.state.morph.as_ref(),
+            open: self.state.at.is_some(),
+            window: self.window,
+            look: self.look,
+            radius: 12.0,
+            trigger: None,
+        }
+    }
+}
+
 impl<Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, Message> {
     fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, cursor: mouse::Cursor) {
-        self.content.draw(self.tree, renderer, theme, style, self.layout, cursor, &Rectangle::with_size(self.window));
+        self.growth().draw(renderer, theme, style, cursor, &self.content, self.tree, self.layout);
     }
 
     fn update(
@@ -194,6 +230,20 @@ impl<Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, M
         renderer: &Renderer,
         shell: &mut iced_core::Shell<'_, Message>,
     ) {
+        let open = self.state.at.is_some();
+        if let Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(morph) = &mut self.state.morph
+        {
+            if morph.step(*now, open, self.anchor, self.layout.bounds()) {
+                shell.request_redraw();
+            } else if !open {
+                self.state.morph = None;
+                shell.request_redraw();
+            }
+        }
+        if !open {
+            return;
+        }
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event {
             use keyboard::Key;
             use keyboard::key::Named;
@@ -215,13 +265,14 @@ impl<Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, M
             shell.request_redraw();
             return;
         }
-        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) && !cursor.is_over(self.layout.bounds()) {
+        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) && !cursor.is_over(self.growth().area()) {
             self.state.at = None;
             shell.capture_event();
             shell.request_redraw();
             return;
         }
-        self.content.update(self.tree, event, self.layout, cursor, renderer, shell, &self.layout.bounds());
+        let mapped = self.growth().cursor(cursor);
+        self.content.update(self.tree, event, self.layout, mapped, renderer, shell, &self.layout.bounds());
         if shell.is_event_captured() && matches!(event, Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)))
         {
             self.state.at = None;
@@ -230,6 +281,7 @@ impl<Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, M
     }
 
     fn mouse_interaction(&self, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
+        let cursor = self.growth().cursor(cursor);
         self.content.mouse_interaction(self.tree, self.layout, cursor, &self.layout.bounds(), renderer)
     }
 }
