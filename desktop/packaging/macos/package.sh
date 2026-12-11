@@ -36,6 +36,7 @@ for size in 16 32 128 256 512; do
     rsvg-convert -w $double -h $double desktop/app/resources/dev.tinystream.app.svg -o "$iconset/icon_${size}x${size}@2x.png"
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+cp "$licenses" "$app/Contents/Resources/THIRD_PARTY_LICENSES"
 
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict "$app"
