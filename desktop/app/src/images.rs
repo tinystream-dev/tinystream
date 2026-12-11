@@ -98,6 +98,22 @@ fn file(api: &Api, path: &str) -> Option<PathBuf> {
     Some(crate::paths::cache_dir()?.join("images").join(format!("{:016x}", hasher.finish())))
 }
 
+/// Where the system's media controls can show `path` from without the session's token: the copy
+/// on disk once there is one, or the address itself when it isn't on this server.
+pub fn shared_url(api: &Api, path: &str) -> String {
+    let kept = crate::offline::local(api, path)
+        .filter(|kept| kept.exists())
+        .or_else(|| file(api, path).filter(|cached| cached.exists()));
+    if let Some(url) = kept.and_then(|kept| url::Url::from_file_path(kept).ok()) {
+        return url.to_string();
+    }
+    api.origin
+        .join(path)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https") && url.origin() != api.origin.origin())
+        .map_or(String::new(), |url| url.to_string())
+}
+
 /// What's on disk for `path`, if anything: kept with a download, or from last time.
 pub async fn cached(api: &Api, path: &str) -> Option<Vec<u8>> {
     if let Some(kept) = crate::offline::local(api, path)
@@ -132,6 +148,18 @@ fn sized_path(path: &str) -> Cow<'_, str> {
     Cow::Owned(format!("{path}{sep}size={size}"))
 }
 
+/// A picture's bytes, unless there are more than a picture should have.
+pub async fn body(mut response: reqwest::Response) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > LIMIT {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Some(bytes)
+}
+
 /// `path` from the server, saved to disk for next time.
 pub async fn fetch(api: &Api, path: &str) -> Option<Vec<u8>> {
     fetch_conditional(api, path, None).await
@@ -149,20 +177,17 @@ async fn fetch_conditional(api: &Api, path: &str, if_none_match: Option<&str>) -
     }
     response = response.error_for_status().ok()?;
     let etag = response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if bytes.len() + chunk.len() > LIMIT {
-            return None;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    let bytes = body(response).await?;
     if let Some(file) = file(api, path) {
         if let Some(dir) = file.parent() {
             let _ = tokio::fs::create_dir_all(dir).await;
         }
         let sidecar = file.with_extension("etag");
         let _ = tokio::fs::remove_file(&sidecar).await;
-        if tokio::fs::write(&file, &bytes).await.is_ok()
+        // Written beside it and moved into place, so the media controls never read half a picture.
+        let part = file.with_extension("part");
+        if tokio::fs::write(&part, &bytes).await.is_ok()
+            && tokio::fs::rename(&part, &file).await.is_ok()
             && let Some(etag) = etag
         {
             let _ = tokio::fs::write(&sidecar, etag).await;
@@ -266,6 +291,14 @@ mod tests {
         assert!(images.get("current").is_some());
         assert!(images.get("old").is_none());
         assert!(!images.want("loading"));
+    }
+
+    #[test]
+    fn media_controls_never_get_an_address_that_needs_the_token() {
+        let api = Api::new("http://localhost:9871/".parse().unwrap(), None).unwrap();
+        assert_eq!(shared_url(&api, "/api/music/tracks/1/cover?never-cached"), "");
+        assert_eq!(shared_url(&api, "https://image.tmdb.org/t/p/w500/a.jpg"), "https://image.tmdb.org/t/p/w500/a.jpg");
+        assert_eq!(shared_url(&api, "file:///etc/passwd"), "");
     }
 
     #[test]

@@ -55,6 +55,7 @@ pub fn select<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
         look: *look,
         menu_width: None,
         width: Length::Fill,
+        filled: false,
     }
     .boxed()
 }
@@ -77,6 +78,7 @@ pub fn icon_menu<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
         look: *look,
         menu_width: Some(224.0),
         width: Length::Fixed(36.0),
+        filled: false,
     }
     .boxed()
 }
@@ -100,6 +102,32 @@ pub fn menu<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
         look: *look,
         menu_width: Some(width),
         width: Length::Shrink,
+        filled: false,
+    }
+    .boxed()
+}
+
+/// A `menu` whose button is filled even at rest. `content` is only what's on the button: the
+/// menu draws the fill, so it melts into the glass as the menu opens.
+pub fn filled_menu<'a, Message: Clone + 'a, T: Clone + PartialEq + 'a>(
+    content: Element<'a, Message>,
+    options: impl Into<Cow<'a, [T]>>,
+    label: impl Fn(&T) -> String,
+    on_change: impl Fn(T) -> Message + 'a,
+    width: f32,
+    look: &Look,
+) -> Element<'a, Message> {
+    let options = options.into();
+    Select {
+        labels: options.iter().map(label).collect(),
+        options,
+        chosen: None,
+        on_change: Box::new(on_change),
+        content,
+        look: *look,
+        menu_width: Some(width),
+        width: Length::Shrink,
+        filled: true,
     }
     .boxed()
 }
@@ -114,6 +142,8 @@ struct Select<'a, T: Clone, Message> {
     menu_width: Option<f32>,
     /// How wide the field or button opening the menu is.
     width: Length,
+    /// Whether a menu's button is filled and edged even at rest, like a field.
+    filled: bool,
 }
 
 #[derive(Default)]
@@ -129,17 +159,17 @@ struct State {
     morph: Option<Morph>,
 }
 
-struct Morph {
+pub(super) struct Morph {
     /// Current menu rectangle, springing between the trigger and the open menu.
     rect: [Spring; 4],
     /// Whether the menu items are drawn (latched off while closing so they don't flicker on
     /// bounce).
-    items: bool,
+    pub(super) items: bool,
     then: Option<Instant>,
 }
 
 impl Morph {
-    fn from(anchor: Rectangle) -> Self {
+    pub(super) fn from(anchor: Rectangle) -> Self {
         Self {
             rect: [Spring::new(anchor.x), Spring::new(anchor.y), Spring::new(anchor.width), Spring::new(anchor.height)],
             items: true,
@@ -147,14 +177,14 @@ impl Morph {
         }
     }
 
-    fn target(&mut self, to: Rectangle) {
+    pub(super) fn target(&mut self, to: Rectangle) {
         self.rect[0].target = to.x;
         self.rect[1].target = to.y;
         self.rect[2].target = to.width;
         self.rect[3].target = to.height;
     }
 
-    fn bounds(&self) -> Rectangle {
+    pub(super) fn bounds(&self) -> Rectangle {
         Rectangle {
             x: self.rect[0].value,
             y: self.rect[1].value,
@@ -163,7 +193,7 @@ impl Morph {
         }
     }
 
-    fn opened(&self, anchor: Rectangle, full: Rectangle) -> f32 {
+    pub(super) fn opened(&self, anchor: Rectangle, full: Rectangle) -> f32 {
         let dw = (full.width - anchor.width).abs();
         let dh = (full.height - anchor.height).abs();
         if dh >= dw && dh > 1.0 {
@@ -175,7 +205,7 @@ impl Morph {
         }
     }
 
-    fn step(&mut self, now: Instant, open: bool, anchor: Rectangle, full: Rectangle) -> bool {
+    pub(super) fn step(&mut self, now: Instant, open: bool, anchor: Rectangle, full: Rectangle) -> bool {
         let dt = self.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
         self.then = Some(now);
         self.target(if open { full } else { anchor });
@@ -365,13 +395,15 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         let paint = Paint {
             fill: if self.menu_width.is_none() {
                 Some(self.look.raised)
+            } else if self.filled {
+                Some(if hovered { self.look.hover } else { self.look.panel })
             } else if hovered {
                 Some(self.look.hover)
             } else {
                 None
             },
             material: if glass {
-                if self.menu_width.is_none() {
+                if self.menu_width.is_none() || self.filled {
                     self.look.control_glass(if active { self.look.float } else { self.look.panel })
                 } else if active {
                     self.look.control_glass(self.look.hover)
@@ -381,7 +413,7 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
             } else {
                 None
             },
-            edge: self.menu_width.is_none(),
+            edge: self.menu_width.is_none() || self.filled,
             ring: (state.focused && state.focus_ring && !state.open).then_some(self.look.focus),
             ..Paint::NONE
         };
@@ -540,16 +572,16 @@ struct Menu<'a, 'b, T, Message> {
 
 /// Where a morphing menu's items are drawn: clipped to the glass, scaled about its middle and
 /// shifted with it.
-struct Shown {
-    clip: Rectangle,
-    scale: f32,
-    pivot: Point,
-    shift: Vector,
+pub(super) struct Shown {
+    pub(super) clip: Rectangle,
+    pub(super) scale: f32,
+    pub(super) pivot: Point,
+    pub(super) shift: Vector,
 }
 
 impl Shown {
     /// Where a point drawn at `p` is laid out.
-    fn unmap(&self, p: Point) -> Point {
+    pub(super) fn unmap(&self, p: Point) -> Point {
         Point::new(
             (p.x - self.pivot.x) / self.scale + self.pivot.x - self.shift.x,
             (p.y - self.pivot.y) / self.scale + self.pivot.y - self.shift.y,
@@ -557,7 +589,7 @@ impl Shown {
     }
 
     /// The clip, where the items are laid out.
-    fn laid_out_clip(&self) -> Rectangle {
+    pub(super) fn laid_out_clip(&self) -> Rectangle {
         let (a, b) = (
             self.unmap(self.clip.position()),
             self.unmap(Point::new(self.clip.x + self.clip.width, self.clip.y + self.clip.height)),

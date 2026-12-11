@@ -3,6 +3,7 @@
 use iced_widget::{column, row};
 
 use super::*;
+use crate::ui::popover::Sheet;
 
 pub enum PaletteTarget {
     Route(Route),
@@ -216,7 +217,16 @@ pub fn search<'a>(app: &'a App, look: &Look) -> View<'a> {
     .boxed()
 }
 
+/// The notifications panel.
+pub const NOTIFICATIONS: Sheet = Sheet { radius: 16.0, padding: 0.0, width: 384.0 };
+
+/// The notifications in their panel, for where there's no bell to grow out of.
 pub fn notifications<'a>(app: &'a App, look: &Look) -> View<'a> {
+    NOTIFICATIONS.wrap(notification_list(app, look), look)
+}
+
+/// What's in the notifications panel.
+pub fn notification_list<'a>(app: &'a App, look: &Look) -> View<'a> {
     let b = &app.browsing;
     let inbox = b.data(&Key::Inbox).and_then(|d| d.notifications.as_ref());
     let unread = inbox.map_or(0, |i| i.unread);
@@ -255,29 +265,24 @@ pub fn notifications<'a>(app: &'a App, look: &Look) -> View<'a> {
     } else {
         items = items.push((pending(b, &Key::Inbox, look)).boxed());
     }
-    panel(
-        column![
-            row![
-                text("Notifications", ty::SM, look.ink).font(MEDIUM).width(Fill),
-                button(if unread > 0 { "Mark all read" } else { "Clear" }, look)
-                    .plain()
-                    .small()
-                    .on_press_maybe(
-                        inbox
-                            .filter(|i| !i.items.is_empty())
-                            .map(|_| act(b, if unread > 0 { Action::Read(None) } else { Action::DeleteNotice(None) }))
-                    )
-                    .boxed()
-            ]
-            .spacing(8)
-            .padding([8, 16]),
-            divider(look),
-            scrollable(items.padding(6)).height(iced_core::Length::Shrink.max(544))
-        ],
-        16.0,
-        look,
-    )
-    .width(384)
+    column![
+        row![
+            text("Notifications", ty::SM, look.ink).font(MEDIUM).width(Fill),
+            button(if unread > 0 { "Mark all read" } else { "Clear" }, look)
+                .plain()
+                .small()
+                .on_press_maybe(
+                    inbox
+                        .filter(|i| !i.items.is_empty())
+                        .map(|_| act(b, if unread > 0 { Action::Read(None) } else { Action::DeleteNotice(None) }))
+                )
+                .boxed()
+        ]
+        .spacing(8)
+        .padding([8, 16]),
+        divider(look),
+        scrollable(items.padding(6)).height(iced_core::Length::Shrink.max(544))
+    ]
     .boxed()
 }
 

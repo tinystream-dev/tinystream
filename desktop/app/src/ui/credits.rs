@@ -15,9 +15,11 @@ pub fn credits<'a, Message: Clone + 'a>(close: Message, look: &Look) -> Element<
     let bundled = LICENSES.get_or_init(|| {
         let exe = std::env::current_exe().ok();
         let dir = exe.as_deref().and_then(std::path::Path::parent);
-        // Beside the executable in the tarball, under share/doc once installed or in the AppImage.
+        // Beside the executable in the tarball, in tinystream.app's resources, or under share/doc
+        // once installed or in the AppImage.
         [
             dir.map(|d| d.join("THIRD_PARTY_LICENSES")),
+            dir.map(|d| d.join("../Resources/THIRD_PARTY_LICENSES")),
             dir.map(|d| d.join("../share/doc/tinystream-desktop/THIRD_PARTY_LICENSES")),
         ]
         .into_iter()

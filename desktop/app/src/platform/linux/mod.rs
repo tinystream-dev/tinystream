@@ -7,16 +7,18 @@ use futures::future::BoxFuture;
 use super::{Desktop, VideoSurface};
 use crate::chrome::ButtonLayout;
 
+/// The Wayland app id and X11 class, matching the desktop entry (#96).
+const APP_ID: &str = "dev.tinystream.app";
+
 mod file_picker;
 mod idle;
 mod integration;
 
-mod gpu;
+mod egl;
 mod hidraw;
 mod pip;
 mod portal;
 mod secrets;
-mod video;
 
 pub struct Linux;
 
@@ -71,6 +73,10 @@ impl Desktop for Linux {
         })
     }
 
+    fn window_settings() -> iced_core::window::settings::PlatformSpecific {
+        iced_core::window::settings::PlatformSpecific { application_id: APP_ID.to_owned(), ..Default::default() }
+    }
+
     fn picture_in_picture_attributes() -> iced_winit::winit::window::WindowAttributes {
         use iced_winit::winit::platform::wayland::WindowAttributesExtWayland;
         super::pip_attributes().with_name(pip::APP_ID, "tinystream-pip")
@@ -84,7 +90,7 @@ impl Desktop for Linux {
         adapter: &wgpu::Adapter,
         descriptor: &wgpu::DeviceDescriptor<'_>,
     ) -> Option<(wgpu::Device, wgpu::Queue)> {
-        gpu::request_device(adapter, descriptor)
+        super::vulkan::request_device(adapter, descriptor)
     }
 
     fn utc_offset(at: i64) -> i64 {
@@ -108,7 +114,9 @@ impl Desktop for Linux {
         mpv: &mpv::Mpv,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<Box<dyn VideoSurface>, String> {
-        video::Surface::start(device, mpv, wake).map(|surface| Box::new(surface) as Box<dyn VideoSurface>)
+        let interop = super::vulkan::Shared::<egl::Egl>::new(device)?;
+        super::video::Surface::start(device, mpv, wake, interop)
+            .map(|surface| Box::new(surface) as Box<dyn VideoSurface>)
     }
 
     fn watch_button_layout(send: Box<dyn Fn(ButtonLayout) + Send + Sync>) -> BoxFuture<'static, ()> {

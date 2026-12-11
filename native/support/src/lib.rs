@@ -23,6 +23,9 @@ pub struct Build {
 
     /// The GNU triple of the target, when it isn't the machine running the build.
     pub cross: Option<String>,
+
+    /// The oldest macOS the libraries run on, matching Rust's, when building for macOS.
+    deployment_target: Option<String>,
 }
 
 impl Build {
@@ -79,6 +82,11 @@ impl Build {
         pkgconfig.dedup();
         path.dedup();
 
+        // Without it, clang builds for the macOS it runs on, which the app's Rust doesn't target.
+        println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+        let deployment_target = (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos"))
+            .then(|| env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "11.0".into()));
+
         Build {
             name: name.into(),
             version: version.into(),
@@ -90,6 +98,7 @@ impl Build {
             path,
             started,
             cross,
+            deployment_target,
         }
     }
 
@@ -108,7 +117,10 @@ impl Build {
         let marker = self.work.join(".done");
         println!("cargo::rerun-if-changed={}", marker.display());
 
-        let config = format!("{config}\n{}", env::join_paths(&self.pkgconfig).unwrap().to_string_lossy());
+        let mut config = format!("{config}\n{}", env::join_paths(&self.pkgconfig).unwrap().to_string_lossy());
+        if let Some(target) = &self.deployment_target {
+            config.push_str(&format!("\nmacOS {target}"));
+        }
 
         if fs::read_to_string(&marker).ok().as_deref() != Some(config.as_str()) {
             let _ = fs::remove_file(&marker);
@@ -225,6 +237,15 @@ impl Build {
             .env("PATH", prepend(&self.path, "PATH"))
             .env("PKG_CONFIG_PATH", prepend(&self.pkgconfig, "PKG_CONFIG_PATH"));
 
+        // The machine's own .pc files describe its libraries, not the target's.
+        if self.cross.is_some() {
+            cmd.env("PKG_CONFIG_LIBDIR", env::join_paths(&self.pkgconfig).unwrap());
+        }
+
+        if let Some(target) = &self.deployment_target {
+            cmd.env("MACOSX_DEPLOYMENT_TARGET", target);
+        }
+
         cmd
     }
 
@@ -332,6 +353,7 @@ fn meson_cross(triple: &str) -> String {
          ar = '{triple}-ar'\n\
          strip = '{triple}-strip'\n\
          windres = '{triple}-windres'\n\
+         dlltool = '{triple}-dlltool'\n\
          pkg-config = 'pkg-config'\n\
          \n\
          [host_machine]\n\

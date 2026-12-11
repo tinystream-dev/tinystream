@@ -100,7 +100,7 @@ impl Viewer {
         })
     }
 
-    pub fn view<'a>(&'a self, look: &Look) -> Element<'a, Message> {
+    pub fn view<'a>(&'a self, left_inset: f32, look: &Look) -> Element<'a, Message> {
         let picture = mouse_area(video(&self.screen, self.aspect))
             .on_press(Message::Toggle)
             .on_double_click(Message::Fullscreen)
@@ -121,7 +121,12 @@ impl Viewer {
         .align_y(iced_core::Alignment::Center);
         layers.push(
             column![
-                container(text(&self.name, type_::S15, look.media_ink)).padding(20),
+                container(text(&self.name, type_::S15, look.media_ink)).padding(iced_core::Padding {
+                    top: 20.0,
+                    right: 20.0,
+                    bottom: 20.0,
+                    left: left_inset
+                }),
                 space().height(Fill),
                 container(controls).padding(20),
             ]

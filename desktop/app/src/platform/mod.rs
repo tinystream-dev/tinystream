@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What differs between desktops. Each platform implements [`Desktop`]; only Linux exists so far,
-//! and every other platform gets the defaults.
+//! What differs between desktops. Each platform implements [`Desktop`]; Linux and macOS exist so
+//! far, and every other platform gets the defaults.
 
 use std::sync::Arc;
 
@@ -14,6 +14,12 @@ pub mod integration;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+mod video;
+#[cfg(any(target_os = "linux", windows))]
+mod vulkan;
 
 pub trait IdleInhibit {
     fn set(&mut self, active: bool);
@@ -39,6 +45,11 @@ pub trait Desktop {
     }
 
     fn secrets() -> crate::secrets::Store;
+
+    /// What the main window needs on this platform alone.
+    fn window_settings() -> iced_core::window::settings::PlatformSpecific {
+        Default::default()
+    }
 
     /// Reaches security keys for passkeys, or `None` where nothing can yet.
     fn authenticator() -> Option<Box<dyn crate::passkeys::Authenticator>> {
@@ -138,23 +149,26 @@ pub struct VideoFrame {
 #[cfg(target_os = "linux")]
 pub type Current = linux::Linux;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub type Current = macos::Mac;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub type Current = Fallback;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub struct Fallback;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl Desktop for Fallback {
     fn secrets() -> crate::secrets::Store {
         std::sync::Arc::new(UnavailableSecrets)
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 struct UnavailableSecrets;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 impl crate::secrets::Secrets for UnavailableSecrets {
     fn get(&self, _: u64) -> BoxFuture<'_, anyhow::Result<crate::secrets::Stored>> {
         Box::pin(async { anyhow::bail!("Credential storage is not supported on this platform.") })

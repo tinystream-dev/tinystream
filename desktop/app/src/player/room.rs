@@ -12,9 +12,10 @@ use iced_widget::{Column, Element, Row, Widget, column, container, row, scrollab
 use super::sync::{Action, Control, Member, Snapshot, Status, SyncClient, can_control};
 use crate::api;
 use crate::ui::Look;
-use crate::ui::controls::{button, divider, input, panel, segmented, toggle};
+use crate::ui::controls::{button, divider, input, segmented, toggle};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::media::avatar;
+use crate::ui::popover::Sheet;
 use crate::ui::pressable::{Appearance, Status as Press, pressable};
 use crate::ui::squircle::{Paint, squircle};
 use crate::ui::text::{self as type_, MEDIUM, text, truncate};
@@ -266,7 +267,10 @@ pub fn button_view<'a, M: Clone + 'a>(
     .boxed()
 }
 
-/// The room panel: the link, who's here, and the host's settings.
+/// The room panel.
+pub const PANEL: Sheet = Sheet { radius: 14.0, padding: 12.0, width: 352.0 };
+
+/// What's in the room panel: the link, who's here, and the host's settings.
 pub fn panel_view<'a, M: Clone + 'a>(
     room: &'a Room,
     pictures: &'a super::Pictures,
@@ -409,7 +413,7 @@ pub fn panel_view<'a, M: Clone + 'a>(
             .boxed(),
         );
     }
-    panel(body, 14.0, look).padding(12).width(352).boxed()
+    body.boxed()
 }
 
 /// A quiet line near the top when someone else does something, or the room says no.

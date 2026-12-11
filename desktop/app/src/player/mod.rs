@@ -497,7 +497,7 @@ impl Player {
                 .unwrap_or_default();
             media.next = pb.next.is_some();
             media.previous = pb.previous.is_some();
-            media.art = self.api.origin.join(&pb.still).map(|url| url.to_string()).unwrap_or_default();
+            media.art = crate::images::shared_url(&self.api, &pb.still);
         }
         media
     }
@@ -1716,6 +1716,7 @@ pub(crate) mod tests {
         player
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn live_player(api: Api, id: i64, runtime: tokio::runtime::Handle, effects: &mut Vec<Effect>) -> Player {
         let mut prefs = Prefs::default();
         prefs.set("volume", "0");

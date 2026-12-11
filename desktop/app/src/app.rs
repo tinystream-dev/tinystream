@@ -1192,7 +1192,7 @@ impl App {
                 .map(|m| Message::Clips(self.session.generation, crate::clips::Message::Player(open.id, m)));
         }
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
-            && modifiers.control()
+            && modifiers.command()
             && matches!(key.as_ref(), keyboard::Key::Character("q" | "Q"))
         {
             return Some(Message::Quit);
@@ -1417,7 +1417,7 @@ mod tests {
         let mut effects = Vec::new();
         app.update(Message::Overlay(Some(Overlay::Search)), &mut effects);
 
-        let message = app.listen(&key("k", keyboard::Modifiers::CTRL), event::Status::Captured).unwrap();
+        let message = app.listen(&key("k", keyboard::Modifiers::COMMAND), event::Status::Captured).unwrap();
         app.update(message, &mut effects);
 
         assert_eq!(app.overlay, None);
@@ -1451,27 +1451,27 @@ mod tests {
         let mut app = App::new(Route::Home, state);
         app.overlay = Some(Overlay::Credits);
         let mut effects = Vec::new();
-        let mut plus = key("=", keyboard::Modifiers::CTRL | keyboard::Modifiers::SHIFT);
+        let mut plus = key("=", keyboard::Modifiers::COMMAND | keyboard::Modifiers::SHIFT);
         if let Event::Keyboard(keyboard::Event::KeyPressed { modified_key, .. }) = &mut plus {
             *modified_key = keyboard::Key::Character("+".into());
         }
-        for event in [plus, key("=", keyboard::Modifiers::CTRL)] {
+        for event in [plus, key("=", keyboard::Modifiers::COMMAND)] {
             let message = app.listen(&event, event::Status::Captured).unwrap();
             app.update(message, &mut effects);
         }
         assert_eq!(app.ui_scale(), 1.25);
         assert!(matches!(effects.last(), Some(Effect::Scale(1.25))));
-        let message = app.listen(&key("-", keyboard::Modifiers::CTRL), event::Status::Captured).unwrap();
+        let message = app.listen(&key("-", keyboard::Modifiers::COMMAND), event::Status::Captured).unwrap();
         app.update(message, &mut effects);
         assert_eq!(app.ui_scale(), 1.1);
-        let message = app.listen(&key("0", keyboard::Modifiers::CTRL), event::Status::Captured).unwrap();
+        let message = app.listen(&key("0", keyboard::Modifiers::COMMAND), event::Status::Captured).unwrap();
         app.update(message, &mut effects);
         assert_eq!(app.ui_scale(), 1.0);
         assert_eq!(app.window_state.size(), state.size());
         assert_eq!(app.overlay, Some(Overlay::Credits));
         assert!(app.listen(&key("+", keyboard::Modifiers::empty()), event::Status::Captured).is_none());
         assert!(
-            app.listen(&key("0", keyboard::Modifiers::CTRL | keyboard::Modifiers::ALT), event::Status::Captured)
+            app.listen(&key("0", keyboard::Modifiers::COMMAND | keyboard::Modifiers::ALT), event::Status::Captured)
                 .is_none()
         );
     }
