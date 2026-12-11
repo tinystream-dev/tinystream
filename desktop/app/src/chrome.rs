@@ -84,6 +84,8 @@ pub enum Side {
 pub enum Message {
     Press,
     Move(Point),
+    /// The pointer left the drag area.
+    Exit,
     Release,
     DoubleClick,
     Menu,
@@ -130,6 +132,8 @@ impl Chrome {
                 },
                 _ => None,
             },
+            // Leaving the area with the button still down is a move, however short the way out.
+            Message::Exit => self.pressed.take().map(|_| Action::Drag),
             Message::Release => {
                 self.pressed = None;
                 None
@@ -165,6 +169,7 @@ impl Chrome {
         mouse_area(content)
             .on_press(to(Message::Press))
             .on_move(move |point| to(Message::Move(point)))
+            .on_exit(to(Message::Exit))
             .on_release(to(Message::Release))
             .on_double_click(to(Message::DoubleClick))
             .on_right_press(to(Message::Menu))
@@ -314,6 +319,22 @@ mod tests {
         );
         assert_eq!(ButtonLayout::parse("close"), ButtonLayout { left: vec![Control::Close], right: vec![] });
         assert_eq!(ButtonLayout::parse(""), ButtonLayout { left: vec![], right: vec![] });
+    }
+
+    #[test]
+    fn leaving_the_drag_area_while_pressed_moves_the_window() {
+        let mut chrome = Chrome::default();
+        assert!(chrome.update(Message::Exit).is_none());
+
+        chrome.update(Message::Press);
+        chrome.update(Message::Move(Point::new(10.0, 4.0)));
+        chrome.update(Message::Move(Point::new(10.0, 5.0)));
+        assert!(matches!(chrome.update(Message::Exit), Some(Action::Drag)));
+        assert!(chrome.update(Message::Exit).is_none());
+
+        chrome.update(Message::Press);
+        chrome.update(Message::Release);
+        assert!(chrome.update(Message::Exit).is_none());
     }
 
     #[test]
