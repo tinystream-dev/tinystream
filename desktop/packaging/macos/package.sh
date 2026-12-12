@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Packages a built desktop app as tinystream.app in a disk image, with its checksum:
+# Packages a built desktop app as tinystream.app in a disk image:
 #
 #   desktop/packaging/macos/package.sh <binary> <THIRD_PARTY_LICENSES> <version> <arch> <out-dir>
 #
@@ -49,4 +49,3 @@ ln -s /Applications "$work/Applications"
 # hdiutil's own guess at the image's size can come up short.
 size=$(($(du -sm "$work" | cut -f1) + 32))
 hdiutil create -volname tinystream -srcfolder "$work" -size "${size}m" -ov -format UDZO "$out/$name.dmg"
-(cd "$out" && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
