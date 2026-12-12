@@ -37,7 +37,7 @@ A small self-hosted media server for your shows, movies, music and books.
 
 The web app comes with the server, so you don't need anything else to start watching. If you'd like something native:
 
-- **Desktop** (Linux for now). It plays nearly everything as-is through mpv, so the server rarely has to transcode, and subtitles keep up with the picture far better than in a browser. It also has picture-in-picture, media keys, a tray icon, and downloads for when you're away from your server.
+- **Desktop**, for Linux, Windows and macOS. It plays nearly everything as-is through mpv, so the server rarely has to transcode, and subtitles keep up with the picture far better than in a browser. It also has picture-in-picture, media keys, a tray icon, and downloads for when you're away from your server.
 - **Android**, with the same library and subtitles in your pocket.
 
 Both are on the [releases page](https://github.com/tinystream-dev/tinystream/releases/latest).
@@ -51,7 +51,7 @@ mkdir -p config data && sudo chown 1000:1000 config data
 docker compose up -d
 ```
 
-Open <http://localhost:3000> and create the admin account. If you'd rather skip Docker, Linux binaries for x86_64 and arm64 are on the releases page too.
+Open <http://localhost:3000> and create the admin account. If you'd rather skip Docker, the releases page has the server for Linux (x86_64 and arm64) and Apple silicon Macs, and for Windows as a zip or an installer.
 
 ## License
 
