@@ -337,11 +337,12 @@ jobs:
       - run: extensions/fixtures/build.sh
       - run: cargo test --locked
 
-  # The macOS server, on Apple silicon, built and tested on a Mac.
+  # The macOS server, on Apple silicon, built and tested on a Mac. Hosted Macs are scarce, so drafts
+  # skip it, like the desktop app's.
   macos:
     name: macOS build and test
     needs: [changes, web]
-    if: needs.changes.outputs.server == 'true'
+    if: needs.changes.outputs.server == 'true' && !github.event.pull_request.draft
     runs-on: macos-15
     env:
       TINYSTREAM_SKIP_WEB_BUILD: "1"
