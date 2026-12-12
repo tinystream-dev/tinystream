@@ -323,15 +323,6 @@ impl App {
                 if generation != self.session.generation {
                     return;
                 }
-                let unauthorized = matches!(&message,
-                    crate::books::Message::Detail(_,Err(e)) | crate::books::Message::Document(_,Err(e)) | crate::books::Message::Saved(_,_,Err(e)) | crate::books::Message::Changed(_,Err(e)) if e.unauthorized);
-                if unauthorized {
-                    self.handle(
-                        Message::Session(crate::session::Message::Live(generation, crate::api::Live::Unauthorized)),
-                        effects,
-                    );
-                    return;
-                }
                 if matches!(
                     &message,
                     crate::books::Message::Saved(_, _, Ok(())) | crate::books::Message::Changed(_, Ok(()))
@@ -345,14 +336,6 @@ impl App {
             },
             Message::Clips(generation, message) => {
                 if generation != self.session.generation {
-                    return;
-                }
-                let unauthorized = matches!(&message, crate::clips::Message::Rendering(Err(e)) | crate::clips::Message::Listed(_, _, Err(e)) | crate::clips::Message::Fetched(_, _, Err(e)) | crate::clips::Message::Changed(_, _, Err(e)) if e.unauthorized);
-                if unauthorized {
-                    self.handle(
-                        Message::Session(crate::session::Message::Live(generation, crate::api::Live::Unauthorized)),
-                        effects,
-                    );
                     return;
                 }
                 let Some(api) = self.session.api.clone() else { return };
@@ -369,17 +352,6 @@ impl App {
             Message::Settings(message) => {
                 if matches!(&message, crate::settings::Message::Loaded(g,_,_,_) | crate::settings::Message::Done(g,_) if *g != self.session.generation)
                 {
-                    return;
-                }
-                let unauthorized = matches!(&message, crate::settings::Message::Loaded(_,_,_,Err(e)) | crate::settings::Message::Done(_,Err(e)) if e.unauthorized);
-                if unauthorized {
-                    self.handle(
-                        Message::Session(crate::session::Message::Live(
-                            self.session.generation,
-                            crate::api::Live::Unauthorized,
-                        )),
-                        effects,
-                    );
                     return;
                 }
                 // What extensions answer only changes their own views.
@@ -420,14 +392,6 @@ impl App {
                 }
                 if matches!(message, crate::browsing::Message::Act(_)) && self.overlay == Some(Overlay::Search) {
                     self.overlay = None;
-                }
-                let unauthorized = matches!(&message, crate::browsing::Message::Loaded(_, _, _, Err(e)) | crate::browsing::Message::Mutated(_, Err(e)) | crate::browsing::Message::InboxSettled(Err(e)) if e.unauthorized);
-                if unauthorized {
-                    self.handle(
-                        Message::Session(crate::session::Message::Live(generation, crate::api::Live::Unauthorized)),
-                        effects,
-                    );
-                    return;
                 }
                 if let Some(api) = self.session.api.clone()
                     && let Some(route) = self.browsing.update(message, &api, &self.history.current().route, effects)

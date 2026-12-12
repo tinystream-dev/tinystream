@@ -430,7 +430,7 @@ impl Session {
                     self.busy = false;
                     self.password.clear();
                     self.error = Some(error.message);
-                    if error.unauthorized
+                    if error.kind == api::ErrorKind::Unauthorized
                         && self.api.as_ref().is_some_and(|api| api.token.is_some())
                         && let Some(id) = self.config.active
                     {
@@ -1144,7 +1144,7 @@ mod tests {
         };
         let mut effects = vec![];
         session.update(
-            Message::Done(0, Err(api::Error { unauthorized: true, message: "wrong password".into() })),
+            Message::Done(0, Err(api::Error { kind: api::ErrorKind::Unauthorized, message: "wrong password".into() })),
             &mut effects,
         );
         assert_eq!(session.username, "David");

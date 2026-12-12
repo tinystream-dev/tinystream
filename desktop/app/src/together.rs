@@ -65,9 +65,9 @@ impl Together {
                 })));
             },
             Message::Info(Err(error)) => {
-                self.gone = Some(if error.unauthorized || error.message.contains("sign in") {
+                self.gone = Some(if error.kind == api::ErrorKind::Unauthorized {
                     "Sign in to join this room.".into()
-                } else if error.message.contains("not found") {
+                } else if error.kind == api::ErrorKind::NotFound {
                     "This room has ended, or the link isn’t right.".into()
                 } else {
                     error.message

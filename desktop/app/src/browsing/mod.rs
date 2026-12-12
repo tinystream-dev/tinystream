@@ -570,7 +570,7 @@ impl Browsing {
                     },
                     Err(error) => {
                         entry.error = Some(error.message);
-                        if error.unauthorized {
+                        if error.kind == api::ErrorKind::Unauthorized {
                             return None;
                         }
                     },
@@ -1028,7 +1028,7 @@ async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
     match key {
         Key::Shell => {
             let data = query::<BrowseShell>(api, json!({})).await?;
-            if data.viewer.is_none() { Err(Error::unauthorized()) } else { Ok(data) }
+            if data.viewer.is_none() { Err(api.expired()) } else { Ok(data) }
         },
         Key::Home => query::<BrowseHome>(api, json!({})).await,
         Key::BookHome => query::<BrowseBookHome>(api, json!({})).await,

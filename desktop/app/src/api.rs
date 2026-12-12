@@ -32,9 +32,18 @@ impl fmt::Debug for Token {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+    Unreachable,
+    Unauthorized,
+    NotFound,
+    Server,
+    Invalid,
+}
+
 #[derive(Debug, Clone)]
 pub struct Error {
-    pub unauthorized: bool,
+    pub kind: ErrorKind,
     pub message: String,
 }
 
@@ -43,16 +52,16 @@ const UNREACHABLE: &str = "Couldn't reach the server. Check the address and your
 
 impl Error {
     pub fn message(message: impl Into<String>) -> Self {
-        Self { unauthorized: false, message: message.into() }
+        Self { kind: ErrorKind::Invalid, message: message.into() }
     }
 
     /// The server couldn't be reached, rather than saying no.
     pub fn unreachable(&self) -> bool {
-        self.message == UNREACHABLE
+        self.kind == ErrorKind::Unreachable
     }
 
     pub fn unauthorized() -> Self {
-        Self { unauthorized: true, message: "Your session expired. Sign in again.".into() }
+        Self { kind: ErrorKind::Unauthorized, message: "Your session expired. Sign in again.".into() }
     }
 }
 
@@ -84,6 +93,7 @@ pub struct Api {
     /// For media streams, which last as long as playback: no overall timeout, but one on each read
     /// so a stream that stops sending is noticed (#66).
     streams: Client,
+    expired: Arc<tokio::sync::Notify>,
 }
 
 impl fmt::Debug for Api {
@@ -108,7 +118,24 @@ impl Api {
             .user_agent(concat!("tinystream-desktop/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|_| Error::message("Couldn't start the network client."))?;
-        Ok(Self { origin, token, http, streams })
+        Ok(Self { origin, token, http, streams, expired: Arc::default() })
+    }
+
+    /// Clones belong to the same login. Wake its event task even if the request's caller
+    /// discards the result or the live socket is waiting to reconnect.
+    pub fn expired(&self) -> Error {
+        if self.token.is_some() {
+            self.expired.notify_one();
+        }
+        Error::unauthorized()
+    }
+
+    fn reply<T>(&self, body: Response<T>) -> Result<T, Error> {
+        decode(body).inspect_err(|error| {
+            if error.kind == ErrorKind::Unauthorized {
+                self.expired();
+            }
+        })
     }
 
     /// Authenticated media requests are restricted to this server's origin.
@@ -203,14 +230,17 @@ impl Api {
                     }
                     offline.report(operation, serde_json::to_value(&body).unwrap_or_default());
                 }
-                return Err(Error::message(UNREACHABLE));
+                return Err(Error { kind: ErrorKind::Unreachable, message: UNREACHABLE.into() });
             },
         };
         if response.status() == StatusCode::UNAUTHORIZED {
-            return Err(Error::unauthorized());
+            return Err(self.expired());
         }
         if !response.status().is_success() {
-            return Err(Error::message(format!("The server returned HTTP {}.", response.status().as_u16())));
+            return Err(Error {
+                kind: ErrorKind::Server,
+                message: format!("The server returned HTTP {}.", response.status().as_u16()),
+            });
         }
         if let Some(offline) = &offline {
             offline.back();
@@ -225,7 +255,7 @@ impl Api {
             tracing::warn!(operation, %error, near, "can't read the server's response");
             Error::message("The server sent something unexpected.")
         })?;
-        decode(body)
+        self.reply(body)
     }
 
     /// Sends a request made earlier (`body`, as JSON) as it is, for what was done offline. Only
@@ -236,9 +266,9 @@ impl Api {
             request = request.bearer_auth(&token.0);
         }
         match request.send().await {
-            Ok(response) if response.status() == StatusCode::UNAUTHORIZED => Err(Error::unauthorized()),
+            Ok(response) if response.status() == StatusCode::UNAUTHORIZED => Err(self.expired()),
             Ok(response) if !gone(response.status()) => Ok(()),
-            _ => Err(Error::message(UNREACHABLE)),
+            _ => Err(Error { kind: ErrorKind::Unreachable, message: UNREACHABLE.into() }),
         }
     }
 
@@ -360,31 +390,41 @@ impl Api {
     async fn post(&self, request: reqwest::RequestBuilder, failed: &str) -> Result<Value, Error> {
         let response = request.send().await.map_err(|_| Error::message(failed))?;
         if response.status() == StatusCode::UNAUTHORIZED {
-            return Err(Error::unauthorized());
+            return Err(self.expired());
         }
         if !response.status().is_success() {
-            return Err(Error::message(format!("The server returned HTTP {}.", response.status().as_u16())));
+            return Err(Error {
+                kind: ErrorKind::Server,
+                message: format!("The server returned HTTP {}.", response.status().as_u16()),
+            });
         }
         let body: Response<Value> =
             response.json().await.map_err(|_| Error::message("The server sent something unexpected."))?;
-        decode(body)
+        self.reply(body)
     }
 
     pub async fn connection(&self) -> Result<connection::ResponseData, Error> {
         let data = self.request::<Connection>(connection::Variables).await?;
         if self.token.is_some() && data.viewer.is_none() {
-            return Err(Error::unauthorized());
+            return Err(self.expired());
         }
         Ok(data)
     }
 
     /// Emits a full invalidation on each acknowledgement, including after reconnecting.
     pub async fn events(&self, send: impl Fn(Live) + Send + Sync) {
+        let expired = self.expired.notified();
+        let reconnect = self.reconnect(&send);
+        futures::pin_mut!(expired, reconnect);
+        futures::future::select(expired, reconnect).await;
+        send(Live::Unauthorized);
+    }
+
+    async fn reconnect(&self, send: &impl Fn(Live)) {
         let mut delay = 1;
         loop {
-            match self.follow(&send).await {
-                Err(error) if error.unauthorized => {
-                    send(Live::Unauthorized);
+            match self.follow(send).await {
+                Err(error) if error.kind == ErrorKind::Unauthorized => {
                     return;
                 },
                 _ => send(Live::Offline),
@@ -440,7 +480,7 @@ impl Api {
             .map_err(|_| Error::message("Live connection interrupted."))?;
             match frame {
                 Frame::Text(text) => {
-                    let value: Value =
+                    let mut value: Value =
                         serde_json::from_str(&text).map_err(|_| Error::message("Invalid live event."))?;
                     match value["type"].as_str() {
                         Some("connection_ack") if !acknowledged => {
@@ -464,10 +504,10 @@ impl Api {
                                 .map_err(|_| Error::message("Live connection interrupted."))?;
                         },
                         Some("error") => {
-                            if value["payload"].as_array().is_some_and(|errors| {
-                                errors.iter().any(|e| e["extensions"]["code"] == "UNAUTHENTICATED")
-                            }) {
-                                return Err(Error::unauthorized());
+                            if let Ok(errors) = serde_json::from_value(value["payload"].take())
+                                && let Some(error) = graphql_error(errors)
+                            {
+                                return Err(error);
                             }
                             return Err(Error::message("Live subscription failed."));
                         },
@@ -506,16 +546,26 @@ fn gone(status: StatusCode) -> bool {
     matches!(status, StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT)
 }
 
+fn graphql_error(errors: Vec<graphql_client::Error>) -> Option<Error> {
+    let mut first = None;
+    for error in errors {
+        let kind = match error.extensions.as_ref().and_then(|e| e.get("code")).and_then(Value::as_str) {
+            Some("UNAUTHENTICATED") => ErrorKind::Unauthorized,
+            Some("NOT_FOUND") => ErrorKind::NotFound,
+            _ => ErrorKind::Server,
+        };
+        let error = Error { kind, message: error.message };
+        if kind == ErrorKind::Unauthorized {
+            return Some(error);
+        }
+        first.get_or_insert(error);
+    }
+    first
+}
+
 fn decode<T>(response: Response<T>) -> Result<T, Error> {
-    if let Some(errors) = response.errors {
-        if let Some(error) = errors.iter().find(|error| {
-            error.extensions.as_ref().and_then(|e| e.get("code")).and_then(Value::as_str) == Some("UNAUTHENTICATED")
-        }) {
-            return Err(Error { unauthorized: true, message: error.message.clone() });
-        }
-        if let Some(error) = errors.into_iter().next() {
-            return Err(Error::message(error.message));
-        }
+    if let Some(error) = response.errors.and_then(graphql_error) {
+        return Err(error);
     }
     response.data.ok_or_else(|| Error::message("The server sent nothing back."))
 }
@@ -611,7 +661,7 @@ mod tests {
         )
         .unwrap();
         let error = decode(response).unwrap_err();
-        assert!(error.unauthorized);
+        assert!(error.kind == ErrorKind::Unauthorized);
         assert_eq!(error.message, "sign in");
         assert_eq!(format!("{:?}", Token("secret".into())), "[redacted]");
     }
@@ -621,6 +671,33 @@ mod tests {
 mod transport_tests {
     use super::*;
     use crate::test_support::{self, run};
+
+    #[test]
+    fn auth_failure_on_an_api_clone_wakes_only_its_session() {
+        run(async {
+            let (origin, server) = test_support::http(
+                1,
+                |_| json!({"errors":[{"message":"expired","extensions":{"code":"UNAUTHENTICATED"}}]}),
+            )
+            .await;
+            let api = Api::new(origin.clone(), Some(Token("old".into()))).unwrap();
+            let next = Api::new(origin, Some(Token("new".into()))).unwrap();
+            let _ = api.clone().request::<BrowseHome>(browse_home::Variables).await;
+            server.await.unwrap();
+            let events = std::sync::Mutex::new(vec![]);
+            timeout(Duration::from_secs(1), api.events(|event| events.lock().unwrap().push(event))).await.unwrap();
+            assert!(matches!(events.into_inner().unwrap().as_slice(), [Live::Unauthorized]));
+            assert!(futures::FutureExt::now_or_never(next.expired.notified()).is_none());
+        });
+    }
+
+    #[test]
+    fn display_text_does_not_determine_offline_or_room_status() {
+        assert!(!Error::message(UNREACHABLE).unreachable());
+        let response: Response<Value> =
+            serde_json::from_value(json!({"errors":[{"message":"gone","extensions":{"code":"NOT_FOUND"}}]})).unwrap();
+        assert_eq!(decode(response).unwrap_err().kind, ErrorKind::NotFound);
+    }
 
     #[test]
     fn provider_artwork_does_not_receive_server_credentials() {
@@ -639,7 +716,7 @@ mod transport_tests {
         run(async {
             let (origin, server) = test_support::http(1, |_| test_support::connection(false)).await;
             let api = Api::new(origin, Some(Token("test-session".into()))).unwrap();
-            assert!(matches!(api.connection().await, Err(Error { unauthorized: true, .. })));
+            assert!(matches!(api.connection().await, Err(Error { kind: ErrorKind::Unauthorized, .. })));
             let requests = server.await.unwrap();
             assert!(requests[0].0.to_lowercase().contains("authorization: bearer test-session"));
             assert_eq!(requests[0].1["operationName"], "Connection");
