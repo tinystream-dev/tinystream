@@ -5,6 +5,7 @@
 
 import { TOKENS } from '@tinystream/shared/theme'
 import type { Config } from 'tailwindcss'
+import { fonts } from './src/theme/type'
 import { MEDIA } from './src/theme/vars'
 
 type Opacity = { opacityValue?: string }
@@ -31,8 +32,8 @@ export default {
   theme: {
     extend: {
       colors: Object.fromEntries([...TOKENS, ...MEDIA].map((name) => [name, color(name)])),
-      fontFamily: { sans: ['Geist'] },
-      fontSize: { '2xs': ['11px', '16px'] },
+      fontFamily: { sans: [fonts.sans], mono: [fonts.mono] },
+      fontSize: { '2xs': ['11px', '16px'], small: '13px', body: '15px', lead: '17px', title: '34px' },
     },
   },
 } satisfies Config

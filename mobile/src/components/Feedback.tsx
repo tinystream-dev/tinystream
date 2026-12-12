@@ -91,7 +91,7 @@ export function Feedback({ bottom }: { bottom: number }) {
       <Sheet open={!!question} onClose={() => answer(false)}>
         {shown && (
           <View className="pt-1">
-            <Text className="font-sans text-[15px] font-medium text-ink">{shown.title}</Text>
+            <Text className="font-sans text-body font-medium text-ink">{shown.title}</Text>
             {typeof shown.body === 'string' ? <Text className="font-sans mt-1.5 text-sm leading-[23px] text-ink-2">{shown.body}</Text> : shown.body}
             <View className="mt-6 flex-row gap-2">
               <Button className="flex-1" variant="plain" size="lg" onPress={() => answer(false)}>
@@ -168,7 +168,7 @@ function ToastView({ t }: { t: Toast }) {
                   dismiss(t.id)
                 }}
               >
-                <Text className="font-sans text-[13px] font-medium text-ink">{t.action.label}</Text>
+                <Text className="font-sans text-small font-medium text-ink">{t.action.label}</Text>
               </Button>
             )}
           </Pressable>

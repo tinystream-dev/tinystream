@@ -110,7 +110,7 @@ function Row({ n, now, onOpen }: { n: Notice; now: number; onOpen: () => void })
     <Press radius={10} onPress={onOpen} contentStyle={{ flexDirection: 'row', gap: 12, paddingHorizontal: 10, paddingVertical: 10, backgroundColor: tokens.canvas }}>
       <Thumb n={n} />
       <View className="min-w-0 flex-1 pr-5">
-        <Text className={`font-sans text-[13px] leading-[18px] ${unread ? 'font-medium text-ink' : 'text-ink-2'}`}>{n.title}</Text>
+        <Text className={`font-sans text-small leading-[18px] ${unread ? 'font-medium text-ink' : 'text-ink-2'}`}>{n.title}</Text>
         {n.body && (
           <Text className="font-sans mt-0.5 text-xs leading-[19px] text-ink-3" numberOfLines={2}>
             {n.body}

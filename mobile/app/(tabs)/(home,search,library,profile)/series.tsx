@@ -69,7 +69,7 @@ export default function SeriesScreen() {
         </Tilt>
         <View>
           <Text className="font-sans text-xs font-medium uppercase tracking-wide text-ink-3">Series</Text>
-          <Text className="font-sans mt-1.5 text-[34px] font-semibold text-ink" style={{ lineHeight: 37, letterSpacing: -0.85 }}>
+          <Text className="font-sans mt-1.5 text-title font-semibold text-ink" style={{ lineHeight: 37, letterSpacing: -0.85 }}>
             {books[0].series}
           </Text>
           <View className="mt-2.5 flex-row flex-wrap items-center gap-x-3 gap-y-1">

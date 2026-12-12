@@ -145,7 +145,7 @@ export default function Calendar() {
             >
               <Text className={`font-sans text-2xs uppercase ${isToday ? 'text-ink' : 'text-ink-3'}`}>{new Date(d).toLocaleDateString(undefined, { weekday: 'narrow' })}</Text>
               <View className={`items-center justify-center rounded-full ${on ? 'bg-ink' : ''}`} style={{ width: DATE, height: DATE }}>
-                <Text className={`font-sans text-[13px] ${on ? 'font-semibold text-canvas' : d < today ? 'text-ink-3' : 'text-ink-2'}`} style={{ fontVariant: ['tabular-nums'] }}>
+                <Text className={`font-sans text-small ${on ? 'font-semibold text-canvas' : d < today ? 'text-ink-3' : 'text-ink-2'}`} style={{ fontVariant: ['tabular-nums'] }}>
                   {new Date(d).getDate()}
                 </Text>
               </View>
@@ -190,7 +190,7 @@ function LineView({ line, now, today }: { line: Line; now: number; today: number
     const d = new Date(line.day)
     return (
       <View className="flex-row items-baseline gap-2 pb-2 pt-5">
-        <Text className={`font-sans text-[15px] font-semibold ${line.day === today ? 'text-ink' : line.day < today ? 'text-ink-3' : 'text-ink-2'}`}>
+        <Text className={`font-sans text-body font-semibold ${line.day === today ? 'text-ink' : line.day < today ? 'text-ink-3' : 'text-ink-2'}`}>
           {line.day === today ? 'Today' : line.day === today + DAY ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long' })}
         </Text>
         <Text className="font-sans text-xs text-ink-3">{d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
@@ -232,7 +232,7 @@ function DayCard({ e, now }: { e: CalendarEntry; now: number }) {
         )}
       </Squircle>
       <View className="min-w-0 flex-1 justify-center gap-0.5">
-        <Text className="font-sans text-[13px] font-medium leading-snug text-ink" numberOfLines={1}>
+        <Text className="font-sans text-small font-medium leading-snug text-ink" numberOfLines={1}>
           {e.show}
         </Text>
         <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
@@ -330,7 +330,7 @@ function UpNext({ entry: e, now }: { entry: CalendarEntry; now: number }) {
             ) : (
               <Radio size={14} color={stage === 'countdown' ? tokens['ink-2'] : tokens.warn} />
             )}
-            <Text className="font-sans text-[13px] font-medium text-ink-2">{stageLabels[stage]}</Text>
+            <Text className="font-sans text-small font-medium text-ink-2">{stageLabels[stage]}</Text>
           </View>
           <Text className="font-sans mt-2 text-[28px] font-semibold leading-tight tracking-tight text-ink" numberOfLines={1}>
             {e.show}

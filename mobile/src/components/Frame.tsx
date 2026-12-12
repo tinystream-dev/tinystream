@@ -60,7 +60,7 @@ export function Unencrypted() {
   return (
     <View className="flex-row items-start gap-2.5">
       <ShieldOff size={16} color={tokens.warn} style={{ marginTop: 2 }} />
-      <Text className="font-sans flex-1 text-[13px] leading-5 text-ink-2">
+      <Text className="font-sans flex-1 text-small leading-5 text-ink-2">
         <Text className="font-medium text-warn">Unencrypted connection: </Text>
         your password and media travel in plain text.
       </Text>

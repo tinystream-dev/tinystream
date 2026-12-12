@@ -121,7 +121,7 @@ function Licenses() {
       keyExtractor={(_, i) => String(i)}
       initialNumToRender={4}
       renderItem={({ item }) => (
-        <Text className="text-[11px] leading-4 text-ink-2" style={{ fontFamily: 'monospace' }}>
+        <Text className="font-mono text-[11px] leading-4 text-ink-2">
           {item}
         </Text>
       )}

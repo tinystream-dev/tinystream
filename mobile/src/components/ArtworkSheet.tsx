@@ -2,6 +2,7 @@
 // Changing a title's or an episode's artwork (web's ArtworkEditor): a picture
 // from the phone, uploaded as it is, or back to the provider's.
 
+import { DISABLED_OPACITY } from '../theme/materials'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as ImagePicker from 'expo-image-picker'
 import { ImageUp, RotateCcw } from 'lucide-react-native'
@@ -14,7 +15,7 @@ import { useApi } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
 import { toast, toastError } from './Feedback'
 import { Sheet } from './Sheet'
-import { Press, Rule } from './ui'
+import { Press, Rule, menuRowStyle } from './ui'
 
 const SetTitleArtwork = graphql(`
   mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {
@@ -49,7 +50,7 @@ async function pick(): Promise<UploadFile | null> {
 export function ArtworkSheet({ open, onClose, items }: { open: boolean; onClose: () => void; items: ArtworkTarget[] }) {
   return (
     <Sheet open={open} onClose={onClose} inset={8}>
-      <Text className="font-sans px-3 pb-2 pt-2 text-[15px] font-medium text-ink">Artwork</Text>
+      <Text className="font-sans px-3 pb-2 pt-2 text-body font-medium text-ink">Artwork</Text>
       {items.map((i, n) => (
         <Fragment key={i.label}>
           {n > 0 && <Rule />}
@@ -66,11 +67,11 @@ function Action({ icon, label, disabled, onPress }: { icon: ReactNode; label: st
       radius={8}
       disabled={disabled}
       onPress={onPress}
-      style={{ opacity: disabled ? 0.4 : 1 }}
-      contentStyle={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
+      contentStyle={menuRowStyle}
     >
       <View style={{ width: 18, alignItems: 'center' }}>{icon}</View>
-      <Text className="font-sans flex-1 text-[15px] text-ink-2" numberOfLines={1}>
+      <Text className="font-sans flex-1 text-body text-ink-2" numberOfLines={1}>
         {label}
       </Text>
     </Press>

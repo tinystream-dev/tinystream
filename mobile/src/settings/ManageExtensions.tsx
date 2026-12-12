@@ -10,7 +10,7 @@ import { type ReactNode, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
-import { Badge, Button, Checkbox, ErrorText, Field, Group, Input, ListRow, Press, Toggle } from '../components/ui'
+import { Badge, Button, Checkbox, ErrorText, Field, Group, Input, ListRow, Press, Toggle, checkRowStyle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { ExtensionPackageFieldsFragment, ExtensionSigningFieldsFragment, InstalledExtensionFieldsFragment } from '../gql/graphql'
@@ -186,7 +186,7 @@ export function InstalledExtensions() {
         <Card title="Kept data" description="Uninstalled extensions keep their settings, store and linked accounts, so installing one again brings them back.">
           {data.keptExtensionData.map((id, i) => (
             <View key={id} className={`flex-row items-center gap-4 py-2 ${i > 0 ? 'border-t border-line' : ''}`}>
-              <Text className="min-w-0 flex-1 text-xs text-ink" style={{ fontFamily: 'monospace' }} numberOfLines={1}>
+              <Text className="font-mono min-w-0 flex-1 text-xs text-ink" numberOfLines={1}>
                 {id}
               </Text>
               <Button
@@ -272,9 +272,9 @@ function InstallForm({ updating, onDone }: { updating?: Installed; onDone: () =>
           </Notice>
         )}
         {pkg.keyChanged && (
-          <Press radius={8} feel="tick" onPress={() => setTrust(!trust)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
+          <Press radius={8} feel="tick" onPress={() => setTrust(!trust)} contentStyle={checkRowStyle}>
             <Checkbox checked={trust} />
-            <Text className="font-sans text-[15px] text-ink">{pkg.signing.author ? 'Trust the new key' : 'Install it anyway'}</Text>
+            <Text className="font-sans text-body text-ink">{pkg.signing.author ? 'Trust the new key' : 'Install it anyway'}</Text>
           </Press>
         )}
         <Allowed title={pkg.installedVersion ? 'This update also wants to' : 'Installing it lets it'} items={pkg.asks} none={pkg.installedVersion ? 'Nothing it wasn’t allowed already.' : 'Do nothing beyond keeping a log and timers.'} />
@@ -322,7 +322,7 @@ function Signer({ signing, trust, label, children }: { signing: Signing; trust: 
 function Allowed({ title, items, none }: { title: string; items: readonly string[]; none: string }) {
   return (
     <View>
-      <Text className="font-sans text-[13px] font-medium text-ink-2">{title}</Text>
+      <Text className="font-sans text-small font-medium text-ink-2">{title}</Text>
       {items.length ? (
         items.map((a) => (
           <Text key={a} className="font-sans mt-1.5 text-sm leading-5 text-ink">
@@ -452,7 +452,7 @@ export function useExtensionPage(extension: string) {
           ) : (
             <View className="gap-0.5">
               {data.logs.map((l) => (
-                <Text key={l.id} className="text-xs leading-[19px]" style={{ fontFamily: 'monospace' }}>
+                <Text key={l.id} className="font-mono text-xs leading-[19px]">
                   <Text className="text-ink-3">{time(l.at)} </Text>
                   <Text className={levels[l.level]}>{l.message}</Text>
                 </Text>
@@ -471,9 +471,9 @@ export function useExtensionPage(extension: string) {
                 ? 'Its settings, secrets, store, linked accounts and people’s notification channels are deleted too. This can’t be undone.'
                 : 'Its settings, store and linked accounts stay, so installing it again brings them back.'}
             </Text>
-            <Press radius={8} feel="tick" onPress={() => setRemoveData(!removeData)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
+            <Press radius={8} feel="tick" onPress={() => setRemoveData(!removeData)} contentStyle={checkRowStyle}>
               <Checkbox checked={removeData} />
-              <Text className="font-sans text-[15px] text-ink">Remove its data too</Text>
+              <Text className="font-sans text-body text-ink">Remove its data too</Text>
             </Press>
             <Button variant="danger-solid" size="lg" disabled={uninstall.isPending} onPress={() => uninstall.mutate()}>
               {removeData ? 'Uninstall and remove data' : 'Uninstall'}

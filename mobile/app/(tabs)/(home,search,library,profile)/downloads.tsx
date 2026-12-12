@@ -195,7 +195,7 @@ export default function Downloads() {
             </Section>
           )}
           {gone.length > 0 && (
-            <Section title={<Text className="font-sans text-[15px] font-semibold tracking-tight text-danger">Removed & failed</Text>} aside={<Text className="font-sans text-xs text-ink-3">last two weeks</Text>}>
+            <Section title={<Text className="font-sans text-body font-semibold tracking-tight text-danger">Removed & failed</Text>} aside={<Text className="font-sans text-xs text-ink-3">last two weeks</Text>}>
               <List items={gone} where="gone" stamp={dataUpdatedAt} />
             </Section>
           )}

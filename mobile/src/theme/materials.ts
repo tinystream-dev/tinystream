@@ -4,6 +4,9 @@
 
 import { CORNERS, type Tokens, parseColor } from '@tinystream/shared/theme'
 
+export const DISABLED_OPACITY = 0.4
+export const floatShadow = '0px 18px 48px -10px rgba(0, 0, 0, 0.45)'
+
 export type StyleName = 'layered' | 'flat' | 'glass'
 
 export type Material = {

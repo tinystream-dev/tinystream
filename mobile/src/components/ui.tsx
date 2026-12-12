@@ -2,6 +2,7 @@
 // web's form pieces (web/src/components/ui.tsx): the same sizes, radii and
 // colours, with web's hover states as pressed ones.
 
+import { fonts } from '../theme/type'
 import { Check, ChevronDown, ChevronRight, Minus, Plus } from 'lucide-react-native'
 import {
   Children,
@@ -43,7 +44,7 @@ import { type HapticEvent, haptic } from '../../modules/haptics'
 import { Glass } from '../effects/Glass'
 import { Squircle } from '../effects/Squircle'
 import { lead, trail, useMotion } from '../effects/motion'
-import { chip as chipShadow } from '../theme/materials'
+import { chip as chipShadow, DISABLED_OPACITY } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Sheet } from './Sheet'
 
@@ -129,10 +130,10 @@ const variants: Record<Variant, { idle: string; pressed: string; text: string; t
 }
 
 const sizes = {
-  sm: { box: 'h-7 px-2.5 gap-1.5', text: 'text-[13px]', radius: 9 },
+  sm: { box: 'h-7 px-2.5 gap-1.5', text: 'text-small', radius: 9 },
   md: { box: 'h-8 px-3 gap-2', text: 'text-sm', radius: 9 },
-  lg: { box: 'h-11 px-5 gap-2.5', text: 'text-[15px] font-medium', radius: 14 },
-  square: { box: 'h-11 w-11', text: 'text-[15px] font-medium', radius: 14 },
+  lg: { box: 'h-11 px-5 gap-2.5', text: 'text-body font-medium', radius: 14 },
+  square: { box: 'h-11 w-11', text: 'text-body font-medium', radius: 14 },
 }
 
 export function Button({
@@ -168,7 +169,7 @@ export function Button({
         onPress?.(e)
       }}
       className={className}
-      style={{ opacity: disabled ? 0.4 : 1, alignSelf: fit ? 'flex-start' : undefined }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1, alignSelf: fit ? 'flex-start' : undefined }}
       {...rest}
     >
       {({ pressed }) => (
@@ -184,7 +185,7 @@ export function Button({
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <View>
-      <Text className="font-sans mb-1.5 text-[13px] text-ink-2">{label}</Text>
+      <Text className="font-sans mb-1.5 text-small text-ink-2">{label}</Text>
       {children}
       {hint && <Text className="font-sans mt-1.5 text-xs leading-[19px] text-ink-3">{hint}</Text>}
     </View>
@@ -205,7 +206,7 @@ export const Input = forwardRef<TextInput, TextInputProps>(function Input({ styl
           multiline
             ? { minHeight: 36, paddingVertical: 8, textAlignVertical: 'top' }
             : { height: 36, paddingVertical: 0 },
-          { paddingHorizontal: 12, color: tokens.ink, fontFamily: 'Geist', fontSize: 14 },
+          { paddingHorizontal: 12, color: tokens.ink, fontFamily: fonts.sans, fontSize: 14 },
           style,
         ]}
         {...rest}
@@ -271,7 +272,7 @@ export function IconButton({
       disabled={disabled}
       onPress={onPress}
       radius={8}
-      style={{ opacity: disabled ? 0.35 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
       contentStyle={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', backgroundColor: tone === 'raised' ? tokens.raised : undefined }}
     >
       {children}
@@ -562,7 +563,7 @@ function SegmentedOption({
           style={{ height: small ? 28 : 32, paddingHorizontal: small ? 10 : 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}
         >
           {typeof children === 'string' ? (
-            <Text className={`font-sans ${small ? 'text-xs' : 'text-[13px]'} ${on ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
+            <Text className={`font-sans ${small ? 'text-xs' : 'text-small'} ${on ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
               {children}
             </Text>
           ) : (
@@ -607,7 +608,7 @@ export function Toggle({ value, onChange, label, disabled }: { value: boolean; o
         haptic(value ? 'toggleOff' : 'toggleOn')
         onChange(!value)
       }}
-      style={{ opacity: disabled ? 0.4 : 1 }}
+      style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
     >
       <View style={{ width: 34, height: 20, borderRadius: 10, overflow: 'hidden', backgroundColor: tokens.press }}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tokens.accent }, lit]} />
@@ -653,7 +654,7 @@ export function Select<T extends string>({
         <ChevronDown size={16} color={tokens['ink-3']} />
       </Press>
       <Sheet open={open} onClose={() => setOpen(false)} inset={8}>
-        {title && <Text className="font-sans px-3 pb-2 pt-2 text-[15px] font-medium text-ink">{title}</Text>}
+        {title && <Text className="font-sans px-3 pb-2 pt-2 text-body font-medium text-ink">{title}</Text>}
         <ScrollView style={{ maxHeight: 420 }}>
           {options.map((o) => (
             <Press
@@ -664,12 +665,12 @@ export function Select<T extends string>({
                 setOpen(false)
                 if (o.value !== value) onChange(o.value)
               }}
-              contentStyle={{ height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+              contentStyle={menuRowStyle}
             >
               <View style={{ width: 16, opacity: o.value === value ? 1 : 0 }}>
                 <Check size={16} color={tokens.ink} />
               </View>
-              <Text className={`font-sans flex-1 text-[15px] ${o.value === value ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
+              <Text className={`font-sans flex-1 text-body ${o.value === value ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
                 {o.label}
               </Text>
             </Press>
@@ -747,7 +748,7 @@ export function ToggleChip({ on, onPress, children }: { on: boolean; onPress: ()
       accessibilityState={{ selected: on }}
       contentStyle={{ height: 30, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? tokens.press : undefined }}
     >
-      {typeof children === 'string' ? <Text className={`font-sans text-[13px] ${on ? 'text-ink' : 'text-ink-2'}`}>{children}</Text> : children}
+      {typeof children === 'string' ? <Text className={`font-sans text-small ${on ? 'text-ink' : 'text-ink-2'}`}>{children}</Text> : children}
     </Press>
   )
 }
@@ -770,7 +771,7 @@ export function Stepper({ value, onChange, step = 1, max = 999, label }: { value
   }
   return (
     <Squircle radius={9} edge className="bg-raised" style={{ height: 36, flexDirection: 'row', alignItems: 'center' }}>
-      <Pressable accessibilityLabel="Fewer" hitSlop={6} onPress={() => set(value - step)} disabled={value === 0} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', opacity: value === 0 ? 0.3 : 1 }}>
+      <Pressable accessibilityLabel="Fewer" hitSlop={6} onPress={() => set(value - step)} disabled={value === 0} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', opacity: value === 0 ? DISABLED_OPACITY : 1 }}>
         <Minus size={16} color={tokens['ink-2']} />
       </Pressable>
       <TextInput
@@ -782,7 +783,7 @@ export function Stepper({ value, onChange, step = 1, max = 999, label }: { value
         onChangeText={(t) => setText(t.replace(/\D/g, ''))}
         onBlur={commit}
         onSubmitEditing={commit}
-        style={{ width: 48, textAlign: 'center', color: tokens.ink, fontFamily: 'Geist', fontSize: 14, padding: 0 }}
+        style={{ width: 48, textAlign: 'center', color: tokens.ink, fontFamily: fonts.sans, fontSize: 14, padding: 0 }}
       />
       <Pressable accessibilityLabel="More" hitSlop={6} onPress={() => set(value + step)} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
         <Plus size={16} color={tokens['ink-2']} />
@@ -805,7 +806,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   const motion = useMotion()
   return (
     <Animated.View style={motion.fade} className="items-center px-6 py-24">
-      <Text className="font-sans text-center text-[15px] font-medium text-ink">{title}</Text>
+      <Text className="font-sans text-center text-body font-medium text-ink">{title}</Text>
       {typeof children === 'string' ? <Text className="font-sans mt-2 text-center text-sm leading-[23px] text-ink-2">{children}</Text> : children}
     </Animated.View>
   )
@@ -842,7 +843,7 @@ export function Group({
     <View className={className}>
       {(title || aside) && (
         <View className="mb-3 flex-row items-end gap-3">
-          <View className="flex-1">{title && <Text className="font-sans text-[15px] font-semibold tracking-tight text-ink">{title}</Text>}</View>
+          <View className="flex-1">{title && <Text className="font-sans text-body font-semibold tracking-tight text-ink">{title}</Text>}</View>
           {aside}
         </View>
       )}
@@ -897,7 +898,7 @@ export function ListRow({
       {icon && <View style={{ width: 22, alignItems: 'center' }}>{icon}</View>}
       <View className="min-w-0 flex-1">
         {typeof label === 'string' ? (
-          <Text className={`font-sans text-[15px] ${danger ? 'text-danger' : 'text-ink'}`} numberOfLines={1}>
+          <Text className={`font-sans text-body ${danger ? 'text-danger' : 'text-ink'}`} numberOfLines={1}>
             {label}
           </Text>
         ) : (
@@ -931,7 +932,11 @@ export function ListRow({
   )
 }
 
-const rowStyle: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, minHeight: 48 }
+const row: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12 }
+export const compactRowStyle: ViewStyle = { ...row, paddingHorizontal: 12, paddingVertical: 10 }
+export const rowStyle: ViewStyle = { ...compactRowStyle, paddingHorizontal: 16, minHeight: 48 }
+export const menuRowStyle: ViewStyle = { ...row, paddingHorizontal: 12, height: 44 }
+export const checkRowStyle: ViewStyle = { ...row, paddingVertical: 8 }
 
 /**
  * A hairline between rows in a Group. It takes no room of its own, lying under

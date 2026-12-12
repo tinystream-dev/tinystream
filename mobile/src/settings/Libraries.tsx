@@ -10,7 +10,7 @@ import { haptic } from '../../modules/haptics'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Toggle } from '../components/ui'
+import { Badge, Button, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Toggle, compactRowStyle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { LibraryKind, Provider } from '../gql/graphql'
@@ -104,7 +104,7 @@ export function Libraries() {
               key={l.name}
               radius={12}
               onPress={() => setEditing(l)}
-              contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 }}
+              contentStyle={compactRowStyle}
             >
               {l.kind === 'MUSIC' ? (
                 <Music size={18} color={tokens['ink-3']} />
@@ -306,7 +306,7 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
           data?.folders.map((e) => (
             <Press key={e.path} feel={null} onPress={() => pick(e.path)} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
               <Folder size={15} color={tokens['ink-3']} />
-              <Text className="font-sans flex-1 text-[13px] text-ink-2" numberOfLines={1}>
+              <Text className="font-sans flex-1 text-small text-ink-2" numberOfLines={1}>
                 {e.name}
               </Text>
             </Press>

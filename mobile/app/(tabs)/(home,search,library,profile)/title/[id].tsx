@@ -307,7 +307,7 @@ export default function Title() {
         <Animated.View style={order(1)} className="flex-row flex-wrap gap-2">
           {next && (
             <Button variant="primary" size="lg" onPress={() => watch(next.video.id)} icon={<Play size={18} color={tokens['on-accent']} fill={tokens['on-accent']} />}>
-              <Text className="font-sans text-[15px] font-medium text-on-accent">
+              <Text className="font-sans text-body font-medium text-on-accent">
                 {next.resuming ? 'Resume' : allWatched ? 'Watch again' : 'Play'}
                 {item.kind === 'SHOW' && next.video.label ? <Text className="font-normal opacity-60"> {next.video.label}</Text> : null}
                 {next.resuming ? <Text className="font-normal opacity-60"> {remaining(next.video.position, next.video.duration)}</Text> : null}
@@ -339,7 +339,7 @@ export default function Title() {
         {item.kind === 'SHOW' && (
           <Animated.View style={order(3)} className="gap-4">
             {seasonTabs.length > 1 && season !== null && <Seasons seasons={seasonTabs} value={season} onChange={setSeason} />}
-            {season === 0 && seasonTabs.length === 1 && <Text className="font-sans text-[15px] font-semibold text-ink">{current?.name ?? 'Specials'}</Text>}
+            {season === 0 && seasonTabs.length === 1 && <Text className="font-sans text-body font-semibold text-ink">{current?.name ?? 'Specials'}</Text>}
             {current?.title && current.title !== item.name && <Text className="font-sans text-sm text-ink-3">{current.title}</Text>}
             <View style={{ marginHorizontal: -ROW_PAD, gap: 2 }}>
               {[
@@ -392,7 +392,7 @@ export default function Title() {
             </View>
             {extras.length > 0 && (
               <>
-                <Text className="font-sans mt-4 text-[15px] font-semibold text-ink">Extras</Text>
+                <Text className="font-sans mt-4 text-body font-semibold text-ink">Extras</Text>
                 <View style={{ marginHorizontal: -ROW_PAD, gap: 2 }}>
                   {extras.map((e) => (
                     <EpisodeRow
@@ -502,7 +502,7 @@ function Seasons({
         value: String(s.number),
         label: (
           <>
-            <Text className={`font-sans text-[13px] ${season === s.number ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
+            <Text className={`font-sans text-small ${season === s.number ? 'text-ink' : 'text-ink-2'}`} numberOfLines={1}>
               {s.name}
             </Text>
             {s.done && !s.upcoming && <Check size={14} color={tokens['ink-3']} />}
@@ -528,7 +528,7 @@ function Overview({ text }: { text: string }) {
       contentStyle={{ paddingHorizontal: 10, paddingVertical: 6 }}
     >
       <Text
-        className="font-sans text-[15px] leading-6 text-ink-2"
+        className="font-sans text-body leading-6 text-ink-2"
         numberOfLines={open ? undefined : 4}
         onTextLayout={(e) => !open && setLong((l) => l || e.nativeEvent.lines.length >= 4)}
       >
@@ -591,11 +591,11 @@ function EpisodeRow({
             <Text className="font-sans text-xs text-ink-3">{e.label}</Text>
             {next && <Badge tone="strong">{progress > 0 ? 'Resume' : 'Up next'}</Badge>}
           </View>
-          <Text className={`font-sans text-[15px] font-medium ${e.finished ? 'text-ink-2' : 'text-ink'}`} numberOfLines={2}>
+          <Text className={`font-sans text-body font-medium ${e.finished ? 'text-ink-2' : 'text-ink'}`} numberOfLines={2}>
             {e.name ?? `Episode ${e.episode}`}
           </Text>
           {e.overview && (
-            <Text className="font-sans mt-1 text-[13px] leading-5 text-ink-3" numberOfLines={2}>
+            <Text className="font-sans mt-1 text-small leading-5 text-ink-3" numberOfLines={2}>
               {e.overview}
             </Text>
           )}
@@ -622,7 +622,7 @@ function EpisodeRow({
         open={menu}
         onClose={() => setMenu(false)}
         header={
-          <Text className="font-sans px-1 text-[15px] font-semibold text-ink" numberOfLines={2}>
+          <Text className="font-sans px-1 text-body font-semibold text-ink" numberOfLines={2}>
             {e.label} · {e.name ?? `Episode ${e.episode}`}
           </Text>
         }
@@ -661,7 +661,7 @@ function GhostRow({ e, admin, download, onSearch, onLookAgain }: { e: SeriesEpis
           <Text className="font-sans text-xs text-ink-3">
             S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
           </Text>
-          <Text className="font-sans text-[15px] font-medium text-ink-2" numberOfLines={2}>
+          <Text className="font-sans text-body font-medium text-ink-2" numberOfLines={2}>
             {e.name ?? `Episode ${e.episode}`}
           </Text>
           <Text className="font-sans text-xs text-ink-3">
@@ -744,7 +744,7 @@ function Match({ item, onClose }: { item: Item; onClose: () => void }) {
   })
   return (
     <View style={{ maxHeight: 620 }}>
-      <Text className="font-sans text-[15px] font-medium text-ink">Which one is “{item.name}”?</Text>
+      <Text className="font-sans text-body font-medium text-ink">Which one is “{item.name}”?</Text>
       <View className="mt-4 flex-row items-center gap-2">
         <View className="flex-1">
           <Input value={q} onChangeText={setQ} onSubmitEditing={() => setQuery(q)} returnKeyType="search" placeholder="Search by title" />

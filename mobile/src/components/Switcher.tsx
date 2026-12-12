@@ -17,7 +17,7 @@ import { withAlpha } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Avatar } from './Avatar'
 import { Sheet } from './Sheet'
-import { Button, Press } from './ui'
+import { Button, Press, compactRowStyle } from './ui'
 
 type Switcher = {
   open: () => void
@@ -143,7 +143,7 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
         radius={16}
         onPress={onPress}
         onLongPress={() => swipe.current?.openRight()}
-        contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: tokens.float }}
+        contentStyle={{ ...compactRowStyle, backgroundColor: tokens.float }}
       >
         <ConnectionProvider value={{ origin: server.url, token: tokenOf(server.id) }}>
           <View style={{ opacity: signedIn ? 1 : 0.5 }}>
@@ -151,10 +151,10 @@ function Row({ server, active, signedIn, onPress }: { server: Server; active: bo
           </View>
         </ConnectionProvider>
         <View className="flex-1">
-          <Text className="font-sans text-[15px] font-medium text-ink" numberOfLines={1}>
+          <Text className="font-sans text-body font-medium text-ink" numberOfLines={1}>
             {server.name}
           </Text>
-          <Text className="font-sans text-[13px] text-ink-2" numberOfLines={1}>
+          <Text className="font-sans text-small text-ink-2" numberOfLines={1}>
             {server.username} · {signedIn ? 'signed in' : 'signed out'}
           </Text>
           <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>

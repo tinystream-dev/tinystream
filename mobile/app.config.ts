@@ -6,6 +6,7 @@ import { version } from './package.json'
 /** The NDK everything native is built with, Rust included; its default is 16 KB pages. */
 export const NDK = '30.0.16248370'
 
+const BACKGROUND = '#191919'
 const [major, minor, patch] = version.split('.').map(Number)
 
 const config: ExpoConfig = {
@@ -20,7 +21,7 @@ const config: ExpoConfig = {
     package: 'dev.tinystream.app',
     versionCode: major * 1_000_000 + minor * 1_000 + patch,
     adaptiveIcon: {
-      backgroundColor: '#191919',
+      backgroundColor: BACKGROUND,
       foregroundImage: './assets/android-icon-foreground.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
@@ -28,7 +29,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
-    ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#191919' }],
+    ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: BACKGROUND }],
     'expo-secure-store',
     'expo-sqlite',
     'expo-background-task',

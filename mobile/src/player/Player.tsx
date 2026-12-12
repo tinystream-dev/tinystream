@@ -634,11 +634,11 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
             <ArrowLeft size={22} color={ink} />
           </ChromeButton>
           <View className="min-w-0 flex-1 pt-1.5">
-            <Text className="font-sans text-[15px] font-medium text-media-ink" numberOfLines={1}>
+            <Text className="font-sans text-body font-medium text-media-ink" numberOfLines={1}>
               {title}
             </Text>
             {line ? (
-              <Text className="font-sans text-[13px] text-media-ink/60" numberOfLines={1}>
+              <Text className="font-sans text-small text-media-ink/60" numberOfLines={1}>
                 {line}
               </Text>
             ) : null}
@@ -683,11 +683,11 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
             <ChromeButton label={muted ? 'Unmute' : 'Mute'} onPress={() => setMuted((m) => !m)}>
               {muted ? <VolumeX size={20} color={ink} /> : <Volume2 size={20} color={ink} />}
             </ChromeButton>
-            <Text className="font-sans ml-1 text-[13px] text-media-ink/80" style={{ fontVariant: ['tabular-nums'] }}>
+            <Text className="font-sans ml-1 text-small text-media-ink/80" style={{ fontVariant: ['tabular-nums'] }}>
               {clock(time)} <Text className="text-media-ink/40">/ {clock(duration)}</Text>
             </Text>
             {chapter?.title ? (
-              <Text className="font-sans ml-3 shrink text-[13px] text-media-ink/50" numberOfLines={1}>
+              <Text className="font-sans ml-3 shrink text-small text-media-ink/50" numberOfLines={1}>
                 {chapter.title}
               </Text>
             ) : null}

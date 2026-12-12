@@ -241,7 +241,7 @@ function MusicShelves() {
                   {a.cover ? <Img src={`${a.cover}?size=256`} style={{ position: 'absolute', inset: 0 }} /> : <Music2 size={28} color={tokens['ink-3']} />}
                 </View>
               </Tilt>
-              <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>
+              <Text className="font-sans mt-2 text-small font-medium text-ink" numberOfLines={1}>
                 {a.name}
               </Text>
               <Text className="font-sans text-xs text-ink-3" numberOfLines={1}>
@@ -281,7 +281,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
         <View className="flex-1 justify-end p-6" style={{ minHeight: HERO }}>
           <View className="flex-row items-center gap-2">
             {e.newEpisode ? <Radio size={14} color={tokens.warn} /> : <RotateCcw size={14} color={tokens['ink-2']} />}
-            <Text className="font-sans text-[13px] font-medium text-ink-2">{label}</Text>
+            <Text className="font-sans text-small font-medium text-ink-2">{label}</Text>
           </View>
           <Text className="font-sans mt-2 text-[28px] font-semibold leading-tight tracking-tight text-ink" numberOfLines={2}>
             {v.title.name}
@@ -302,7 +302,7 @@ function Hero({ entry: e }: { entry: ContinueEntry }) {
             )}
             <Squircle radius={14} className="h-11 flex-row items-center gap-2.5 bg-accent px-5">
               <Play size={18} color={tokens['on-accent']} fill={tokens['on-accent']} />
-              <Text className="font-sans text-[15px] font-medium text-on-accent">{resuming ? 'Resume' : 'Play'}</Text>
+              <Text className="font-sans text-body font-medium text-on-accent">{resuming ? 'Resume' : 'Play'}</Text>
             </Squircle>
           </View>
         </View>

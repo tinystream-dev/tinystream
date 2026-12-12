@@ -88,7 +88,7 @@ export function ResultCard({ r, action, onPick, width, because = true }: { r: Di
             <Img src={r.poster} style={{ flex: 1 }} onError={() => setBroken(true)} />
           ) : (
             <View className="flex-1 justify-end bg-panel p-3">
-              <Text className="font-sans text-[15px] font-medium text-ink-2" numberOfLines={3}>
+              <Text className="font-sans text-body font-medium text-ink-2" numberOfLines={3}>
                 {r.name}
               </Text>
             </View>
@@ -106,7 +106,7 @@ export function ResultCard({ r, action, onPick, width, because = true }: { r: Di
           </View>
         )}
       </Tilt>
-      <Text className="font-sans mt-2 text-[13px] font-medium text-ink" numberOfLines={1}>
+      <Text className="font-sans mt-2 text-small font-medium text-ink" numberOfLines={1}>
         {r.name}
       </Text>
       {r.romaji && (
@@ -178,13 +178,13 @@ function Heading({ r, lines = 4 }: { r: DiscoverResult; lines?: number }) {
         {r.poster && <Img src={r.poster} style={{ flex: 1 }} />}
       </Squircle>
       <View className="min-w-0 flex-1">
-        <Text className="font-sans text-[17px] font-semibold leading-snug tracking-tight text-ink">{r.name}</Text>
+        <Text className="font-sans text-lead font-semibold leading-snug tracking-tight text-ink">{r.name}</Text>
         {r.romaji && <Text className="font-sans text-sm text-ink-2">{r.romaji}</Text>}
         <Text className="font-sans text-sm text-ink-3" style={{ fontVariant: ['tabular-nums'] }}>
           {mediaLabels[r.category]} · {r.year ?? 'Upcoming'}
         </Text>
         {r.overview && (
-          <Text className="font-sans mt-2 text-[13px] leading-[21px] text-ink-2" numberOfLines={lines}>
+          <Text className="font-sans mt-2 text-small leading-[21px] text-ink-2" numberOfLines={lines}>
             {r.overview}
           </Text>
         )}

@@ -3,6 +3,7 @@
 // sources, quality profiles, automation, and renames. Sources are only ever
 // what the admin adds.
 
+import { fonts } from '../theme/type'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { bytes, relative } from '@tinystream/shared/downloads'
 import { ArrowRight, Check, ChevronRight, CircleAlert, Plus, RefreshCw, Rss, Trash2, Undo2, Zap } from 'lucide-react-native'
@@ -13,7 +14,7 @@ import { MonitorPicker } from '../components/downloads'
 import { ask, toast, toastError } from '../components/Feedback'
 import { Sheet } from '../components/Sheet'
 import { ListSkeleton } from '../components/Skeleton'
-import { Badge, Button, Checkbox, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Spinner, Toggle, ToggleChip } from '../components/ui'
+import { Badge, Button, Checkbox, ErrorText, Field, IconButton, Input, Press, Segmented, Select, Spinner, Toggle, ToggleChip, compactRowStyle } from '../components/ui'
 import { Squircle } from '../effects/Squircle'
 import { graphql } from '../gql'
 import type { DetectSourceQuery } from '../gql/graphql'
@@ -390,7 +391,7 @@ export function Sources() {
                 key={s.name}
                 radius={12}
                 onPress={() => setEditing({ source: s })}
-                contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 }}
+                contentStyle={compactRowStyle}
               >
                 <View className="h-8 w-8 items-center justify-center rounded-lg bg-panel">
                   {s.kind === 'TORZNAB' ? <Zap size={16} color={tokens['ink-3']} /> : <Rss size={16} color={tokens['ink-3']} />}
@@ -599,7 +600,7 @@ export function Profiles() {
                 key={p.name}
                 radius={12}
                 onPress={() => setEditing({ existing: true, profile: p })}
-                contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 }}
+                contentStyle={compactRowStyle}
               >
                 <View className="min-w-0 flex-1">
                   <Text className="font-sans text-sm font-medium text-ink" numberOfLines={1}>
@@ -793,7 +794,7 @@ function Diff({ from, to, root }: { from: string; to: string; root: string | nul
   let i = 0
   while (i < a.length && i < b.length && a[i] === b[i]) i++
   const cut = a.lastIndexOf('/', i) + 1
-  const mono = { fontFamily: 'monospace', fontSize: 11.5, lineHeight: 17 }
+  const mono = { fontFamily: fonts.mono, fontSize: 11.5, lineHeight: 17 }
   return (
     <View className="min-w-0 flex-1">
       <Text style={mono} className="text-ink-3">

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The server's own settings (web's Server, RawConfig and Skipped tabs).
 
+import { fonts } from '../theme/type'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Text, TextInput, View } from 'react-native'
@@ -173,7 +174,7 @@ export function ConfigFile() {
             scrollEnabled={false}
             textAlignVertical="top"
             selectionColor={tokens.accent}
-            style={{ minHeight: 420, padding: 16, color: tokens.ink, fontFamily: 'monospace', fontSize: 12.5, lineHeight: 20 }}
+            style={{ minHeight: 420, padding: 16, color: tokens.ink, fontFamily: fonts.mono, fontSize: 12.5, lineHeight: 20 }}
           />
         </Squircle>
       </Card>

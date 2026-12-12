@@ -58,7 +58,7 @@ export default function Connect() {
           {busy ? (
             <View className="flex-row items-center gap-2.5">
               <Spinner />
-              <Text className="font-sans text-[15px] font-medium text-on-accent">Connecting…</Text>
+              <Text className="font-sans text-body font-medium text-on-accent">Connecting…</Text>
             </View>
           ) : (
             'Connect'
