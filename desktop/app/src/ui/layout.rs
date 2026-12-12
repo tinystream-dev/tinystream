@@ -10,8 +10,14 @@ use iced_widget::{
 
 use super::controls::icon_button;
 use super::icon::Icon;
+use super::space as gap;
 use super::text::{self as type_, MEDIUM, SEMIBOLD, text};
 use super::theme::Look;
+
+const POSTER_MIN: f32 = 152.0;
+const POSTER_ROW_GAP: f32 = 28.0;
+const SECTION_HEADING_GAP: f32 = 14.0;
+const SECTION_GAP: f32 = 44.0;
 
 /// The space around a page's column.
 pub const PAGE_PADDING: f32 = 40.0;
@@ -35,11 +41,11 @@ pub fn page_title<'a, Message: 'a>(
     let mut heading = Row::new()
         .push(type_::truncate(title, type_::TITLE, look.ink).font(SEMIBOLD).width(Length::Fill).boxed())
         .align_y(Alignment::End)
-        .spacing(16);
+        .spacing(gap::LG);
     if let Some(aside) = aside {
         heading = heading.push(aside);
     }
-    container(heading).padding(Padding { bottom: 32.0, ..Padding::ZERO }).boxed()
+    container(heading).padding(Padding { bottom: gap::XXL, ..Padding::ZERO }).boxed()
 }
 
 /// `<Section>`: a titled part of a page.
@@ -50,12 +56,12 @@ pub fn section<'a, Message: 'a>(
     look: &Look,
 ) -> Element<'a, Message> {
     let mut heading =
-        Row::new().push(text(title, type_::S15, look.ink).font(SEMIBOLD).width(Length::Fill).boxed()).spacing(12);
+        Row::new().push(text(title, type_::S15, look.ink).font(SEMIBOLD).width(Length::Fill).boxed()).spacing(gap::MD);
     if let Some(aside) = aside {
         heading = heading.push(aside);
     }
-    column![container(heading).padding(Padding { bottom: 14.0, ..Padding::ZERO }), content]
-        .padding(Padding { bottom: 44.0, ..Padding::ZERO })
+    column![container(heading).padding(Padding { bottom: SECTION_HEADING_GAP, ..Padding::ZERO }), content]
+        .padding(Padding { bottom: SECTION_GAP, ..Padding::ZERO })
         .width(Length::Fill)
         .boxed()
 }
@@ -74,7 +80,7 @@ pub fn empty<'a, Message: 'a>(
                 text(body, type_::SM, look.ink_2).line_height(iced_core::text::LineHeight::Relative(1.625)).center(),
             )
             .width(Length::Fill.max(384))
-            .padding(Padding { top: 8.0, ..Padding::ZERO })
+            .padding(Padding { top: gap::SM, ..Padding::ZERO })
             .boxed(),
         );
     }
@@ -87,11 +93,11 @@ pub fn poster_grid<'a, Message: 'a>(
     card: impl Fn(usize) -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
     responsive(move |size| {
-        let columns = (((size.width + 20.0) / (152.0 + 20.0)).floor() as usize).max(1);
-        let mut rows = Column::new().spacing(28).width(Length::Fill);
+        let columns = (((size.width + gap::GUTTER) / (POSTER_MIN + gap::GUTTER)).floor() as usize).max(1);
+        let mut rows = Column::new().spacing(POSTER_ROW_GAP).width(Length::Fill);
         let mut cells = (0..count).map(&card).peekable();
         while cells.peek().is_some() {
-            let mut line = Row::new().spacing(20).width(Length::Fill);
+            let mut line = Row::new().spacing(gap::GUTTER).width(Length::Fill);
             for _ in 0..columns {
                 line = line.push(match cells.next() {
                     Some(cell) => container(cell).width(Length::Fill).boxed(),
@@ -114,8 +120,8 @@ pub fn virtual_poster_grid<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let card = std::rc::Rc::new(card);
     responsive(move |size| {
-        let columns = (((size.width + 20.0) / 172.0).floor() as usize).max(1);
-        let width = ((size.width - 20.0 * (columns - 1) as f32) / columns as f32).max(0.0);
+        let columns = (((size.width + gap::GUTTER) / (POSTER_MIN + gap::GUTTER)).floor() as usize).max(1);
+        let width = ((size.width - gap::GUTTER * (columns - 1) as f32) / columns as f32).max(0.0);
         let height = width * 1.5 + caption_height;
         Column::with_children((0..count.div_ceil(columns)).map(|r| {
             let card = card.clone();
@@ -128,12 +134,12 @@ pub fn virtual_poster_grid<'a, Message: 'a>(
                         space().width(Length::Fill).boxed()
                     }
                 }))
-                .spacing(20)
+                .spacing(gap::GUTTER)
                 .width(Length::Fill)
                 .boxed()
             })
         }))
-        .spacing(28)
+        .spacing(POSTER_ROW_GAP)
         .width(Length::Fill)
         .boxed()
     })
@@ -152,7 +158,7 @@ pub fn shelf<'a, Message: Clone + 'a>(
     look: &Look,
     inset: f32,
 ) -> Element<'a, Message> {
-    let strip = scrollable(container(Row::with_children(items).spacing(20)).padding(Padding {
+    let strip = scrollable(container(Row::with_children(items).spacing(gap::GUTTER)).padding(Padding {
         top: 4.0,
         bottom: 12.0,
         left: inset,

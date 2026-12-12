@@ -23,6 +23,8 @@ pub mod popover;
 pub mod pressable;
 pub mod reveal;
 pub mod select;
+pub mod size;
+pub mod space;
 pub mod squircle;
 pub mod text;
 pub mod theme;

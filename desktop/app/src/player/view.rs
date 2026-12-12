@@ -23,7 +23,7 @@ use crate::ui::pressable::{Appearance, Status, pressable};
 use crate::ui::squircle::{Paint, squircle};
 use crate::ui::text::{self as type_, MEDIUM, SEMIBOLD, Size, inherit, text, truncate};
 use crate::ui::video::video;
-use crate::ui::{Look, motion};
+use crate::ui::{Look, motion, size, space as gap};
 
 /// `text-[30px] leading-tight`, the last episode's title.
 const FINALE: Size = Size { px: 30.0, line: 37.5 };
@@ -47,7 +47,7 @@ pub fn view<'a>(player: &'a Player, insets: (f32, f32), look: &Look) -> Element<
                     look
                 ),
             ]
-            .spacing(16)
+            .spacing(gap::LG)
             .align_x(Alignment::Center),
         )
         .center(Fill)
@@ -125,7 +125,7 @@ pub fn view<'a>(player: &'a Player, insets: (f32, f32), look: &Look) -> Element<
     }
 
     // Skip and up next, over the controls' right end.
-    let mut corner = Column::new().spacing(12).align_x(Alignment::End);
+    let mut corner = Column::new().spacing(gap::MD).align_x(Alignment::End);
     if let Some(chapter) = player.skippable()
         && !player.near_end()
         && (player.show_skip())
@@ -226,8 +226,8 @@ pub fn pip_view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
                 look
             ),
         ]
-        .spacing(2);
-        layers.push(container(controls).align_bottom(Fill).padding(8).boxed());
+        .spacing(gap::HAIRLINE);
+        layers.push(container(controls).align_bottom(Fill).padding(gap::SM).boxed());
     }
     let drag =
         mouse_area(container(space()).width(Fill).height(20)).on_press(Message::PipWindow(crate::chrome::Action::Drag));
@@ -244,7 +244,7 @@ pub fn pip_view<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
             ))
             .align_top(Fill)
             .align_right(Fill)
-            .padding(6)
+            .padding(gap::TIGHT)
             .boxed(),
         );
     }
@@ -278,7 +278,7 @@ pub(super) fn downwards(stops: &[(f32, Color)]) -> Background {
     Background::Gradient(Gradient::Linear(linear))
 }
 
-/// `ChromeButton`: a 40 px square of an icon on the picture, with its label as a tip.
+/// `ChromeButton`: a square of an icon on the picture, with its label as a tip.
 pub(super) fn chrome_button<'a, M: Clone + 'a>(
     (glyph, size, filled): (Icon, f32, bool),
     label: &'a str,
@@ -293,7 +293,7 @@ pub(super) fn chrome_button<'a, M: Clone + 'a>(
         glyph = glyph.filled();
     }
     let disabled = message.is_none();
-    let button = pressable(container(glyph).center(40), 10.0, look, move |status| {
+    let button = pressable(container(glyph).center(size::CONTROL_LG), 10.0, look, move |status| {
         let hovered = matches!(status, Status::Hovered | Status::Pressed);
         let ink = if hovered || active { ink } else { ink.scale_alpha(0.85) };
         Appearance {
@@ -319,7 +319,7 @@ fn top_bar<'a>(player: &'a Player, alpha: f32, insets: (f32, f32), look: &Look) 
         chrome_button((Icon::ArrowLeft, 20.0, false), "Back", Some(Message::Back), false, alpha, look),
         container(words).width(Fill).padding(Padding { top: 4.0, ..Padding::ZERO }),
     ]
-    .spacing(12)
+    .spacing(gap::MD)
     .align_y(Alignment::Start);
     if let Some(room) = &player.room {
         let l = *look;
@@ -376,7 +376,7 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
         (Message::Hover, Message::Drag, Message::Seek),
     );
 
-    let mut buttons = Row::new().spacing(4).align_y(Alignment::Center);
+    let mut buttons = Row::new().spacing(gap::XS).align_y(Alignment::Center);
     buttons = buttons.push(chrome_button(
         (if player.playing { Icon::Pause } else { Icon::Play }, 20.0, true),
         if player.playing { "Pause (k)" } else { "Play (k)" },
@@ -428,7 +428,7 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
                 text(clock(player.time), type_::S13, ink.scale_alpha(0.8 * alpha)),
                 text(format!("/ {}", clock(duration)), type_::S13, ink.scale_alpha(0.4 * alpha)),
             ]
-            .spacing(4),
+            .spacing(gap::XS),
         )
         .padding(Padding { left: 8.0, ..Padding::ZERO })
         .boxed(),
@@ -525,7 +525,7 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
 
     let shade = l.media_shade;
     container(
-        container(column![bar.boxed(), buttons].spacing(8))
+        container(column![bar.boxed(), buttons].spacing(gap::SM))
             .width(Fill)
             .padding(Padding { top: 80.0, right: 20.0, bottom: 16.0, left: 20.0 })
             .style(move |_| container::Style {
@@ -569,12 +569,12 @@ fn preview<'a>(player: &'a Player, hover: Hover, look: &Look) -> Element<'a, Mes
         .as_ref()
         .and_then(|pb| pb.media.chapters.iter().find(|c| hover.at >= c.start && hover.at < c.end))
         .and_then(|c| c.title.as_deref());
-    let mut label = Row::new().spacing(6).push(text(clock(hover.at), type_::XS, l.media_ink));
+    let mut label = Row::new().spacing(gap::TIGHT).push(text(clock(hover.at), type_::XS, l.media_ink));
     if let Some(chapter) = chapter {
         label = label.push(text(chapter, type_::XS, l.media_ink.scale_alpha(0.55)));
     }
     let label = squircle(label, 8.0, look).fill(l.media_panel.scale_alpha(0.9)).padding([4, 8]);
-    let mut stacked = Column::new().spacing(6).align_x(Alignment::Center);
+    let mut stacked = Column::new().spacing(gap::TIGHT).align_x(Alignment::Center);
     if let Some(frame) = player.preview_shown.and_then(|at| player.previews.get(&at)) {
         stacked = stacked.push(
             squircle(image(frame.clone()).width(176).height(99).content_fit(ContentFit::Cover), 10.0, look)
@@ -596,7 +596,7 @@ fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
     let ink = look.media_ink;
     pressable(
         row![inherit(label, type_::S13).font(MEDIUM), text("S", type_::XS2, ink.scale_alpha(0.5))]
-            .spacing(8)
+            .spacing(gap::SM)
             .align_y(Alignment::Center),
         12.0,
         look,
@@ -612,7 +612,7 @@ fn skip_pill<'a>(label: &'a str, look: &Look) -> Element<'a, Message> {
             }
         },
     )
-    .height(36)
+    .height(size::CONTROL)
     .padding([0, 14])
     .on_press(Message::Skip)
     .boxed()
@@ -636,7 +636,7 @@ fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext,
         text(format!("Up next · {label}"), type_::XS, l.ink_3),
         text(name, type_::SM, l.ink).font(MEDIUM).line_height(iced_core::text::LineHeight::Relative(1.375)),
     ]
-    .spacing(2)
+    .spacing(gap::HAIRLINE)
     .width(Fill);
     let countdown = player.countdown_left();
     let sweep =
@@ -646,27 +646,28 @@ fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext,
             icon(Icon::Play, 16.0).filled().boxed(),
             inherit(if countdown.is_some() { "Playing next" } else { "Play now" }, type_::SM).font(MEDIUM).boxed()
         ]
-        .spacing(8)
+        .spacing(gap::SM)
         .align_y(Alignment::Center)
     };
     let (accent, on_accent) = (l.accent, l.on_accent);
     let portion = |t: f32| iced_core::Length::FillPortion((t * 1000.0) as u16 + 1);
     let fill: Element<'a, Message> = match sweep {
         Some(t) => stack![
-            squircle(space().width(Fill).height(36), 10.0, look).fill(accent.scale_alpha(0.4)),
+            squircle(space().width(Fill).height(size::CONTROL), 10.0, look).fill(accent.scale_alpha(0.4)),
             row![
-                squircle(space().width(Fill).height(36), 10.0, look).fill(accent).width(portion(t)),
+                squircle(space().width(Fill).height(size::CONTROL), 10.0, look).fill(accent).width(portion(t)),
                 space().width(portion(1.0 - t))
             ],
-            container(button_label()).center_x(Fill).center_y(36),
+            container(button_label()).center_x(Fill).center_y(size::CONTROL),
         ]
         .boxed(),
-        None => squircle(container(button_label()).center_x(Fill).center_y(36), 10.0, look)
+        None => squircle(container(button_label()).center_x(Fill).center_y(size::CONTROL), 10.0, look)
             .fill(accent.scale_alpha(0.85))
             .width(Fill)
             .boxed(),
     };
-    let body = column![row![still, words].spacing(12), container(fill).padding(Padding { top: 10.0, ..Padding::ZERO })];
+    let body =
+        column![row![still, words].spacing(gap::MD), container(fill).padding(Padding { top: 10.0, ..Padding::ZERO })];
     let panel_fill = l.media_panel;
     let card = pressable(body, 16.0, look, move |status| Appearance {
         paint: Paint {
@@ -682,7 +683,7 @@ fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext,
         ink: on_accent,
     })
     .width(320)
-    .padding(10)
+    .padding(gap::COMPACT)
     .on_press(Message::Go(next.id));
     enter(card, Entrance::pop(look), look)
 }
@@ -710,7 +711,7 @@ fn finale<'a>(player: &'a Player, pb: &'a crate::api::playback::Playback, look: 
     let shade = l.media_shade;
     let back = pressable(
         row![icon(Icon::ArrowLeft, 18.0), inherit("Back to the show", type_::S15).font(MEDIUM)]
-            .spacing(8)
+            .spacing(gap::SM)
             .align_y(Alignment::Center),
         14.0,
         look,
@@ -732,12 +733,12 @@ fn finale<'a>(player: &'a Player, pb: &'a crate::api::playback::Playback, look: 
         text(line, type_::S15, ink.scale_alpha(0.7)).align_x(Alignment::Center),
         container(back).padding(Padding { top: 16.0, ..Padding::ZERO }),
     ]
-    .spacing(8)
+    .spacing(gap::SM)
     .align_x(Alignment::Center)
     .width(Fill.max(448));
     container(enter(content, Entrance::rise(), look))
         .center(Fill)
-        .padding(24)
+        .padding(gap::XL)
         .style(move |_| container::Style {
             background: Some(shade.scale_alpha(0.6).into()),
             ..container::Style::default()
@@ -830,7 +831,7 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
             let label = text(format!("{}{} s", if back { "−" } else { "+" }, number(amount.abs())), type_::SM, ink)
                 .font(MEDIUM);
             let content = enter(
-                column![round(glyph.boxed(), 64.0, 0.45), label].spacing(4).align_x(Alignment::Center),
+                column![round(glyph.boxed(), 64.0, 0.45), label].spacing(gap::XS).align_x(Alignment::Center),
                 Entrance { duration: Duration::from_millis(160), ..Entrance::pop(look) },
                 look,
             );
@@ -862,7 +863,7 @@ pub(super) fn hud_view<'a, M: 'a>(kind: &HudKind, at: Instant, look: &Look) -> E
                         .align_right(32)
                         .boxed()
                 ]
-                .spacing(12)
+                .spacing(gap::MD)
                 .align_y(Alignment::Center),
                 20.0,
                 look,
@@ -921,14 +922,14 @@ fn error_panel<'a>(error: String, look: &Look) -> Element<'a, Message> {
                 text("or", type_::SM, l.ink_3),
                 link("convert it to 720p", Message::Convert)
             ]
-            .spacing(8)
+            .spacing(gap::SM)
         )
         .padding(Padding { top: 10.0, ..Padding::ZERO }),
     ]
-    .spacing(6);
-    container(container(opaque(panel(content, 16.0, look).padding(20))).width(Fill.max(448)))
+    .spacing(gap::TIGHT);
+    container(container(opaque(panel(content, 16.0, look).padding(gap::GUTTER))).width(Fill.max(448)))
         .center(Fill)
-        .padding(24)
+        .padding(gap::XL)
         .boxed()
 }
 
@@ -946,8 +947,8 @@ fn shot_card<'a>(player: &'a Player, shot: &'a super::Shot, look: &Look) -> Elem
             text("Couldn’t take a screenshot", type_::SM, l.ink).font(MEDIUM),
             text(error.as_str(), type_::XS, l.ink_2),
         ]
-        .spacing(2)
-        .padding(12)
+        .spacing(gap::HAIRLINE)
+        .padding(gap::MD)
         .boxed(),
         (None, clip) => {
             let poster =
@@ -965,7 +966,7 @@ fn shot_card<'a>(player: &'a Player, shot: &'a super::Shot, look: &Look) -> Elem
                 text(if clip.is_some() { "Saved to Clips" } else { "Taking a screenshot…" }, type_::S13, l.ink)
                     .font(MEDIUM),
             ]
-            .spacing(8)
+            .spacing(gap::SM)
             .align_y(Alignment::Center)
             .padding([8, 12]);
             let card = column![picture, words];
@@ -1052,7 +1053,7 @@ fn tracks_menu<'a>(player: &'a Player, look: &Look) -> Element<'a, Message> {
             look,
         ));
     }
-    row![audio.boxed(), subtitles.boxed()].spacing(4).boxed()
+    row![audio.boxed(), subtitles.boxed()].spacing(gap::XS).boxed()
 }
 
 /// The speed and quality menu (`Settings2`).

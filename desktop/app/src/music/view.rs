@@ -6,10 +6,10 @@ use iced_widget::{Column, Element, Widget, column, container, row, scrollable};
 use super::model::Gain;
 use super::pages::plural;
 use super::{Message, Music};
-use crate::ui::Look;
 use crate::ui::effects::{self, Ambient};
 use crate::ui::icon::Icon;
 use crate::ui::text::{self as ty, text};
+use crate::ui::{Look, size, space as gap};
 
 pub fn pill<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
     let Some(current) = music.current().filter(|_| !music.player.dismissed && !music.player.suspended) else {
@@ -23,18 +23,26 @@ pub fn pill<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
         crate::ui::text::truncate(&track.title, ty::S13, look.ink).font(ty::MEDIUM),
         crate::ui::text::truncate(&track.artist, ty::XS, look.ink_3),
     ]
-    .spacing(2)
+    .spacing(gap::HAIRLINE)
     .width(192);
     let mut line = row![
         art(music, track.cover.as_deref(), 38.0, look),
         title,
-        play(music, 36.0, look),
-        control(Icon::SkipForward, "Next", has_next(music).then_some(Message::Next), false, false, 36.0, look)
+        play(music, size::CONTROL, look),
+        control(Icon::SkipForward, "Next", has_next(music).then_some(Message::Next), false, false, size::CONTROL, look)
     ]
-    .spacing(10)
+    .spacing(gap::COMPACT)
     .align_y(Alignment::Center);
     if music.player.room.is_none() {
-        line = line.push(control(Icon::X, "Close the player", Some(Message::Dismiss), false, false, 32.0, look));
+        line = line.push(control(
+            Icon::X,
+            "Close the player",
+            Some(Message::Dismiss),
+            false,
+            false,
+            size::CONTROL_SM,
+            look,
+        ));
     }
     let content = container(line).padding([7, 8]);
     let click = crate::ui::pressable::pressable(content, 26.0, look, {
@@ -107,21 +115,29 @@ fn play<'a>(music: &Music, size: f32, look: &Look) -> Element<'a, Message> {
 }
 pub(super) fn transport<'a>(music: &Music, look: &Look) -> Element<'a, Message> {
     row![
-        control(Icon::Shuffle, "Shuffle", Some(Message::Shuffle), music.player.shuffled, false, 36.0, look),
-        control(Icon::SkipBack, "Previous", Some(Message::Previous), false, false, 40.0, look),
-        play(music, 48.0, look),
-        control(Icon::SkipForward, "Next", has_next(music).then_some(Message::Next), false, false, 40.0, look),
+        control(Icon::Shuffle, "Shuffle", Some(Message::Shuffle), music.player.shuffled, false, size::CONTROL, look),
+        control(Icon::SkipBack, "Previous", Some(Message::Previous), false, false, size::CONTROL_LG, look),
+        play(music, size::CONTROL_XL, look),
+        control(
+            Icon::SkipForward,
+            "Next",
+            has_next(music).then_some(Message::Next),
+            false,
+            false,
+            size::CONTROL_LG,
+            look
+        ),
         control(
             if music.player.repeat == super::model::Repeat::One { Icon::Repeat1 } else { Icon::Repeat },
             "Repeat",
             Some(Message::Repeat),
             music.player.repeat != super::model::Repeat::Off,
             false,
-            36.0,
+            size::CONTROL,
             look
         ),
     ]
-    .spacing(12)
+    .spacing(gap::MD)
     .align_y(Alignment::Center)
     .boxed()
 }
@@ -133,7 +149,7 @@ fn elsewhere<'a>(music: &Music, look: &Look) -> Option<Element<'a, Message>> {
         crate::ui::icon::icon(Icon::MonitorSpeaker, 14.0).color(look.ink_3),
         crate::ui::text::truncate(what, ty::XS, look.ink_3)
     ]
-    .spacing(6)
+    .spacing(gap::TIGHT)
     .align_y(Alignment::Center)
     .boxed()
     .into()
@@ -152,7 +168,7 @@ pub(super) fn scrubber<'a>(music: &Music, look: &Look) -> Element<'a, Message> {
             text(format!("-{}", time((duration - music.player.shown()).max(0.0))), ty::XS, look.ink_3)
         ],
     ]
-    .spacing(2)
+    .spacing(gap::HAIRLINE)
     .width(Fill)
     .boxed()
 }
@@ -176,7 +192,7 @@ pub(super) fn volume<'a>(music: &Music, look: &Look) -> Element<'a, Message> {
         ),
         container(crate::player::timeline::volume(value, look.ink, |v| Message::Volume(v as f32))).width(Fill)
     ]
-    .spacing(6)
+    .spacing(gap::TIGHT)
     .align_y(Alignment::Center)
     .width(128)
     .boxed()
@@ -189,7 +205,7 @@ fn metadata<'a>(music: &'a Music, look: &Look, large: bool) -> Element<'a, Messa
                 .font(ty::SEMIBOLD),
             crate::ui::text::truncate(format!("{} · {}", track.artist, track.album), ty::SM, look.ink_2)
         ]
-        .spacing(4)
+        .spacing(gap::XS)
         .width(Fill),
         control(
             Icon::Star,
@@ -197,11 +213,11 @@ fn metadata<'a>(music: &'a Music, look: &Look, large: bool) -> Element<'a, Messa
             Some(Message::Star(track.id, !track.starred)),
             track.starred,
             false,
-            32.0,
+            size::CONTROL_SM,
             look
         )
     ]
-    .spacing(8)
+    .spacing(gap::SM)
     .align_y(Alignment::Center)
     .boxed()
 }
@@ -239,7 +255,7 @@ fn card_at<'a>(music: &'a Music, look: &Look, cover_size: f32) -> Element<'a, Me
         control(Icon::Maximize, "Open Now Playing", Some(Message::Fullscreen), false, false, 28.0, look)
     ]
     .align_y(Alignment::Center)
-    .spacing(4);
+    .spacing(gap::XS);
     let mut body = column![header, cover, metadata(music, look, false)];
     if let Some(elsewhere) = elsewhere(music, look) {
         body = body.push(elsewhere);
@@ -248,8 +264,8 @@ fn card_at<'a>(music: &'a Music, look: &Look, cover_size: f32) -> Element<'a, Me
         .push(scrubber(music, look))
         .push(container(transport(music, look)).center_x(Fill).boxed())
         .push(footer.boxed())
-        .spacing(12)
-        .padding(16)
+        .spacing(gap::MD)
+        .padding(gap::LG)
         .width(352);
     if let Some(next) = music.player.queue.get(music.player.index + 1) {
         body = body.push(
@@ -279,7 +295,7 @@ fn now_playing_at<'a>(music: &'a Music, look: &Look, size: iced_core::Size) -> E
         look,
     );
     let header = row![
-        control(Icon::ChevronDown, "Close Now Playing", Some(Message::Collapse), false, false, 40.0, look),
+        control(Icon::ChevronDown, "Close Now Playing", Some(Message::Collapse), false, false, size::CONTROL_LG, look),
         iced_widget::space().width(Fill),
         tabs
     ]
@@ -297,13 +313,13 @@ fn now_playing_at<'a>(music: &'a Music, look: &Look, size: iced_core::Size) -> E
         .push(scrubber(music, look))
         .push(container(transport(music, look)).center_x(Fill).boxed())
         .push(container(volume(music, look)).center_x(Fill).boxed())
-        .spacing(20)
+        .spacing(gap::GUTTER)
         .width((size.width * 0.38).clamp(260.0, 360.0));
     let body = row![container(left).center_y(Fill), panel(music, look)]
         .spacing(if size.width < 1000.0 { 32 } else { 56 })
         .height(Fill)
         .width(Fill);
-    let content = container(column![header, body].spacing(24).padding(32)).width(Fill).height(Fill);
+    let content = container(column![header, body].spacing(gap::XL).padding(gap::XXL)).width(Fill).height(Fill);
     let mut layers = iced_widget::Stack::new().width(Fill).height(Fill);
     if let Some(crate::images::Picture::Ready(cover, _)) =
         entry.track.cover.as_deref().and_then(|p| music.images.picture(p))
@@ -333,7 +349,7 @@ fn now_playing_at<'a>(music: &'a Music, look: &Look, size: iced_core::Size) -> E
         .boxed()
 }
 fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
-    let mut body = Column::new().spacing(12).width(Fill);
+    let mut body = Column::new().spacing(gap::MD).width(Fill);
     let current = music.current().unwrap();
     let track = &current.track;
     match music.panel {
@@ -411,12 +427,12 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
                     ),
                     control(Icon::X, "Remove", Some(Message::Remove(i)), false, false, 28.0, look)
                 ]
-                .spacing(10)
+                .spacing(gap::COMPACT)
                 .align_y(Alignment::Center);
                 let l = *look;
                 let selected = i == music.player.index;
                 body = body.push(
-                    crate::ui::pressable::pressable(container(content).padding(8), 12.0, look, move |status| {
+                    crate::ui::pressable::pressable(container(content).padding(gap::SM), 12.0, look, move |status| {
                         crate::ui::pressable::Appearance {
                             paint: crate::ui::squircle::Paint {
                                 fill: if selected {
@@ -471,7 +487,9 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
                 ),
             ] {
                 body = body.push(
-                    row![text(label, ty::SM, look.ink_3).width(120), text(value, ty::SM, look.ink)].spacing(16).boxed(),
+                    row![text(label, ty::SM, look.ink_3).width(120), text(value, ty::SM, look.ink)]
+                        .spacing(gap::LG)
+                        .boxed(),
                 );
             }
             body = body.push(text("Volume levelling", ty::SM, look.ink_3).boxed());
@@ -487,7 +505,7 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
                 Message::Gain,
                 look,
             )]
-            .spacing(8)
+            .spacing(gap::SM)
             .align_y(Alignment::Center);
             if let Some(gain) = gain {
                 let measuring = if g.pending { " (measuring)" } else { "" };
@@ -512,7 +530,7 @@ fn panel<'a>(music: &'a Music, look: &Look) -> Element<'a, Message> {
                         look.ink_3
                     )
                 ]
-                .spacing(12)
+                .spacing(gap::MD)
                 .align_y(Alignment::Center)
                 .boxed(),
             );

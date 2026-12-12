@@ -120,7 +120,7 @@ impl ClipPlayer {
                 listener(Box::new(move |update| (updates.0)((updates.1)(Message::Mpv(update)))));
                 let _ = std::thread::Builder::new().name("clip clock".into()).spawn(move || {
                     while alive.load(Ordering::Relaxed) {
-                        std::thread::sleep(Duration::from_millis(250));
+                        std::thread::sleep(super::TICK);
                         send(wrap(Message::Tick));
                     }
                 });
@@ -144,7 +144,7 @@ impl ClipPlayer {
     /// Whether something on screen moves by itself, so frames have to keep coming.
     pub fn animating(&self) -> bool {
         self.failure().is_none()
-            && (self.hud.is_some() || self.waiting || self.idle_since.elapsed() < IDLE + Duration::from_millis(300))
+            && (self.hud.is_some() || self.waiting || self.idle_since.elapsed() < IDLE + super::CHROME_FADE)
     }
 
     pub fn update(&mut self, message: Message) -> Option<Out> {

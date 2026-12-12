@@ -52,6 +52,12 @@ const COUNTDOWN: u64 = 5;
 const SAVE: Duration = Duration::from_secs(10);
 /// How long the volume stays put before it's remembered.
 const VOLUME_SAVE: Duration = Duration::from_millis(500);
+const PREVIEW_DELAY: Duration = Duration::from_millis(60);
+const RECEDE: Duration = Duration::from_millis(1400);
+const CHROME_FADE: Duration = Duration::from_millis(300);
+const SHOT_SUCCESS: Duration = Duration::from_secs(4);
+const SHOT_ERROR: Duration = Duration::from_secs(6);
+const TICK: Duration = Duration::from_millis(250);
 /// Tries at playing on from where it was after the stream breaks, waiting 1, 2, 4… seconds.
 const RETRIES: u32 = 5;
 /// The server's preview frames come in steps this long (`PREVIEW_STEP`).
@@ -405,7 +411,7 @@ impl Player {
                 listener(Box::new(move |update| updates(AppMessage::Player(serial, Message::Mpv(update)))));
                 let _ = std::thread::Builder::new().name("player clock".into()).spawn(move || {
                     while alive.load(Ordering::Relaxed) {
-                        std::thread::sleep(Duration::from_millis(250));
+                        std::thread::sleep(TICK);
                         send(AppMessage::Player(serial, Message::Tick));
                     }
                 });
@@ -550,17 +556,13 @@ impl Player {
             (false, _, Some((true, since))) => since,
             _ => return 0.0,
         };
-        1.0 - crate::ui::motion::progress(hidden, Duration::from_millis(300), Instant::now())
+        1.0 - crate::ui::motion::progress(hidden, CHROME_FADE, Instant::now())
     }
 
     /// How far the frame has receded behind what's playing, 0 to 1 (`.recede`, over 1.4 s).
     pub fn recede(&self) -> f32 {
         let Some((rested, since)) = self.rested else { return 0.0 };
-        let t = crate::ui::motion::SETTLE.at(crate::ui::motion::progress(
-            since,
-            Duration::from_millis(1400),
-            Instant::now(),
-        ));
+        let t = crate::ui::motion::SETTLE.at(crate::ui::motion::progress(since, RECEDE, Instant::now()));
         if rested { t } else { 1.0 - t }
     }
 
@@ -614,9 +616,9 @@ impl Player {
         self.hud.is_some()
             || self.shot.is_some()
             || self.countdown.is_some()
-            || self.rested.is_some_and(|(_, since)| since.elapsed() < Duration::from_millis(1400))
+            || self.rested.is_some_and(|(_, since)| since.elapsed() < RECEDE)
             || (self.chrome_alpha() > 0.0 && self.chrome_alpha() < 1.0)
-            || self.idle_since.is_some_and(|since| since.elapsed() < IDLE + Duration::from_millis(300))
+            || self.idle_since.is_some_and(|since| since.elapsed() < IDLE + CHROME_FADE)
             || (self.waiting && self.error.is_none())
             || !self.started
             || self.room.as_ref().is_some_and(Room::animating)
@@ -965,7 +967,7 @@ impl Player {
         self.remember_volume(false);
         if let Some(shot) = &self.shot
             && let Some(done) = shot.done
-            && now.duration_since(done) >= Duration::from_secs(if shot.error.is_some() { 6 } else { 4 })
+            && now.duration_since(done) >= if shot.error.is_some() { SHOT_ERROR } else { SHOT_SUCCESS }
         {
             self.shot = None;
         }
@@ -1030,7 +1032,7 @@ impl Player {
         if let Some((step, since)) = self.preview_wanted
             && self.hover.is_some()
             && !self.previews_failed
-            && now.duration_since(since) >= Duration::from_millis(60)
+            && now.duration_since(since) >= PREVIEW_DELAY
             && !self.previews_asked.contains(&step)
         {
             if self.previews.contains_key(&step) {
