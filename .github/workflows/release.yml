@@ -157,7 +157,8 @@ jobs:
     name: Build desktop app
     uses: ./.github/workflows/desktop.yml
 
-  # Publishes whatever got built after all targets finish or reach their timeout.
+  # Publishes whatever got built after all targets finish or reach their timeout; when one of them
+  # failed, as a draft, so a release missing a platform never goes out by itself.
   release:
     name: Publish
     needs: [build, android, desktop]
@@ -181,6 +182,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          draft: ${{ needs.build.result != 'success' || needs.android.result != 'success' || needs.desktop.result != 'success' }}
           body_path: ${{ hashFiles(format('.github/releases/{0}.md', github.ref_name)) != '' && format('.github/releases/{0}.md', github.ref_name) || '' }}
           generate_release_notes: ${{ hashFiles(format('.github/releases/{0}.md', github.ref_name)) == '' }}
 
