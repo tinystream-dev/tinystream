@@ -683,6 +683,30 @@ impl Rooms {
         Ok(())
     }
 
+    async fn cleanup(&self, db: &SqlitePool) -> sqlx::Result<()> {
+        let active: Vec<String> = {
+            let mut map = self.map();
+            map.retain(|_, r| !r.is_empty());
+            map.keys().cloned().collect()
+        };
+
+        let t = now();
+        let mut tx = db.begin().await?;
+
+        for code in &active {
+            sqlx::query("UPDATE listen_rooms SET last_active = ? WHERE code = ?")
+                .bind(t)
+                .bind(code)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        sqlx::query("DELETE FROM listen_rooms WHERE last_active < ?").bind(t - EXPIRY_SECS).execute(&mut *tx).await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub fn spawn(self: Arc<Self>, db: SqlitePool) {
         tokio::spawn(async move {
             let mut ticks = 0u64;
@@ -698,18 +722,78 @@ impl Rooms {
 
                 ticks += 1;
 
-                if ticks % 14400 == 1 {
-                    self.map().retain(|_, r| !r.is_empty());
-
-                    if let Err(e) = sqlx::query("DELETE FROM listen_rooms WHERE last_active < ?")
-                        .bind(now() - EXPIRY_SECS)
-                        .execute(&db)
-                        .await
-                    {
-                        tracing::warn!("can't clean up old rooms: {e}");
-                    }
+                if ticks % 14400 == 1
+                    && let Err(e) = self.cleanup(&db).await
+                {
+                    tracing::warn!("can't clean up old rooms: {e}");
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cleanup_keeps_occupied_rooms_and_refreshes_last_active() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let stale = now() - EXPIRY_SECS - 3600;
+
+        sqlx::raw_sql(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL);
+             CREATE TABLE tracks (id INTEGER PRIMARY KEY, duration REAL NOT NULL);
+             CREATE TABLE listen_rooms (
+                code TEXT PRIMARY KEY,
+                host_id INTEGER NOT NULL,
+                queue TEXT NOT NULL DEFAULT '[]',
+                current INTEGER NOT NULL DEFAULT 0,
+                public INTEGER NOT NULL DEFAULT 0,
+                invited TEXT NOT NULL DEFAULT '[]',
+                settings TEXT NOT NULL DEFAULT '{}',
+                position REAL NOT NULL DEFAULT 0,
+                paused INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                last_active INTEGER NOT NULL
+             );
+             INSERT INTO users VALUES (1, 'host');
+             INSERT INTO tracks VALUES (10, 180.0);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for code in ["occupied", "empty", "abandoned"] {
+            sqlx::query(
+                "INSERT INTO listen_rooms (code, host_id, queue, created_at, last_active) VALUES (?, 1, '[10]', ?, ?)",
+            )
+            .bind(code)
+            .bind(stale)
+            .bind(now())
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+
+        let rooms = Rooms::default();
+        let occupied = rooms.open(&db, "occupied").await.unwrap().unwrap();
+        occupied.join("host".into(), Some(1), None);
+        rooms.open(&db, "empty").await.unwrap().unwrap();
+
+        sqlx::query("UPDATE listen_rooms SET last_active = ?").bind(stale).execute(&db).await.unwrap();
+
+        rooms.cleanup(&db).await.unwrap();
+
+        assert!(rooms.map().contains_key("occupied"));
+        assert!(!rooms.map().contains_key("empty"));
+
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT code, last_active FROM listen_rooms").fetch_all(&db).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "occupied");
+        assert!(rows[0].1 >= now() - 60);
+
+        assert!(Rooms::default().open(&db, "occupied").await.unwrap().is_some());
     }
 }
