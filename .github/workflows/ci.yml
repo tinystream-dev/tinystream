@@ -29,7 +29,8 @@ env:
 jobs:
   # The server (Rust), web UI and apps build independently: each only when its own files change. The
   # server embeds the web UI, so its jobs take the UI from the web job, but a UI change alone doesn't
-  # rebuild the server.
+  # rebuild the server. Pull requests build for Windows and macOS only when they touch those
+  # platforms' files (.github/platforms.sh); main and manual runs build for all of them.
   changes:
     name: Changes
     runs-on: ubuntu-24.04
@@ -38,6 +39,8 @@ jobs:
       web: ${{ steps.apps.outputs.web }}
       mobile: ${{ steps.apps.outputs.mobile }}
       desktop: ${{ steps.apps.outputs.desktop }}
+      windows: ${{ steps.platforms.outputs.windows }}
+      macos: ${{ steps.platforms.outputs.macos }}
     steps:
       - uses: actions/checkout@v4
       # The server's exclusions need a file to match every pattern, the apps' paths any one of them.
@@ -79,6 +82,24 @@ jobs:
               - '{rust-toolchain.toml,rustfmt.toml}'
               - '.github/actions/rust/**'
               - '.github/workflows/ci.yml'
+      - uses: dorny/paths-filter@v3
+        id: files
+        if: github.event_name == 'pull_request'
+        with:
+          list-files: json
+          filters: |
+            changed: '**'
+      - name: Platforms
+        id: platforms
+        env:
+          FILES: ${{ steps.files.outputs.changed_files || '[]' }}
+          ALL: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if [ "$ALL" = true ]; then
+            printf 'windows=true\nmacos=true\n' >> "$GITHUB_OUTPUT"
+          else
+            jq -r '.[]' <<< "$FILES" | .github/platforms.sh >> "$GITHUB_OUTPUT"
+          fi
 
   fmt:
     name: Format
@@ -218,7 +239,7 @@ jobs:
   desktop-windows:
     name: Desktop app (Windows)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.desktop == 'true' && needs.changes.outputs.windows == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine
@@ -251,7 +272,7 @@ jobs:
   desktop-macos:
     name: Desktop app (macOS)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.desktop == 'true' && needs.changes.outputs.macos == 'true' && !github.event.pull_request.draft
     runs-on: macos-15
     defaults:
       run:
@@ -342,7 +363,7 @@ jobs:
   macos:
     name: macOS build and test
     needs: [changes, web]
-    if: needs.changes.outputs.server == 'true' && !github.event.pull_request.draft
+    if: needs.changes.outputs.server == 'true' && needs.changes.outputs.macos == 'true' && !github.event.pull_request.draft
     runs-on: macos-15
     env:
       TINYSTREAM_SKIP_WEB_BUILD: "1"
@@ -369,7 +390,7 @@ jobs:
   windows:
     name: Windows build and test
     needs: [changes, web]
-    if: needs.changes.outputs.server == 'true'
+    if: needs.changes.outputs.server == 'true' && needs.changes.outputs.windows == 'true'
     runs-on: ubuntu-24.04
     env:
       TINYSTREAM_SKIP_WEB_BUILD: "1"
