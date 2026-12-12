@@ -6,6 +6,7 @@ pub mod model;
 pub(crate) mod output;
 mod pages;
 pub mod player;
+mod response;
 mod ring;
 mod room;
 mod view;
@@ -17,7 +18,7 @@ pub use pages::{dialog, page};
 use player::{Change, Player};
 pub use room::view as room;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 pub use view::{now_playing, pill};
 
 use crate::api::{self, Api};
@@ -101,6 +102,13 @@ pub enum Tab {
     Playlists,
 }
 #[derive(Clone)]
+pub enum Page {
+    Detail(Option<Box<Card>>),
+    Songs(Vec<Track>),
+    Cards(Vec<Card>),
+}
+
+#[derive(Clone)]
 pub enum Message {
     /// For the app's downloads (#97), which it takes before the music sees it.
     Offline(crate::offline::Message),
@@ -108,27 +116,33 @@ pub enum Message {
     Mosaic(String, Option<iced_widget::image::Handle>),
     RoomChanged,
     CopyRoom,
-    Edited(Result<Value, api::Error>),
-    Deleted(Result<Value, api::Error>),
+    Edited(Result<(), api::Error>),
+    Deleted(Result<(), api::Error>),
     PlaylistRemove(usize),
     PlaylistPublic,
     Dialog(Option<Dialog>),
-    Created(Result<Value, api::Error>),
+    Created(Result<api::music_create_playlist::ResponseData, api::Error>),
     AddTo(i64, String, Vec<i64>),
-    Added(String, Result<Value, api::Error>),
+    Added(String, Result<(), api::Error>),
     Rename(bool),
     Popular(bool),
-    Measured(i64, Result<Value, api::Error>),
-    Queued(player::Ask, Result<Value, api::Error>),
-    Found(u64, Result<Value, api::Error>),
+    Measured(i64, Result<api::music_measure::ResponseData, api::Error>),
+    Queued(player::Ask, Result<player::PlayQueue, api::Error>),
+    Found(u64, Result<api::music_track::ResponseData, api::Error>),
     Timer(player::Timer),
     RoomMenu(RoomAction),
     JoinRoom,
-    RoomStarted(Result<Value, api::Error>),
+    RoomStarted(Result<api::music_start_room::ResponseData, api::Error>),
     Ready(Arc<Mutex<engine::Engine>>),
     Audio(engine::Update),
-    Loaded(String, Result<Value, api::Error>),
-    Done(Result<Value, api::Error>),
+    Loaded(String, Result<Page, api::Error>),
+    RoomInfo(Result<api::music_room::ResponseData, api::Error>),
+    People(Result<api::music_people::ResponseData, api::Error>),
+    Lists(Result<api::music_playlist_names::ResponseData, api::Error>),
+    PlayTracks(Result<api::music_album::ResponseData, api::Error>),
+    More(Result<api::music_more::ResponseData, api::Error>),
+    Lyrics(i64, Result<api::music_lyrics::ResponseData, api::Error>),
+    Done(Result<(), api::Error>),
     Tab(Tab),
     Sort(Sort),
     Query(String),
@@ -372,7 +386,7 @@ impl Music {
     fn request<Q: GraphQLQuery + 'static>(
         &self,
         variables: Q::Variables,
-        done: impl FnOnce(Result<Value, api::Error>) -> Message + Send + 'static,
+        done: impl FnOnce(Result<Q::ResponseData, api::Error>) -> Message + Send + 'static,
         effects: &mut Vec<Effect>,
     ) where
         Q::Variables: Send,
@@ -380,7 +394,7 @@ impl Music {
         let Some(api) = self.api.clone() else { return };
         let generation = self.generation;
         effects.push(Effect::Request(Box::pin(async move {
-            AppMessage::Music(generation, done(api.request_data::<Q, Value>(variables).await))
+            AppMessage::Music(generation, done(api.request::<Q>(variables).await))
         })));
     }
 
@@ -419,16 +433,20 @@ impl Music {
                             Repeat::One => api::music_save::Repeat::ONE,
                         },
                     };
-                    self.request::<api::MusicSave>(api::music_save::Variables { input }, Message::Done, effects);
+                    self.request::<api::MusicSave>(
+                        api::music_save::Variables { input },
+                        |r| Message::Done(r.map(|_| ())),
+                        effects,
+                    );
                 },
                 Do::Played(track_id) => self.request::<api::MusicPlayed>(
                     api::music_played::Variables { track_id, at: None },
-                    Message::Done,
+                    |r| Message::Done(r.map(|_| ())),
                     effects,
                 ),
                 Do::NowPlaying(track_id, position, paused) => self.request::<api::MusicPlaying>(
                     api::music_playing::Variables { track_id, position, paused },
-                    Message::Done,
+                    |r| Message::Done(r.map(|_| ())),
                     effects,
                 ),
                 Do::Measure(track_id) => self.request::<api::MusicMeasure>(
@@ -439,7 +457,7 @@ impl Music {
                 Do::Queue(ask) => {
                     self.request::<api::MusicQueue>(
                         api::music_queue::Variables {},
-                        move |r| Message::Queued(ask, r),
+                        move |r| Message::Queued(ask, r.map(|v| v.play_queue.into())),
                         effects,
                     );
                 },
@@ -464,7 +482,7 @@ impl Music {
                         self.lyrics.clear();
                         self.request::<api::MusicLyrics>(
                             api::music_lyrics::Variables { track_id },
-                            move |r| Message::Loaded(format!("lyrics:{track_id}"), r),
+                            move |r| Message::Lyrics(track_id, r),
                             effects,
                         );
                     }
@@ -516,17 +534,23 @@ impl Music {
         self.error = None;
         self.key = format!("{:?}:{:?}:{:?}:{}", self.route, self.tab, self.sort, self.query);
         let key = self.key.clone();
-        let done = move |r| Message::Loaded(key, r);
+
         match self.route.clone() {
-            Some(Route::Album(id)) => {
-                self.request::<api::MusicAlbum>(api::music_album::Variables { id: id as i64 }, done, effects)
-            },
-            Some(Route::Artist(id)) => {
-                self.request::<api::MusicArtist>(api::music_artist::Variables { id: id as i64 }, done, effects)
-            },
-            Some(Route::Playlist(id)) => {
-                self.request::<api::MusicPlaylist>(api::music_playlist::Variables { id: id as i64 }, done, effects)
-            },
+            Some(Route::Album(id)) => self.request::<api::MusicAlbum>(
+                api::music_album::Variables { id: id as i64 },
+                move |r| Message::Loaded(key, r.map(|v| Page::Detail(v.album.map(|c| Box::new(c.into()))))),
+                effects,
+            ),
+            Some(Route::Artist(id)) => self.request::<api::MusicArtist>(
+                api::music_artist::Variables { id: id as i64 },
+                move |r| Message::Loaded(key, r.map(|v| Page::Detail(v.artist.map(|c| Box::new(c.into()))))),
+                effects,
+            ),
+            Some(Route::Playlist(id)) => self.request::<api::MusicPlaylist>(
+                api::music_playlist::Variables { id: id as i64 },
+                move |r| Message::Loaded(key, r.map(|v| Page::Detail(v.playlist.map(|c| Box::new(c.into()))))),
+                effects,
+            ),
             Some(Route::Library(library)) => match self.tab {
                 Tab::Albums => self.request::<api::MusicAlbums>(
                     api::music_albums::Variables {
@@ -539,22 +563,32 @@ impl Music {
                             Sort::Recent => api::music_albums::AlbumSort::RECENT,
                         },
                     },
-                    done,
+                    move |r| {
+                        Message::Loaded(key, r.map(|v| Page::Cards(v.albums.into_iter().map(Into::into).collect())))
+                    },
                     effects,
                 ),
                 Tab::Artists => self.request::<api::MusicArtists>(
                     api::music_artists::Variables { library: Some(library) },
-                    done,
+                    move |r| {
+                        Message::Loaded(key, r.map(|v| Page::Cards(v.artists.into_iter().map(Into::into).collect())))
+                    },
                     effects,
                 ),
                 Tab::Songs => self.request::<api::MusicSongs>(
                     api::music_songs::Variables { library: Some(library), query: self.query.clone() },
-                    done,
+                    move |r| {
+                        Message::Loaded(key, r.map(|v| Page::Songs(v.songs.into_iter().map(Into::into).collect())))
+                    },
                     effects,
                 ),
-                Tab::Playlists => {
-                    self.request::<api::MusicPlaylists>(api::music_playlists::Variables {}, done, effects)
-                },
+                Tab::Playlists => self.request::<api::MusicPlaylists>(
+                    api::music_playlists::Variables {},
+                    move |r| {
+                        Message::Loaded(key, r.map(|v| Page::Cards(v.playlists.into_iter().map(Into::into).collect())))
+                    },
+                    effects,
+                ),
             },
             _ => {},
         }
@@ -590,9 +624,9 @@ impl Music {
                     let filled = matches!(&self.dialog, Some(Dialog::NewPlaylist(tracks)) if !tracks.is_empty());
                     self.dialog = None;
                     if filled {
-                        let name = value["createPlaylist"]["name"].as_str().unwrap_or_default();
+                        let name = value.create_playlist.name;
                         self.notices.push(format!("Made “{name}”"));
-                    } else if let Some(id) = value["createPlaylist"]["id"].as_u64() {
+                    } else if let Ok(id) = u64::try_from(value.create_playlist.id) {
                         return Some(Route::Playlist(id));
                     }
                 },
@@ -602,7 +636,7 @@ impl Music {
                 self.dialog = None;
                 self.request::<api::MusicAddToPlaylist>(
                     api::music_add_to_playlist::Variables { id, tracks },
-                    move |r| Message::Added(name, r),
+                    move |r| Message::Added(name, r.map(|_| ())),
                     effects,
                 );
             },
@@ -638,26 +672,11 @@ impl Music {
             },
             Message::Popular(all) => self.popular = all,
             Message::Measured(id, result) => {
-                let track =
-                    result.ok().and_then(|v| serde_json::from_value::<Track>(v["measureLoudness"].clone()).ok());
-                self.player.measured(id, track);
+                self.player.measured(id, result.ok().map(|v| v.measure_loudness.into()));
             },
-            Message::Queued(ask, result) => {
-                let queue = result.ok().map(|value| {
-                    let q = &value["playQueue"];
-                    player::PlayQueue {
-                        tracks: serde_json::from_value(q["tracks"].clone()).unwrap_or_default(),
-                        current: q["current"].as_u64().unwrap_or(0) as usize,
-                        position: q["position"].as_f64().unwrap_or(0.0),
-                        shuffled: q["shuffled"].as_bool().unwrap_or(false),
-                        repeat: serde_json::from_value(q["repeat"].clone()).unwrap_or_default(),
-                    }
-                });
-                self.player.queue(ask, queue);
-            },
+            Message::Queued(ask, result) => self.player.queue(ask, result.ok()),
             Message::Found(ticket, result) => {
-                let track = result.ok().and_then(|v| serde_json::from_value::<Track>(v["track"].clone()).ok());
-                self.player.track(ticket, track);
+                self.player.track(ticket, result.ok().and_then(|v| v.track.map(Into::into)))
             },
             Message::Timer(timer) => self.player.timer(timer),
             Message::Dialog(dialog) => {
@@ -665,7 +684,7 @@ impl Music {
                     Some(Dialog::NewPlaylist(_)) => self.name.clear(),
                     Some(Dialog::AddTo(_)) => self.request::<api::MusicPlaylistNames>(
                         api::music_playlist_names::Variables {},
-                        |r| Message::Loaded("lists".into(), r),
+                        Message::Lists,
                         effects,
                     ),
                     _ => {},
@@ -709,14 +728,73 @@ impl Music {
             Message::JoinRoom => self.connect_room(effects),
             Message::RoomChanged => self.sync_room(effects),
             Message::RoomStarted(result) => match result {
-                Ok(value) => {
-                    if let Some(code) = value["startListenRoom"]["code"].as_str() {
-                        return Some(Route::Listen(code.into()));
-                    }
-                },
+                Ok(value) => return Some(Route::Listen(value.start_listen_room.code)),
                 Err(e) => self.error = Some(e.message),
             },
             Message::Ready(engine) => self.engine = Some(engine),
+            Message::People(result) => {
+                if let Ok(value) = result {
+                    self.people = value.users.into_iter().map(|u| (u.id, u.username)).collect();
+                    self.fill_room_menu();
+                }
+            },
+            Message::Lists(result) => {
+                if let Ok(value) = result {
+                    self.lists = value.playlists.into_iter().filter(|p| p.mine).map(|p| (p.id, p.name)).collect();
+                }
+            },
+            Message::RoomInfo(result) => {
+                self.loading = false;
+                match result {
+                    Ok(value) => {
+                        let info = value.listen_room;
+                        self.can_invite = info.can_invite;
+                        self.can_share = info.can_share;
+                        self.is_host = info.is_host;
+                        self.host_name = info.host_name;
+                        if self.can_invite && self.people.is_empty() {
+                            self.request::<api::MusicPeople>(api::music_people::Variables {}, Message::People, effects);
+                        }
+                        self.room_tracks = info.tracks.into_iter().map(Track::from).collect();
+                        if self.room.is_none() && (info.signed_in || self.room_joined) {
+                            self.connect_room(effects);
+                        }
+                        self.sync_room(effects);
+                    },
+                    Err(e) if self.room_tracks.is_empty() => self.room_gone = Some(e.message),
+                    Err(e) => self.error = Some(e.message),
+                }
+                self.fill_room_menu();
+            },
+            Message::PlayTracks(result) => match result {
+                Ok(value) => self.player.play(
+                    value.album.into_iter().flat_map(|a| a.tracks).map(Track::from).collect(),
+                    0,
+                    false,
+                ),
+                Err(e) => self.error = Some(e.message),
+            },
+            Message::More(result) => {
+                if let Ok(value) = result {
+                    let id = self.detail.as_ref().map(|d| d.id);
+                    self.more_by = value
+                        .artist
+                        .into_iter()
+                        .flat_map(|a| a.albums)
+                        .filter(|a| Some(a.id) != id)
+                        .take(12)
+                        .map(Card::from)
+                        .collect();
+                }
+            },
+            Message::Lyrics(id, result) => {
+                if let Ok(value) = result
+                    && self.lyrics_for == Some(id)
+                {
+                    self.lyrics =
+                        value.lyrics.into_iter().flat_map(|l| l.lines).map(|line| (line.start, line.text)).collect();
+                }
+            },
             Message::Loaded(key, result) => return self.loaded(key, result, effects),
             Message::Done(Err(error)) => self.error = Some(error.message),
             Message::Done(Ok(_)) => {},
@@ -754,11 +832,9 @@ impl Music {
                 self.player.play(tracks, index, false);
             },
             Message::ShuffleSongs => self.player.play(self.songs.clone(), 0, true),
-            Message::PlayAlbum(id) => self.request::<api::MusicAlbum>(
-                api::music_album::Variables { id },
-                |r| Message::Loaded("play-album".into(), r),
-                effects,
-            ),
+            Message::PlayAlbum(id) => {
+                self.request::<api::MusicAlbum>(api::music_album::Variables { id }, Message::PlayTracks, effects)
+            },
             Message::Add(tracks, true) => self.player.play_next(tracks),
             Message::Add(tracks, false) => self.player.add(tracks),
             Message::Toggle => self.player.toggle(),
@@ -823,7 +899,7 @@ impl Music {
                 }
                 self.request::<api::MusicStar>(
                     api::music_star::Variables { kind: api::music_star::MusicKind::TRACK, id, starred },
-                    Message::Done,
+                    |r| Message::Done(r.map(|_| ())),
                     effects,
                 );
             },
@@ -838,7 +914,7 @@ impl Music {
                     let id = detail.id;
                     self.request::<api::MusicStar>(
                         api::music_star::Variables { kind, id, starred },
-                        Message::Done,
+                        |r| Message::Done(r.map(|_| ())),
                         effects,
                     );
                 }
@@ -864,7 +940,7 @@ impl Music {
                 self.dialog = None;
                 self.request::<api::MusicDeletePlaylist>(
                     api::music_delete_playlist::Variables { id },
-                    Message::Deleted,
+                    |r| Message::Deleted(r.map(|_| ())),
                     effects,
                 )
             },
@@ -899,125 +975,30 @@ impl Music {
         None
     }
 
-    fn loaded(&mut self, key: String, result: Result<Value, api::Error>, effects: &mut Vec<Effect>) -> Option<Route> {
-        if key == "people" {
-            if let Ok(value) = result {
-                self.people = value["users"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|v| Some((v["id"].as_i64()?, v["username"].as_str()?.to_owned())))
-                    .collect();
-                self.fill_room_menu();
-            }
-            return None;
-        }
-        if key == "lists" {
-            if let Ok(value) = result {
-                self.lists = value["playlists"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|p| p["mine"].as_bool() == Some(true))
-                    .filter_map(|p| Some((p["id"].as_i64()?, p["name"].as_str()?.to_owned())))
-                    .collect();
-            }
-            return None;
-        }
-        if key == "room-info" {
-            self.loading = false;
-            match result {
-                Ok(value) => {
-                    let info = &value["listenRoom"];
-                    self.can_invite = info["canInvite"].as_bool().unwrap_or(false);
-                    self.can_share = info["canShare"].as_bool().unwrap_or(false);
-                    self.is_host = info["isHost"].as_bool().unwrap_or(false);
-                    self.host_name = info["hostName"].as_str().unwrap_or_default().to_owned();
-                    if self.can_invite && self.people.is_empty() {
-                        self.request::<api::MusicPeople>(
-                            api::music_people::Variables {},
-                            |r| Message::Loaded("people".into(), r),
-                            effects,
-                        );
-                    }
-                    self.room_tracks = serde_json::from_value(info["tracks"].clone()).unwrap_or_default();
-                    if self.room.is_none() && (info["signedIn"].as_bool() == Some(true) || self.room_joined) {
-                        self.connect_room(effects);
-                    }
-                    self.sync_room(effects);
-                },
-                Err(e) if self.room_tracks.is_empty() => self.room_gone = Some(e.message),
-                Err(e) => self.error = Some(e.message),
-            }
-            self.fill_room_menu();
-            return None;
-        }
-        if key == "play-album" {
-            match result {
-                Ok(value) => {
-                    let tracks = serde_json::from_value(value["album"]["tracks"].clone()).unwrap_or_default();
-                    self.player.play(tracks, 0, false);
-                },
-                Err(e) => self.error = Some(e.message),
-            }
-            return None;
-        }
-        if key == "more" {
-            if let Ok(value) = result {
-                let id = self.detail.as_ref().map(|d| d.id);
-                self.more_by = serde_json::from_value::<Vec<Card>>(value["artist"]["albums"].clone())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|a| Some(a.id) != id)
-                    .take(12)
-                    .collect();
-            }
-            return None;
-        }
-        if let Some(id) = key.strip_prefix("lyrics:") {
-            if let Ok(value) = result
-                && self.lyrics_for.is_some_and(|l| l.to_string() == id)
-            {
-                self.lyrics = value["lyrics"]["lines"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|l| (l["start"].as_i64(), l["text"].as_str().unwrap_or("").to_string()))
-                    .collect();
-            }
-            return None;
-        }
+    fn loaded(&mut self, key: String, result: Result<Page, api::Error>, effects: &mut Vec<Effect>) -> Option<Route> {
         if key != self.key {
             return None;
         }
         self.loading = false;
         match result {
-            Ok(value) => {
-                if let Some(detail) =
-                    value.get("album").or_else(|| value.get("artist")).or_else(|| value.get("playlist"))
+            Ok(Page::Detail(detail)) => {
+                self.detail = detail.map(|d| *d);
+                self.songs = self.detail.as_ref().map_or(vec![], |d| d.tracks.clone());
+                self.cards = self.detail.as_ref().map_or(vec![], |d| d.albums.clone());
+                self.name = self.detail.as_ref().map_or(String::new(), |d| d.name.clone());
+                if let (Some(Route::Album(_)), Some(album)) = (&self.route, &self.detail)
+                    && !album.compilation
+                    && let Some(artist) = album.artists.first()
                 {
-                    self.detail = serde_json::from_value(detail.clone()).ok();
-                    self.songs = self.detail.as_ref().map_or(vec![], |d| d.tracks.clone());
-                    self.cards = self.detail.as_ref().map_or(vec![], |d| d.albums.clone());
-                    self.name = self.detail.as_ref().map_or(String::new(), |d| d.name.clone());
-                    if let (Some(Route::Album(_)), Some(album)) = (&self.route, &self.detail)
-                        && !album.compilation
-                        && let Some(artist) = album.artists.first()
-                    {
-                        self.request::<api::MusicMore>(
-                            api::music_more::Variables { id: artist.id },
-                            |r| Message::Loaded("more".into(), r),
-                            effects,
-                        );
-                    }
-                } else if let Some(songs) = value.get("songs") {
-                    self.songs = serde_json::from_value(songs.clone()).unwrap_or_default();
-                } else if let Some(rows) =
-                    value.get("albums").or_else(|| value.get("artists")).or_else(|| value.get("playlists"))
-                {
-                    self.cards = serde_json::from_value(rows.clone()).unwrap_or_default();
+                    self.request::<api::MusicMore>(
+                        api::music_more::Variables { id: artist.id },
+                        Message::More,
+                        effects,
+                    );
                 }
             },
+            Ok(Page::Songs(songs)) => self.songs = songs,
+            Ok(Page::Cards(cards)) => self.cards = cards,
             Err(error) => self.error = Some(error.message),
         }
         None
@@ -1147,11 +1128,7 @@ impl Music {
         self.room_status = None;
         self.loading = true;
         self.snapshot = listen::Snapshot::default();
-        self.request::<api::MusicRoom>(
-            api::music_room::Variables { code },
-            |r| Message::Loaded("room-info".into(), r),
-            effects,
-        );
+        self.request::<api::MusicRoom>(api::music_room::Variables { code }, Message::RoomInfo, effects);
     }
 
     fn connect_room(&mut self, effects: &mut Vec<Effect>) {
@@ -1219,11 +1196,7 @@ impl Music {
             if !self.loading {
                 self.loading = true;
                 let code = self.room_code.clone().unwrap_or_default();
-                self.request::<api::MusicRoom>(
-                    api::music_room::Variables { code },
-                    |r| Message::Loaded("room-info".into(), r),
-                    effects,
-                );
+                self.request::<api::MusicRoom>(api::music_room::Variables { code }, Message::RoomInfo, effects);
             }
             return;
         }
@@ -1287,7 +1260,7 @@ impl Music {
                     tracks: tracks.then(|| self.songs.iter().map(|t| t.id).collect()),
                 },
             },
-            Message::Edited,
+            |r| Message::Edited(r.map(|_| ())),
             effects,
         );
     }
@@ -1363,7 +1336,18 @@ mod tests {
         let mut music = Music::default();
         let mut effects = vec![];
         music.player.restore();
-        music.update(Message::Queued(player::Ask::Restore, Ok(json!({"playQueue":{"tracks":[{"id":5,"title":"Five"}],"current":0,"position":17.25,"repeat":"ALL","shuffled":false}}))),&mut effects);
+        music.update(
+            Message::Queued(
+                player::Ask::Restore,
+                Ok(player::PlayQueue {
+                    tracks: vec![Track { id: 5, title: "Five".into(), ..Default::default() }],
+                    position: 17.25,
+                    repeat: Repeat::All,
+                    ..Default::default()
+                }),
+            ),
+            &mut effects,
+        );
         assert_eq!(music.current().unwrap().track.id, 5);
         assert_eq!(music.player.shown(), 17.25);
         assert!(!music.player.playing);
