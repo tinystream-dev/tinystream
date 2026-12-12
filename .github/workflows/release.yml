@@ -68,16 +68,13 @@ jobs:
             archive="$name.tar.gz"
             tar -C dist -czf "dist/$archive" "$name"
           fi
-          (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
           echo "dir=dist/$name" >> "$GITHUB_OUTPUT"
           echo "archive=dist/$archive" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: tinystream-${{ matrix.target }}
-          path: |
-            ${{ steps.package.outputs.archive }}
-            ${{ steps.package.outputs.archive }}.sha256
+          path: ${{ steps.package.outputs.archive }}
 
       # Each architecture's image is pushed by digest; the docker job below puts them under one tag.
       - uses: docker/setup-buildx-action@v3
@@ -150,14 +147,11 @@ jobs:
           name="tinystream-${version}-android-arm64.apk"
           mkdir -p dist
           cp "$apk" "dist/$name"
-          (cd dist && sha256sum "$name" > "$name.sha256")
           echo "apk=dist/$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: tinystream-android
-          path: |
-            ${{ steps.package.outputs.apk }}
-            ${{ steps.package.outputs.apk }}.sha256
+          path: ${{ steps.package.outputs.apk }}
 
   desktop:
     name: Build desktop app
