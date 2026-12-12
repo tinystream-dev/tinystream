@@ -12,85 +12,52 @@
 // Pressing and holding picks a word, and dragging (or the handles) picks
 // more, by whole words, to quote.
 
-import { useQueryClient } from '@tanstack/react-query'
 import {
   type Block,
   type BookDocument,
   QUOTE_LENGTH,
   type Span,
   chapterAt,
-  createProgressSaver,
   fileUrl,
   lengthOf,
   locate,
   percent,
   pieces,
-  positionOf,
   styleOf,
   textOf,
-  wordAt,
 } from '@tinystream/shared/books'
 import { useRouter } from 'expo-router'
 import { ArrowLeft, Highlighter, List, Minus, Plus } from 'lucide-react-native'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AppState, type LayoutChangeEvent, Linking, Pressable, ScrollView, Text, type TextStyle, View, type ViewStyle } from 'react-native'
+import { Linking, Pressable, ScrollView, Text, type TextStyle, View, type ViewStyle } from 'react-native'
 import { Gesture, GestureDetector, ScrollView as GestureScrollView } from 'react-native-gesture-handler'
-import Animated, { Easing, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { scheduleOnRN } from 'react-native-worklets'
-import { haptic } from '../../modules/haptics'
-import { setImmersive } from '../../modules/player'
-import { type BookDetail, SaveReading, patchReading } from '../books'
-import { toast, toastError } from '../components/Feedback'
+import type { BookDetail } from '../books'
+import { toastError } from '../components/Feedback'
 import { Img } from '../components/Img'
 import { Sheet } from '../components/Sheet'
 import { IconButton } from '../components/ui'
 import { useClipsOn, useMe } from '../queries'
-import { CreateQuote, type Mark, useQuotes } from '../quotes'
-import { useApi } from '../session'
+import { type Mark, useQuotes } from '../quotes'
 import { stored } from '../storage'
 import { useTheme } from '../theme/ThemeProvider'
 import { withAlpha } from '../theme/materials'
-import { type Line, offsetAt, pointAt } from './hit'
-import { QuoteList, QuoteSheet, SelectionBar, SendSheet, copy, sentTo } from './Quotes'
+import { pointAt } from './hit'
+import { QuoteList, QuoteSheet, SelectionBar, SendSheet, copy } from './Quotes'
+import { useChromeVisibility } from './useChromeVisibility'
+import { useVirtualBlocks } from './useVirtualBlocks'
+import { type Hooks, type Measurable, useWordSelection } from './useWordSelection'
 
 const SIZES = [15, 16, 17, 18, 20, 22, 24]
 const textSize = stored<number>('reader.size', 18)
 
-const SETTLE = Easing.bezier(0.16, 1, 0.3, 1)
-
 const AnimatedScroll = Animated.createAnimatedComponent(GestureScrollView)
-
-/** How many blocks are added at an end at a time, and the most kept at once. */
-const STEP = 30
-const KEEP = 150
 
 type Tokens = ReturnType<typeof useTheme>['tokens']
 
 /** Something over a run of text: a quote of yours, one sent to you, or what's being selected. */
 type Over = { start: number; end: number; kind: 'mine' | 'theirs' | 'selection'; id?: number }
-
-/** Something that can say where it is on screen (a laid out Text). */
-type Measurable = {
-  getBoundingClientRect?: () => { x: number; y: number; width: number; height: number }
-  measureInWindow?: (done: (x: number, y: number, width: number, height: number) => void) => void
-}
-
-function rectOf(node: Measurable) {
-  if (node.getBoundingClientRect) return node.getBoundingClientRect()
-  let rect: { x: number; y: number; width: number; height: number } | null = null
-  node.measureInWindow?.((x, y, width, height) => (rect = { x, y, width, height }))
-  return rect
-}
-
-/** What the paragraphs tell the reader about themselves, and what's pressed in them. */
-type Hooks = {
-  register: (index: number, node: Measurable | null) => void
-  laidOut: (index: number, lines: Line[]) => void
-  linesOf: (index: number) => Line[] | undefined
-  onQuote: (ids: number[]) => void
-  onHandle: (which: 'start' | 'end', phase: 'begin' | 'move' | 'end', x: number, y: number) => void
-}
 
 function overStyle(over: Over[], tokens: Tokens, flash: number | null): TextStyle {
   const flashing = flash !== null && over.some((o) => o.id === flash)
@@ -250,12 +217,6 @@ function Picture({ src, size }: { src: string; size: number }) {
   )
 }
 
-/** Each block's place in the scroll, in content coordinates, as it's laid out. */
-type Layouts = Map<number, { y: number; h: number }>
-
-/** The blocks there are (from `lo` up to `hi`). */
-type Stretch = { lo: number; hi: number }
-
 /** The quotes over each block, by block. */
 function overByBlock(doc: BookDocument, marks: Mark[]): Map<number, Over[]> {
   const out = new Map<number, Over[]>()
@@ -266,103 +227,25 @@ function overByBlock(doc: BookDocument, marks: Mark[]): Map<number, Over[]> {
   return out
 }
 
-type Range = { start: number; end: number }
-
 export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocument; quote?: number }) {
-  const api = useApi()
-  const qc = useQueryClient()
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const { tokens } = useTheme()
   const size = textSize.use()
-  const scroll = useRef<GestureScrollView>(null)
-  const layouts = useRef<Layouts>(new Map())
-  const start = useRef(book.reading && !book.reading.finished ? book.reading.position : 0)
-  const from = useCallback((index: number): Stretch => ({ lo: index, hi: Math.min(doc.blocks.length, index + STEP) }), [doc])
-  const [stretch, setStretch] = useState(() => from(locate(doc, start.current).index))
-  const stretchRef = useRef(stretch)
-  stretchRef.current = stretch
-  // Blocks were just added or dropped, and haven't been laid out yet.
-  const growing = useRef(false)
-  const stretchTo = useCallback((next: Stretch) => {
-    for (const i of layouts.current.keys()) if (i < next.lo || i >= next.hi) layouts.current.delete(i)
-    setStretch(next)
-  }, [])
-  const [position, setPosition] = useState(start.current)
   const [contents, setContents] = useState(false)
   const [quoteList, setQuoteList] = useState(false)
-  const [chrome, setChrome] = useState(true)
   const me = useMe()
   const clipsOn = useClipsOn()
   const canQuote = clipsOn && !!me?.permissions.clip
   const marks = useQuotes(book.id)
   const quoted = useMemo(() => overByBlock(doc, marks), [doc, marks])
-  const [sel, setSel] = useState<Range | null>(null)
   const [sending, setSending] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [opened, setOpened] = useState<number[]>([])
   const [flash, setFlash] = useState<number | null>(null)
-  // Where to scroll once the block is laid out: on opening, a jump, or new text size.
-  const pending = useRef<{ index: number; fraction: number } | null>(locate(doc, start.current))
-  const placed = useRef(false)
-  const viewport = useRef({ height: 0, content: 0 })
   // Where on screen the text that counts as where you are is: the top of the text, under the bar.
   const line = insets.top + 64
-
-  const saver = useMemo(
-    () =>
-      createProgressSaver(async (p) => {
-        const r = await api.request(SaveReading, { id: book.id, position: p })
-        patchReading(qc, book.id, r.saveReading.reading ?? null)
-        void qc.invalidateQueries({ queryKey: ['books', 'home'] })
-      }),
-    [api, book.id, qc],
-  )
-  useEffect(() => saver.known(start.current), [saver])
-
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (s) => s !== 'active' && saver.flush())
-    return () => {
-      sub.remove()
-      saver.flush()
-    }
-  }, [saver])
-
-  useEffect(() => {
-    void setImmersive(!chrome)
-  }, [chrome])
-  useEffect(() => () => void setImmersive(false), [])
-
-  // Scrolls to `index`, `fraction` of the way in, starting the stretch there when it isn't in it.
-  // `relayout`: it's about to be laid out again anyway (a new text size), so wait for that.
-  const goTo = useCallback(
-    (index: number, fraction = 0, relayout = false) => {
-      const at = layouts.current.get(index)
-      if (at && !relayout) {
-        scroll.current?.scrollTo({ y: at.y + fraction * at.h - line, animated: false })
-        return
-      }
-      placed.current = false
-      pending.current = { index, fraction }
-      if (!at) {
-        growing.current = false
-        stretchTo(from(index))
-      }
-    },
-    [from, line, stretchTo],
-  )
-
-  // The same function all along, so the blocks that link elsewhere needn't render again.
-  const goToRef = useRef(goTo)
-  goToRef.current = goTo
-  const jump = useCallback((block: number) => goToRef.current(block), [])
-  const goToPosition = useCallback(
-    (p: number) => {
-      const { index, fraction } = locate(doc, p)
-      goToRef.current(index, fraction)
-    },
-    [doc],
-  )
+  const { scroll, position, stretch, goTo, jump, goToPosition, onScrolled, onCell, onLayout, onContentSizeChange } = useVirtualBlocks(book, doc, line)
+  const { chrome, onScroll, toggle, top, bottom } = useChromeVisibility(onScrolled)
+  const { sel, setSel, busy, opened, setOpened, hooks, quoteIt, gesture } = useWordSelection(book.id, doc, size, toggle)
 
   // Opened from a quote: go to it, and point it out.
   const shownQuote = useRef(false)
@@ -375,232 +258,6 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
     const t = setTimeout(() => setFlash(null), 2200)
     return () => clearTimeout(t)
   }, [marks, quote, goToPosition])
-
-  // The paragraphs on screen, where their lines are, and the position under a point on screen.
-  const texts = useRef(new Map<number, { node: Measurable | null; lines: Line[] }>())
-  const selRef = useRef(sel)
-  selRef.current = sel
-  const anchor = useRef<Range | null>(null)
-  const pressed = useRef(0)
-  const handleRef = useRef<Hooks['onHandle']>(() => {})
-
-  const positionAt = useCallback(
-    (x: number, y: number): number | null => {
-      let best: { index: number; rect: { x: number; y: number; width: number; height: number }; lines: Line[]; d: number } | null = null
-      for (const [index, t] of texts.current) {
-        if (!t.node || t.lines.length === 0) continue
-        const rect = rectOf(t.node)
-        if (!rect || rect.height === 0) continue
-        const d = y < rect.y ? rect.y - y : Math.max(0, y - rect.y - rect.height)
-        if (!best || d < best.d) best = { index, rect, lines: t.lines, d }
-      }
-      if (!best || best.d > 80) return null
-      const b = doc.blocks[best.index]
-      return b.at + Math.min(lengthOf(doc, best.index), offsetAt(best.lines, x - best.rect.x, y - best.rect.y))
-    },
-    [doc],
-  )
-
-  /** Picks from the anchor's word to the word under (x, y). */
-  const extendTo = useCallback(
-    (x: number, y: number) => {
-      const a = anchor.current
-      const p = positionAt(x, y)
-      if (!a || p === null) return
-      const w = wordAt(doc, p) ?? { start: p, end: p }
-      const next = { start: Math.min(a.start, w.start), end: Math.max(a.end, w.end) }
-      const was = selRef.current
-      if (was && was.start === next.start && was.end === next.end) return
-      haptic('tick')
-      setSel(next)
-    },
-    [doc, positionAt],
-  )
-
-  const pickWord = useCallback(
-    (x: number, y: number) => {
-      const p = positionAt(x, y)
-      const w = p === null ? null : wordAt(doc, p)
-      if (!w) return
-      anchor.current = w
-      haptic('longPressStart')
-      setSel(w)
-    },
-    [doc, positionAt],
-  )
-
-  // Dragging a handle picks from the other end's word.
-  handleRef.current = (which, phase, x, y) => {
-    const s = selRef.current
-    if (!s) return
-    if (phase === 'begin') anchor.current = which === 'start' ? wordAt(doc, s.end - 1) : wordAt(doc, s.start)
-    else if (phase === 'move') extendTo(x, y - size)
-  }
-
-  const hooks = useMemo<Hooks>(
-    () => ({
-      register: (index, node) => {
-        const t = texts.current.get(index)
-        if (t) t.node = node
-        else if (node) texts.current.set(index, { node, lines: [] })
-      },
-      laidOut: (index, lines) => {
-        const t = texts.current.get(index)
-        if (t) t.lines = lines
-        else texts.current.set(index, { node: null, lines })
-      },
-      linesOf: (index) => texts.current.get(index)?.lines,
-      onQuote: (ids) => {
-        pressed.current = Date.now()
-        if (!selRef.current) setOpened(ids)
-      },
-      onHandle: (which, phase, x, y) => handleRef.current(which, phase, x, y),
-    }),
-    [],
-  )
-
-  const quoteIt = async (people: { id: number; username: string }[] = []) => {
-    const s = selRef.current
-    if (!s) return
-    setBusy(true)
-    try {
-      await api.request(CreateQuote, { input: { bookId: book.id, start: s.start, end: s.end, recipients: people.map((p) => p.id) } })
-      await qc.invalidateQueries({ queryKey: ['clips'] })
-      haptic('success')
-      toast({ title: people.length ? sentTo(people.length, people[0].username) : 'Quoted', tone: 'ok' })
-      setSel(null)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const measure = useCallback(
-    (offset: number) => {
-      const { height, content } = viewport.current
-      let p: number | null = null
-      if (stretchRef.current.hi === doc.blocks.length && height > 0 && offset + height >= content - 4 && offset > 0) p = doc.length
-      else {
-        const y = offset + line
-        let best = -1
-        for (const [i, l] of layouts.current) if (l.y <= y && y < l.y + l.h && (best < 0 || i < best)) best = i
-        if (best >= 0) {
-          const l = layouts.current.get(best)!
-          p = positionOf(doc, best, l.h > 0 ? (y - l.y) / l.h : 0)
-        }
-      }
-      if (p === null) return
-      setPosition(p)
-      saver.update(p)
-    },
-    [doc, line, saver],
-  )
-
-  // Scrolling on hides the chrome; scrolling back shows it.
-  const shown = useSharedValue(1)
-  const last = useSharedValue(0)
-  const onChrome = useCallback((on: boolean) => setChrome(on), [])
-  const onScrolled = useCallback(
-    (offset: number) => {
-      if (!placed.current || growing.current) return
-      measure(offset)
-      // Near an end of what's there: add what comes next, dropping what's furthest away. Added
-      // above, it stays where it is on screen.
-      const { lo, hi } = stretchRef.current
-      const { height, content } = viewport.current
-      let next: Stretch | null = null
-      if (offset < height * 1.5 && lo > 0) {
-        const at = Math.max(0, lo - STEP)
-        next = { lo: at, hi: Math.min(hi, at + KEEP) }
-      } else if (offset + height * 2.5 > content && hi < doc.blocks.length) {
-        const to = Math.min(doc.blocks.length, hi + STEP)
-        next = { lo: Math.max(lo, to - KEEP), hi: to }
-      }
-      if (!next) return
-      growing.current = true
-      stretchTo(next)
-    },
-    [doc, measure, stretchTo],
-  )
-  // Only a finger (or the fling after it) moves the chrome: not a jump, or blocks added or
-  // dropped above, which move the offset by far more than a scroll would.
-  const touched = useSharedValue(false)
-  const onScroll = useAnimatedScrollHandler({
-    onBeginDrag: () => {
-      touched.value = true
-    },
-    onEndDrag: () => {
-      touched.value = false
-    },
-    onMomentumBegin: () => {
-      touched.value = true
-    },
-    onMomentumEnd: () => {
-      touched.value = false
-    },
-    onScroll: (e) => {
-      const y = e.contentOffset.y
-      const dy = y - last.value
-      if (!touched.value || Math.abs(dy) > 400) last.value = y
-      else if (dy > 8 && shown.value === 1) {
-        shown.value = 0
-        scheduleOnRN(onChrome, false)
-      } else if (dy < -14 && shown.value === 0) {
-        shown.value = 1
-        scheduleOnRN(onChrome, true)
-      }
-      if (Math.abs(dy) > 8) last.value = y
-      scheduleOnRN(onScrolled, y)
-    },
-  })
-
-  const toggle = useCallback(() => {
-    const on = shown.value === 0
-    shown.value = on ? 1 : 0
-    setChrome(on)
-  }, [shown])
-  // A tap on a highlight opens it (its own press), a tap elsewhere puts a selection away, or else the chrome.
-  const onTap = useCallback(() => {
-    setTimeout(() => {
-      if (Date.now() - pressed.current < 400) return
-      if (selRef.current) setSel(null)
-      else toggle()
-    }, 50)
-  }, [toggle])
-  const tap = Gesture.Tap().maxDistance(10).runOnJS(true).onEnd(onTap)
-  const hold = Gesture.Pan()
-    .activateAfterLongPress(350)
-    .runOnJS(true)
-    .onStart((e) => pickWord(e.absoluteX, e.absoluteY))
-    .onUpdate((e) => extendTo(e.absoluteX, e.absoluteY))
-  const gesture = Gesture.Exclusive(hold, tap)
-
-  const top = useAnimatedStyle(() => ({
-    opacity: withTiming(shown.value, { duration: 220, easing: SETTLE }),
-    transform: [{ translateY: withTiming(shown.value ? 0 : -24, { duration: 260, easing: SETTLE }) }],
-  }))
-  const bottom = useAnimatedStyle(() => ({
-    opacity: withTiming(shown.value, { duration: 220, easing: SETTLE }),
-    transform: [{ translateY: withTiming(shown.value ? 0 : 24, { duration: 260, easing: SETTLE }) }],
-  }))
-
-  const onCell = useCallback(
-    (index: number, e: LayoutChangeEvent) => {
-      const { y, height } = e.nativeEvent.layout
-      layouts.current.set(index, { y, h: height })
-      const p = pending.current
-      if (p && p.index === index) {
-        pending.current = null
-        const offset = Math.max(0, y + p.fraction * height - line)
-        scroll.current?.scrollTo({ y: offset, animated: false })
-        // It may not be scrolled again: say where it is now, and add what's above it.
-        requestAnimationFrame(() => {
-          placed.current = true
-          onScrolled(offset)
-        })
-      }
-    },
-    [line, onScrolled],
-  )
 
   const renderBlock = useCallback(
     (item: number) => {
@@ -649,13 +306,8 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
           onScroll={onScroll}
           scrollEventThrottle={16}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-          onLayout={(e) => (viewport.current.height = e.nativeEvent.layout.height)}
-          onContentSizeChange={(_, h) => {
-            viewport.current.content = h
-            requestAnimationFrame(() => {
-              growing.current = false
-            })
-          }}
+          onLayout={onLayout}
+          onContentSizeChange={onContentSizeChange}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingTop: line, paddingBottom: insets.bottom + 160, paddingHorizontal: 22 }}
         >
