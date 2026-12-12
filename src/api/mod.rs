@@ -24,6 +24,7 @@ mod schema;
 mod settings;
 mod subsonic;
 mod together;
+mod transcodes;
 mod upload;
 mod users;
 
@@ -63,6 +64,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sign-in/{key}/avatar", get(auth::profile_avatar))
         .route("/media/{id}/stream", get(media::stream))
         .route("/media/{id}/file", get(media::file))
+        .route("/media/{id}/transcodes/{key}", get(transcodes::file))
         .route("/titles/{id}/theme", get(media::theme))
         .route("/media/{id}/subtitles/{track}", get(media::subtitles))
         .route("/media/{id}/subtitles/{track}/{picture}", get(media::subtitle_picture))

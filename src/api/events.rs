@@ -6,6 +6,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use super::clips::ClipState;
 use super::schema::{Ctx, EpisodeNumber};
+use super::transcodes::TranscodeState;
 use crate::auth::{User, load_user};
 use crate::events::Event;
 use crate::notifications::Notification;
@@ -95,6 +96,17 @@ pub struct ClipChanged {
 }
 
 #[derive(SimpleObject)]
+pub struct TranscodeChanged {
+    id: String,
+    video_id: i64,
+    state: Option<TranscodeState>,
+    progress: f32,
+    error: Option<String>,
+    bytes: Option<i64>,
+    file: Option<String>,
+}
+
+#[derive(SimpleObject)]
 pub struct QueueChanged {
     by: Option<String>,
 }
@@ -127,6 +139,7 @@ pub enum ServerEvent {
     EpisodesImported(EpisodesImported),
     NotificationReceived(NotificationReceived),
     ClipChanged(ClipChanged),
+    TranscodeChanged(TranscodeChanged),
     QueueChanged(QueueChanged),
     PlaybackChanged(PlaybackChanged),
     ExtensionViewChanged(ExtensionViewChanged),
@@ -205,6 +218,19 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
         Event::ClipChanged { clip_id, users, state, progress } => users
             .contains(&me)
             .then(|| ServerEvent::ClipChanged(ClipChanged { clip_id, state: ClipState::parse(&state), progress })),
+        Event::TranscodeChanged { id, video_id, users, state, progress, error, bytes, file } => {
+            users.contains(&me).then(|| {
+                ServerEvent::TranscodeChanged(TranscodeChanged {
+                    id,
+                    video_id,
+                    state: TranscodeState::parse(&state),
+                    progress,
+                    error,
+                    bytes,
+                    file,
+                })
+            })
+        },
     }
 }
 
@@ -302,5 +328,29 @@ mod tests {
             Some(ServerEvent::ExtensionViewChanged(ExtensionViewChanged { extension })) if extension == "dev.example.probe"
         ));
         assert!(translate(changed(None), &viewer(false)).is_some());
+    }
+
+    #[test]
+    fn transcode_events_only_reach_requesters() {
+        let changed = |users| Event::TranscodeChanged {
+            id: "1-720p-none-0123456789abcdef".into(),
+            video_id: 1,
+            users,
+            state: "ready".into(),
+            progress: 1.0,
+            error: None,
+            bytes: Some(1234),
+            file: Some("/api/media/1/transcodes/1-720p-none-0123456789abcdef".into()),
+        };
+
+        assert!(translate(changed(vec![2]), &viewer(true)).is_none());
+        assert!(matches!(
+            translate(changed(vec![1, 2]), &viewer(false)),
+            Some(ServerEvent::TranscodeChanged(TranscodeChanged {
+                video_id: 1,
+                state: Some(TranscodeState::Ready),
+                ..
+            }))
+        ));
     }
 }

@@ -23,6 +23,7 @@ use super::music::{MusicMutation, MusicQuery};
 use super::notifications::{NotificationMutation, NotificationQuery};
 use super::settings::{SettingsMutation, SettingsQuery};
 use super::together::{RoomMutation, RoomQuery};
+use super::transcodes::{TranscodeMutation, TranscodeQuery};
 use super::users::{UserMutation, UserQuery};
 use crate::auth::User;
 use crate::auth::permissions::Permissions;
@@ -45,6 +46,7 @@ pub struct Query(
     RoomQuery,
     ListenQuery,
     ClipQuery,
+    TranscodeQuery,
     NotificationQuery,
     SettingsQuery,
     AppearanceQuery,
@@ -67,6 +69,7 @@ pub struct Query(
     RoomQuery,
     ListenQuery,
     ClipQuery,
+    TranscodeQuery,
     NotificationQuery,
     SettingsQuery,
     AppearanceQuery,
@@ -87,6 +90,7 @@ pub struct Mutation(
     RoomMutation,
     ListenMutation,
     ClipMutation,
+    TranscodeMutation,
     NotificationMutation,
     SettingsMutation,
     AppearanceMutation,
@@ -108,6 +112,7 @@ pub struct Mutation(
     RoomMutation,
     ListenMutation,
     ClipMutation,
+    TranscodeMutation,
     NotificationMutation,
     SettingsMutation,
     AppearanceMutation,

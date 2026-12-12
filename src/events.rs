@@ -68,6 +68,16 @@ pub enum Event {
         state: String,
         progress: Option<f32>,
     },
+    TranscodeChanged {
+        id: String,
+        video_id: i64,
+        users: Vec<i64>,
+        state: String,
+        progress: f32,
+        error: Option<String>,
+        bytes: Option<i64>,
+        file: Option<String>,
+    },
     QueueChanged {
         user_id: i64,
         by: Option<String>,

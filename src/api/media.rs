@@ -19,7 +19,7 @@ use crate::media::stream::{self, AudioMode, StreamRequest, VideoMode};
 use crate::media::subs::Subtitles;
 use crate::state::AppState;
 
-async fn media_path(state: &AppState, user: &User, id: i64) -> ApiResult<(PathBuf, i64, String)> {
+pub(super) async fn media_path(state: &AppState, user: &User, id: i64) -> ApiResult<(PathBuf, i64, String)> {
     let row: Option<(String, i64, String)> = sqlx::query_as(
         "SELECT m.path, m.item_id, i.library FROM media m JOIN items i ON i.id = m.item_id WHERE m.id = ?",
     )
@@ -102,7 +102,7 @@ pub(super) fn stream_file(state: &AppState, who: &str, path: PathBuf, q: StreamQ
 
 #[derive(Deserialize)]
 pub(super) struct FileQuery {
-    download: Option<String>,
+    pub(super) download: Option<String>,
 }
 
 impl FileQuery {
@@ -159,8 +159,21 @@ pub async fn theme(
 
 /// The file as it is, in whatever range was asked for.
 pub(super) async fn original_file(who: &str, path: &FsPath, q: FileQuery, req: Request) -> ApiResult<Response> {
-    let download = q.download.is_some();
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let mime = mime_guess::from_path(path).first_or_octet_stream().to_string();
+    serve_file(who, path, &name, &mime, q, req).await
+}
+
+/// Serves `path` with Range support, using `name` when `?download=1` sets `Content-Disposition`.
+pub(super) async fn serve_file(
+    who: &str,
+    path: &FsPath,
+    name: &str,
+    mime: &str,
+    q: FileQuery,
+    req: Request,
+) -> ApiResult<Response> {
+    let download = q.download.is_some();
 
     let first =
         req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).is_none_or(|v| v.starts_with("bytes=0-"));
@@ -181,15 +194,14 @@ pub(super) async fn original_file(who: &str, path: &FsPath, q: FileQuery, req: R
 
     let mut res = res.map(Body::new);
     let h = res.headers_mut();
-    let mime = mime_guess::from_path(path).first_or_octet_stream().to_string();
 
-    if let Ok(v) = HeaderValue::from_str(&mime) {
+    if let Ok(v) = HeaderValue::from_str(mime) {
         h.insert(header::CONTENT_TYPE, v);
     }
 
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
 
-    if download && let Ok(v) = HeaderValue::from_str(&super::clips::content_disposition("attachment", &name)) {
+    if download && let Ok(v) = HeaderValue::from_str(&super::clips::content_disposition("attachment", name)) {
         h.insert(header::CONTENT_DISPOSITION, v);
     }
 

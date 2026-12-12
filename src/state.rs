@@ -34,6 +34,7 @@ pub struct AppState {
     pub secrets: Arc<crate::secrets::Secrets>,
     pub together: Arc<Together>,
     pub clips: Arc<crate::clips::Clips>,
+    pub transcodes: Arc<crate::transcodes::Transcodes>,
     pub music: crate::music::Music,
     pub books: crate::books::Books,
     pub tints: crate::tint::Tints,

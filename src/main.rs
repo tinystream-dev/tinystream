@@ -44,6 +44,7 @@ mod state;
 mod tailscale;
 mod tint;
 mod together;
+mod transcodes;
 #[cfg(feature = "web-ui")]
 mod web;
 
@@ -244,6 +245,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         secrets,
         together: Default::default(),
         clips: Default::default(),
+        transcodes: Default::default(),
         music: Default::default(),
         books: Default::default(),
         tints: Default::default(),
@@ -263,6 +265,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
 
     spawn_config_followers(state.clone());
     state.together.clone().spawn(state.db.clone());
+    state.transcodes.clone().spawn(state.clone());
     state.clips.start(&state).await;
 
     let mut rx = state.config.subscribe();
