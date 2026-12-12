@@ -412,6 +412,36 @@ fn audio_tracks(mpv: &Mpv) -> Vec<(i64, i64)> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn subtitle_clock_holds_the_picture_during_a_seek() {
+        let mut state = Observations::default();
+        state.property(TIME, &Value::Double(3.0));
+        state.property(SEEKING, &Value::Flag(true));
+        state.property(TIME, &Value::Double(10.0));
+        state.property(TIME, &Value::None);
+        assert_eq!(state.frame.time, Some(3.0));
+        state.property(SEEKING, &Value::Flag(false));
+        state.property(TIME, &Value::Double(10.04));
+        assert_eq!(state.frame.time, Some(10.04));
+        state.property(TIME, &Value::Double(f64::NAN));
+        assert_eq!(state.frame.time, None);
+    }
+
+    #[test]
+    fn subtitle_layout_drops_missing_or_invalid_dimensions() {
+        let mut state = Observations::default();
+        let map = |fields: &[(&str, i64)]| {
+            Value::Node(Node::Map(fields.iter().map(|&(key, n)| (key.to_owned(), Node::Int64(n))).collect()))
+        };
+        state.property(PARAMS, &map(&[("w", 640), ("h", 360)]));
+        state.property(DIMENSIONS, &map(&[("mt", 4), ("ml", 2), ("mb", 6), ("mr", 8)]));
+        assert_eq!((state.frame.width, state.frame.height), (Some(640), Some(360)));
+        assert_eq!(state.frame.margins, [4, 6, 2, 8]);
+        state.property(PARAMS, &map(&[("w", i64::MAX)]));
+        state.property(DIMENSIONS, &Value::None);
+        assert_eq!(state.frame, SubtitleFrame::default());
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "needs a test server, a video with two audio tracks, and a hardware decoder"]
