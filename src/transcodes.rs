@@ -141,6 +141,27 @@ struct Inner {
     running: HashSet<String>,
 }
 
+impl Inner {
+    fn finish_cancelled(&mut self, id: &str, out: &Path) -> Option<Event> {
+        let _ = std::fs::remove_file(out);
+        let _ = std::fs::remove_file(out.with_extension("part"));
+
+        let empty = self.jobs.get(id).is_none_or(|job| job.watchers.is_empty());
+        if empty {
+            self.jobs.remove(id);
+            return None;
+        }
+
+        self.waiting.push_back(id.to_string());
+        let job = self.jobs.get_mut(id)?;
+        job.state = State::Queued;
+        job.progress = 0.0;
+        job.error = None;
+        job.cancel = Arc::new(AtomicBool::new(false));
+        Some(job.snapshot().event(&job.watchers))
+    }
+}
+
 #[derive(Default)]
 pub struct Transcodes {
     inner: Mutex<Inner>,
@@ -522,10 +543,7 @@ impl Transcodes {
                 },
                 Err(e) => {
                     if cancel.load(Ordering::Relaxed) {
-                        let _ = std::fs::remove_file(&out);
-                        let _ = std::fs::remove_file(out.with_extension("part"));
-                        inner.jobs.remove(&id);
-                        None
+                        inner.finish_cancelled(&id, &out)
                     } else {
                         tracing::warn!("transcoding download {id} failed: {e:#}");
                         inner.jobs.get_mut(&id).map(|job| {
@@ -679,6 +697,97 @@ mod tests {
         assert!(!stale.exists());
         assert!(!part_old.exists());
         assert_eq!(removed.len(), 2);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn make_job(id: &str, state: State, watchers: &[i64]) -> Job {
+        Job {
+            id: id.to_string(),
+            video_id: 1,
+            source: PathBuf::from("/tmp/video.mkv"),
+            height: 720,
+            audio: None,
+            state,
+            progress: 0.4,
+            error: None,
+            bytes: None,
+            width: None,
+            height_px: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+            watchers: watchers.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn cancel_removes_queued_and_marks_running_only_when_last_watcher_leaves() {
+        let transcodes = Transcodes::default();
+        let queued = build_key(1, 720, None, 100, 1);
+        let running = build_key(1, 480, None, 100, 1);
+
+        {
+            let mut inner = transcodes.inner.lock().unwrap();
+            inner.jobs.insert(queued.clone(), make_job(&queued, State::Queued, &[10]));
+            inner.waiting.push_back(queued.clone());
+            inner.jobs.insert(running.clone(), make_job(&running, State::Transcoding, &[10, 20]));
+            inner.running.insert(running.clone());
+        }
+
+        assert!(transcodes.cancel(&queued, 10));
+        {
+            let inner = transcodes.inner.lock().unwrap();
+            assert!(!inner.jobs.contains_key(&queued));
+            assert!(!inner.waiting.contains(&queued));
+        }
+
+        // First watcher leaving keeps the running job alive without setting cancel.
+        assert!(transcodes.cancel(&running, 10));
+        {
+            let inner = transcodes.inner.lock().unwrap();
+            let job = &inner.jobs[&running];
+            assert!(!job.cancel.load(Ordering::Relaxed));
+            assert_eq!(job.watchers, HashSet::from([20]));
+        }
+
+        // Last watcher leaving marks the running job for cancellation.
+        assert!(transcodes.cancel(&running, 20));
+        let cancel_flag = {
+            let inner = transcodes.inner.lock().unwrap();
+            let job = &inner.jobs[&running];
+            assert!(job.watchers.is_empty());
+            job.cancel.clone()
+        };
+        assert!(cancel_flag.load(Ordering::Relaxed));
+
+        // If another user re-requests before the worker exits, finishing cleanup re-queues it.
+        let dir = std::env::temp_dir().join(format!("tinystream-transcode-requeue-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let out = dir.join(format!("{running}.mp4"));
+        let part = out.with_extension("part");
+        fs::write(&out, b"stale").unwrap();
+        fs::write(&part, b"part").unwrap();
+
+        {
+            let mut inner = transcodes.inner.lock().unwrap();
+            inner.jobs.get_mut(&running).unwrap().watchers.insert(30);
+            let event = inner.finish_cancelled(&running, &out).expect("re-queued event");
+            assert!(matches!(event, Event::TranscodeChanged { ref state, .. } if state == "queued"));
+            let job = &inner.jobs[&running];
+            assert_eq!(job.state, State::Queued);
+            assert_eq!(job.progress, 0.0);
+            assert!(!job.cancel.load(Ordering::Relaxed));
+            assert!(inner.waiting.contains(&running));
+        }
+        assert!(!out.exists());
+        assert!(!part.exists());
+
+        // When no watchers remain, cleanup removes the job entry cleanly.
+        {
+            let mut inner = transcodes.inner.lock().unwrap();
+            inner.jobs.get_mut(&running).unwrap().watchers.clear();
+            assert!(inner.finish_cancelled(&running, &out).is_none());
+            assert!(!inner.jobs.contains_key(&running));
+        }
 
         fs::remove_dir_all(dir).unwrap();
     }
