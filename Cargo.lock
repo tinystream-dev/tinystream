@@ -4555,7 +4555,7 @@ dependencies = [
 
 [[package]]
 name = "tinystream-ext-protocol"
-version = "0.42.1"
+version = "0.1.0"
 dependencies = [
  "ring",
  "serde",

@@ -31,7 +31,7 @@ members = ["ffmpeg-sys", "libtorrent-sys", "native/*", "decoder/core", "web/deco
 # The apps' crates are workspaces of their own (mobile/Cargo.toml, desktop/Cargo.toml), so none
 # rebuilds another. The native libraries only the desktop app uses stay out too, so building the
 # whole workspace doesn't build them.
-exclude = ["mobile", "desktop", "native/mpv", "native/libplacebo", "native/libdrm", "native/libdisplay-info"]
+exclude = ["mobile", "desktop", "extensions", "native/mpv", "native/libplacebo", "native/libdrm", "native/libdisplay-info"]
 
 [workspace.package]
 version = "0.42.1"
