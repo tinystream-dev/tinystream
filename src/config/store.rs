@@ -13,7 +13,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 use super::{
     Automation, Clips, Config, Downloads, LibraryKind, Log, Metadata, Music, Network, Provider, Requests, Scan, SignIn,
-    Smtp, TEMPLATE, Tailscale, Transcode,
+    Smtp, Subtitles, TEMPLATE, Tailscale, Transcode,
 };
 use crate::events::{Event, Events};
 
@@ -34,6 +34,7 @@ pub struct SettingsPatch {
     pub log: Option<Log>,
     pub scan: Option<Scan>,
     pub metadata: Option<Metadata>,
+    pub subtitles: Option<Subtitles>,
     pub transcode: Option<Transcode>,
     pub clips: Option<Clips>,
     pub music: Option<Music>,
@@ -180,6 +181,9 @@ impl ConfigStore {
             }
             if let Some(v) = patch.metadata {
                 sync_section(doc, "metadata", &v, &Metadata::default())?;
+            }
+            if let Some(v) = patch.subtitles {
+                sync_section(doc, "subtitles", &v, &Subtitles::default())?;
             }
             if let Some(v) = patch.transcode {
                 sync_section(doc, "transcode", &v, &Transcode::default())?;
@@ -698,5 +702,25 @@ mod tests {
         array_mut(&mut doc, "source").unwrap().push(t);
         let config = Config::parse(&doc.to_string()).unwrap();
         assert_eq!(config.sources, vec![source]);
+    }
+
+    #[test]
+    fn subtitles_roundtrip_and_validation() {
+        let mut doc: DocumentMut = "".parse().unwrap();
+        let subs = Subtitles {
+            api_key: Some("os-key".into()),
+            username: Some("alice".into()),
+            password: Some("secret".into()),
+            languages: vec!["en".into(), "pt-br".into()],
+            auto_download: true,
+        };
+        sync_section(&mut doc, "subtitles", &subs, &Subtitles::default()).unwrap();
+        let parsed = Config::parse(&doc.to_string()).unwrap();
+        assert_eq!(parsed.subtitles, subs);
+
+        assert!(Config::parse("[subtitles]\nusername = \"alice\"\n").is_err());
+        assert!(Config::parse("[subtitles]\npassword = \"secret\"\n").is_err());
+        assert!(Config::parse("[subtitles]\nlanguages = [\"english\"]\n").is_err());
+        assert!(Config::parse("[subtitles]\nlanguages = [\"es-419\", \"pt-BR\"]\n").is_ok());
     }
 }

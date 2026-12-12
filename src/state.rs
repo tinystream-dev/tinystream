@@ -26,6 +26,7 @@ pub struct AppState {
     pub log: LogHandle,
     pub scanner: Scanner,
     pub metadata: MetadataService,
+    pub subtitles: Arc<crate::subtitles::SubtitlesService>,
     pub media: Arc<MediaService>,
     pub passkeys: Challenges,
     pub throttle: crate::auth::throttle::Throttle,

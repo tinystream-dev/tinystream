@@ -22,16 +22,19 @@ pub struct Movie {
     pub path: String,
     pub title: String,
     pub poster: Option<String>,
-    provider: String,
-    year: Option<i64>,
+    pub provider: String,
+    pub provider_id: String,
+    pub year: Option<i64>,
     aliases: String,
 }
 
 pub async fn get(state: &AppState, id: i64) -> anyhow::Result<Movie> {
-    Ok(sqlx::query_as("SELECT id, library, path, title, poster, provider, year, aliases FROM movies WHERE id = ?")
-        .bind(id)
-        .fetch_one(&state.db)
-        .await?)
+    Ok(sqlx::query_as(
+        "SELECT id, library, path, title, poster, provider, provider_id, year, aliases FROM movies WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?)
 }
 
 pub struct NewMovie {
