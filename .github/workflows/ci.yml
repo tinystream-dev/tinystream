@@ -214,6 +214,39 @@ jobs:
           path: dist/tinystream-desktop-linux-x86_64-test.tar.gz
           retention-days: 14
 
+  # The Windows app, cross-compiled like its release, with the tests run under Wine.
+  desktop-windows:
+    name: Desktop app (Windows)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine
+      WINEDEBUG: -all
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-deps
+        with:
+          cache: native-desktop-windows
+          mingw: "true"
+      - run: sudo apt-get install -y --no-install-recommends wine wine64
+      - uses: ./.github/actions/rust
+        with:
+          targets: x86_64-pc-windows-gnu
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+          workspaces: desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu
+      - run: cargo test --locked --target x86_64-pc-windows-gnu
+      - run: cargo build --locked --target x86_64-pc-windows-gnu
+      - run: packaging/check-dlls.sh target/x86_64-pc-windows-gnu/debug/tinystream-desktop.exe
+
   # The macOS app, on Apple silicon like its release.
   desktop-macos:
     name: Desktop app (macOS)
