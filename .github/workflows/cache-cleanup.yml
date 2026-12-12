@@ -1,0 +1,20 @@
+name: Cache cleanup
+
+# A closed pull request's caches can't be restored by anything else, so they only push out main's.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    name: Delete the pull request's caches
+    runs-on: ubuntu-24.04
+    steps:
+      - run: gh cache list --ref "refs/pull/$PR/merge" --limit 100 --json id --jq '.[].id' | xargs -r -n1 gh cache delete
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
