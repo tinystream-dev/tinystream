@@ -9,7 +9,7 @@
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::platform::{VideoFrame, VideoSurface};
+use crate::platform::{SubtitleFrame, VideoFrame, VideoSurface};
 use crate::player::subtitles::{Document, Overlay};
 
 /// How many frames go round: the one on screen, the newest finished one and the one being drawn.
@@ -61,6 +61,7 @@ struct State {
     overlays: Vec<Option<Arc<tinystream_subtitle_renderer::Frame>>>,
     document: Option<Arc<Document>>,
     subtitle_revision: u64,
+    subtitle_frame: SubtitleFrame,
     size: (u32, u32),
     wanted: (u32, u32),
     /// The newest finished frame and the one the UI took last, as indices into `textures`.
@@ -84,6 +85,7 @@ impl Surface {
         wake: Arc<dyn Fn() + Send + Sync>,
         interop: impl Interop,
     ) -> Result<Self, String> {
+        mpv.set_property("gpu-hwdec-interop", interop.hwdec()).map_err(|error| error.to_string())?;
         let shared = Arc::new(Shared { state: Mutex::default(), changed: Condvar::new() });
         let (thread_shared, mpv, device) = (shared.clone(), mpv.clone(), device.clone());
         // mpv needs its renderer before it opens a file, so this waits until it's there.
@@ -131,6 +133,21 @@ impl VideoSurface for Surface {
         self.shared.changed.notify_all();
     }
 
+    fn subtitle_frame(&self, frame: SubtitleFrame) {
+        let mut state = self.shared.state.lock().unwrap();
+        if state.subtitle_frame != frame {
+            let previous = state.subtitle_frame;
+            let clock_only = SubtitleFrame { time: frame.time, ..previous } == frame;
+            state.subtitle_frame = frame;
+            if state.document.is_some()
+                && (!clock_only || frame.paused || previous.time.is_none() || frame.time.is_none())
+            {
+                state.subtitle_revision += 1;
+                self.shared.changed.notify_all();
+            }
+        }
+    }
+
     fn frame(&self) -> Option<VideoFrame> {
         let mut state = self.shared.state.lock().unwrap();
         if let Some(ready) = state.ready.take() {
@@ -165,7 +182,6 @@ fn render<I: Interop>(
     let lookup = |name: &CStr| I::proc(&gl_context, name);
     let gl = Gl::load(&lookup)?;
 
-    mpv.set_property("gpu-hwdec-interop", interop.hwdec()).map_err(|error| error.to_string())?;
     let init = mpv::GlInit { get_proc_address: &lookup, drm_render_fd: I::render_node(&gl_context) };
     let mut context = mpv::RenderContext::new_gl(mpv, init).map_err(|error| error.to_string())?;
     let update = shared.clone();
@@ -179,7 +195,6 @@ fn render<I: Interop>(
     let mut redraw = false;
     let mut overlay = Overlay::default();
     let mut subtitle_revision = 0;
-    let mut time = None;
     loop {
         let (wanted, swaps, frame, target, document) = {
             let mut state = shared.state.lock().unwrap();
@@ -262,36 +277,25 @@ fn render<I: Interop>(
             .map_err(|error| error.to_string())?;
         unsafe { (gl.finish)() };
 
-        // While seeking, mpv redraws the picture it had but reports the seek's target.
-        if !mpv.get_property::<bool>("seeking").unwrap_or(false) {
-            time = mpv.get_property::<f64>("time-pos").ok().filter(|time| time.is_finite());
-        }
+        let frame = shared.state.lock().unwrap().subtitle_frame;
         let subtitles = if document.is_none() {
             overlay.clear();
             None
         } else {
-            time.and_then(|time| {
-                let params = mpv.get_property::<mpv::Node>("video-params").ok();
-                let dimensions = mpv.get_property::<mpv::Node>("osd-dimensions").ok();
-                let value = |node: &Option<mpv::Node>, key: &str, fallback: i32| {
-                    node.as_ref()
-                        .and_then(|node| node.get(key))
-                        .and_then(mpv::Node::as_i64)
-                        .and_then(|v| i32::try_from(v).ok())
-                        .unwrap_or(fallback)
-                };
+            frame.time.and_then(|time| {
                 let (width, height) = (slot.width as i32, slot.height as i32);
+                let [top, bottom, left, right] = frame.margins;
                 overlay.render(
                     document,
                     [
                         width,
                         height,
-                        value(&params, "w", width),
-                        value(&params, "h", height),
-                        value(&dimensions, "mt", 0),
-                        value(&dimensions, "mb", 0),
-                        value(&dimensions, "ml", 0),
-                        value(&dimensions, "mr", 0),
+                        frame.width.unwrap_or(width),
+                        frame.height.unwrap_or(height),
+                        top,
+                        bottom,
+                        left,
+                        right,
                     ],
                     time,
                 )
