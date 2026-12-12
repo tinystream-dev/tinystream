@@ -4529,7 +4529,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "wasmparser",
  "wasmtime",
  "wasmtime-wasi",
  "webauthn-rs",

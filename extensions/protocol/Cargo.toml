@@ -11,8 +11,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
 ring = { version = "0.17", optional = true }
-wasmparser = { version = ">=0.262, <0.264", optional = true, default-features = false, features = ["std"] }
+wasmparser = { version = ">=0.262, <0.264", optional = true, default-features = false, features = ["std", "component-model"] }
 wasm-encoder = { version = ">=0.262, <0.264", optional = true, default-features = false }
 
 [features]
-signing = ["dep:ring", "dep:wasmparser", "dep:wasm-encoder"]
+wasm = ["dep:ring", "dep:wasmparser", "dep:wasm-encoder"]

@@ -3,22 +3,19 @@
 //! What the extension may use, from its manifest, checked as tinystream checks it.
 
 use serde_json::{Map, Value};
+use tinystream_ext_protocol::manifest::Manifest;
 use tinystream_ext_protocol::{WHERE, allowed, resolve};
 use url::Url;
 
 use crate::HostError;
 
 /// Whether the manifest asks for `capability`.
-pub fn has(manifest: &Value, capability: &str) -> bool {
-    match manifest["capabilities"].get(capability) {
-        Some(Value::Bool(on)) => *on,
-        Some(Value::Array(list)) => !list.is_empty(),
-        _ => false,
-    }
+pub fn has(manifest: &Manifest, capability: &str) -> bool {
+    manifest.capabilities.has(capability)
 }
 
 /// Errors unless the manifest asks for `capability`.
-pub fn require(manifest: &Value, capability: &str) -> Result<(), HostError> {
+pub fn require(manifest: &Manifest, capability: &str) -> Result<(), HostError> {
     if has(manifest, capability) {
         Ok(())
     } else {
@@ -27,8 +24,8 @@ pub fn require(manifest: &Value, capability: &str) -> Result<(), HostError> {
 }
 
 /// Errors unless the manifest lists `operation` under `users`.
-pub fn require_operation(manifest: &Value, operation: &str) -> Result<(), HostError> {
-    let listed = manifest["capabilities"]["users"].as_array().is_some_and(|ops| ops.iter().any(|op| op == operation));
+pub fn require_operation(manifest: &Manifest, operation: &str) -> Result<(), HostError> {
+    let listed = manifest.capabilities.users.iter().any(|op| op == operation);
     if listed {
         Ok(())
     } else {
@@ -41,7 +38,7 @@ pub fn require_operation(manifest: &Value, operation: &str) -> Result<(), HostEr
 /// Reads `url`, and errors unless its scheme is one of `schemes` and its host is listed under
 /// `capability`.
 pub fn reach(
-    manifest: &Value,
+    manifest: &Manifest,
     settings: &Map<String, Value>,
     capability: &str,
     schemes: [&str; 2],
@@ -53,7 +50,7 @@ pub fn reach(
     }
 
     let host = parsed.host_str().unwrap_or_default().trim_matches(['[', ']']);
-    let patterns = manifest["capabilities"][capability].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let patterns = manifest.capabilities.list(capability).unwrap_or_default().iter().map(String::as_str);
     if !allowed(&resolve(patterns, settings), &parsed) {
         return Err(HostError::Denied(format!(
             "this extension wasn't allowed to reach {host}: list it under `{capability}` in {WHERE}"

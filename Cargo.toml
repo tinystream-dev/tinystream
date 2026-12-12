@@ -47,10 +47,9 @@ metadata = []
 torrent = ["metadata", "dep:libtorrent-sys"]
 smtp = ["dep:lettre"]
 extensions = [
-    "tinystream-ext-protocol/signing",
+    "tinystream-ext-protocol/wasm",
     "dep:wasmtime",
     "dep:wasmtime-wasi",
-    "dep:wasmparser",
     "dep:tokio-tungstenite",
     "dep:rustls",
     "dep:webpki-roots",
@@ -151,7 +150,6 @@ wasmtime = { version = "51", optional = true, default-features = false, features
     "component-model-async",
 ] }
 wasmtime-wasi = { version = "51", optional = true, default-features = false, features = ["p2", "p3"] }
-wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "component-model"] }
 tokio-tungstenite = { version = "0.29", optional = true, default-features = false, features = [
     "connect",
     "rustls-tls-webpki-roots",

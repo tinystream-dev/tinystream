@@ -257,9 +257,9 @@ impl Runtime {
             Some((old, approved)) => {
                 let old: Manifest = serde_json::from_str(&old)?;
                 let approved: Approval = serde_json::from_str(&approved)?;
-                (Some(old.version), manifest.approval().beyond(&approved))
+                (Some(old.version), Approval::from(&manifest).beyond(&approved))
             },
-            None => (None, manifest.approval()),
+            None => (None, Approval::from(&manifest)),
         };
 
         Ok(Inspection { signers: Signers::of(&keys, &self.env.maintainers), keys, manifest, pinned, installed, asks })
@@ -445,8 +445,12 @@ impl Runtime {
                 continue;
             };
 
-            let batch =
-                sub.batch.map(|b| (hooked.batch(&b.by), queue::Window { quiet: b.quiet(), at_most: b.at_most() }));
+            let batch = if let Some(b) = sub.batch {
+                let Ok((quiet, at_most)) = b.window() else { continue };
+                Some((hooked.batch(b.by), queue::Window { quiet, at_most }))
+            } else {
+                None
+            };
             let batch = batch.as_ref().map(|(key, window)| (key.as_str(), *window));
             self.queue(&id, queue::Kind::Event, &item, batch, now).await?;
         }
@@ -640,7 +644,7 @@ impl Runtime {
 
         let manifest: Manifest = serde_json::from_str(manifest)?;
         let approved: Approval = serde_json::from_str(approved)?;
-        let missing = manifest.approval().beyond(&approved);
+        let missing = Approval::from(&manifest).beyond(&approved);
         if !missing.is_empty() {
             return Ok(Err(missing.describe()));
         }
@@ -738,28 +742,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reads the manifest from the `.wasm`'s custom section, wherever it is in the component.
-pub fn read_manifest(wasm: &[u8]) -> Result<Manifest, String> {
-    use wasmparser::{Encoding, Parser, Payload};
-
-    let mut manifests = Vec::new();
-
-    for (i, payload) in Parser::new(0).parse_all(wasm).enumerate() {
-        match payload.map_err(|e| format!("it isn't a WebAssembly file: {e}"))? {
-            Payload::Version { encoding: Encoding::Module, .. } if i == 0 => {
-                return Err("it's a WebAssembly module, not a component; build it for wasm32-wasip2".into());
-            },
-            Payload::CustomSection(section) if section.name() == manifest::SECTION => manifests.push(section.data()),
-            _ => {},
-        }
-    }
-
-    match manifests.as_slice() {
-        [] => Err(format!("it has no manifest (a `{}` custom section)", manifest::SECTION)),
-        [one] => Manifest::parse(one),
-        _ => Err("it has more than one manifest".into()),
-    }
-}
+pub use tinystream_ext_protocol::manifest::read_manifest;
 
 /// Checks that the component speaks this server's interfaces, exports what every extension does,
 /// and only imports what its manifest asks for.
@@ -779,7 +762,7 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
                 manifest::INTERFACES
             ));
         }
-        if let Some(capability) = Capabilities::needed_for(interface)
+        if let Some(capability) = Capabilities::NAMES.iter().copied().find(|name| *name == interface)
             && !manifest.capabilities.has(capability)
         {
             missing.insert(capability);

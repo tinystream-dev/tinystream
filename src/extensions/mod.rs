@@ -202,7 +202,7 @@ impl Extensions {
             let (wasm, approved) = {
                 let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                 match pending.get(token).filter(|p| p.at.elapsed() < PENDING_FOR) {
-                    Some(p) => (p.wasm.clone(), p.inspection.manifest.approval()),
+                    Some(p) => (p.wasm.clone(), Approval::from(&p.inspection.manifest)),
                     None => return Err("that upload expired; upload the extension again".into()),
                 }
             };

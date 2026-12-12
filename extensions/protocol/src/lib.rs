@@ -5,7 +5,8 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use url::Url;
 
-#[cfg(feature = "signing")]
+pub mod manifest;
+#[cfg(feature = "wasm")]
 pub mod signing;
 
 pub const PUBLIC_KEY_LEN: usize = 32;

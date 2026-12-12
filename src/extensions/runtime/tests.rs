@@ -88,7 +88,7 @@ fn caps(value: &Value) -> Approval {
 
 /// An approval of everything `manifest` asks for.
 fn approving(manifest: &Value) -> Approval {
-    Manifest::parse(manifest.to_string().as_bytes()).unwrap().approval()
+    Approval::from(&Manifest::parse(manifest.to_string().as_bytes()).unwrap())
 }
 
 struct Test {
@@ -976,7 +976,7 @@ async fn runs_an_extension_built_with_the_sdk() {
 
     t.settings("test.sdk", json!({"server": t.url("/")}), &[]).await;
     t.settings("test.sdk", json!({"token": "hunter2"}), &["token"]).await;
-    t.runtime.install(sdk.to_vec(), &manifest.approval(), false).await.unwrap();
+    t.runtime.install(sdk.to_vec(), &Approval::from(&manifest), false).await.unwrap();
 
     t.logged("test.sdk", "started 1 with a token: true, mode None").await;
     t.logged("test.sdk", "got hello").await;

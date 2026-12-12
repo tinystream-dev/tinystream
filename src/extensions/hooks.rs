@@ -5,18 +5,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::SqlitePool;
+use tinystream_ext_protocol::manifest::{BatchBy, EventKind};
 
 use crate::events::Event;
-
-/// Each kind of event, with the fields its batches can be keyed by.
-pub const KINDS: [(&str, &[&str]); 6] = [
-    ("imported", &["library", "show", "item"]),
-    ("scan-started", &["library"]),
-    ("scan-finished", &["library"]),
-    ("request-created", &["library", "user"]),
-    ("request-approved", &["library", "user"]),
-    ("request-declined", &["library", "user"]),
-];
 
 /// An event as it waits in an extension's queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,17 +64,19 @@ impl Hooked {
 
     pub fn kind(&self) -> &'static str {
         match self {
-            Hooked::Imported { .. } => "imported",
-            Hooked::ScanStarted { .. } => "scan-started",
-            Hooked::ScanFinished { .. } => "scan-finished",
-            Hooked::RequestCreated(_) => "request-created",
-            Hooked::RequestApproved(_) => "request-approved",
-            Hooked::RequestDeclined(_) => "request-declined",
+            Hooked::Imported { .. } => EventKind::Imported,
+            Hooked::ScanStarted { .. } => EventKind::ScanStarted,
+            Hooked::ScanFinished { .. } => EventKind::ScanFinished,
+            Hooked::RequestCreated(_) => EventKind::RequestCreated,
+            Hooked::RequestApproved(_) => EventKind::RequestApproved,
+            Hooked::RequestDeclined(_) => EventKind::RequestDeclined,
         }
+        .as_str()
     }
 
     /// The batch `self` joins when its kind is batched by `field`.
-    pub fn batch(&self, field: &str) -> String {
+    pub fn batch(&self, by: BatchBy) -> String {
+        let field = by.as_str();
         let value = serde_json::to_value(self).ok().and_then(|v| v.get(field).cloned()).unwrap_or(Value::Null);
         format!("{}:{field}={value}", self.kind())
     }

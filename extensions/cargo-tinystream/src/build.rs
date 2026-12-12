@@ -6,22 +6,23 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
+use tinystream_ext_protocol::manifest::{Capabilities, Manifest, read_manifest};
 
 const TARGET: &str = "wasm32-wasip2";
 
 pub struct Built {
     pub path: PathBuf,
-    pub manifest: Value,
+    pub manifest: Manifest,
 }
 
 impl Built {
     pub fn id(&self) -> &str {
-        self.manifest["id"].as_str().unwrap_or_default()
+        &self.manifest.id
     }
 
     pub fn version(&self) -> &str {
-        self.manifest["version"].as_str().unwrap_or_default()
+        &self.manifest.version
     }
 }
 
@@ -114,9 +115,8 @@ pub fn build(release: bool) -> Result<Built, String> {
     })?;
 
     let bytes = std::fs::read(&wasm).map_err(|e| format!("can't read {}: {e}", wasm.display()))?;
-    let manifest = manifest(&bytes)?;
-    let id = manifest["id"].as_str().unwrap_or(&name);
-    let version = manifest["version"].as_str().unwrap_or("0");
+    let manifest = read_manifest(&bytes)?;
+    let (id, version) = (&manifest.id, &manifest.version);
     let out = target.join("tinystream").join(format!("{id}-{version}.wasm"));
     std::fs::create_dir_all(out.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     std::fs::write(&out, &bytes).map_err(|e| format!("can't write {}: {e}", out.display()))?;
@@ -124,51 +124,26 @@ pub fn build(release: bool) -> Result<Built, String> {
     Ok(Built { path: out, manifest })
 }
 
-/// The manifest in a `.wasm`, joined from the parts in its `tinystream:manifest` sections.
-pub fn manifest(wasm: &[u8]) -> Result<Value, String> {
-    let mut parts = Vec::new();
-    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        if let wasmparser::Payload::CustomSection(section) =
-            payload.map_err(|e| format!("it isn't WebAssembly: {e}"))?
-            && section.name() == "tinystream:manifest"
-        {
-            parts.extend_from_slice(section.data());
-        }
-    }
-    if parts.is_empty() {
-        return Err("it has no manifest; mark its `impl Extension` with `#[export]`".into());
-    }
-
-    let mut manifest = Map::new();
-    for part in serde_json::Deserializer::from_slice(&parts).into_iter::<Value>() {
-        if let Value::Object(part) = part.map_err(|e| format!("its manifest isn't JSON: {e}"))? {
-            manifest.extend(part);
-        }
-    }
-    Ok(Value::Object(manifest))
-}
-
 /// What a manifest asks for, in a few lines.
-pub fn describe(manifest: &Value) -> Vec<String> {
+pub fn describe(manifest: &Manifest) -> Vec<String> {
+    let caps = &manifest.capabilities;
     let mut out = Vec::new();
-    if let Some(capabilities) = manifest["capabilities"].as_object() {
-        for (name, value) in capabilities {
-            match value {
-                Value::Array(list) => {
-                    let list: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
-                    out.push(format!("{name}: {}", list.join(", ")));
-                },
-                _ => out.push(name.clone()),
-            }
+    for &name in Capabilities::NAMES {
+        if caps.has(name) {
+            out.push(match caps.list(name) {
+                Some(values) => format!("{name}: {}", values.join(", ")),
+                None => name.to_string(),
+            });
         }
     }
-    if let Some(events) = manifest["events"].as_array() {
-        let kinds: Vec<String> = events
+    if !manifest.events.is_empty() {
+        let kinds: Vec<_> = manifest
+            .events
             .iter()
-            .map(|e| {
-                let kind = e["type"].as_str().unwrap_or("?");
-                match e.get("batch") {
-                    Some(b) => format!("{kind} (batched by {})", b["by"].as_str().unwrap_or("?")),
+            .map(|event| {
+                let kind = event.kind.as_str();
+                match &event.batch {
+                    Some(batch) => format!("{kind} (batched by {})", batch.by.as_str()),
                     None => kind.to_string(),
                 }
             })

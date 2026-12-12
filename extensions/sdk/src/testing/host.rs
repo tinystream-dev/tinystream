@@ -12,6 +12,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
+use tinystream_ext_protocol::manifest::Manifest;
 
 use super::capabilities;
 use crate::HostError;
@@ -34,7 +35,7 @@ pub(crate) struct State {
     /// Futures waiting for the clock, and when they're done.
     pub sleepers: Vec<(Duration, Waker)>,
     /// The manifest of the extension under test.
-    pub manifest: Value,
+    pub manifest: Manifest,
     /// The extension's settings, which `setting:` hosts are read from.
     pub settings: Map<String, Value>,
     pub public_url: Option<String>,
@@ -132,7 +133,7 @@ impl State {
     pub fn new(manifest: &str) -> Self {
         Self {
             now: START,
-            manifest: serde_json::from_str(manifest).unwrap_or_default(),
+            manifest: Manifest::parse(manifest.as_bytes()).expect("validated by #[export]"),
             sleepers: Vec::new(),
             settings: Map::new(),
             public_url: Some("https://tinystream.test".into()),
