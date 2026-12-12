@@ -90,7 +90,7 @@ fn picture<'a>(app: &'a App, path: Option<String>, width: f32, height: f32, radi
 fn controls<'a>(key: Key, status: Status, look: &Look) -> View<'a> {
     let mut buttons = Row::<View<'a>>::new().spacing(2).align_y(Alignment::Center);
     match status {
-        Status::Queued | Status::Downloading(_) => {
+        Status::Queued | Status::Preparing(_) | Status::Downloading(_) => {
             buttons = buttons.push(icon_button(Icon::Pause, "Pause", Some(send(Message::Pause(key))), look));
         },
         Status::Paused | Status::Failed => {
@@ -105,6 +105,7 @@ fn state<'a>(status: Status, error: Option<&str>, look: &Look) -> View<'a> {
     match status {
         Status::Queued => badge("Waiting", Tone::Quiet, look),
         Status::Paused => badge("Paused", Tone::Quiet, look),
+        Status::Preparing(_) => badge("Preparing", Tone::Live, look),
         Status::Downloading(_) => badge("Downloading", Tone::Live, look),
         Status::Failed => badge(error.map_or_else(|| "Failed".to_owned(), str::to_owned), Tone::Danger, look),
         Status::Done | Status::Missing => space().boxed(),
@@ -128,11 +129,19 @@ fn row_for<'a>(app: &'a App, key: Key, look: &Look) -> View<'a> {
     .width(Fill);
     let mut words = Vec::new();
     match (status, d.active.as_ref().filter(|a| a.key == key)) {
-        (Status::Downloading(value), Some(active)) => {
+        (Status::Preparing(value), Some(_)) => {
             details = details.push(progress(Some(value), look.info, look));
-            words.push(match active.total {
-                Some(total) => format!("{} of {}", size(active.done), size(total)),
-                None => size(active.done),
+            words.push(format!("Preparing · {}%", (value * 100.0).round() as u32));
+        },
+        (Status::Downloading(value), Some(active)) => {
+            let (done, total) = match active.phase {
+                super::Phase::Downloading { done, total } => (done, total),
+                super::Phase::Preparing(_) => (0, None),
+            };
+            details = details.push(progress(Some(value), look.info, look));
+            words.push(match total {
+                Some(total) => format!("{} of {}", size(done), size(total)),
+                None => size(done),
             });
         },
         (Status::Downloading(value), None) => {
@@ -143,6 +152,9 @@ fn row_for<'a>(app: &'a App, key: Key, look: &Look) -> View<'a> {
         },
         _ if parts_size(index, key) > 0 => words.push(size(parts_size(index, key))),
         _ => {},
+    }
+    if video && let Some(height) = item.height {
+        words.push(format!("{height}p"));
     }
     if video && let Some(duration) = answer(index, key).and_then(|v| v["media"]["duration"].as_f64()) {
         words.push(crate::music::model::length(duration));
@@ -236,7 +248,7 @@ pub fn page<'a>(app: &'a App, look: &Look) -> View<'a> {
     if total > 0 {
         title = title.push(text(size(total), ty::SM, look.ink_3).boxed());
     }
-    if waiting.iter().any(|k| matches!(d.status(*k), Status::Queued | Status::Downloading(_))) {
+    if waiting.iter().any(|k| matches!(d.status(*k), Status::Queued | Status::Preparing(_) | Status::Downloading(_))) {
         title = title.push(
             button("Pause all", look).plain().small().icon(Icon::Pause).on_press(send(Message::PauseAll)).boxed(),
         );
@@ -336,11 +348,14 @@ pub fn download_button<'a, M: Clone + 'a>(
         return None;
     }
     let done = statuses.iter().filter(|s| **s == Status::Done).count();
-    let going = statuses.iter().any(|s| matches!(s, Status::Queued | Status::Downloading(_)));
+    let going = statuses.iter().any(|s| matches!(s, Status::Queued | Status::Preparing(_) | Status::Downloading(_)));
+    let preparing = keys.len() == 1 && matches!(statuses[0], Status::Preparing(_));
     let (words, icon, message) = if done == keys.len() {
         ("Downloaded".to_owned(), Icon::CircleCheck, go(Route::Offline))
     } else if !missing.is_empty() && downloads.ready() {
         (label.to_owned(), Icon::Download, wrap(Message::Download(missing)))
+    } else if preparing {
+        ("Preparing".to_owned(), Icon::HardDriveDownload, go(Route::Offline))
     } else if going {
         let words = if keys.len() > 1 { format!("Downloading {done}/{}", keys.len()) } else { "Downloading".into() };
         (words, Icon::HardDriveDownload, go(Route::Offline))
@@ -349,6 +364,49 @@ pub fn download_button<'a, M: Clone + 'a>(
     };
     let button = button(words, look).icon(icon).on_press(message);
     Some(if large { button.large().boxed() } else { button.plain().small().boxed() })
+}
+
+/// A menu button to download smaller transcoded copies of the missing videos in `keys` at a
+/// chosen resolution.
+pub fn download_smaller_button<'a, M: Clone + 'a>(
+    downloads: &Downloads,
+    keys: Vec<Key>,
+    large: bool,
+    wrap: impl Fn(Message) -> M + 'a,
+    look: &Look,
+) -> Option<Element<'a, M>> {
+    if keys.is_empty() || !downloads.ready() {
+        return None;
+    }
+    let missing: Vec<Key> = keys.into_iter().filter(|k| downloads.status(*k) == Status::Missing).collect();
+    if missing.is_empty() {
+        return None;
+    }
+    let (label, icon_size, chevron_size, pad, width) = if large {
+        (crate::ui::text::inherit("Download smaller", ty::S15).font(MEDIUM).boxed(), 18.0, 16.0, [0, 16], 160.0)
+    } else {
+        (crate::ui::text::inherit("Download smaller", ty::S13).boxed(), 14.0, 14.0, [0, 10], 140.0)
+    };
+    let chevron_color = if look.style == crate::ui::Style::Glass { look.ink.scale_alpha(0.72) } else { look.ink_3 };
+    let trigger = container(
+        row![
+            crate::ui::icon::icon(Icon::Download, icon_size),
+            label,
+            crate::ui::icon::icon(Icon::ChevronDown, chevron_size).color(chevron_color),
+        ]
+        .spacing(if large { 8 } else { 6 })
+        .align_y(Alignment::Center),
+    )
+    .center_y(36)
+    .padding(pad)
+    .boxed();
+    let heights = super::SMALLER_HEIGHTS.to_vec();
+    let pick = move |height| wrap(Message::DownloadSmaller(missing.clone(), height));
+    Some(if large {
+        crate::ui::select::filled_menu(trigger, heights, |h| format!("{h}p"), pick, width, look)
+    } else {
+        crate::ui::select::menu(trigger, heights, |h| format!("{h}p"), pick, width, look)
+    })
 }
 
 /// The download button on an episode's row: download it, or see how it's doing.
@@ -360,6 +418,7 @@ pub fn episode_button<'a>(downloads: &Downloads, key: Key, look: &Look) -> Optio
         Status::Missing if downloads.ready() => (Icon::Download, "Download", send(Message::Download(vec![key]))),
         Status::Missing => return None,
         Status::Done => (Icon::HardDriveDownload, "Downloaded", AppMessage::Navigate(Route::Offline)),
+        Status::Preparing(_) => (Icon::ArrowDownToLine, "Preparing", AppMessage::Navigate(Route::Offline)),
         Status::Queued | Status::Downloading(_) => {
             (Icon::ArrowDownToLine, "Downloading", AppMessage::Navigate(Route::Offline))
         },

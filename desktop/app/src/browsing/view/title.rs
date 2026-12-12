@@ -4,7 +4,7 @@ use iced_widget::{column, row};
 
 use super::*;
 use crate::offline::Key as Download;
-use crate::offline::view::{download_button, episode_button};
+use crate::offline::view::{download_button, download_smaller_button, episode_button};
 use crate::ui::icon::icon;
 use crate::ui::text::inherit;
 
@@ -86,6 +86,7 @@ pub(super) fn title<'a>(b: &'a Browsing, kept: &crate::offline::Downloads, id: i
             AppMessage::Navigate,
             look,
         ));
+        actions.extend(download_smaller_button(kept, vec![Download::Video(v.id)], true, AppMessage::Offline, look));
     }
     actions.push(title_menu(b, t, done, look));
     let mut meta = Row::<View<'a>>::new().spacing(16);
@@ -188,15 +189,17 @@ pub(super) fn title<'a>(b: &'a Browsing, kept: &crate::offline::Downloads, id: i
         bar = bar.push(space().width(Fill).boxed());
         if let Some(s) = current.filter(|s| !s.episodes.is_empty()) {
             let ids: Vec<_> = s.episodes.iter().map(|e| e.id).collect();
+            let season_keys: Vec<_> = ids.iter().copied().map(Download::Video).collect();
             bar = bar.extend(download_button(
                 kept,
-                ids.iter().copied().map(Download::Video).collect(),
+                season_keys.clone(),
                 "Download season",
                 false,
                 AppMessage::Offline,
                 AppMessage::Navigate,
                 look,
             ));
+            bar = bar.extend(download_smaller_button(kept, season_keys, false, AppMessage::Offline, look));
             let all = s.episodes.iter().all(|e| e.finished);
             bar = bar.push(
                 button(if all { "Mark season not watched" } else { "Mark season watched" }, look)
@@ -414,6 +417,14 @@ fn episode<'a>(
             look,
         ));
         menu.push(("Mark unwatched from here".into(), act(b, Action::Watched(from, false))));
+    }
+    if kept.ready() && kept.status(Download::Video(v.id)) == crate::offline::Status::Missing {
+        for height in crate::offline::SMALLER_HEIGHTS {
+            menu.push((
+                format!("Download smaller ({height}p)"),
+                AppMessage::Offline(crate::offline::Message::DownloadSmaller(vec![Download::Video(v.id)], height)),
+            ));
+        }
     }
     buttons = buttons.push(icon_button(
         if v.finished { Icon::CircleCheck } else { Icon::Check },

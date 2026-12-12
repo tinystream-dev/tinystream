@@ -40,3 +40,35 @@ mutation StartRoom($input: NewRoom!) {
 query People {
   users { id username avatar }
 }
+
+mutation PrepareDownload($videoId: Int!, $height: Int!, $audio: Int) {
+  prepareDownload(videoId: $videoId, height: $height, audio: $audio) {
+    id
+    videoId
+    height
+    audio
+    state
+    progress
+    error
+    bytes
+    file
+  }
+}
+
+query DownloadTranscode($id: String!) {
+  downloadTranscode(id: $id) {
+    id
+    videoId
+    height
+    audio
+    state
+    progress
+    error
+    bytes
+    file
+  }
+}
+
+mutation CancelDownload($id: String!) {
+  cancelDownload(id: $id)
+}

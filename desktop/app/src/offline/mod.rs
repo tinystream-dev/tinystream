@@ -28,6 +28,8 @@ pub use store::{Index, Key, State, Store};
 pub const CACHE: u64 = 2 << 30;
 /// Tracks after the one playing that are fetched ahead.
 pub const AHEAD: usize = 3;
+/// Heights offered when downloading a smaller transcoded copy.
+pub const SMALLER_HEIGHTS: [i32; 3] = [1080, 720, 480];
 
 /// Requests kept to send later when they're made offline.
 const REPORTED: &[&str] = &["SaveProgress", "MusicPlayed"];
@@ -143,17 +145,25 @@ pub enum Status {
     Missing,
     Queued,
     Paused,
+    /// Server is transcoding a smaller copy, 0 to 1.
+    Preparing(f32),
     /// How far along, 0 to 1.
     Downloading(f32),
     Done,
     Failed,
 }
 
+/// Which stage the active download is in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Phase {
+    Preparing(f32),
+    Downloading { done: u64, total: Option<u64> },
+}
+
 /// The download under way.
 pub struct Active {
     pub key: Key,
-    pub done: u64,
-    pub total: Option<u64>,
+    pub phase: Phase,
     serial: u64,
     stop: Arc<AtomicBool>,
 }
@@ -162,6 +172,8 @@ pub struct Active {
 pub enum Message {
     /// Keep these.
     Download(Vec<Key>),
+    /// Keep smaller transcoded copies of these videos at `height`.
+    DownloadSmaller(Vec<Key>, i32),
     /// Tracks playing now and next: the first is playing, and they're kept only for a while.
     Cache(Vec<Key>),
     Pause(Key),
@@ -169,6 +181,7 @@ pub enum Message {
     Remove(Key),
     PauseAll,
     ResumeAll,
+    Preparing(u64, f32),
     Progress(u64, u64, Option<u64>),
     Finished(u64, Key, Result<(), fetch::Error>),
     Flushed(Result<(), api::Error>),
@@ -239,7 +252,10 @@ impl Downloads {
     pub fn status(&self, key: Key) -> Status {
         let Some(item) = self.index.items.get(&key) else { return Status::Missing };
         if let Some(active) = self.active.as_ref().filter(|active| active.key == key) {
-            return Status::Downloading(fraction(active.done, active.total));
+            return match active.phase {
+                Phase::Preparing(p) => Status::Preparing(p),
+                Phase::Downloading { done, total } => Status::Downloading(fraction(done, total)),
+            };
         }
         if item.parts.is_empty() || item.state != State::Done {
             return match item.state {
@@ -305,6 +321,14 @@ impl Downloads {
                 });
             },
             Message::Download(_) => {},
+            Message::DownloadSmaller(keys, height) if self.ready() => {
+                store.change(|index| {
+                    for key in keys {
+                        index.add_smaller(key, height);
+                    }
+                });
+            },
+            Message::DownloadSmaller(_, _) => {},
             Message::Cache(keys) if self.ready() => {
                 store.change(|index| {
                     for (n, key) in keys.into_iter().filter(|key| key.is_track()).enumerate() {
@@ -352,10 +376,23 @@ impl Downloads {
                     }
                 });
             },
+            Message::Preparing(serial, progress) => {
+                if let Some(active) = self.active.as_mut().filter(|active| active.serial == serial) {
+                    active.phase = Phase::Preparing(progress.clamp(0.0, 1.0));
+                    let key = active.key;
+                    if self.index.items.get(&key).is_some_and(|item| item.answers.is_empty()) {
+                        self.refresh();
+                    }
+                }
+                return;
+            },
             Message::Progress(serial, done, total) => {
                 if let Some(active) = self.active.as_mut().filter(|active| active.serial == serial) {
-                    active.done = done;
-                    active.total = total;
+                    active.phase = Phase::Downloading { done, total };
+                    let key = active.key;
+                    if self.index.items.get(&key).is_some_and(|item| item.answers.is_empty()) {
+                        self.refresh();
+                    }
                 }
                 return;
             },
@@ -412,15 +449,27 @@ impl Downloads {
         }
         let (Some(api), Some(store)) = (self.api.clone(), self.store.clone()) else { return };
         let Some(key) = store.read(Index::next_queued) else { return };
+        let phase = match key {
+            Key::Video(id)
+                if store.read(|index| index.items.get(&key).and_then(|item| item.height)).is_some()
+                    && !store.file(&format!("api/media/{id}/file")).is_file() =>
+            {
+                Phase::Preparing(0.0)
+            },
+            _ => Phase::Downloading { done: 0, total: None },
+        };
         self.serial += 1;
         let serial = self.serial;
         let stop = Arc::new(AtomicBool::new(false));
-        self.active = Some(Active { key, done: 0, total: None, serial, stop: stop.clone() });
+        self.active = Some(Active { key, phase, serial, stop: stop.clone() });
         effects.push(Effect::Listen(Box::new(move |send| {
             tokio::spawn(async move {
+                let tell_preparing = send.clone();
+                let preparing =
+                    move |progress| tell_preparing(AppMessage::Offline(Message::Preparing(serial, progress)));
                 let tell = send.clone();
                 let progress = move |done, total| tell(AppMessage::Offline(Message::Progress(serial, done, total)));
-                let result = download(&api, &store, key, &stop, &progress).await;
+                let result = download(&api, &store, key, &stop, &preparing, &progress).await;
                 send(AppMessage::Offline(Message::Finished(serial, key, result)));
             });
         })));
@@ -497,14 +546,129 @@ fn fraction(done: u64, total: Option<u64>) -> f32 {
     total.filter(|total| *total > 0).map_or(0.0, |total| (done as f64 / total as f64).clamp(0.0, 1.0) as f32)
 }
 
-/// A file a download needs, and whether it can do without it.
+/// A file a download needs, where it is fetched from (if different), and whether it can do without
+/// it.
 struct Wanted {
     path: String,
+    source: Option<String>,
     optional: bool,
 }
 
 fn picture(value: &Value) -> Option<Wanted> {
-    value.as_str().filter(|path| !path.is_empty()).map(|path| Wanted { path: path.to_owned(), optional: true })
+    value.as_str().filter(|path| !path.is_empty()).map(|path| Wanted {
+        path: path.to_owned(),
+        source: None,
+        optional: true,
+    })
+}
+
+fn transcode_file(file: Option<String>) -> Result<String, fetch::Error> {
+    file.map(|p| p.trim_start_matches('/').to_owned())
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| fetch::Error::Failed("The prepared download has no file address.".into()))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prepare_transcode(
+    api: &Api,
+    store: &Store,
+    key: Key,
+    id: i64,
+    height: i32,
+    dest: &str,
+    stop: &AtomicBool,
+    preparing: &(dyn Fn(f32) + Send + Sync),
+) -> Result<String, fetch::Error> {
+    let (saved_transcode, saved_total) = store
+        .read(|index| index.items.get(&key).map(|item| (item.transcode.clone(), item.total)).unwrap_or((None, None)));
+    let response = api
+        .request::<api::PrepareDownload>(api::prepare_download::Variables {
+            video_id: id,
+            height: i64::from(height),
+            audio: None,
+        })
+        .await?;
+    let started = response.prepare_download;
+    let transcode_id = started.id.clone();
+    let ready_bytes = started.bytes.and_then(|b| u64::try_from(b).ok());
+    let already_ready = matches!(started.state, api::prepare_download::TranscodeState::READY);
+    let same_part = already_ready
+        && saved_transcode.as_deref() == Some(transcode_id.as_str())
+        && (saved_total.is_none() || ready_bytes.is_none() || saved_total == ready_bytes);
+    if !same_part {
+        let _ = tokio::fs::remove_file(store.part(dest)).await;
+    }
+    store.change(|index| {
+        if let Some(item) = index.items.get_mut(&key) {
+            item.transcode = Some(transcode_id.clone());
+            if let Some(bytes) = ready_bytes {
+                item.total = Some(bytes);
+            } else if !same_part {
+                item.total = None;
+            }
+        }
+    });
+    if stop.load(Ordering::Acquire) {
+        if !already_ready {
+            let _ = api.request::<api::CancelDownload>(api::cancel_download::Variables { id: transcode_id }).await;
+        }
+        return Err(fetch::Error::Stopped);
+    }
+    match started.state {
+        api::prepare_download::TranscodeState::READY => {
+            return transcode_file(started.file);
+        },
+        api::prepare_download::TranscodeState::FAILED => {
+            return Err(fetch::Error::Failed(
+                started.error.unwrap_or_else(|| "Couldn't prepare a smaller copy.".into()),
+            ));
+        },
+        api::prepare_download::TranscodeState::QUEUED
+        | api::prepare_download::TranscodeState::TRANSCODING
+        | api::prepare_download::TranscodeState::Other(_) => {
+            preparing(started.progress as f32);
+        },
+    }
+    loop {
+        for _ in 0..8 {
+            if stop.load(Ordering::Acquire) {
+                let _ = api
+                    .request::<api::CancelDownload>(api::cancel_download::Variables { id: transcode_id.clone() })
+                    .await;
+                return Err(fetch::Error::Stopped);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let polled = api
+            .request::<api::DownloadTranscode>(api::download_transcode::Variables { id: transcode_id.clone() })
+            .await?;
+        let Some(job) = polled.download_transcode else {
+            return Err(fetch::Error::Failed("The server lost track of the prepared download.".into()));
+        };
+        match job.state {
+            api::download_transcode::TranscodeState::QUEUED | api::download_transcode::TranscodeState::TRANSCODING => {
+                preparing(job.progress as f32);
+            },
+            api::download_transcode::TranscodeState::READY => {
+                if let Some(bytes) = job.bytes.and_then(|b| u64::try_from(b).ok()) {
+                    store.change(|index| {
+                        if let Some(item) = index.items.get_mut(&key) {
+                            item.total = Some(bytes);
+                        }
+                    });
+                }
+                return transcode_file(job.file);
+            },
+            api::download_transcode::TranscodeState::FAILED => {
+                return Err(fetch::Error::Failed(
+                    job.error.unwrap_or_else(|| "Couldn't prepare a smaller copy.".into()),
+                ));
+            },
+            api::download_transcode::TranscodeState::Other(_) => {
+                return Err(fetch::Error::Failed("Unexpected download preparation state.".into()));
+            },
+        }
+    }
 }
 
 /// Downloads `key`: asks the server what it is and what it needs, keeps the answers, then fetches
@@ -514,10 +678,11 @@ async fn download(
     store: &Store,
     key: Key,
     stop: &AtomicBool,
+    preparing: &(dyn Fn(f32) + Send + Sync),
     progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
 ) -> Result<(), fetch::Error> {
     let gone = || fetch::Error::Failed("It isn't on the server anymore.".into());
-    let (answers, files, parts) = match key {
+    let (answers, mut files, parts) = match key {
         Key::Video(id) => {
             let data: Value = api.request_data::<api::Playback, Value>(api::playback::Variables { id }).await?;
             let video = &data["video"];
@@ -525,7 +690,7 @@ async fn download(
                 return Err(gone());
             }
             let base = format!("api/media/{id}");
-            let mut files = vec![Wanted { path: format!("{base}/file"), optional: false }];
+            let mut files = vec![Wanted { path: format!("{base}/file"), source: None, optional: false }];
             for track in video["media"]["subtitles"].as_array().into_iter().flatten() {
                 let bitmap =
                     matches!(track["codec"].as_str(), Some("hdmv_pgs_subtitle" | "dvd_subtitle" | "pgs" | "vobsub"));
@@ -533,12 +698,12 @@ async fn download(
                     && !bitmap
                     && let Some(track) = track["id"].as_str()
                 {
-                    files.push(Wanted { path: format!("{base}/subtitles/{track}"), optional: false });
+                    files.push(Wanted { path: format!("{base}/subtitles/{track}"), source: None, optional: false });
                 }
             }
             for font in video["media"]["fonts"].as_array().into_iter().flatten() {
                 if let Some(index) = font["index"].as_i64() {
-                    files.push(Wanted { path: format!("{base}/fonts/{index}"), optional: false });
+                    files.push(Wanted { path: format!("{base}/fonts/{index}"), source: None, optional: false });
                 }
             }
             files.extend(
@@ -559,7 +724,7 @@ async fn download(
             }
             let direct = track["codec"].as_str().is_some_and(|codec| crate::music::player::DECODES.contains(&codec));
             let main = track[if direct { "file" } else { "flac" }].as_str().unwrap_or_default().to_owned();
-            let mut files = vec![Wanted { path: main, optional: false }];
+            let mut files = vec![Wanted { path: main, source: None, optional: false }];
             files.extend(picture(&track["cover"]));
             let mut answers = vec![(asked, data.clone())];
             if let Ok(lyrics) =
@@ -611,13 +776,22 @@ async fn download(
             item.parts = parts;
         }
     });
+    if let Key::Video(id) = key
+        && let Some(height) = store.read(|index| index.items.get(&key).and_then(|item| item.height))
+        && !files.is_empty()
+        && !store.file(&files[0].path).is_file()
+    {
+        let source = prepare_transcode(api, store, key, id, height, &files[0].path, stop, preparing).await?;
+        files[0].source = Some(source);
+    }
     let mut size = 0;
     for (n, file) in files.iter().enumerate() {
         let main = n == 0 && matches!(key, Key::Video(_) | Key::Track(_));
-        let url = match (main, file.path.contains('?')) {
-            (false, _) => file.path.clone(),
-            (true, false) => format!("{}?download=1", file.path),
-            (true, true) => format!("{}&download=1", file.path),
+        let from = file.source.as_deref().unwrap_or(&file.path);
+        let url = match (main, from.contains('?')) {
+            (false, _) => from.to_owned(),
+            (true, false) => format!("{from}?download=1"),
+            (true, true) => format!("{from}&download=1"),
         };
         let tell = |done, total| {
             if main {
@@ -691,8 +865,7 @@ pub fn preview(app: &mut crate::app::App) {
     downloads.index = Arc::new(index);
     downloads.active = Some(Active {
         key: Key::Video(12),
-        done: 181_000_000,
-        total: Some(402_000_000),
+        phase: Phase::Downloading { done: 181_000_000, total: Some(402_000_000) },
         serial: 0,
         stop: Arc::new(AtomicBool::new(false)),
     });
@@ -769,5 +942,34 @@ mod tests {
         index.items.get_mut(&Key::Track(2)).unwrap().state = State::Done;
         downloads.index = Arc::new(index);
         assert_eq!(downloads.status(Key::Album(1)), Status::Done);
+    }
+
+    #[test]
+    fn smaller_download_reports_preparing_phase_and_queues_height() {
+        let mut downloads = Downloads::default();
+        let root = std::env::temp_dir().join(format!("tinystream-offline-mod-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = Arc::new(Store::open(root.clone()));
+        downloads.on = true;
+        downloads.allowed = true;
+        downloads.waiting = true;
+        downloads.store = Some(store);
+
+        let mut effects = Vec::new();
+        downloads.update(Message::DownloadSmaller(vec![Key::Video(42)], 720), &mut effects);
+        assert_eq!(downloads.status(Key::Video(42)), Status::Queued);
+        assert_eq!(downloads.index.items[&Key::Video(42)].height, Some(720));
+
+        downloads.active = Some(Active {
+            key: Key::Video(42),
+            phase: Phase::Preparing(0.45),
+            serial: 1,
+            stop: Arc::new(AtomicBool::new(false)),
+        });
+        assert_eq!(downloads.status(Key::Video(42)), Status::Preparing(0.45));
+
+        downloads.update(Message::Preparing(1, 0.8), &mut Vec::new());
+        assert_eq!(downloads.status(Key::Video(42)), Status::Preparing(0.8));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

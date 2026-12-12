@@ -91,6 +91,10 @@ pub struct Item {
     /// Bytes downloaded, and how many there are in all once that's known.
     pub size: u64,
     pub total: Option<u64>,
+    /// Target height for a smaller transcoded download (`None` means the original file).
+    pub height: Option<i32>,
+    /// Server transcode key used for the active or saved smaller download.
+    pub transcode: Option<String>,
     /// Orders the queue: lower was asked for first.
     pub order: u64,
     /// When it was last played, in unix seconds.
@@ -120,6 +124,27 @@ impl Index {
         }
         self.next += 1;
         self.items.insert(key, Item { kept, order: self.next, ..Item::default() });
+        true
+    }
+
+    /// Asks for a smaller transcoded copy of `key` at `height`; one that failed retries, and
+    /// switches height cleanly if asked for a different one. Whether it's new.
+    pub fn add_smaller(&mut self, key: Key, height: i32) -> bool {
+        if let Some(item) = self.items.get_mut(&key) {
+            item.kept = true;
+            if item.state == State::Failed {
+                if item.height != Some(height) {
+                    item.height = Some(height);
+                    item.transcode = None;
+                    item.total = None;
+                }
+                item.state = State::Queued;
+                item.error = None;
+            }
+            return false;
+        }
+        self.next += 1;
+        self.items.insert(key, Item { kept: true, height: Some(height), order: self.next, ..Item::default() });
         true
     }
 
@@ -394,6 +419,38 @@ mod tests {
         let again = Store::open(root.clone());
         assert_eq!(again.read(|index| index.answer(&key).cloned()), Some(json!({"video": {"id": 4}})));
         assert_eq!(again.local("/api/media/4/file"), Some(store.file("api/media/4/file")));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn smaller_downloads_keep_height_and_transcode_key_across_reopen_and_retry() {
+        let root = std::env::temp_dir().join(format!("tinystream-offline-smaller-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = Store::open(root.clone());
+
+        store.change(|index| {
+            assert!(index.add_smaller(Key::Video(10), 720));
+            let item = index.items.get_mut(&Key::Video(10)).unwrap();
+            item.transcode = Some("10-720p-none-0123456789abcdef".into());
+            item.total = Some(12_345);
+            item.state = State::Failed;
+            item.error = Some("network".into());
+
+            assert!(!index.add_smaller(Key::Video(10), 480));
+            let item = &index.items[&Key::Video(10)];
+            assert_eq!(item.state, State::Queued);
+            assert_eq!(item.error, None);
+            assert_eq!(item.height, Some(480));
+            assert_eq!(item.transcode, None);
+            assert_eq!(item.total, None);
+
+            index.items.get_mut(&Key::Video(10)).unwrap().transcode = Some("10-480p-none-fedcba9876543210".into());
+        });
+
+        let again = Store::open(root.clone());
+        let item = again.read(|index| index.items[&Key::Video(10)].clone());
+        assert_eq!(item.height, Some(480));
+        assert_eq!(item.transcode.as_deref(), Some("10-480p-none-fedcba9876543210"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
