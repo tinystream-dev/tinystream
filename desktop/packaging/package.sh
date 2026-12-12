@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Packages a built desktop app as the release's tarball and AppImage, with their checksums:
+# Packages a built desktop app as the release's tarball and AppImage:
 #
 #   desktop/packaging/package.sh <binary> <THIRD_PARTY_LICENSES> <version> <out-dir>
 #
@@ -83,7 +83,6 @@ tar -C "$out" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 VERSION=$version "$out/.tools/appimagetool" --no-appstream \
     --runtime-file "$out/.tools/runtime" "$appdir" "$out/$appimage"
 
-(cd "$out" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" && sha256sum "$appimage" > "$appimage.sha256")
 rm -rf "$stage" "$appdir"
 echo "$out/$name.tar.gz"
 echo "$out/$appimage"

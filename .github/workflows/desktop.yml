@@ -97,9 +97,7 @@ jobs:
           name: tinystream-desktop-x86_64-linux
           path: |
             dist/*.tar.gz
-            dist/*.tar.gz.sha256
             dist/*.AppImage
-            dist/*.AppImage.sha256
 
   # Built on Apple silicon, like the macOS server.
   macos:
@@ -166,9 +164,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tinystream-desktop-${{ matrix.arch }}-macos
-          path: |
-            dist/*.dmg
-            dist/*.dmg.sha256
+          path: dist/*.dmg
 
   # Cross-compiled with mingw, like the Windows server.
   windows:
@@ -229,11 +225,9 @@ jobs:
           licenses/collect.sh .native x86_64-pc-windows-gnu desktop > "dist/$name/THIRD_PARTY_LICENSES"
           cp desktop/target/x86_64-pc-windows-gnu/release/tinystream-desktop.exe LICENSE "dist/$name/"
           cp desktop/packaging/README-windows.md "dist/$name/README.md"
-          (cd dist && zip -qr "$name.zip" "$name" && sha256sum "$name.zip" > "$name.zip.sha256")
+          (cd dist && zip -qr "$name.zip" "$name")
 
       - uses: actions/upload-artifact@v4
         with:
           name: tinystream-desktop-x86_64-windows
-          path: |
-            dist/*.zip
-            dist/*.zip.sha256
+          path: dist/*.zip
