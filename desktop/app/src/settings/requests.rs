@@ -26,7 +26,6 @@ macro_rules! operations {
 }
 
 operations! {
-    Libraries => SettingsLibraries,
     Settings => SettingsSettings,
     Scan => SettingsScan,
     AddLibrary => SettingsAddLibrary,

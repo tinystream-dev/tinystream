@@ -152,7 +152,6 @@ pub struct Season {
     pub number: i64,
     pub name: String,
     pub title: Option<String>,
-    pub poster: Option<String>,
     pub episodes: Vec<Video>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -186,7 +185,6 @@ pub struct Similar {
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Candidates {
-    pub query: String,
     pub results: Vec<Discover>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -238,7 +236,6 @@ pub struct Album {
     pub id: i64,
     pub name: String,
     pub artist: String,
-    pub year: Option<i64>,
     pub cover: Option<String>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -473,7 +470,6 @@ pub struct Release {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Verdict {
     pub accepted: bool,
-    pub score: i64,
     pub rejections: Vec<String>,
     pub warnings: Vec<String>,
     pub nonstandard: bool,
@@ -512,7 +508,6 @@ pub struct Seeding {
     pub ratio: Option<f64>,
     pub time: Option<String>,
     pub idle: Option<String>,
-    pub then: String,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -534,7 +529,6 @@ pub struct NamingPreview {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SeedGoal {
     pub ratio: Option<f64>,
-    pub seconds: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

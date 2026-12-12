@@ -699,7 +699,7 @@ pub async fn call<Q: GraphQLQuery, T: DeserializeOwned>(api: &Api, value: Value)
 where
     Q::Variables: DeserializeOwned,
 {
-    api.request_data::<Q, T>(crate::browsing::variables(value)?).await
+    api.request_data::<Q, T>(api::variables(value)?).await
 }
 
 /// The clip an operation answers with, under whatever its one field is called; `None` when the

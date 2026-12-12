@@ -274,13 +274,18 @@ impl Api {
 
     pub async fn artwork(&self, id: i64, kind: Option<String>, reset: bool) -> Result<(), Error> {
         let operation = if let Some(kind) = kind {
-            let variables = serde_json::from_value(json!({"id":id,"kind":kind,"image":null}))
-                .map_err(|_| Error::message("Invalid artwork target."))?;
-            serde_json::to_value(BrowseTitleArtwork::build_query(variables))
+            use browse_title_artwork::{TitleArtwork, Variables};
+            let kind = match kind.as_str() {
+                "POSTER" => TitleArtwork::POSTER,
+                "BACKDROP" => TitleArtwork::BACKDROP,
+                _ => return Err(Error::message("Invalid artwork target.")),
+            };
+            serde_json::to_value(BrowseTitleArtwork::build_query(Variables { id, kind, image: None }))
         } else {
-            let variables = serde_json::from_value(json!({"videoId":id,"image":null}))
-                .map_err(|_| Error::message("Invalid artwork target."))?;
-            serde_json::to_value(BrowseVideoArtwork::build_query(variables))
+            serde_json::to_value(BrowseVideoArtwork::build_query(browse_video_artwork::Variables {
+                video_id: id,
+                image: None,
+            }))
         }
         .map_err(|_| Error::message("Couldn't prepare the picture upload."))?;
         self.upload_picture(operation, reset).await
