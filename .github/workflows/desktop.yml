@@ -1,7 +1,8 @@
 name: Desktop app
 
-# The desktop app's tarball and AppImage, its Windows zip and its macOS disk image. Releases call this
-# from release.yml; manual runs upload the same files as workflow artifacts, so testers can try a branch.
+# The desktop app's tarball and AppImage, its Windows zip and installer, and its macOS disk image.
+# Releases call this from release.yml; manual runs upload the same files as workflow artifacts, so
+# testers can try a branch.
 on:
   workflow_dispatch:
     inputs:
@@ -203,6 +204,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
+      - name: System packages
+        run: sudo apt-get install -y --no-install-recommends nsis icoutils librsvg2-bin
 
       - name: Version
         id: version
@@ -238,7 +241,20 @@ jobs:
           cp desktop/packaging/README-windows.md "dist/$name/README.md"
           (cd dist && zip -qr "$name.zip" "$name")
 
+      # The same files as the zip.
+      - name: Installer
+        run: |
+          name="tinystream-desktop-${{ steps.version.outputs.version }}-x86_64-windows"
+          for size in 16 24 32 48 64 128 256; do
+            rsvg-convert -w $size -h $size desktop/app/resources/dev.tinystream.app.svg -o "$RUNNER_TEMP/icon-$size.png"
+          done
+          icotool -c -o "$RUNNER_TEMP/tinystream.ico" "$RUNNER_TEMP"/icon-*.png
+          makensis -V2 -WX -DVERSION="${{ steps.version.outputs.version }}" -DSOURCE="$PWD/dist/$name" \
+            -DICON="$RUNNER_TEMP/tinystream.ico" -DOUTFILE="$PWD/dist/$name-setup.exe" desktop/packaging/windows/installer.nsi
+
       - uses: actions/upload-artifact@v4
         with:
           name: tinystream-desktop-x86_64-windows
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
