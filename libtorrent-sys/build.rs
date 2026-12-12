@@ -48,7 +48,17 @@ fn main() {
         println!("cargo:rustc-link-lib=dylib=crypto");
     }
 
-    println!("cargo:rustc-link-lib=dylib={}", if apple { "c++" } else { "stdc++" });
+    match (apple, windows) {
+        (true, _) => println!("cargo:rustc-link-lib=dylib=c++"),
+        (_, true) => println!("cargo:rustc-link-lib=static:-bundle,+verbatim=libstdc++.a"),
+        _ => println!("cargo:rustc-link-lib=dylib=stdc++"),
+    }
+
+    if windows {
+        for lib in ["bcrypt", "mswsock", "ws2_32", "iphlpapi", "dbghelp", "crypt32"] {
+            println!("cargo:rustc-link-lib=dylib={lib}");
+        }
+    }
 
     if windows {
         for lib in ["bcrypt", "mswsock", "ws2_32", "iphlpapi", "dbghelp", "crypt32"] {

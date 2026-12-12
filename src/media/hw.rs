@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::ffi::CStr;
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", windows)))]
 use std::ffi::{c_char, c_void};
 use std::path::Path;
 use std::ptr;
@@ -41,13 +41,13 @@ pub fn h264_encoder(hardware: bool, device: Option<&BufferRef>) -> &'static CStr
     }
 }
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", windows)))]
 unsafe extern "C" {
     fn vaQueryVendorString(dpy: *mut c_void) -> *const c_char;
     fn va_shim_error() -> *const c_char;
 }
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", windows)))]
 #[repr(C)]
 struct VaapiDeviceContext {
     display: *mut c_void,
@@ -195,7 +195,12 @@ fn open_hardware(_device: &Path) -> anyhow::Result<(BufferRef, String)> {
     Ok((BufferRef(buf), "Apple".into()))
 }
 
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(windows)]
+fn open_hardware(_device: &Path) -> anyhow::Result<(BufferRef, String)> {
+    anyhow::bail!("on Windows, only NVIDIA's NVENC can transcode in hardware so far")
+}
+
+#[cfg(not(any(target_vendor = "apple", windows)))]
 fn open_hardware(device: &Path) -> anyhow::Result<(BufferRef, String)> {
     if !encoder_exists("h264_vaapi") {
         anyhow::bail!("this build has no h264_vaapi encoder");

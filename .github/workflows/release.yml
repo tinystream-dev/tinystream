@@ -27,6 +27,8 @@ jobs:
           - { target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04, docker: linux/amd64 }
           - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm, docker: linux/arm64 }
           - { target: aarch64-apple-darwin, runner: macos-15 }
+          # Cross-compiled with mingw, the way FFmpeg is usually built for Windows.
+          - { target: x86_64-pc-windows-gnu, runner: ubuntu-24.04, exe: .exe }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,10 +36,13 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
       - uses: ./.github/actions/native-deps
+        with:
+          cache: ${{ matrix.exe && 'native-windows' || 'native' }}
+          mingw: ${{ matrix.exe && 'true' || 'false' }}
       # rustyass, in burn-in and the web player's subtitles, is on nightly.
       - uses: ./.github/actions/rust
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown,${{ matrix.target }}
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.126,cargo-about
@@ -46,7 +51,7 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: Build
-        run: cargo build --release --locked
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package
         id: package
@@ -55,11 +60,17 @@ jobs:
           name="tinystream-${version}-${{ matrix.target }}"
           mkdir -p "dist/$name"
           licenses/collect.sh .native "${{ matrix.target }}" > "dist/$name/THIRD_PARTY_LICENSES"
-          cp target/release/tinystream LICENSE README.md "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
-          (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+          cp "target/${{ matrix.target }}/release/tinystream${{ matrix.exe }}" LICENSE README.md "dist/$name/"
+          if [ -n "${{ matrix.exe }}" ]; then
+            archive="$name.zip"
+            (cd dist && zip -qr "$archive" "$name")
+          else
+            archive="$name.tar.gz"
+            tar -C dist -czf "dist/$archive" "$name"
+          fi
+          (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
           echo "dir=dist/$name" >> "$GITHUB_OUTPUT"
-          echo "archive=dist/$name.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "archive=dist/$archive" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:

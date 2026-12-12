@@ -5,6 +5,9 @@ inputs:
   cache:
     description: The cache's name; each workspace builds its own set of native libraries.
     default: native
+  mingw:
+    description: Whether to install mingw, to cross-compile for Windows.
+    default: "false"
 
 runs:
   using: composite
@@ -30,6 +33,15 @@ runs:
           meson ninja-build autoconf automake libtool \
           libclang-dev libssl-dev libdrm-dev \
           zlib1g-dev libbz2-dev liblzma-dev
+
+    # libstdc++'s threads need mingw's posix flavour, not the win32 one Ubuntu picks by default.
+    - name: Install mingw
+      if: inputs.mingw == 'true'
+      shell: bash
+      run: |
+        sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
+        sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+        sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
 
     - name: Cache native libraries
       uses: actions/cache@v4

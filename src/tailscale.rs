@@ -561,6 +561,7 @@ fn client(socket: &Path) -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder().unix_socket(socket.to_path_buf()).timeout(Duration::from_secs(5)).build()?)
 }
 
+#[cfg(unix)]
 fn endpoint(name: &str) -> String {
     format!("http://local-tailscaled.sock/localapi/v0/{name}")
 }

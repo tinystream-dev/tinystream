@@ -240,7 +240,7 @@ impl SettingsQuery {
         Ok(FolderListing {
             parent: path.parent().map(|p| p.display().to_string()),
             path: path.display().to_string(),
-            home: std::env::var("HOME").ok(),
+            home: crate::paths::home().map(|h| h.display().to_string()),
             folders,
         })
     }
