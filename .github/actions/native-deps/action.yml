@@ -5,6 +5,9 @@ inputs:
   cache:
     description: The cache's name; each workspace builds its own set of native libraries.
     default: native
+  workspace:
+    description: The workspace the libraries are for, server or desktop; only their sources go into the cache's key.
+    default: server
   mingw:
     description: Whether to install mingw, to cross-compile for Windows.
     default: "false"
@@ -45,9 +48,16 @@ runs:
         # Ubuntu's mingw gcc is built --with-ld, so -fuse-ld=lld only finds LLD under its prefixed name.
         sudo ln -sf /usr/bin/ld.lld /usr/bin/x86_64-w64-mingw32-ld.lld
 
+    # The server doesn't build the desktop's libraries, and the desktop doesn't build libtorrent. A
+    # miss restores the last cache anyway, and only libraries whose build changed are built again.
     - name: Cache native libraries
       uses: actions/cache@v4
       with:
         path: .native
-        key: ${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/**/Cargo.toml', 'native/**/build.rs', 'native/**/patches/**', 'native/support/src/**') }}
+        key: >-
+          ${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.workspace == 'desktop'
+            && hashFiles('native/**/Cargo.toml', 'native/**/build.rs', 'native/**/patches/**', 'native/support/src/**',
+              '!native/libtorrent/**', '!native/boost/**')
+            || hashFiles('native/**/Cargo.toml', 'native/**/build.rs', 'native/**/patches/**', 'native/support/src/**',
+              '!native/mpv/**', '!native/libplacebo/**', '!native/libdrm/**', '!native/libdisplay-info/**') }}
         restore-keys: ${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-
