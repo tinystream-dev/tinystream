@@ -192,7 +192,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo --locked fmt --check
       - run: cargo clippy --locked --all-targets
       - run: cargo test --locked
@@ -243,7 +242,6 @@ jobs:
         with:
           key: windows
           workspaces: desktop
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu
       - run: cargo test --locked --target x86_64-pc-windows-gnu
       - run: cargo build --locked --target x86_64-pc-windows-gnu
@@ -271,7 +269,6 @@ jobs:
         with:
           key: macos
           workspaces: desktop
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --all-targets
       - run: cargo test --locked
       - run: cargo build --locked
@@ -293,13 +290,13 @@ jobs:
       - uses: ./.github/actions/rust
         with:
           targets: wasm32-wasip2
-      # Only main saves: pull requests restore its cache, and their own copies would push it out.
+      # Pull requests start from main's cache and save their own when their dependencies differ;
+      # cache-cleanup.yml deletes it once they close.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             . -> target
             extensions -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
@@ -333,7 +330,6 @@ jobs:
           workspaces: |
             . -> target
             extensions -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
@@ -367,7 +363,6 @@ jobs:
           workspaces: |
             . -> target
             extensions -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
