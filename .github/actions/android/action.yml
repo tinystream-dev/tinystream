@@ -12,11 +12,29 @@ runs:
     - uses: android-actions/setup-android@v3
       with:
         packages: ""
+    - name: Read the NDK's version
+      id: ndk
+      shell: bash
+      run: echo "version=$(sed -n "s/^export const NDK = '\(.*\)'/\1/p" mobile/app.config.ts)" >> "$GITHUB_OUTPUT"
+    # The NDK and CMake are over a gigabyte to download.
+    - uses: actions/cache@v4
+      id: ndk-cache
+      with:
+        path: |
+          ${{ env.ANDROID_HOME }}/ndk/${{ steps.ndk.outputs.version }}
+          ${{ env.ANDROID_HOME }}/cmake/3.31.6
+        key: android-ndk-${{ runner.os }}-${{ steps.ndk.outputs.version }}-cmake-3.31.6
     - name: Install the NDK
       shell: bash
+      env:
+        NDK: ${{ steps.ndk.outputs.version }}
+        CACHED: ${{ steps.ndk-cache.outputs.cache-hit }}
       run: |
-        ndk="$(sed -n "s/^export const NDK = '\(.*\)'/\1/p" mobile/app.config.ts)"
-        sdkmanager --install "ndk;$ndk" "build-tools;36.0.0" "platforms;android-36" "cmake;3.31.6" > /dev/null
+        packages=("build-tools;36.0.0" "platforms;android-36")
+        if [ "$CACHED" != true ]; then
+          packages+=("ndk;$NDK" "cmake;3.31.6")
+        fi
+        sdkmanager --install "${packages[@]}" > /dev/null
         echo "$ANDROID_HOME/cmake/3.31.6/bin" >> "$GITHUB_PATH"
     # The player's subtitles are rustyass, on nightly.
     - uses: ./.github/actions/rust
