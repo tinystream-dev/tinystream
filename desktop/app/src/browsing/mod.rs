@@ -333,10 +333,10 @@ impl Browsing {
         match route {
             Route::Home => {
                 self.ensure(Key::Home, api, effects);
-                if self.libraries().iter().any(|l| l.kind == "MUSIC") {
+                if self.libraries().iter().any(|l| l.kind == LibraryKind::Music) {
                     self.ensure(Key::Music, api, effects);
                 }
-                if self.libraries().iter().any(|l| l.kind == "BOOKS") {
+                if self.libraries().iter().any(|l| l.kind == LibraryKind::Books) {
                     self.ensure(Key::BookHome, api, effects);
                 }
                 if self.features() {
@@ -344,7 +344,7 @@ impl Browsing {
                 }
             },
             Route::Library(name) | Route::Series { library: name, .. } => {
-                let books = self.libraries().iter().any(|l| l.name == *name && l.kind == "BOOKS");
+                let books = self.libraries().iter().any(|l| l.name == *name && l.kind == LibraryKind::Books);
                 self.ensure(if books { Key::Books(name.clone()) } else { Key::Library(name.clone()) }, api, effects);
             },
             Route::Title(id) => {

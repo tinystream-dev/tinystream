@@ -276,10 +276,9 @@ pub(super) fn home<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
     }
     if h.recently_added.iter().all(|r| r.titles.is_empty())
         && featured.is_none()
-        && !b
-            .libraries()
-            .iter()
-            .any(|l| (l.kind == "MUSIC" && l.album_count > 0) || (l.kind == "BOOKS" && l.book_count > 0))
+        && !b.libraries().iter().any(|l| {
+            (l.kind == LibraryKind::Music && l.album_count > 0) || (l.kind == LibraryKind::Books && l.book_count > 0)
+        })
     {
         page = page.push(
             (layout::empty(

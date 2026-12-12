@@ -4,6 +4,27 @@
 
 use serde::{Deserialize, Deserializer};
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum LibraryKind {
+    Video,
+    Music,
+    Books,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum TitleKind {
+    Show,
+    Movie,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
 /// `null` read as the type's default, for fields the schema lets be null where the web treats
 /// null as false.
 fn null_as_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(deserializer: D) -> Result<T, D::Error> {
@@ -72,7 +93,7 @@ pub struct Features {
 #[serde(rename_all = "camelCase", default)]
 pub struct Library {
     pub name: String,
-    pub kind: String,
+    pub kind: LibraryKind,
     pub show_count: i64,
     pub movie_count: i64,
     pub album_count: i64,
@@ -87,7 +108,7 @@ pub struct Library {
 pub struct Card {
     pub id: i64,
     pub name: String,
-    pub kind: String,
+    pub kind: TitleKind,
     pub library: String,
     pub year: Option<i64>,
     pub poster: Option<String>,

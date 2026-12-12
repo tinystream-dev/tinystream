@@ -223,9 +223,9 @@ fn poster<'a>(b: &'a Browsing, c: &'a Card, caption: Option<String>, look: &Look
     let caption = caption.unwrap_or_else(|| {
         if done {
             "Watched".into()
-        } else if c.kind == "SHOW" && c.watched_count > 0 {
+        } else if c.kind == TitleKind::Show && c.watched_count > 0 {
             c.year.map(|y| y.to_string()).unwrap_or_default()
-        } else if c.kind == "SHOW" {
+        } else if c.kind == TitleKind::Show {
             format!("{} episode{}", c.video_count, if c.video_count == 1 { "" } else { "s" })
         } else {
             c.year.map(|y| y.to_string()).unwrap_or("Movie".into())
@@ -243,12 +243,17 @@ fn poster<'a>(b: &'a Browsing, c: &'a Card, caption: Option<String>, look: &Look
             progress: c.progress.filter(|_| !done).map(|p| p as f32),
             corner: if c.fresh_count > 0 && !done {
                 Some((
-                    if c.kind == "SHOW" && c.fresh_count > 1 { format!("{} new", c.fresh_count) } else { "New".into() },
+                    if c.kind == TitleKind::Show && c.fresh_count > 1 {
+                        format!("{} new", c.fresh_count)
+                    } else {
+                        "New".into()
+                    },
                     true,
                 ))
             } else {
-                let unwatched = if c.kind == "SHOW" { c.video_count - c.watched_count } else { 0 };
-                (c.kind == "SHOW" && c.watched_count > 0 && unwatched > 0).then(|| (unwatched.to_string(), false))
+                let unwatched = if c.kind == TitleKind::Show { c.video_count - c.watched_count } else { 0 };
+                (c.kind == TitleKind::Show && c.watched_count > 0 && unwatched > 0)
+                    .then(|| (unwatched.to_string(), false))
             },
         },
         AppMessage::Navigate(Route::Title(c.id as u64)),

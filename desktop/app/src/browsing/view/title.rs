@@ -58,7 +58,7 @@ pub(super) fn title<'a>(b: &'a Browsing, kept: &crate::offline::Downloads, id: i
             "Play"
         };
         let mut extra = Vec::new();
-        if c.kind == "SHOW" {
+        if c.kind == TitleKind::Show {
             extra.extend(n.video.label.clone());
         }
         if n.resuming {
@@ -91,7 +91,7 @@ pub(super) fn title<'a>(b: &'a Browsing, kept: &crate::offline::Downloads, id: i
     let mut meta = Row::<View<'a>>::new().spacing(16);
     for words in [
         c.year.map(|y| y.to_string()),
-        Some(if c.kind == "SHOW" {
+        Some(if c.kind == TitleKind::Show {
             let regular = t.seasons.iter().filter(|s| s.number > 0).count();
             let n = if regular > 0 { regular } else { t.seasons.len() };
             format!("{n} season{}", if n == 1 { "" } else { "s" })
@@ -121,7 +121,7 @@ pub(super) fn title<'a>(b: &'a Browsing, kept: &crate::offline::Downloads, id: i
     page = page.push(container(header).padding(Padding { top: 64.0, ..Padding::ZERO }).boxed());
     page = page.push(container(line(actions)).padding(Padding { top: 20.0, ..Padding::ZERO }).boxed());
 
-    let show = c.kind == "SHOW";
+    let show = c.kind == TitleKind::Show;
     let mut side = Column::<View<'a>>::new().spacing(28).width(Fill);
     if let Some(overview) = &t.overview {
         let (lines, after) = if show { (7.0, 280) } else { (4.0, 420) };

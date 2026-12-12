@@ -11,7 +11,7 @@ use iced_core::{
 use iced_widget::image::Handle;
 use iced_widget::{Element, Renderer};
 
-use super::model::{self, Document, Range};
+use super::model::{self, BlockKind, Document, Range};
 use super::{Books, Message};
 use crate::ui::overlay::EDGE;
 
@@ -115,19 +115,19 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                 .blocks
                 .iter()
                 .map(|block| {
-                    let indent = match block.k.as_str() {
-                        "li" => block.l.max(1) as f32 * size * 1.25,
-                        "quote" => block.l.max(1) as f32 * size,
+                    let indent = match block.k {
+                        BlockKind::ListItem => block.l.max(1) as f32 * size * 1.25,
+                        BlockKind::Quote => block.l.max(1) as f32 * size,
                         _ => 0.0,
                     };
-                    let heading = block.k == "h";
+                    let heading = block.k == BlockKind::Heading;
                     let em = if heading {
                         match block.l {
                             0 | 1 => 1.6,
                             2 => 1.35,
                             _ => 1.15,
                         }
-                    } else if block.k == "pre" {
+                    } else if block.k == BlockKind::Preformatted {
                         0.85
                     } else {
                         1.0
@@ -149,7 +149,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                                 if span.f & model::ITALIC != 0 {
                                     font.style = font::Style::Italic;
                                 }
-                                if span.f & model::CODE != 0 || block.k == "pre" {
+                                if span.f & model::CODE != 0 || block.k == BlockKind::Preformatted {
                                     font.family = font::Family::Monospace;
                                 }
                                 let small = span.f & (model::SUP | model::SUB) != 0;
@@ -171,7 +171,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                             }
                         }
                     }
-                    if block.k == "img" && spans.is_empty() {
+                    if block.k == BlockKind::Image && spans.is_empty() {
                         spans.push(text::Span::new(block.alt.as_deref().unwrap_or("Loading image…")));
                     }
                     let paragraph = Paragraph::with_spans(text::Text {
@@ -211,11 +211,11 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
         metrics.heights.clear();
         for (i, row) in state.rows.iter_mut().enumerate() {
             let block = &doc.blocks[i];
-            if block.k == "h" {
+            if block.k == BlockKind::Heading {
                 y += size * 0.8;
             }
             row.y = y;
-            let height = if block.k == "img" {
+            let height = if block.k == BlockKind::Image {
                 self.books
                     .images
                     .get(&i.to_string())
@@ -226,7 +226,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                         _ => None,
                     })
                     .unwrap_or(240.0)
-            } else if block.k == "hr" {
+            } else if block.k == BlockKind::Rule {
                 size * 3.0
             } else {
                 row.paragraph.min_height().max(size)
@@ -262,7 +262,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                 continue;
             }
             let block = &doc.blocks[i];
-            if block.k == "img" {
+            if block.k == BlockKind::Image {
                 if let Some(handle) = self.books.images.get(&i.to_string()) {
                     let (w, h) = match handle {
                         Handle::Rgba { width, height, .. } => (*width as f32, *height as f32),
@@ -279,7 +279,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                 }
                 continue;
             }
-            if block.k == "hr" {
+            if block.k == BlockKind::Rule {
                 renderer.fill_quad(
                     renderer::Quad {
                         bounds: Rectangle::new(
@@ -292,7 +292,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                 );
                 continue;
             }
-            if block.k == "quote" {
+            if block.k == BlockKind::Quote {
                 renderer.fill_quad(
                     renderer::Quad {
                         bounds: Rectangle::new(
@@ -340,7 +340,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
             renderer.fill_paragraph(
                 &row.paragraph,
                 point,
-                if block.k == "quote" { self.secondary } else { self.ink },
+                if block.k == BlockKind::Quote { self.secondary } else { self.ink },
                 *viewport,
             );
         }
@@ -371,7 +371,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                 .iter()
                 .enumerate()
                 .filter(|(i, b)| {
-                    b.k == "img"
+                    b.k == BlockKind::Image
                         && !self.books.images.contains_key(&i.to_string())
                         && !self.books.image_requests.contains(&i.to_string())
                         && state.rows.get(*i).is_some_and(|r| {

@@ -5,7 +5,7 @@ use iced_widget::{column, row};
 use super::*;
 
 pub(super) fn library<'a>(b: &'a Browsing, route: &Route, name: &'a str, look: &Look) -> View<'a> {
-    if b.libraries().iter().any(|l| l.name == name && l.kind == "BOOKS") {
+    if b.libraries().iter().any(|l| l.name == name && l.kind == LibraryKind::Books) {
         return books(b, name, None, look);
     }
     let key = Key::Library(name.into());

@@ -20,9 +20,27 @@ pub struct Span {
     pub to: Option<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum BlockKind {
+    #[serde(rename = "h")]
+    Heading,
+    #[serde(rename = "pre")]
+    Preformatted,
+    #[serde(rename = "img")]
+    Image,
+    #[serde(rename = "li")]
+    ListItem,
+    #[serde(rename = "quote")]
+    Quote,
+    #[serde(rename = "hr")]
+    Rule,
+    #[serde(other)]
+    Text,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Block {
-    pub k: String,
+    pub k: BlockKind,
     pub at: usize,
     #[serde(default)]
     pub s: Vec<Span>,
@@ -92,7 +110,7 @@ impl Document {
     pub fn text_of(&self, range: Range) -> String {
         self.blocks
             .iter()
-            .filter(|b| b.at < range.end && b.k != "img")
+            .filter(|b| b.at < range.end && b.k != BlockKind::Image)
             .map(|b| slice(&b.text(), range.start.saturating_sub(b.at), range.end.saturating_sub(b.at)))
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
@@ -101,7 +119,7 @@ impl Document {
 
     pub fn word_at(&self, position: usize) -> Option<Range> {
         let b = self.blocks.get(self.locate(position).0)?;
-        if b.k == "img" {
+        if b.k == BlockKind::Image {
             return None;
         }
         let text: Vec<_> = b.text().chars().collect();

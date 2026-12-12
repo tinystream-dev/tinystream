@@ -59,6 +59,23 @@ const PREVIEW_STEP: u32 = 10;
 /// An end of stream this far before the stated duration still counts as the end (#68).
 const END_SLACK: f64 = 15.0;
 
+#[derive(Clone, Copy)]
+enum Encoder {
+    Software,
+    Vaapi,
+    Nvenc,
+}
+
+impl std::fmt::Display for Encoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Software => "software",
+            Self::Vaapi => "VA-API",
+            Self::Nvenc => "NVENC",
+        })
+    }
+}
+
 /// The picture's quality: the file as it is, or converted to a height (the web's menu).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
@@ -195,7 +212,7 @@ pub struct Player {
     pub screen: Option<Arc<Screen>>,
     pub pb: Option<playback::Playback>,
     pub info_error: Option<String>,
-    encoder: &'static str,
+    encoder: Encoder,
     pub can_clip: bool,
     pub can_together: bool,
     starting: bool,
@@ -338,7 +355,7 @@ impl Player {
             api: api.clone(),
             pb: None,
             info_error: None,
-            encoder: "software",
+            encoder: Encoder::Software,
             can_clip: false,
             can_together: false,
             starting: false,
@@ -630,11 +647,11 @@ impl Player {
                     return None;
                 };
                 self.encoder = if data.server.transcoding.vaapi.is_some() {
-                    "VA-API"
+                    Encoder::Vaapi
                 } else if data.server.transcoding.nvenc.is_some() {
-                    "NVENC"
+                    Encoder::Nvenc
                 } else {
-                    "software"
+                    Encoder::Software
                 };
                 self.can_clip = data.server.clips && data.viewer.as_ref().is_some_and(|v| v.permissions.clip);
                 self.can_together =

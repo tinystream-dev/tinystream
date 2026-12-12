@@ -357,9 +357,9 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
     for library in app.browsing.libraries() {
         nav = nav.push(nav_link(
             &library.name,
-            if library.kind == "BOOKS" {
+            if library.kind == crate::browsing::model::LibraryKind::Books {
                 Icon::BookOpen
-            } else if library.kind == "MUSIC" {
+            } else if library.kind == crate::browsing::model::LibraryKind::Music {
                 Icon::Music
             } else {
                 Icon::Clapperboard

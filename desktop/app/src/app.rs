@@ -248,7 +248,7 @@ impl App {
             self.browsing.follow(&self.history.current().route, &api, effects);
             self.music.blocked =
                 self.local_video.is_some() || self.clips.open.as_ref().and_then(|o| o.player.as_ref()).is_some();
-            let music_library = matches!(&self.history.current().route, Route::Library(name) if self.browsing.libraries().iter().any(|l| &l.name == name && l.kind == "MUSIC"));
+            let music_library = matches!(&self.history.current().route, Route::Library(name) if self.browsing.libraries().iter().any(|l| &l.name == name && l.kind == crate::browsing::model::LibraryKind::Music));
             if !matches!(self.history.current().route, Route::Listen(_)) || self.music.room_code.is_none() {
                 self.music.follow(self.session.generation, &self.history.current().route, &api, music_library, effects);
             }
