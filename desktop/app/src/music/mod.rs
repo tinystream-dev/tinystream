@@ -126,9 +126,9 @@ pub enum Message {
     Added(String, Result<(), api::Error>),
     Rename(bool),
     Popular(bool),
-    Measured(i64, Result<api::music_measure::ResponseData, api::Error>),
+    Measured(i64, Result<Box<api::music_measure::ResponseData>, api::Error>),
     Queued(player::Ask, Result<player::PlayQueue, api::Error>),
-    Found(u64, Result<api::music_track::ResponseData, api::Error>),
+    Found(u64, Result<Box<api::music_track::ResponseData>, api::Error>),
     Timer(player::Timer),
     RoomMenu(RoomAction),
     JoinRoom,
@@ -136,12 +136,12 @@ pub enum Message {
     Ready(Arc<Mutex<engine::Engine>>),
     Audio(engine::Update),
     Loaded(String, Result<Page, api::Error>),
-    RoomInfo(Result<api::music_room::ResponseData, api::Error>),
+    RoomInfo(Result<Box<api::music_room::ResponseData>, api::Error>),
     People(Result<api::music_people::ResponseData, api::Error>),
     Lists(Result<api::music_playlist_names::ResponseData, api::Error>),
-    PlayTracks(Result<api::music_album::ResponseData, api::Error>),
-    More(Result<api::music_more::ResponseData, api::Error>),
-    Lyrics(i64, Result<api::music_lyrics::ResponseData, api::Error>),
+    PlayTracks(Result<Box<api::music_album::ResponseData>, api::Error>),
+    More(Result<Box<api::music_more::ResponseData>, api::Error>),
+    Lyrics(i64, Result<Box<api::music_lyrics::ResponseData>, api::Error>),
     Done(Result<(), api::Error>),
     Tab(Tab),
     Sort(Sort),
@@ -451,7 +451,7 @@ impl Music {
                 ),
                 Do::Measure(track_id) => self.request::<api::MusicMeasure>(
                     api::music_measure::Variables { track_id },
-                    move |r| Message::Measured(track_id, r),
+                    move |r| Message::Measured(track_id, r.map(Box::new)),
                     effects,
                 ),
                 Do::Queue(ask) => {
@@ -463,7 +463,7 @@ impl Music {
                 },
                 Do::Track(ticket, id) => self.request::<api::MusicTrack>(
                     api::music_track::Variables { id },
-                    move |r| Message::Found(ticket, r),
+                    move |r| Message::Found(ticket, r.map(Box::new)),
                     effects,
                 ),
                 Do::After(delay, timer) => {
@@ -482,7 +482,7 @@ impl Music {
                         self.lyrics.clear();
                         self.request::<api::MusicLyrics>(
                             api::music_lyrics::Variables { track_id },
-                            move |r| Message::Lyrics(track_id, r),
+                            move |r| Message::Lyrics(track_id, r.map(Box::new)),
                             effects,
                         );
                     }
@@ -832,9 +832,11 @@ impl Music {
                 self.player.play(tracks, index, false);
             },
             Message::ShuffleSongs => self.player.play(self.songs.clone(), 0, true),
-            Message::PlayAlbum(id) => {
-                self.request::<api::MusicAlbum>(api::music_album::Variables { id }, Message::PlayTracks, effects)
-            },
+            Message::PlayAlbum(id) => self.request::<api::MusicAlbum>(
+                api::music_album::Variables { id },
+                |r| Message::PlayTracks(r.map(Box::new)),
+                effects,
+            ),
             Message::Add(tracks, true) => self.player.play_next(tracks),
             Message::Add(tracks, false) => self.player.add(tracks),
             Message::Toggle => self.player.toggle(),
@@ -992,7 +994,7 @@ impl Music {
                 {
                     self.request::<api::MusicMore>(
                         api::music_more::Variables { id: artist.id },
-                        Message::More,
+                        |r| Message::More(r.map(Box::new)),
                         effects,
                     );
                 }
@@ -1128,7 +1130,11 @@ impl Music {
         self.room_status = None;
         self.loading = true;
         self.snapshot = listen::Snapshot::default();
-        self.request::<api::MusicRoom>(api::music_room::Variables { code }, Message::RoomInfo, effects);
+        self.request::<api::MusicRoom>(
+            api::music_room::Variables { code },
+            |r| Message::RoomInfo(r.map(Box::new)),
+            effects,
+        );
     }
 
     fn connect_room(&mut self, effects: &mut Vec<Effect>) {
@@ -1196,7 +1202,11 @@ impl Music {
             if !self.loading {
                 self.loading = true;
                 let code = self.room_code.clone().unwrap_or_default();
-                self.request::<api::MusicRoom>(api::music_room::Variables { code }, Message::RoomInfo, effects);
+                self.request::<api::MusicRoom>(
+                    api::music_room::Variables { code },
+                    |r| Message::RoomInfo(r.map(Box::new)),
+                    effects,
+                );
             }
             return;
         }
