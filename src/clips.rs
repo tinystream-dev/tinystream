@@ -42,6 +42,25 @@ struct Running {
     progress: f32,
 }
 
+/// A clip as rendering it needs.
+#[derive(sqlx::FromRow)]
+struct Job {
+    owner_id: i64,
+    media_id: Option<i64>,
+    source_path: String,
+    source_size: i64,
+    source_mtime: i64,
+    title: String,
+    range_start: f64,
+    range_end: f64,
+    audio: Option<i64>,
+    subtitles: Option<String>,
+    height: i64,
+    half_rate: bool,
+    rendered_at: Option<i64>,
+    screenshot: bool,
+}
+
 impl Clips {
     pub async fn start(self: &Arc<Self>, state: &Arc<AppState>) {
         let _ = sqlx::query("UPDATE clips SET state = 'queued' WHERE state = 'rendering'").execute(&state.db).await;
@@ -193,22 +212,7 @@ impl Clips {
     async fn render(self: &Arc<Self>, state: &Arc<AppState>, id: i64, cancel: &Arc<AtomicBool>) -> anyhow::Result<()> {
         let _busy = state.media.busy.hold();
 
-        let row: Option<(
-            i64,
-            Option<i64>,
-            String,
-            i64,
-            i64,
-            String,
-            f64,
-            f64,
-            Option<i64>,
-            Option<String>,
-            i64,
-            bool,
-            Option<i64>,
-            bool,
-        )> = sqlx::query_as(
+        let row: Option<Job> = sqlx::query_as(
             "SELECT owner_id, media_id, source_path, source_size, source_mtime, title, range_start, range_end,
                         audio, subtitles, height, half_rate, rendered_at, screenshot
                  FROM clips WHERE id = ?",
@@ -217,22 +221,22 @@ impl Clips {
         .fetch_optional(&state.db)
         .await?;
 
-        let Some((
-            owner,
+        let Some(Job {
+            owner_id: owner,
             media_id,
-            source,
-            size,
-            mtime,
+            source_path: source,
+            source_size: size,
+            source_mtime: mtime,
             title,
-            start,
-            end,
+            range_start: start,
+            range_end: end,
             audio,
             subtitles,
             height,
             half_rate,
-            rendered_before,
-            is_screenshot,
-        )) = row
+            rendered_at: rendered_before,
+            screenshot: is_screenshot,
+        }) = row
         else {
             return Ok(());
         };

@@ -41,6 +41,7 @@ mod notifications;
 mod paths;
 mod secrets;
 mod state;
+mod states;
 mod tailscale;
 mod tint;
 mod together;

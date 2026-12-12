@@ -11,8 +11,8 @@ use serde_json::json;
 use tokio::sync::Mutex;
 
 use super::{
-    Candidate, Details, EpisodeDetails, ItemKind, MediaCategory, PartSchedule, ScheduledEpisode, SeasonDetails,
-    SeasonSchedule, ShowSchedule, strip_html,
+    Candidate, Details, EpisodeDetails, MediaCategory, PartSchedule, ScheduledEpisode, SeasonDetails, SeasonSchedule,
+    ShowSchedule, TitleKind, strip_html,
 };
 use crate::config::Provider;
 
@@ -481,10 +481,10 @@ impl Client {
         }
     }
 
-    pub async fn search(&self, kind: ItemKind, query: &str) -> anyhow::Result<Vec<Candidate>> {
+    pub async fn search(&self, kind: TitleKind, query: &str) -> anyhow::Result<Vec<Candidate>> {
         let formats = match kind {
-            ItemKind::Show => json!(["TV", "TV_SHORT", "ONA", "OVA", "SPECIAL"]),
-            ItemKind::Movie => json!(["MOVIE"]),
+            TitleKind::Show => json!(["TV", "TV_SHORT", "ONA", "OVA", "SPECIAL"]),
+            TitleKind::Movie => json!(["MOVIE"]),
         };
         self.search_formats(formats, query).await
     }
@@ -518,7 +518,7 @@ impl Client {
 
     pub async fn recommendations(
         &self,
-        kind: ItemKind,
+        kind: TitleKind,
         ids: &[String],
     ) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
         let ids: Vec<i64> = ids.iter().filter_map(|id| id.parse().ok()).collect();
@@ -543,7 +543,11 @@ impl Client {
         Ok(out)
     }
 
-    async fn recommendations_of(&self, kind: ItemKind, ids: &[i64]) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
+    async fn recommendations_of(
+        &self,
+        kind: TitleKind,
+        ids: &[i64],
+    ) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
         #[derive(Deserialize)]
         struct Entry {
             recommendations: Option<Page>,
@@ -585,8 +589,8 @@ impl Client {
         let data: HashMap<String, Option<Entry>> = self.query(&format!("query {{ {fields} }}"), json!({})).await?;
 
         let wanted = |format: Option<&str>| match kind {
-            ItemKind::Show => matches!(format, Some("TV" | "TV_SHORT" | "ONA" | "OVA" | "SPECIAL")),
-            ItemKind::Movie => format == Some("MOVIE"),
+            TitleKind::Show => matches!(format, Some("TV" | "TV_SHORT" | "ONA" | "OVA" | "SPECIAL")),
+            TitleKind::Movie => format == Some("MOVIE"),
         };
 
         Ok(data
@@ -607,7 +611,7 @@ impl Client {
             .collect())
     }
 
-    pub async fn trending(&self, kind: ItemKind) -> anyhow::Result<Vec<Candidate>> {
+    pub async fn trending(&self, kind: TitleKind) -> anyhow::Result<Vec<Candidate>> {
         #[derive(Deserialize)]
         #[serde(rename_all = "PascalCase")]
 
@@ -621,8 +625,8 @@ impl Client {
         }
 
         let formats = match kind {
-            ItemKind::Show => "[TV, TV_SHORT, ONA, OVA, SPECIAL]",
-            ItemKind::Movie => "[MOVIE]",
+            TitleKind::Show => "[TV, TV_SHORT, ONA, OVA, SPECIAL]",
+            TitleKind::Movie => "[MOVIE]",
         };
 
         let q = format!(
@@ -700,10 +704,10 @@ impl Client {
         Ok(schedule)
     }
 
-    pub async fn details(&self, kind: ItemKind, id: &str, library: &BTreeMap<i64, i64>) -> anyhow::Result<Details> {
+    pub async fn details(&self, kind: TitleKind, id: &str, library: &BTreeMap<i64, i64>) -> anyhow::Result<Details> {
         let id: i64 = id.parse().context("AniList ids are numbers")?;
 
-        if kind == ItemKind::Movie {
+        if kind == TitleKind::Movie {
             let first = self.entry(id).await?.media;
             if first.format.as_deref() != Some("MOVIE") {
                 bail!("AniList entry {id} is not a movie");

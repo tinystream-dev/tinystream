@@ -12,7 +12,7 @@ use super::sources::{Release, Sources};
 use super::{Grab, grab, naming, release, series};
 use crate::config::Provider;
 use crate::db::now;
-use crate::metadata::{Details, ItemKind};
+use crate::metadata::{Details, TitleKind};
 use crate::state::AppState;
 
 #[derive(sqlx::FromRow)]
@@ -54,7 +54,7 @@ impl NewMovie {
             bail!("invalid movie provider ID");
         }
 
-        let details = state.metadata.details(state, provider, ItemKind::Movie, id, &Default::default()).await?;
+        let details = state.metadata.details(state, provider, TitleKind::Movie, id, &Default::default()).await?;
         let folder = naming::sanitize(&details.title);
         let folder = folder.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end();
         if folder.is_empty() {

@@ -19,6 +19,7 @@ use tokio::sync::Notify;
 use crate::config::Provider;
 use crate::db::now;
 use crate::events::Event;
+pub use crate::library::TitleKind;
 use crate::library::parse::sort_title;
 use crate::state::AppState;
 
@@ -126,13 +127,6 @@ pub struct ScheduledEpisode {
     pub aired: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ItemKind {
-    Show,
-    Movie,
-}
-
 pub struct MetadataService {
     wake: Notify,
     #[cfg(feature = "metadata")]
@@ -142,7 +136,7 @@ pub struct MetadataService {
     #[cfg(feature = "metadata")]
     tvmaze: tvmaze::Client,
     backoff: Mutex<HashMap<i64, Instant>>,
-    recommended: Mutex<HashMap<(Provider, ItemKind, String), (Instant, Vec<Candidate>)>>,
+    recommended: Mutex<HashMap<(Provider, TitleKind, String), (Instant, Vec<Candidate>)>>,
 }
 
 const RECOMMENDED_FOR: Duration = Duration::from_secs(12 * 3600);
@@ -176,7 +170,7 @@ impl MetadataService {
         &self,
         _state: &AppState,
         _provider: Provider,
-        _kind: ItemKind,
+        _kind: TitleKind,
         _query: &str,
         _year: Option<i64>,
     ) -> anyhow::Result<Vec<Candidate>> {
@@ -196,7 +190,7 @@ impl MetadataService {
         &self,
         _state: &AppState,
         _provider: Provider,
-        _kind: ItemKind,
+        _kind: TitleKind,
     ) -> anyhow::Result<Vec<Candidate>> {
         unavailable()
     }
@@ -205,7 +199,7 @@ impl MetadataService {
         &self,
         _state: &AppState,
         _provider: Provider,
-        _kind: ItemKind,
+        _kind: TitleKind,
         _ids: &[String],
     ) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
         unavailable()
@@ -215,7 +209,7 @@ impl MetadataService {
         &self,
         _state: &AppState,
         _provider: Provider,
-        _kind: ItemKind,
+        _kind: TitleKind,
         _id: &str,
         _library: &BTreeMap<i64, i64>,
     ) -> anyhow::Result<Details> {
@@ -279,7 +273,7 @@ impl MetadataService {
         &self,
         state: &AppState,
         provider: Provider,
-        kind: ItemKind,
+        kind: TitleKind,
         query: &str,
         year: Option<i64>,
     ) -> anyhow::Result<Vec<Candidate>> {
@@ -305,8 +299,8 @@ impl MetadataService {
             Provider::Tmdb => {
                 let config = state.config.current();
                 let (shows, movies) = futures::join!(
-                    self.tmdb.search(&config.metadata, ItemKind::Show, query, None),
-                    self.tmdb.search(&config.metadata, ItemKind::Movie, query, None),
+                    self.tmdb.search(&config.metadata, TitleKind::Show, query, None),
+                    self.tmdb.search(&config.metadata, TitleKind::Movie, query, None),
                 );
                 Ok([shows?, movies?].concat())
             },
@@ -317,7 +311,7 @@ impl MetadataService {
         &self,
         state: &AppState,
         provider: Provider,
-        kind: ItemKind,
+        kind: TitleKind,
     ) -> anyhow::Result<Vec<Candidate>> {
         match provider {
             Provider::Anilist => self.anilist.trending(kind).await,
@@ -332,7 +326,7 @@ impl MetadataService {
         &self,
         state: &AppState,
         provider: Provider,
-        kind: ItemKind,
+        kind: TitleKind,
         ids: &[String],
     ) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
         match provider {
@@ -348,7 +342,7 @@ impl MetadataService {
         &self,
         state: &AppState,
         provider: Provider,
-        kind: ItemKind,
+        kind: TitleKind,
         id: &str,
         library: &BTreeMap<i64, i64>,
     ) -> anyhow::Result<Details> {
@@ -445,7 +439,7 @@ impl MetadataService {
         &self,
         state: &AppState,
         provider: Provider,
-        kind: ItemKind,
+        kind: TitleKind,
         ids: &[String],
     ) -> anyhow::Result<HashMap<String, Vec<Candidate>>> {
         let mut out = HashMap::new();
@@ -508,10 +502,8 @@ impl MetadataService {
         provider_id: &str,
         manual: bool,
     ) -> anyhow::Result<()> {
-        let (kind,): (String,) =
-            sqlx::query_as("SELECT kind FROM items WHERE id = ?").bind(item_id).fetch_one(&state.db).await?;
-
-        let kind = if kind == "show" { ItemKind::Show } else { ItemKind::Movie };
+        let kind: TitleKind =
+            sqlx::query_scalar("SELECT kind FROM items WHERE id = ?").bind(item_id).fetch_one(&state.db).await?;
         let library = library_seasons(&state.db, item_id).await?;
         let d = self.details(state, provider, kind, provider_id, &library).await?;
 
@@ -588,7 +580,7 @@ impl MetadataService {
     }
 
     async fn auto_match(&self, state: &AppState, item: &PendingItem, provider: Provider) -> anyhow::Result<()> {
-        let kind = if item.kind == "show" { ItemKind::Show } else { ItemKind::Movie };
+        let kind = item.kind;
         state.events.send(Event::MetadataFetching { item_id: item.id });
 
         let results = match self.search(state, provider, kind, &item.folder_title, item.folder_year).await {
@@ -658,10 +650,10 @@ fn pick_best<'a>(results: &'a [Candidate], title: &str, year: Option<i64>) -> Op
 struct PendingItem {
     id: i64,
     library: String,
-    kind: String,
+    kind: TitleKind,
     folder_title: String,
     folder_year: Option<i64>,
-    match_state: String,
+    match_state: crate::states::MatchState,
     provider: Option<String>,
 }
 
@@ -709,7 +701,9 @@ async fn run_once(state: &Arc<AppState>) -> anyhow::Result<()> {
             continue;
         };
 
-        if item.match_state == "unmatched" && item.provider.as_deref() == Some(provider.as_str()) {
+        if item.match_state == crate::states::MatchState::Unmatched
+            && item.provider.as_deref() == Some(provider.as_str())
+        {
             continue;
         }
 
