@@ -13,10 +13,38 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  # Every target embeds the same web UI, so it's built once.
+  web:
+    name: Build the web UI
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      # rustyass, in the web player's subtitles, is on nightly.
+      - uses: ./.github/actions/rust
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.126,cargo-about
+      - run: bun install --frozen-lockfile --filter tinystream-web --filter @tinystream/shared
+      - run: bun run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+
   build:
     name: Build ${{ matrix.target }}
+    needs: web
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    env:
+      TINYSTREAM_SKIP_WEB_BUILD: "1"
     permissions:
       contents: read
       packages: write
@@ -34,21 +62,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
       - uses: ./.github/actions/native-deps
         with:
           cache: ${{ matrix.exe && 'native-windows' || 'native' }}
           mingw: ${{ matrix.exe && 'true' || 'false' }}
-      # rustyass, in burn-in and the web player's subtitles, is on nightly.
+      # rustyass, in burn-in, is on nightly.
       - uses: ./.github/actions/rust
         with:
-          targets: wasm32-unknown-unknown,${{ matrix.target }}
+          targets: ${{ matrix.target }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: wasm-bindgen@0.2.126,cargo-about
+          tool: cargo-about
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
 
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
