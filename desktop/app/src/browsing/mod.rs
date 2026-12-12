@@ -18,6 +18,7 @@ use crate::route::Route;
 pub mod model;
 #[cfg(debug_assertions)]
 pub mod preview;
+mod response;
 mod view;
 
 use model::*;
@@ -841,9 +842,9 @@ impl Browsing {
                             if downloading {
                                 2
                             } else if entry.data.as_ref().is_some_and(|d| {
-                                d.calendar
-                                    .iter()
-                                    .any(|e| e.air_at <= now() && e.air_at > now() - 12 * 3600 && e.state == "WANTED")
+                                d.calendar.iter().any(|e| {
+                                    e.air_at <= now() && e.air_at > now() - 12 * 3600 && e.state == EpisodeState::Wanted
+                                })
                             }) {
                                 10
                             } else {
@@ -1004,8 +1005,11 @@ impl Browsing {
     }
 }
 
-async fn query<Q: GraphQLQuery>(api: &Api, variables: Q::Variables) -> Result<Document, api::Error> {
-    api.request_data::<Q, Document>(variables).await
+async fn query<Q: GraphQLQuery>(api: &Api, variables: Q::Variables) -> Result<Document, api::Error>
+where
+    Q::ResponseData: Into<Document>,
+{
+    api.request::<Q>(variables).await.map(Into::into)
 }
 
 async fn mutation<Q: GraphQLQuery>(api: &Api, variables: Q::Variables) -> Result<(), api::Error> {

@@ -111,7 +111,7 @@ pub(super) fn home<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
         let entries: Vec<_> = d
             .calendar
             .iter()
-            .filter(|e| e.state != "DONE")
+            .filter(|e| e.state != EpisodeState::Done)
             .take(12)
             .map(|e| {
                 wide_card(
@@ -127,7 +127,7 @@ pub(super) fn home<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
                                 .map(|d| format!("Downloading {}%", (d.progress * 100.0) as i64))
                                 .unwrap_or_else(|| {
                                     if e.air_at <= now() {
-                                        if e.state == "WANTED" { "Searching…" } else { "Out now" }.into()
+                                        if e.state == EpisodeState::Wanted { "Searching…" } else { "Out now" }.into()
                                     } else if e.air_at - now() < 86400 {
                                         countdown(e.air_at)
                                     } else {

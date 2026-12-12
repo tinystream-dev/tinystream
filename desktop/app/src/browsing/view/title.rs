@@ -645,7 +645,7 @@ fn ghost<'a>(b: &'a Browsing, series: &'a Series, e: &'a SeriesEpisode, look: &L
             ))
             .boxed(),
     ];
-    if e.state == "SKIPPED" {
+    if e.state == EpisodeState::Skipped {
         actions.push(
             button("Look for again", look)
                 .plain()
@@ -658,7 +658,7 @@ fn ghost<'a>(b: &'a Browsing, series: &'a Series, e: &'a SeriesEpisode, look: &L
         row![
             text(code(e.season, e.episode), ty::XS, look.ink_3),
             text(e.name.as_deref().unwrap_or("Upcoming episode"), ty::SM, look.ink_2).width(Fill),
-            if !e.aired { badge("Not aired", Tone::Quiet, look) } else { state(&e.state, look) },
+            if !e.aired { badge("Not aired", Tone::Quiet, look) } else { state(e.state.as_str(), look) },
             line(actions)
         ]
         .spacing(12)

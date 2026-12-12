@@ -19,8 +19,13 @@ fn page<'a>(b: &'a Browsing, route: &Route, wide: bool, look: &Look) -> View<'a>
         return column![heading("Wanted", look), pending(b, &Key::Wanted, look)].width(Fill).boxed();
     };
     let filter = b.filter.get(route).map_or("all", String::as_str);
-    let filter_of =
-        |e: &Wanted| if e.state == "WANTED" && !e.aired { "upcoming".to_owned() } else { e.state.to_lowercase() };
+    let filter_of = |e: &Wanted| {
+        if e.state == EpisodeState::Wanted && !e.aired {
+            "upcoming".to_owned()
+        } else {
+            e.state.as_str().to_lowercase()
+        }
+    };
     let filters = [
         ("all", "All"),
         ("wanted", "Searching"),
@@ -148,7 +153,7 @@ fn page<'a>(b: &'a Browsing, route: &Route, wide: bool, look: &Look) -> View<'a>
                     .unwrap_or_default()
             } else {
                 e.next_search
-                    .filter(|_| e.state == "WANTED")
+                    .filter(|_| e.state == EpisodeState::Wanted)
                     .map(|t| match t - now() {
                         s if s <= 0 => "Looking now".to_owned(),
                         s => format!("Next look in {}", duration(if s >= 60 { (s + 59) / 60 * 60 } else { s })),

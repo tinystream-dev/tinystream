@@ -64,7 +64,7 @@ pub(super) fn discover<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
         && let Some(f) = b.data(&Key::ForYou(b.library.clone())).and_then(|d| d.for_you.as_ref())
     {
         for s in &f.shelves {
-            if s.results.iter().any(|r| b.category.is_empty() || r.category == b.category) {
+            if s.results.iter().any(|r| b.category.is_empty() || r.category.as_str() == b.category) {
                 page = page.push(
                     (section(
                         &s.name,
@@ -73,7 +73,7 @@ pub(super) fn discover<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
                             format!("discover/{}", s.key),
                             s.results
                                 .iter()
-                                .filter(|r| b.category.is_empty() || r.category == b.category)
+                                .filter(|r| b.category.is_empty() || r.category.as_str() == b.category)
                                 .map(|r| container(discover_card(b, r, look)).width(152).boxed())
                                 .collect(),
                             look,
@@ -88,7 +88,8 @@ pub(super) fn discover<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
     if let Some(d) =
         b.data(&key).or_else(|| b.previous_discover.as_ref().and_then(|k| b.data(k))).and_then(|d| d.discover.as_ref())
     {
-        let results: Vec<_> = d.results.iter().filter(|r| b.category.is_empty() || r.category == b.category).collect();
+        let results: Vec<_> =
+            d.results.iter().filter(|r| b.category.is_empty() || r.category.as_str() == b.category).collect();
         if results.is_empty() {
             let empty = if b.query.is_empty() {
                 "No titles of this type".into()
@@ -120,7 +121,7 @@ pub(super) fn discover_card<'a>(b: &'a Browsing, r: &'a Discover, look: &Look) -
     };
     let action = if let Some(id) = r.title_id {
         Some(AppMessage::Navigate(Route::Title(id as u64)))
-    } else if status.is_none() && r.category != "MOVIES" && (b.can().manage_shows || b.can().request) {
+    } else if status.is_none() && r.category != MediaCategory::Movies && (b.can().manage_shows || b.can().request) {
         Some(msg(b, Message::Dialog(Some(Dialog::Pick(std::sync::Arc::new(r.clone()))))))
     } else {
         None
@@ -138,7 +139,7 @@ pub(super) fn discover_card<'a>(b: &'a Browsing, r: &'a Discover, look: &Look) -
                 truncate(
                     format!(
                         "{} · {}",
-                        media_label(&r.category),
+                        media_label(r.category.as_str()),
                         r.because
                             .as_ref()
                             .map(|s| format!("Like {s}"))
@@ -159,7 +160,7 @@ pub(super) fn discover_card<'a>(b: &'a Browsing, r: &'a Discover, look: &Look) -
             column![
                 text(&r.name, ty::S15, look.ink).font(SEMIBOLD),
                 text(r.overview.as_deref().unwrap_or(""), ty::S13, look.ink),
-                if r.category == "MOVIES" {
+                if r.category == MediaCategory::Movies {
                     text(
                         "Place a movie folder in your library to watch. Automatic downloads are available for shows.",
                         ty::XS,

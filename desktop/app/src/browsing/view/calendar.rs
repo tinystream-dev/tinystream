@@ -20,7 +20,7 @@ fn stage_of(e: &CalendarEntry) -> Stage {
         Stage::Countdown
     } else if e.video.is_some() {
         Stage::Ready
-    } else if e.download.is_some() || e.state == "GRABBED" {
+    } else if e.download.is_some() || e.state == EpisodeState::Grabbed {
         Stage::Downloading
     } else if e.monitor == "NONE" {
         Stage::Out
@@ -332,8 +332,8 @@ fn day_card<'a>(b: &'a Browsing, e: &'a CalendarEntry, wide: bool, look: &Look) 
             Some(look.warn),
             look,
         ));
-    } else if (e.monitor != "NONE" || e.state == "DONE") && (aired || e.state == "DONE") {
-        content = content.push(state(&e.state, look));
+    } else if (e.monitor != "NONE" || e.state == EpisodeState::Done) && (aired || e.state == EpisodeState::Done) {
+        content = content.push(state(e.state.as_str(), look));
     }
     let content: View<'a> = if wide {
         column![thumb, content].spacing(8).width(Fill).boxed()

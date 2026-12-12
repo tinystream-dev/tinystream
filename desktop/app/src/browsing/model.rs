@@ -25,6 +25,30 @@ pub enum TitleKind {
     Unknown,
 }
 
+macro_rules! filter_value {
+    ($name:ident { $($variant:ident => $value:literal),+ }) => {
+        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+        pub enum $name {
+            $(#[serde(rename = $value)] $variant,)+
+            #[default]
+            #[serde(other)]
+            Unknown,
+        }
+
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $value,)+
+                    Self::Unknown => "",
+                }
+            }
+        }
+    };
+}
+
+filter_value!(EpisodeState { Idle => "IDLE", Wanted => "WANTED", Grabbed => "GRABBED", Missing => "MISSING", Done => "DONE", Skipped => "SKIPPED" });
+filter_value!(MediaCategory { Episodes => "EPISODES", Specials => "SPECIALS", Movies => "MOVIES", Other => "OTHER" });
+
 /// `null` read as the type's default, for fields the schema lets be null where the web treats
 /// null as false.
 fn null_as_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(deserializer: D) -> Result<T, D::Error> {
@@ -211,7 +235,7 @@ pub struct Candidates {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Discover {
-    pub category: String,
+    pub category: MediaCategory,
     pub provider: String,
     pub id: String,
     pub name: String,
@@ -311,7 +335,7 @@ pub struct CalendarEntry {
     pub episode: i64,
     pub name: Option<String>,
     pub air_at: i64,
-    pub state: String,
+    pub state: EpisodeState,
     pub video: Option<Id>,
     pub download: Option<Live>,
 }
@@ -336,7 +360,7 @@ pub struct Wanted {
     pub name: Option<String>,
     pub air_at: Option<i64>,
     pub aired: bool,
-    pub state: String,
+    pub state: EpisodeState,
     pub attempts: i64,
     pub searched_at: Option<i64>,
     pub next_search: Option<i64>,
@@ -464,7 +488,7 @@ pub struct SeriesEpisode {
     pub name: Option<String>,
     pub air_at: Option<i64>,
     pub aired: bool,
-    pub state: String,
+    pub state: EpisodeState,
     pub video: Option<Id>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
