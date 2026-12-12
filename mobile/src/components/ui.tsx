@@ -48,7 +48,7 @@ import { chip as chipShadow, DISABLED_OPACITY } from '../theme/materials'
 import { useTheme } from '../theme/ThemeProvider'
 import { Sheet } from './Sheet'
 
-export type PressProps = Omit<PressableProps, 'children' | 'style'> & {
+export type PressProps = Omit<PressableProps, 'style'> & {
   /** Squircle corners the pressed fill is clipped to, for something standing alone. Inside a clipped box (a Group), leave it off. */
   radius?: number
   /** A hairline edge, like a field's. */
@@ -61,7 +61,6 @@ export type PressProps = Omit<PressableProps, 'children' | 'style'> & {
   style?: PressableProps['style']
   /** The surface the fill and the children are on: padding, rows, a background. */
   contentStyle?: ViewStyle
-  children?: ReactNode
 }
 
 /**
@@ -74,7 +73,7 @@ export function Press({ radius, edge, tint = 'press', feel = 'press', style, con
   const reduced = useReducedMotion()
   const down = useSharedValue(0)
   const fill = useAnimatedStyle(() => ({ opacity: down.value }))
-  const body = (
+  const body = typeof children === 'function' ? children : (
     <>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tokens[tint] }, fill]} />
       {children}
@@ -108,7 +107,7 @@ export function Press({ radius, edge, tint = 'press', feel = 'press', style, con
       }}
       {...rest}
     >
-      {radius ? (
+      {typeof body === 'function' ? body : radius ? (
         <Squircle radius={radius} edge={edge} style={contentStyle}>
           {body}
         </Squircle>
@@ -160,14 +159,10 @@ export function Button({
   const v = variants[variant]
   const s = sizes[size]
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Press
       disabled={disabled}
       hitSlop={size === 'sm' || size === 'md' ? 8 : undefined}
-      onPress={(e) => {
-        haptic('press')
-        onPress?.(e)
-      }}
+      onPress={onPress}
       className={className}
       style={{ opacity: disabled ? DISABLED_OPACITY : 1, alignSelf: fit ? 'flex-start' : undefined }}
       {...rest}
@@ -178,7 +173,7 @@ export function Button({
           {typeof children === 'string' ? <Text className={`font-sans ${s.text} ${pressed && v.textPressed ? v.textPressed : v.text}`}>{children}</Text> : children}
         </Squircle>
       )}
-    </Pressable>
+    </Press>
   )
 }
 
@@ -598,26 +593,23 @@ export function Toggle({ value, onChange, label, disabled }: { value: boolean; o
   const lit = useAnimatedStyle(() => ({ opacity: on.value }))
   const knob = useAnimatedStyle(() => ({ transform: [{ translateX: on.value * 14 }] }))
   return (
-    <Pressable
+    <Press
       accessibilityRole="switch"
       accessibilityLabel={label}
       accessibilityState={{ checked: value, disabled }}
       hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
       disabled={disabled}
-      onPress={() => {
-        haptic(value ? 'toggleOff' : 'toggleOn')
-        onChange(!value)
-      }}
+      feel={value ? 'toggleOff' : 'toggleOn'}
+      onPress={() => onChange(!value)}
       style={{ opacity: disabled ? DISABLED_OPACITY : 1 }}
+      contentStyle={{ width: 34, height: 20, borderRadius: 10, overflow: 'hidden', backgroundColor: tokens.press }}
     >
-      <View style={{ width: 34, height: 20, borderRadius: 10, overflow: 'hidden', backgroundColor: tokens.press }}>
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tokens.accent }, lit]} />
-        <Animated.View style={[{ position: 'absolute', top: 2, left: 2, width: 16, height: 16 }, knob]}>
-          <View style={{ flex: 1, borderRadius: 8, backgroundColor: tokens['ink-2'] }} />
-          <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: 8, backgroundColor: tokens['on-accent'] }, lit]} />
-        </Animated.View>
-      </View>
-    </Pressable>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tokens.accent }, lit]} />
+      <Animated.View style={[{ position: 'absolute', top: 2, left: 2, width: 16, height: 16 }, knob]}>
+        <View style={{ flex: 1, borderRadius: 8, backgroundColor: tokens['ink-2'] }} />
+        <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: 8, backgroundColor: tokens['on-accent'] }, lit]} />
+      </Animated.View>
+    </Press>
   )
 }
 
@@ -771,9 +763,9 @@ export function Stepper({ value, onChange, step = 1, max = 999, label }: { value
   }
   return (
     <Squircle radius={9} edge className="bg-raised" style={{ height: 36, flexDirection: 'row', alignItems: 'center' }}>
-      <Pressable accessibilityLabel="Fewer" hitSlop={6} onPress={() => set(value - step)} disabled={value === 0} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', opacity: value === 0 ? DISABLED_OPACITY : 1 }}>
+      <Press accessibilityLabel="Fewer" hitSlop={6} onPress={() => set(value - step)} disabled={value === 0} style={{ opacity: value === 0 ? DISABLED_OPACITY : 1 }} contentStyle={stepStyle}>
         <Minus size={16} color={tokens['ink-2']} />
-      </Pressable>
+      </Press>
       <TextInput
         accessibilityLabel={label}
         value={text}
@@ -785,9 +777,9 @@ export function Stepper({ value, onChange, step = 1, max = 999, label }: { value
         onSubmitEditing={commit}
         style={{ width: 48, textAlign: 'center', color: tokens.ink, fontFamily: fonts.sans, fontSize: 14, padding: 0 }}
       />
-      <Pressable accessibilityLabel="More" hitSlop={6} onPress={() => set(value + step)} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+      <Press accessibilityLabel="More" hitSlop={6} onPress={() => set(value + step)} contentStyle={stepStyle}>
         <Plus size={16} color={tokens['ink-2']} />
-      </Pressable>
+      </Press>
     </Squircle>
   )
 }
@@ -932,6 +924,7 @@ export function ListRow({
   )
 }
 
+const stepStyle: ViewStyle = { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }
 const row: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12 }
 export const compactRowStyle: ViewStyle = { ...row, paddingHorizontal: 12, paddingVertical: 10 }
 export const rowStyle: ViewStyle = { ...compactRowStyle, paddingHorizontal: 16, minHeight: 48 }
