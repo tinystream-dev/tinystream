@@ -3,11 +3,14 @@
 The desktop app for [tinystream](https://github.com/tinystream-dev/tinystream), a small self-hosted
 media server for your shows, movies, music and books. It needs a tinystream server to connect to.
 
-## Running
+## Installing
 
-Unzip this folder wherever you like and open `tinystream-desktop.exe`. Nothing needs installing:
-the first start teaches Windows to open `tinystream://` links (Watch Together invites, for one) in
-it, from wherever the folder is then.
+The release's `-setup.exe` installs the app for you alone, without asking for an administrator: it
+shows up in the Start menu, `tinystream://` links (Watch Together invites, for one) open in it, and
+Settings → Apps → Installed apps can uninstall it again.
+
+The zip needs no installing: unzip it wherever you like and open `tinystream-desktop.exe`. The first
+start teaches Windows to open `tinystream://` links in it, from wherever the folder is then.
 
 Your servers and settings are in `%APPDATA%\tinystream` and `%LOCALAPPDATA%\tinystream`; sign-ins
 are in Credential Manager, under `tinystream/server-…`.
