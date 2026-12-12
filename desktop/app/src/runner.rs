@@ -162,13 +162,19 @@ impl Runner {
         let surface = instance.create_surface(raw.clone()).map_err(|error| error.to_string())?;
         let adapter = match &self.gpu {
             Some(gpu) => gpu.adapter.clone(),
-            None => futures::executor::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance),
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: false,
-                apply_limit_buckets: false,
-            }))
-            .map_err(|error| format!("no GPU adapter: {error}"))?,
+            None => {
+                let preference = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
+                match platform::Current::request_adapter(&instance, &surface, preference) {
+                    Some(adapter) => adapter,
+                    None => futures::executor::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: preference,
+                        compatible_surface: Some(&surface),
+                        force_fallback_adapter: false,
+                        apply_limit_buckets: false,
+                    }))
+                    .map_err(|error| format!("no GPU adapter: {error}"))?,
+                }
+            },
         };
         tracing::info!("GPU: {}", adapter.get_info().name);
 

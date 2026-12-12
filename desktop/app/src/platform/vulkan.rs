@@ -135,6 +135,7 @@ pub struct Imports<C> {
     #[cfg(windows)]
     import_memory: unsafe extern "system" fn(c_uint, u64, c_uint, *mut c_void),
     tex_storage_mem_2d: unsafe extern "system" fn(c_uint, c_int, c_uint, c_int, c_int, c_uint, u64),
+    get_error: unsafe extern "system" fn() -> c_uint,
 }
 
 impl<C: Context> Shared<C> {
@@ -210,6 +211,7 @@ impl<C: Context + 'static> Interop for Shared<C> {
             #[cfg(windows)]
             import_memory: load!(c"glImportMemoryWin32HandleEXT"),
             tex_storage_mem_2d: load!(c"glTexStorageMem2DEXT"),
+            get_error: load!(c"glGetError"),
             context,
         })
     }
@@ -331,18 +333,35 @@ impl<C: Context + 'static> Interop for Shared<C> {
         };
 
         let (mut memory_object, mut gl_texture) = (0, 0);
-        unsafe {
+        let (imported, stored) = unsafe {
+            while (imports.get_error)() != 0 {}
             (imports.create_memory_objects)(1, &mut memory_object);
             let dedicated = 1;
             (imports.memory_object_parameteriv)(memory_object, GL_DEDICATED_MEMORY_OBJECT_EXT, &dedicated);
             // OpenGL owns a descriptor from here, but a Windows handle stays ours to close.
+            #[cfg(unix)]
             (imports.import_memory)(memory_object, requirements.size, GL_HANDLE_TYPE, handle);
             #[cfg(windows)]
-            super::windows::close_handle(handle);
+            (imports.import_memory)(memory_object, requirements.size, GL_HANDLE_TYPE, handle as *mut c_void);
+            let imported = (imports.get_error)();
             (gl.gen_textures)(1, &mut gl_texture);
             (gl.bind_texture)(GL_TEXTURE_2D, gl_texture);
             (gl.tex_parameteri)(GL_TEXTURE_2D, GL_TEXTURE_TILING_EXT, GL_OPTIMAL_TILING_EXT as c_int);
             (imports.tex_storage_mem_2d)(GL_TEXTURE_2D, 1, GL_RGBA8, width as c_int, height as c_int, memory_object, 0);
+            let stored = (imports.get_error)();
+            // Closed only once the texture has its memory, in case the driver resolves it lazily.
+            #[cfg(windows)]
+            super::windows::close_handle(handle as *mut c_void);
+            (imported, stored)
+        };
+        if imported != 0 || stored != 0 {
+            unsafe {
+                (gl.delete_textures)(1, &gl_texture);
+                (imports.delete_memory_objects)(1, &memory_object);
+            }
+            return Err(format!(
+                "OpenGL can't use the video memory ({imported:#x} importing it, {stored:#x} making a texture of it)"
+            ));
         }
         let delete = imports.delete_memory_objects;
         let release = Box::new(move || unsafe { delete(1, &memory_object) });

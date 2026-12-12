@@ -39,9 +39,11 @@ runs:
       if: inputs.mingw == 'true'
       shell: bash
       run: |
-        sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
+        sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix lld
         sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
         sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+        # Ubuntu's mingw gcc is built --with-ld, so -fuse-ld=lld only finds LLD under its prefixed name.
+        sudo ln -sf /usr/bin/ld.lld /usr/bin/x86_64-w64-mingw32-ld.lld
 
     - name: Cache native libraries
       uses: actions/cache@v4
