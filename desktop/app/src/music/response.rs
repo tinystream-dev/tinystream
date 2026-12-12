@@ -10,14 +10,36 @@ macro_rules! tracks {
         impl From<api::$query::MusicTrack> for Track {
             fn from(t: api::$query::MusicTrack) -> Self {
                 Self {
-                    id:t.id, title:t.title, artist:t.artist, artists:t.artists.into_iter().map(|a|Ref{id:a.id,name:a.name}).collect(),
-                    album:t.album, album_id:t.album_id, disc:t.disc, number:t.number, duration:t.duration, codec:t.codec,
-                    suffix:t.suffix, size:t.size.try_into().unwrap_or_default(),file:t.file, flac:t.flac,
-                    sample_rate:t.sample_rate.and_then(|n|n.try_into().ok()), cover:t.cover, cover_tint:t.cover_tint, starred:t.starred,
-                    rating:t.rating, lossless:t.lossless, bitrate:t.bitrate.and_then(|n|n.try_into().ok()),
-                    bit_depth:t.bit_depth.and_then(|n|n.try_into().ok()), channels:t.channels.and_then(|n|n.try_into().ok()),
-                    gains:Gains{track_gain:t.gains.track_gain,track_peak:t.gains.track_peak,album_gain:t.gains.album_gain,
-                        album_peak:t.gains.album_peak,pending:t.gains.pending},
+                    id: t.id,
+                    title: t.title,
+                    artist: t.artist,
+                    artists: t.artists.into_iter().map(|a| Ref { id: a.id, name: a.name }).collect(),
+                    album: t.album,
+                    album_id: t.album_id,
+                    disc: t.disc,
+                    number: t.number,
+                    duration: t.duration,
+                    codec: t.codec,
+                    suffix: t.suffix,
+                    size: t.size.try_into().unwrap_or_default(),
+                    file: t.file,
+                    flac: t.flac,
+                    sample_rate: t.sample_rate.and_then(|n| n.try_into().ok()),
+                    cover: t.cover,
+                    cover_tint: t.cover_tint,
+                    starred: t.starred,
+                    rating: t.rating,
+                    lossless: t.lossless,
+                    bitrate: t.bitrate.and_then(|n| n.try_into().ok()),
+                    bit_depth: t.bit_depth.and_then(|n| n.try_into().ok()),
+                    channels: t.channels.and_then(|n| n.try_into().ok()),
+                    gains: Gains {
+                        track_gain: t.gains.track_gain,
+                        track_peak: t.gains.track_peak,
+                        album_gain: t.gains.album_gain,
+                        album_peak: t.gains.album_peak,
+                        pending: t.gains.pending,
+                    },
                 }
             }
         }
@@ -29,8 +51,19 @@ macro_rules! albums {
     ($($query:ident),*) => {$(
         impl From<api::$query::AlbumCard> for Card {
             fn from(c: api::$query::AlbumCard) -> Self {
-                Self { id:c.id, name:c.name, artist:c.artist, artists:c.artists.into_iter().map(|a|Ref{id:a.id,name:a.name}).collect(),
-                    year:c.year,cover:c.cover,track_count:c.track_count,duration:c.duration,compilation:c.compilation,starred:c.starred,..Self::default() }
+                Self {
+                    id: c.id,
+                    name: c.name,
+                    artist: c.artist,
+                    artists: c.artists.into_iter().map(|a| Ref { id: a.id, name: a.name }).collect(),
+                    year: c.year,
+                    cover: c.cover,
+                    track_count: c.track_count,
+                    duration: c.duration,
+                    compilation: c.compilation,
+                    starred: c.starred,
+                    ..Self::default()
+                }
             }
         }
     )*};
@@ -41,7 +74,15 @@ macro_rules! artists {
     ($($query:ident),*) => {$(
         impl From<api::$query::ArtistCard> for Card {
             fn from(c: api::$query::ArtistCard) -> Self {
-                Self {id:c.id,name:c.name,album_count:c.album_count,track_count:c.track_count,cover:c.cover,starred:c.starred,..Self::default()}
+                Self {
+                    id: c.id,
+                    name: c.name,
+                    album_count: c.album_count,
+                    track_count: c.track_count,
+                    cover: c.cover,
+                    starred: c.starred,
+                    ..Self::default()
+                }
             }
         }
     )*};
@@ -52,8 +93,18 @@ macro_rules! playlists {
     ($($query:ident),*) => {$(
         impl From<api::$query::PlaylistCard> for Card {
             fn from(c: api::$query::PlaylistCard) -> Self {
-                Self { id:c.id, name:c.name, comment:c.comment, public:c.public,mine:c.mine, track_count:c.track_count,duration:c.duration,
-                    covers:c.covers,owner:Ref{id:c.owner.id,name:c.owner.username},..Self::default() }
+                Self {
+                    id: c.id,
+                    name: c.name,
+                    comment: c.comment,
+                    public: c.public,
+                    mine: c.mine,
+                    track_count: c.track_count,
+                    duration: c.duration,
+                    covers: c.covers,
+                    owner: Ref { id: c.owner.id, name: c.owner.username },
+                    ..Self::default()
+                }
             }
         }
     )*};
