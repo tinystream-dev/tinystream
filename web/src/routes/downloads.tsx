@@ -261,7 +261,7 @@ function Stat({ label, value, icon, tone }: { label: string; value: string; icon
   return (
     <div>
       <p className="text-xs text-ink-3">{label}</p>
-      <p className={`mt-1 flex items-center gap-1.5 text-[28px] leading-none font-semibold tracking-tight ${tone}`}>
+      <p className={`mt-1 flex items-center gap-1.5 text-heading leading-none font-semibold tracking-tight ${tone}`}>
         {icon}
         <Ticker value={value} className="text-ink" />
       </p>

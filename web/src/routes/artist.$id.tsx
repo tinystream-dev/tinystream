@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { tintWash } from '../lib/tint'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Play, Shuffle } from 'lucide-react'
@@ -53,7 +54,7 @@ function ArtistPage() {
     <div className="relative">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[36rem]"
-        style={{ background: tint ? `radial-gradient(60% 60% at 50% 0%, rgb(${tint} / 0.24), transparent 70%)` : undefined } as CSSProperties}
+        style={{ background: tint ? `radial-gradient(60% 60% at 50% 0%, ${tintWash(tint, 0.24)}, transparent 70%)` : undefined } as CSSProperties}
       />
       <Page>
         <div className="relative flex flex-col items-center pt-4 text-center md:pt-12">

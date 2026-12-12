@@ -17,7 +17,7 @@ export function Page({ children, wide = false, arrive = false }: { children: Rea
 export function PageTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-8 flex items-end gap-4">
-      <h1 className="min-w-0 flex-1 truncate text-[28px] leading-tight font-semibold tracking-[-0.02em]">{children}</h1>
+      <h1 className="min-w-0 flex-1 truncate text-heading leading-tight font-semibold tracking-[-0.02em]">{children}</h1>
       {aside}
     </div>
   )
@@ -27,7 +27,7 @@ export function Section({ title, aside, children }: { title: ReactNode; aside?: 
   return (
     <section className="mb-11">
       <div className="mb-3.5 flex items-baseline gap-3">
-        <h2 className="flex-1 text-[15px] font-semibold tracking-tight">{title}</h2>
+        <h2 className="flex-1 text-body font-semibold tracking-tight">{title}</h2>
         {aside}
       </div>
       {children}
@@ -38,7 +38,7 @@ export function Section({ title, aside, children }: { title: ReactNode; aside?: 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="grid place-items-center py-24 text-center">
-      <p className="text-[15px] font-medium">{title}</p>
+      <p className="text-body font-medium">{title}</p>
       {children && <div className="mt-2 max-w-sm text-sm leading-relaxed text-ink-2">{children}</div>}
     </div>
   )

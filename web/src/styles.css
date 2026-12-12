@@ -55,6 +55,28 @@
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
+  --text-small: 13px;
+  --text-body: 15px;
+  --text-lead: 17px;
+  --text-heading: 28px;
+  --text-heading-lg: 32px;
+  --text-title: 34px;
+  --text-title-lg: 40px;
+  --text-title-xl: 44px;
+  --text-display: 52px;
+
+  --radius-compact: 9px;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-panel: 15px;
+  --shadow-media: 0 12px 32px color-mix(in srgb, var(--color-media-shade) 50%, transparent);
+
+  --ease-out-soft: cubic-bezier(.2, .8, .2, 1);
+  --animate-pop: pop 160ms ease-out;
+  --animate-rise: rise 220ms var(--ease-out-soft);
+  --animate-rise-slow: rise 400ms var(--ease-out-soft);
+  --animate-sheet: sheet 220ms var(--ease-out-soft);
+  --animate-fade: fade 120ms ease-out;
 }
 
 :root[data-media-tint] {

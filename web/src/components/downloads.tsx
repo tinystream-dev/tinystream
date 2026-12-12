@@ -210,7 +210,7 @@ export function ReleaseDialog({
     <Dialog onClose={onClose} width="max-w-3xl">
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-medium">
+          <p className="text-body font-medium">
             {title} <span className="text-ink-3">{what}</span>
           </p>
           <p className="mt-0.5 text-sm text-ink-3">
@@ -313,7 +313,7 @@ function ReleaseRow({ c, best, done, busy, onGrab }: { c: ReleaseCandidate; best
   return (
     <Squircle radius={12} className={`flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-hover ${ok ? '' : 'opacity-60'}`}>
       <div className="min-w-0 flex-1">
-        <Tip label={r.title} className="block truncate text-[13px] font-medium">
+        <Tip label={r.title} className="block truncate text-small font-medium">
           {r.title}
         </Tip>
         <div className="mt-1 flex flex-wrap items-center gap-1">

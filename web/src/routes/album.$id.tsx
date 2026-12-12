@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { tintWash } from '../lib/tint'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Headphones, Play, Shuffle } from 'lucide-react'
@@ -88,7 +89,7 @@ function AlbumPage() {
     <div className="relative">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[40rem] transition-[background] duration-700"
-        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, rgb(${tint} / 0.24), transparent 70%)` : undefined } as CSSProperties}
+        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, ${tintWash(tint, 0.24)}, transparent 70%)` : undefined } as CSSProperties}
       />
       <Page>
         <div className="relative flex flex-col gap-8 pt-2 sm:flex-row sm:items-end md:pt-10">
@@ -97,7 +98,7 @@ function AlbumPage() {
           </div>
           <div className="min-w-0 flex-1 pb-1">
             <p className="text-xs font-medium tracking-wide text-ink-3 uppercase">{kindOf(album.releaseTypes, album.compilation)}</p>
-            <h1 className="mt-1.5 text-[34px] leading-[1.1] font-semibold tracking-[-0.025em] text-balance md:text-[44px]">{album.name}</h1>
+            <h1 className="mt-1.5 text-title leading-[1.1] font-semibold tracking-[-0.025em] text-balance md:text-title-xl">{album.name}</h1>
             <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2">
               <span className="font-medium text-ink">
                 {album.artists.length && !album.compilation

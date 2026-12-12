@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { tintWash } from '../lib/tint'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react'
@@ -101,11 +102,11 @@ function CalendarPage() {
           return (
             <div key={t} className={`min-w-0 ${list.length === 0 ? 'hidden md:block' : ''}`}>
               <div className="mb-2 flex items-baseline gap-2 px-1">
-                <span className={`text-[13px] font-medium ${isToday ? 'text-ink' : 'text-ink-3'}`}>
+                <span className={`text-small font-medium ${isToday ? 'text-ink' : 'text-ink-3'}`}>
                   {d.toLocaleDateString(undefined, { weekday: 'short' })}
                 </span>
                 <span
-                  className={`grid size-6 place-items-center rounded-full text-[13px] tabular ${isToday ? 'bg-ink font-semibold text-canvas' : past ? 'text-ink-3' : 'text-ink-2'}`}
+                  className={`grid size-6 place-items-center rounded-full text-small tabular ${isToday ? 'bg-ink font-semibold text-canvas' : past ? 'text-ink-3' : 'text-ink-2'}`}
                 >
                   {d.getDate()}
                 </span>
@@ -171,7 +172,7 @@ function DayCard({ e, now }: { e: CalendarEntry; now: number }) {
           </span>
         </Squircle>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] leading-snug font-medium">{e.show}</p>
+          <p className="truncate text-small leading-snug font-medium">{e.show}</p>
           <p className="truncate text-xs text-ink-3">
             <span className="tabular">{episodeCode(e.season, e.episode)}</span>
             <span className="md:hidden"> · {clockTime(e.airAt)}</span>
@@ -259,7 +260,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
         {ambient && (
           <div
             className="absolute inset-0"
-            style={{ background: `radial-gradient(120% 90% at 0% 100%, rgb(${ambient} / 0.35), transparent 60%)` }}
+            style={{ background: `radial-gradient(120% 90% at 0% 100%, ${tintWash(ambient, 0.35)}, transparent 60%)` }}
           />
         )}
         <div className="absolute inset-0 bg-linear-to-r from-canvas via-canvas/70 to-transparent" />
@@ -275,7 +276,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
         )}
         <div className="relative flex h-full min-h-52 items-end gap-8 p-6 md:p-8">
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+            <p className="flex items-center gap-2 text-small font-medium text-ink-2">
               {stage === 'ready' ? (
                 <Play className="size-3.5 fill-current text-ok" />
               ) : stage === 'downloading' ? (
@@ -285,26 +286,26 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
               )}
               {stageLabels[stage]}
             </p>
-            <p className="mt-2 truncate text-[28px] leading-tight font-semibold tracking-[-0.02em] md:text-[34px]">{e.show}</p>
+            <p className="mt-2 truncate text-heading leading-tight font-semibold tracking-[-0.02em] md:text-title">{e.show}</p>
             <p className="mt-1 truncate text-sm text-ink-2">
               <span className="tabular">{episodeCode(e.season, e.episode)}</span>
               {e.name && ` · ${e.name}`} · {airs(e.airAt, now)}
             </p>
-            <div key={stage} className="mt-4 flex animate-[pop_240ms_ease-out] items-center gap-4">
+            <div key={stage} className="mt-4 flex animate-pop items-center gap-4">
               {stage === 'countdown' && (
-                <span className="text-[32px] leading-none font-semibold tracking-tight whitespace-nowrap md:text-[40px]">
+                <span className="text-heading-lg leading-none font-semibold tracking-tight whitespace-nowrap md:text-title-lg">
                   <Ticker value={bigCountdown(e.airAt, now)} />
                 </span>
               )}
               {stage === 'searching' && (
-                <span className="flex items-center gap-3 text-[32px] leading-none font-semibold tracking-tight md:text-[40px]">
+                <span className="flex items-center gap-3 text-heading-lg leading-none font-semibold tracking-tight md:text-title-lg">
                   <span className="size-3 animate-[pulse-dot_1.6s_ease-in-out_infinite] rounded-full bg-warn" />
                   Searching…
                 </span>
               )}
               {stage === 'downloading' && (
                 <>
-                  <span className="text-[32px] leading-none font-semibold tracking-tight whitespace-nowrap text-info md:text-[40px]">
+                  <span className="text-heading-lg leading-none font-semibold tracking-tight whitespace-nowrap text-info md:text-title-lg">
                     {pct === null ? 'Starting…' : <Ticker value={`${(pct * 100).toFixed(1)}%`} />}
                   </span>
                   {dl && (
@@ -328,7 +329,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
                 </Squircle>
               )}
               {stage === 'out' && (
-                <span className="text-[32px] leading-none font-semibold tracking-tight md:text-[40px]">Out now</span>
+                <span className="text-heading-lg leading-none font-semibold tracking-tight md:text-title-lg">Out now</span>
               )}
             </div>
           </div>
@@ -337,7 +338,7 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
               <p className="text-xs font-medium text-ink-3">Then</p>
               {later.map((l) => (
                 <div key={`${l.seriesId}-${l.season}-${l.episode}`} className="min-w-0">
-                  <p className="truncate text-[13px] font-medium">{l.show}</p>
+                  <p className="truncate text-small font-medium">{l.show}</p>
                   <p className="truncate text-xs text-ink-3 tabular">
                     {episodeCode(l.season, l.episode)} · {airs(l.airAt, now)}
                   </p>

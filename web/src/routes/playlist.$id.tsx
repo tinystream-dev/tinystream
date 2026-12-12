@@ -83,7 +83,7 @@ function PlaylistPage() {
           ) : (
             <h1
               onClick={() => list.mine && setName(list.name)}
-              className={`mt-1.5 text-[34px] leading-[1.1] font-semibold tracking-[-0.025em] md:text-[44px] ${list.mine ? 'cursor-text' : ''}`}
+              className={`mt-1.5 text-title leading-[1.1] font-semibold tracking-[-0.025em] md:text-title-xl ${list.mine ? 'cursor-text' : ''}`}
             >
               {list.name}
             </h1>

@@ -19,7 +19,7 @@ export function PosterGridSkeleton({ count = 18 }: { count?: number }) {
     <PosterGrid>
       {Array.from({ length: count }, (_, i) => (
         <div key={i}>
-          <Bone className="aspect-[2/3] rounded-[14px]" />
+          <Bone className="aspect-[2/3] rounded-card" />
           <Bone className="mt-2 h-3 w-3/4 rounded-md" />
           <Bone className="mt-1.5 h-2.5 w-1/3 rounded-md" />
         </div>
@@ -37,7 +37,7 @@ export function RowSkeleton({ wide = false }: { wide?: boolean }) {
           wide ? (
             <Bone key={i} className="aspect-video w-80 shrink-0 rounded-2xl" />
           ) : (
-            <Bone key={i} className="aspect-[2/3] w-38 shrink-0 rounded-[14px]" />
+            <Bone key={i} className="aspect-[2/3] w-38 shrink-0 rounded-card" />
           ),
         )}
       </div>
@@ -77,8 +77,8 @@ export function TitleSkeleton() {
           <Bone className="h-11 w-2/3 rounded-lg" />
           <Bone className="mt-4 h-4 w-1/3 rounded-md" />
           <div className="mt-7 flex gap-2">
-            <Bone className="h-11 w-36 rounded-[14px]" />
-            <Bone className="h-11 w-36 rounded-[14px]" />
+            <Bone className="h-11 w-36 rounded-card" />
+            <Bone className="h-11 w-36 rounded-card" />
           </div>
         </div>
       </div>
@@ -86,7 +86,7 @@ export function TitleSkeleton() {
       <div className="mt-12 space-y-2">
         {Array.from({ length: 4 }, (_, i) => (
           <div key={i} className="flex gap-4 p-3">
-            <Bone className="aspect-video w-36 shrink-0 rounded-[10px] md:w-44" />
+            <Bone className="aspect-video w-36 shrink-0 rounded-control md:w-44" />
             <div className="flex-1 pt-1">
               <Bone className="h-4 w-1/2 rounded-md" />
               <Bone className="mt-2.5 h-3 w-5/6 rounded-md" />

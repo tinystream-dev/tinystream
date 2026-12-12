@@ -160,7 +160,7 @@ function NewInvite({ onClose }: { onClose: () => void }) {
   })
   return (
     <Dialog onClose={onClose} width={picking ? 'max-w-xl' : undefined}>
-      <p className="text-[15px] font-medium">{link ? `Invite link for ${label.trim()}` : 'New invite link'}</p>
+      <p className="text-body font-medium">{link ? `Invite link for ${label.trim()}` : 'New invite link'}</p>
       {link ? (
         <>
           <Squircle radius={12} edge className="mt-5 space-y-1.5 bg-panel p-4">
@@ -202,7 +202,7 @@ function NewInvite({ onClose }: { onClose: () => void }) {
           {defaults && (
             <div>
               <div className="flex items-center gap-3">
-                <p className="flex-1 text-[13px] text-ink-2">
+                <p className="flex-1 text-small text-ink-2">
                   Permissions
                   <span className="ml-2 text-xs text-ink-3">{Object.keys(scope).length ? 'Some settings are custom' : 'The defaults'}</span>
                 </p>

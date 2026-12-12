@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { tintWash } from '../lib/tint'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookOpen, Camera, Check, Copy, Download, Link2, Pencil, Play, Quote, RotateCw, Scissors, Trash2, TriangleAlert, X } from 'lucide-react'
@@ -74,7 +75,7 @@ const HideClip = graphql(`
 `)
 
 const SCOPES: Record<Scope, ClipScope> = { mine: 'MINE', received: 'RECEIVED', sent: 'SENT' }
-import { clipName, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
+import { clipName, clipSource, copyLink, fetchClip, length, space, stamp } from '../lib/clips'
 import { bytes, relative } from '../lib/downloads'
 import { useCanClip, useOrigin } from '../lib/hooks'
 import { useTitle } from '../lib/title'
@@ -149,7 +150,7 @@ function ClipsPage() {
             ]}
           />
         ) : (
-          <Squircle radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-2.5 text-[13px]">
+          <Squircle radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-2.5 text-small">
             <Quote className="size-3.5 text-ink-3" />
             Quotes{data?.clips[0] ? ` from ${data.clips[0].source.name}` : ''}
             <button aria-label="Show everything" onClick={() => go({ book: undefined, kind: 'quotes' })} className="grid size-6 place-items-center rounded-md text-ink-3 hover:bg-hover hover:text-ink">
@@ -162,7 +163,7 @@ function ClipsPage() {
         <Grid>
           {Array.from({ length: 8 }, (_, i) => (
             <div key={i}>
-              <Bone className="aspect-video w-full rounded-[14px]" />
+              <Bone className="aspect-video w-full rounded-card" />
               <Bone className="mt-2.5 h-4 w-2/3 rounded" />
             </div>
           ))}
@@ -220,8 +221,8 @@ function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (
                 </Squircle>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold">{first.source.name}</p>
-                <p className="truncate text-[13px] text-ink-3">
+                <p className="truncate text-body font-semibold">{first.source.name}</p>
+                <p className="truncate text-small text-ink-3">
                   {[first.quote?.author, `${list.length} ${list.length === 1 ? 'quote' : 'quotes'}`].filter(Boolean).join(' · ')}
                 </p>
               </div>
@@ -237,8 +238,8 @@ function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (
                 .map((c) => (
                   <Link key={c.id} to="/clips" search={at(c.id)} replace className="group min-w-0 outline-none">
                     <Squircle radius={14} edge className="h-full bg-panel px-4 py-3.5 transition-colors group-hover:bg-hover">
-                      <p className="line-clamp-6 text-[15px] leading-relaxed whitespace-pre-line text-ink">{c.quote?.text}</p>
-                      {c.name && <p className="mt-2 text-[13px] text-ink-2">{c.name}</p>}
+                      <p className="line-clamp-6 text-body leading-relaxed whitespace-pre-line text-ink">{c.quote?.text}</p>
+                      {c.name && <p className="mt-2 text-small text-ink-2">{c.name}</p>}
                       <p className="mt-2 flex items-center gap-1.5 truncate text-xs text-ink-3">
                         {!c.mine && <Avatar user={c.owner} size={16} />}
                         {[!c.mine && c.owner.username, c.source.label, relative(scope === 'received' ? (c.sharedAt ?? c.createdAt) : c.createdAt)].filter(Boolean).join(' · ')}
@@ -257,7 +258,7 @@ function QuotesByBook({ clips, scope, at }: { clips: Clip[]; scope: Scope; at: (
 
 /** Your clip space: how much is used of what you have. */
 function Space({ you }: { you: ClipList['you'] }) {
-  if (!you.storage && !you.limit) return you.bytes ? <p className="pb-1 text-[13px] text-ink-3 tabular">{bytes(you.bytes)} rendered</p> : null
+  if (!you.storage && !you.limit) return you.bytes ? <p className="pb-1 text-small text-ink-3 tabular">{bytes(you.bytes)} rendered</p> : null
   const share = Math.max(you.storage ? you.bytes / (you.storage * 1024 * 1024) : 0, you.limit ? you.rendered / you.limit : 0)
   return (
     <div className="w-52 pb-1">
@@ -319,8 +320,8 @@ function ClipCard({ clip: c, scope, search }: { clip: Clip; scope: Scope; search
 function Cover({ clip: c }: { clip: Clip }) {
   if (c.quote)
     return (
-      <div className="flex size-full items-center px-5 py-4" style={{ background: tint(c.source.book?.coverTint, 0.16) }}>
-        <p className="line-clamp-4 text-[15px] leading-snug text-ink transition-transform duration-500 group-hover:scale-[1.02]">{c.quote.text}</p>
+      <div className="flex size-full items-center px-5 py-4" style={{ background: tintWash(c.source.book?.coverTint, 0.16) }}>
+        <p className="line-clamp-4 text-body leading-snug text-ink transition-transform duration-500 group-hover:scale-[1.02]">{c.quote.text}</p>
       </div>
     )
   if (c.state === 'READY' && c.poster) return <img src={c.poster} alt="" className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
@@ -373,7 +374,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
   if (error || c === null)
     return (
       <Dialog onClose={onClose}>
-        <p className="text-[15px] font-medium">This clip isn’t here anymore</p>
+        <p className="text-body font-medium">This clip isn’t here anymore</p>
       </Dialog>
     )
   if (!c)
@@ -391,8 +392,8 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
     <Dialog onClose={onClose} width="max-w-3xl">
       {c.quote ? (
         <div className="-mx-2 -mt-2">
-          <Squircle radius={14} className="max-h-[50vh] overflow-y-auto px-6 py-5" style={{ background: tint(c.source.book?.coverTint, 0.14) ?? 'var(--color-panel)' }}>
-            <p className="text-[17px] leading-relaxed whitespace-pre-line text-ink">{c.quote.text}</p>
+          <Squircle radius={14} className="max-h-[50vh] overflow-y-auto px-6 py-5" style={{ background: tintWash(c.source.book?.coverTint, 0.14) ?? 'var(--color-panel)' }}>
+            <p className="text-lead leading-relaxed whitespace-pre-line text-ink">{c.quote.text}</p>
           </Squircle>
         </div>
       ) : (
@@ -424,7 +425,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
                       <Scissors className="mx-auto mb-4 size-6 animate-pulse text-highlight" />
                     )}
                     <Progress value={c.state === 'RENDERING' ? (c.progress ?? 0) : null} />
-                    <p className="mt-3 text-[13px] text-ink-3">
+                    <p className="mt-3 text-small text-ink-3">
                       {c.state === 'QUEUED' ? 'Waiting its turn to render' : c.state === 'RENDERING' ? `Rendering · ${Math.round((c.progress ?? 0) * 100)}%` : 'Getting it ready'}
                     </p>
                   </div>
@@ -438,7 +439,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
       <div className="mt-5 flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {c.canManage ? <Title clip={c} onSaved={refresh} /> : <p className="text-lg font-semibold tracking-tight">{clipName(c)}</p>}
-          <p className="mt-1 text-[13px] text-ink-2">
+          <p className="mt-1 text-small text-ink-2">
             {c.source.title ? (
               <Link to="/title/$id" params={{ id: String(c.source.title.id) }} className="hover:text-ink hover:underline">
                 {clipSource(c)}
@@ -549,7 +550,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
             {c.recipients.length > 0 && (
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {c.recipients.map(({ user: p, hidden }) => (
-                  <Squircle key={p.id} radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-1.5 text-[13px]">
+                  <Squircle key={p.id} radius={10} className="flex h-8 items-center gap-2 bg-panel pr-1 pl-1.5 text-small">
                     <Avatar user={p} size={20} />
                     {p.username}
                     {hidden && <span className="text-2xs text-ink-3">removed it</span>}
@@ -607,7 +608,7 @@ function Title({ clip: c, onSaved }: { clip: Clip; onSaved: (c: Clip) => void })
       onChange={(e) => setText(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      className="!h-10 !px-2.5 text-[17px] font-semibold tracking-tight"
+      className="!h-10 !px-2.5 text-lead font-semibold tracking-tight"
     />
   )
 }

@@ -46,7 +46,7 @@ function SeriesPage() {
         </Link>
         <div className="min-w-0 flex-1 pb-1">
           <p className="text-xs font-medium tracking-wide text-ink-3 uppercase">Series</p>
-          <h1 className="mt-1.5 text-[34px] leading-[1.1] font-semibold tracking-[-0.025em] text-balance md:text-[44px]">{books[0].series}</h1>
+          <h1 className="mt-1.5 text-title leading-[1.1] font-semibold tracking-[-0.025em] text-balance md:text-title-xl">{books[0].series}</h1>
           <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2">
             {authors.length > 0 && <span className="font-medium text-ink">{byline(authors)}</span>}
             <span className="tabular">{books.length} books</span>

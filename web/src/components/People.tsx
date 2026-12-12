@@ -289,7 +289,7 @@ function PersonDialog({
       <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <NameField person={person} onSave={(username) => update.mutate({ username })} />
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Role</p>
+          <p className="mb-1.5 text-small text-ink-2">Role</p>
           <Segmented
             value={person.isAdmin ? 'admin' : 'member'}
             onChange={async (v) => {
@@ -438,7 +438,7 @@ function AddPerson({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
   })
   return (
     <Dialog onClose={onClose}>
-      <p className="text-[15px] font-medium">Add someone</p>
+      <p className="text-body font-medium">Add someone</p>
       <form
         className="mt-5 space-y-4"
         onSubmit={(e) => {
@@ -453,7 +453,7 @@ function AddPerson({ onClose, onAdded }: { onClose: () => void; onAdded: (id: nu
           <Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <div>
-          <p className="mb-1.5 text-[13px] text-ink-2">Role</p>
+          <p className="mb-1.5 text-small text-ink-2">Role</p>
           <Segmented
             value={isAdmin ? 'admin' : 'member'}
             onChange={(v) => setIsAdmin(v === 'admin')}

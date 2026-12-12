@@ -27,7 +27,7 @@ import { useMe } from '../lib/hooks'
 import { remember } from '../lib/recents'
 import { useThemeSongs } from '../lib/themeSongs'
 import { preload, useFetching } from '../lib/refreshing'
-import { awaitTint, tintPending, titleTint } from '../lib/tint'
+import { awaitTint, tintPending, tintWash, titleTint } from '../lib/tint'
 import { useTitle } from '../lib/title'
 import { queryClient } from '../router'
 import { Link } from '../components/Link'
@@ -360,7 +360,7 @@ function TitlePage() {
       <div
         className="ambient pointer-events-none absolute inset-x-0 top-0 h-[44rem]"
         style={{
-          '--ambient': ambient ? `rgb(${ambient} / 0.22)` : 'transparent',
+          '--ambient': tintWash(ambient, 0.22) ?? 'transparent',
           background: 'radial-gradient(70% 60% at 15% 0%, var(--ambient), transparent 70%)',
         } as CSSProperties}
       />
@@ -379,7 +379,7 @@ function TitlePage() {
             </Squircle>
           </div>
           <div className="min-w-0 flex-1 pb-1">
-            <h1 style={refreshing(1, 14)} className="refreshable max-w-[15ch] text-[34px] leading-[1.06] font-semibold tracking-[-0.03em] text-balance md:text-[42px]">
+            <h1 style={refreshing(1, 14)} className="refreshable max-w-[15ch] text-title leading-[1.06] font-semibold tracking-[-0.03em] text-balance md:text-[42px]">
               <Resolve key={item.id} text={item.name} hold={fetching} />
             </h1>
             <p style={refreshing(2)} className="refreshable mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-2">
@@ -441,10 +441,10 @@ function TitlePage() {
                   </div>
                 )}
                 {season === 0 && seasonTabs.length === 1 && (
-                  <h2 className="text-[15px] font-semibold">{current?.name ?? 'Specials'}</h2>
+                  <h2 className="text-body font-semibold">{current?.name ?? 'Specials'}</h2>
                 )}
                 {regular.length > 0 && (
-                  <button className="ml-auto h-8 shrink-0 px-3 text-[13px] text-ink-3 transition-colors hover:text-ink" onClick={toggleSeason}>
+                  <button className="ml-auto h-8 shrink-0 px-3 text-small text-ink-3 transition-colors hover:text-ink" onClick={toggleSeason}>
                     {seasonDone ? 'Mark season not watched' : 'Mark season watched'}
                   </button>
                 )}
@@ -517,7 +517,7 @@ function TitlePage() {
               </div>
               {extras.length > 0 && (
                 <>
-                  <h2 className="mt-8 mb-4 text-[15px] font-semibold">Extras</h2>
+                  <h2 className="mt-8 mb-4 text-body font-semibold">Extras</h2>
                   <div className="-mx-3 space-y-0.5">
                     {extras.map((e, i) => (
                       <EpisodeRow key={e.id} e={e} order={5 + regular.length + i} next={next?.video.id === e.id}
@@ -616,7 +616,7 @@ function TitleBar({ item }: { item: Item }) {
           <Squircle radius={6} className="aspect-[2/3] w-7 shrink-0 bg-panel">
             {item.poster && <img src={sizedImage(item.poster, POSTER_WIDTH)} alt="" className="size-full object-cover" />}
           </Squircle>
-          <span className="truncate text-[15px] font-semibold tracking-tight">{item.name}</span>
+          <span className="truncate text-body font-semibold tracking-tight">{item.name}</span>
           {item.year && <span className="shrink-0 text-sm text-ink-3">{item.year}</span>}
         </button>
       </div>
@@ -751,7 +751,7 @@ function EpisodeRow({
         params={{ id: String(e.id) }}
         viewTransition
         onClick={(ev) => morphFrom(ev, 'still')}
-        className="block rounded-[15px] outline-none focus-visible:outline-2 focus-visible:outline-glow/70"
+        className="block rounded-panel outline-none focus-visible:outline-2 focus-visible:outline-glow/70"
       >
         <Squircle radius={14} edge={next} className={`flex gap-4 p-3 transition-colors group-hover:bg-hover ${next ? 'bg-raised' : ''}`}>
           <Squircle radius={10} edge className="relative aspect-video w-36 shrink-0 bg-panel md:w-44" data-morph>
@@ -773,7 +773,7 @@ function EpisodeRow({
           <div className="min-w-0 flex-1 py-0.5 pr-28">
             <p className="flex items-baseline gap-2.5">
               <span className="shrink-0 text-xs text-ink-3 tabular">{e.label}</span>
-              <span className={`truncate text-[15px] font-medium ${e.finished ? 'text-ink-2' : ''}`}>
+              <span className={`truncate text-body font-medium ${e.finished ? 'text-ink-2' : ''}`}>
                 {e.name ?? `Episode ${e.episode}`}
               </span>
               {next && (
@@ -782,7 +782,7 @@ function EpisodeRow({
                 </span>
               )}
             </p>
-            {e.overview && <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-ink-3">{e.overview}</p>}
+            {e.overview && <p className="mt-1 line-clamp-2 text-small leading-relaxed text-ink-3">{e.overview}</p>}
             <p className="mt-1.5 text-xs text-ink-3">
               {progress > 0 ? remaining(e.position, e.duration) : runtime(e.duration)}
             </p>
@@ -855,7 +855,7 @@ function GhostRow({
           <span className="shrink-0 text-xs text-ink-3 tabular">
             S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}
           </span>
-          <span className="truncate text-[15px] font-medium text-ink-2">{e.name ?? `Episode ${e.episode}`}</span>
+          <span className="truncate text-body font-medium text-ink-2">{e.name ?? `Episode ${e.episode}`}</span>
         </p>
         <p className="mt-1.5 text-xs text-ink-3">
           {e.airAt ? (upcoming ? `Airs ${airs(e.airAt).replace(/^(Today|Tomorrow|Yesterday)/, (w) => w.toLowerCase())}` : `Aired ${shortDate(e.airAt)}`) : 'Aired'}
@@ -915,13 +915,13 @@ function MatchDialog({ item, onClose }: { item: Item; onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-shade/50 px-4 pt-[10vh] animate-[fade_120ms_ease-out]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-shade/50 px-4 pt-[10vh] animate-fade"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
-      <div className="w-full max-w-xl animate-[pop_140ms_ease-out]">
+      <div className="w-full max-w-xl animate-pop">
         <Panel radius={18} className="p-4">
-          <p className="text-[15px] font-medium">Which one is “{item.name}”?</p>
+          <p className="text-body font-medium">Which one is “{item.name}”?</p>
           <form
             className="mt-4 flex gap-2"
             onSubmit={(e) => {

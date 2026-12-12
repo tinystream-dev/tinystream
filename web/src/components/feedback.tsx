@@ -92,7 +92,7 @@ export function Feedback() {
 function Confirm({ q }: { q: Ask }) {
   return (
     <>
-      <p className="text-[15px] font-medium">{q.title}</p>
+      <p className="text-body font-medium">{q.title}</p>
       {q.body && <div className="mt-1.5 text-sm leading-relaxed text-ink-2">{q.body}</div>}
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="plain" onClick={() => answer(false)}>
@@ -138,7 +138,7 @@ function ToastView({ t }: { t: Toast }) {
   )
   return (
     <div
-      className={`lift pointer-events-auto w-full max-w-sm ${t.leaving ? 'animate-[sink_160ms_ease-in_forwards]' : 'animate-[rise_220ms_cubic-bezier(.2,.8,.2,1)]'}`}
+      className={`lift pointer-events-auto w-full max-w-sm ${t.leaving ? 'animate-[sink_160ms_ease-in_forwards]' : 'animate-rise'}`}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
       role="status"

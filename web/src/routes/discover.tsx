@@ -96,7 +96,7 @@ function DiscoverPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search AniList or TMDB"
-            className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
+            className="h-full min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-ink-3"
           />
           {isFetching && <Spinner className="size-4 shrink-0 text-ink-3" />}
         </Squircle>
@@ -120,7 +120,7 @@ function DiscoverPage() {
       {error && <p className="text-sm text-danger">{(error as Error).message}</p>}
       {!query && canDiscover && (forYou.data ? forYou.data.shelves.filter((row) => ofMediaType(row.results, category).length > 0).map((row) => <DiscoverShelf key={row.key} title={row.name} results={ofMediaType(row.results, category)} />) : forYou.isPending && <RowSkeleton />)}
       {!query && data && ofMediaType(data.results, category).length > 0 && (
-        <h2 className="mb-4 text-[15px] font-semibold tracking-tight">Popular right now</h2>
+        <h2 className="mb-4 text-body font-semibold tracking-tight">Popular right now</h2>
       )}
       {!data && !error && <PosterGridSkeleton count={12} />}
       {data && ofMediaType(data.results, category).length === 0 && <Empty title={query ? `Nothing called “${query}”${category ? ' of this type' : ''}` : 'No titles of this type'} />}

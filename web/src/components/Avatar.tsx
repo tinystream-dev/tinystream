@@ -214,7 +214,7 @@ function CropDialog({ file, userId, onClose, onSaved }: { file: File; userId?: n
 
   return (
     <Dialog onClose={onClose} width="max-w-sm">
-      <p className="text-[15px] font-medium">Position your picture</p>
+      <p className="text-body font-medium">Position your picture</p>
       <div className="mt-5 flex justify-center">
         <div
           className="relative touch-none overflow-hidden rounded-2xl bg-canvas"

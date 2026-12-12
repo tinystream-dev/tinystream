@@ -158,7 +158,7 @@ function RequestRow({ r }: { r: MediaRequest }) {
           {relative(r.createdAt)}
           {r.library && ` · for ${r.library}`}
         </p>
-        {r.note && <p className="mt-1.5 text-[13px] text-ink-2">“{r.note}”</p>}
+        {r.note && <p className="mt-1.5 text-small text-ink-2">“{r.note}”</p>}
         {r.state === 'APPROVED' && progress !== null && (
           <div className="mt-2.5 flex max-w-sm items-center gap-3">
             <Progress value={progress} tone={progress >= 1 ? 'ok' : 'live'} className="flex-1" />

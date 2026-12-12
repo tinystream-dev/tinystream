@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { tintWash } from '../lib/tint'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { BookOpen, Check, Download, ExternalLink, Highlighter, RefreshCw, Star, Undo2 } from 'lucide-react'
@@ -88,7 +89,7 @@ function BookPage() {
     <div className="relative">
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[40rem] transition-[background] duration-700"
-        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, rgb(${tint} / 0.24), transparent 70%)` : undefined } as CSSProperties}
+        style={{ background: tint ? `radial-gradient(70% 60% at 15% 0%, ${tintWash(tint, 0.24)}, transparent 70%)` : undefined } as CSSProperties}
       />
       <Page>
         <div className="relative flex flex-col gap-8 pt-2 sm:flex-row sm:items-end md:pt-10">
@@ -97,7 +98,7 @@ function BookPage() {
           </div>
           <div className="min-w-0 flex-1 pb-1">
             {series && <p className="text-xs font-medium tracking-wide text-ink-3 uppercase">{series}</p>}
-            <h1 className="mt-1.5 text-[34px] leading-[1.1] font-semibold tracking-[-0.025em] text-balance md:text-[44px]">{book.title}</h1>
+            <h1 className="mt-1.5 text-title leading-[1.1] font-semibold tracking-[-0.025em] text-balance md:text-title-xl">{book.title}</h1>
             <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2">
               {book.authors.length > 0 && <span className="font-medium text-ink">{byline(book.authors)}</span>}
               {facts.map((f, i) => (
@@ -142,9 +143,9 @@ function BookPage() {
 
         {book.description && (
           <div className="mt-10 max-w-[44rem]">
-            <p className={`text-[15px] leading-relaxed whitespace-pre-line text-ink-2 ${long && !more ? 'line-clamp-6' : ''}`}>{book.description}</p>
+            <p className={`text-body leading-relaxed whitespace-pre-line text-ink-2 ${long && !more ? 'line-clamp-6' : ''}`}>{book.description}</p>
             {long && (
-              <button onClick={() => setMore((m) => !m)} className="mt-2 text-[13px] text-ink-3 transition-colors hover:text-ink">
+              <button onClick={() => setMore((m) => !m)} className="mt-2 text-small text-ink-3 transition-colors hover:text-ink">
                 {more ? 'Less' : 'More'}
               </button>
             )}

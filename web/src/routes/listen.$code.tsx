@@ -70,7 +70,7 @@ function Listen() {
             <Headphones className="size-7" />
           </div>
           <p className="mt-5 text-[22px] font-semibold tracking-tight">{info.isHost ? 'Your listening room' : `${info.hostName} is listening`}</p>
-          <p className="mt-2 text-[15px] leading-relaxed text-ink-2">
+          <p className="mt-2 text-body leading-relaxed text-ink-2">
             Everyone here hears the same thing at the same moment. {info.isHost ? 'Send the link to whoever you want here.' : ''}
           </p>
           <Button
@@ -101,7 +101,7 @@ function Gone({ message }: { message: string }) {
     <Center>
       <div className="max-w-sm text-center">
         <p className="text-[22px] font-semibold tracking-tight">Nothing playing here</p>
-        <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{message}</p>
+        <p className="mt-2 text-body leading-relaxed text-ink-2">{message}</p>
         {me && (
           <ButtonLink to="/" size="lg" className="mt-6">
             Go home
@@ -141,7 +141,7 @@ function RoomMenu({ client, snap, info }: { client: ListenClient; snap: ListenSn
   const [copied, setCopied] = useState(false)
   const navigate = useNavigate()
   const here = new Set(room.members.map((m) => m.userId))
-  const row = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover hover:text-ink [&>svg]:size-4'
+  const row = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-small text-ink-2 hover:bg-hover hover:text-ink [&>svg]:size-4'
   return (
     <Popover
       trigger={({ toggle }) => (
@@ -243,7 +243,7 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-2xl font-semibold tracking-tight">{t.title}</p>
-                  <p className="truncate text-[15px] text-ink-2">
+                  <p className="truncate text-body text-ink-2">
                     <Artists track={t} /> · {t.album}
                   </p>
                 </div>

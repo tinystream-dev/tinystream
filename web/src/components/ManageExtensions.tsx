@@ -252,7 +252,7 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
     const signer = signedBy(pkg.signing)
     return (
       <Dialog onClose={onClose}>
-        <p className="text-[15px] font-medium">
+        <p className="text-body font-medium">
           {pkg.installedVersion ? `Update ${pkg.name}` : `Install ${pkg.name}`}
           <span className="ml-2 text-sm font-normal text-ink-3">{pkg.installedVersion ? `${pkg.installedVersion} → ${pkg.version}` : pkg.version}</span>
         </p>
@@ -293,7 +293,7 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
             </label>
           </Notice>
         )}
-        <p className="mt-5 text-[13px] font-medium text-ink-2">{pkg.installedVersion ? 'This update also wants to' : 'Installing it lets it'}</p>
+        <p className="mt-5 text-small font-medium text-ink-2">{pkg.installedVersion ? 'This update also wants to' : 'Installing it lets it'}</p>
         {pkg.asks.length ? (
           <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm">
             {pkg.asks.map((a) => (
@@ -318,7 +318,7 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
 
   return (
     <Dialog onClose={onClose}>
-      <p className="text-[15px] font-medium">{updating ? `Update ${updating.name}` : 'Install an extension'}</p>
+      <p className="text-body font-medium">{updating ? `Update ${updating.name}` : 'Install an extension'}</p>
       <form
         className="mt-5 space-y-4"
         onSubmit={(e) => {
@@ -493,7 +493,7 @@ export function ExtensionPage({ extension }: { extension: string }) {
             </div>
           </Squircle>
           <div>
-            <p className="text-[13px] font-medium text-ink-2">It’s allowed to</p>
+            <p className="text-small font-medium text-ink-2">It’s allowed to</p>
             {data.capabilities.length ? (
               <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm">
                 {data.capabilities.map((c) => (
@@ -581,7 +581,7 @@ function KeyDialog({ extension, onClose }: { extension: Installed; onClose: () =
   })
   return (
     <Dialog onClose={onClose}>
-      <p className="text-[15px] font-medium">Pin {extension.name} to a key</p>
+      <p className="text-body font-medium">Pin {extension.name} to a key</p>
       <form
         className="mt-5 space-y-4"
         onSubmit={(e) => {
@@ -617,7 +617,7 @@ function UninstallDialog({ extension, onClose, onDone }: { extension: Installed;
   })
   return (
     <Dialog onClose={onClose}>
-      <p className="text-[15px] font-medium">Uninstall {extension.name}?</p>
+      <p className="text-body font-medium">Uninstall {extension.name}?</p>
       <p className="mt-2 text-sm text-ink-2">
         {removeData
           ? 'Its settings, secrets, store, linked accounts and people’s notification channels are deleted too. This can’t be undone.'

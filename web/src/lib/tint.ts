@@ -17,3 +17,6 @@ export function awaitTint<T>(pending: (data: T) => boolean) {
 export function tintPending(t: Tinted | null | undefined): boolean {
   return !!t && (t.backdrop ? !t.backdropTint : !!t.poster && !t.posterTint)
 }
+
+/** A cover tint ("r g b") as a colour, `alpha` see-through. */
+export const tintWash = (rgb: string | null | undefined, alpha: number) => (rgb ? `rgb(${rgb} / ${alpha})` : undefined)

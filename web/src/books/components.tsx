@@ -22,7 +22,7 @@ export function BookCover({ book, size, className = '', morph }: { book: Pick<Bo
         <div className="flex size-full flex-col justify-between bg-gradient-to-br from-panel to-float p-3">
           <BookOpen className="size-4 text-ink-3" />
           <div className="min-w-0">
-            <p className="line-clamp-4 text-[15px] leading-snug font-medium text-ink-2">{book.title}</p>
+            <p className="line-clamp-4 text-body leading-snug font-medium text-ink-2">{book.title}</p>
             {book.authors.length > 0 && <p className="mt-1 truncate text-xs text-ink-3">{byline(book.authors)}</p>}
           </div>
         </div>
@@ -76,14 +76,14 @@ export function BookTile({ book, name, label }: { book: BookCard; name?: string;
       aria-label={book.title}
       {...tilt.handlers}
     >
-      <div className="rounded-[15px] outline-offset-3 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-focus-visible:-translate-y-0.5 group-focus-visible:outline-2 group-focus-visible:outline-glow/70">
+      <div className="rounded-panel outline-offset-3 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-focus-visible:-translate-y-0.5 group-focus-visible:outline-2 group-focus-visible:outline-glow/70">
         <div ref={tilt.ref} className="tilt relative">
           <BookCover book={book} size={180} morph />
           <div className="glare pointer-events-none" />
           <ReadingBar book={book} />
         </div>
       </div>
-      <p className="mt-2 truncate text-[13px] font-medium text-ink">{name ?? book.title}</p>
+      <p className="mt-2 truncate text-small font-medium text-ink">{name ?? book.title}</p>
       <p className="truncate text-xs text-ink-3 tabular">{label ?? caption(book)}</p>
     </Link>
   )
@@ -103,7 +103,7 @@ export function SeriesTile({ library, shelf }: { library: string; shelf: Extract
       aria-label={`${shelf.series}, ${shelf.books.length} books`}
       {...tilt.handlers}
     >
-      <div className="rounded-[15px] outline-offset-3 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-focus-visible:-translate-y-0.5 group-focus-visible:outline-2 group-focus-visible:outline-glow/70">
+      <div className="rounded-panel outline-offset-3 transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-focus-visible:-translate-y-0.5 group-focus-visible:outline-2 group-focus-visible:outline-glow/70">
         <div ref={tilt.ref} className="tilt relative">
           {behind
             .map((b, i) => (
@@ -121,7 +121,7 @@ export function SeriesTile({ library, shelf }: { library: string; shelf: Extract
           <ReadingBar book={shelf.current} />
         </div>
       </div>
-      <p className="mt-2 truncate text-[13px] font-medium text-ink">{shelf.series}</p>
+      <p className="mt-2 truncate text-small font-medium text-ink">{shelf.series}</p>
       <p className="truncate text-xs text-ink-3 tabular">{seriesCaption(shelf)}</p>
     </Link>
   )

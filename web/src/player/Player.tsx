@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { COUNTDOWN_SECONDS, PREVIEW_STEP, timing } from './timing'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router'
 import {
@@ -22,7 +23,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clock, language } from '@tinystream/shared/format'
 import { Shortcuts } from '../components/Shell'
 import { Squircle } from '../components/Squircle'
@@ -285,7 +286,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       const add = h.kind === 'seek' && prev?.kind === 'seek' && Math.sign(prev.amount ?? 0) === Math.sign(h.amount ?? 0)
       return { ...h, amount: add ? (prev!.amount ?? 0) + (h.amount ?? 0) : h.amount, key: (prev?.key ?? 0) + 1 }
     })
-    hudTimer.current = setTimeout(() => setHud(null), 700)
+    hudTimer.current = setTimeout(() => setHud(null), timing.hud)
   }, [])
   useEffect(() => () => clearTimeout(hudTimer.current), [])
 
@@ -459,7 +460,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       .catch(() => {})
   }, [mediaId, duration, qc, pb?.title.id, signedIn])
   useEffect(() => {
-    const id = setInterval(() => !videoRef.current?.paused && save(), 10_000)
+    const id = setInterval(() => !videoRef.current?.paused && save(), timing.saveProgress)
     window.addEventListener('pagehide', save)
     return () => {
       clearInterval(id)
@@ -473,7 +474,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   const poke = useCallback(() => {
     setIdle(false)
     clearTimeout(idleTimer.current)
-    idleTimer.current = setTimeout(() => setIdle(true), 2600)
+    idleTimer.current = setTimeout(() => setIdle(true), timing.idle)
   }, [])
   useEffect(() => {
     poke()
@@ -606,7 +607,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   }, [pb, subtitle, room, qc])
   useEffect(() => {
     if (!shot?.clip && !shot?.error) return
-    const t = setTimeout(() => setShot(null), shot.error ? 6000 : 4000)
+    const t = setTimeout(() => setShot(null), shot.error ? timing.screenshotError : timing.screenshot)
     return () => clearTimeout(t)
   }, [shot])
 
@@ -659,7 +660,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   // Autoplay the next episode a few seconds after this one ends.
   useEffect(() => {
     if (!ended || !pb?.next) return
-    setCountdown(5)
+    setCountdown(COUNTDOWN_SECONDS)
     const id = setInterval(() => setCountdown((c) => (c === null ? null : c - 1)), 1000)
     return () => {
       clearInterval(id)
@@ -779,7 +780,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     const now = Date.now()
     const prev = lastTap.current
     const side = x < width / 3 ? -1 : x > (width * 2) / 3 ? 1 : 0
-    if (prev && now - prev.t < 300 && side !== 0) {
+    if (prev && now - prev.t < timing.doubleTap && side !== 0) {
       clearTimeout(tapTimer.current)
       lastTap.current = { t: now, x }
       seekBy(side * 10)
@@ -792,7 +793,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
         clearTimeout(idleTimer.current)
         setIdle(true)
       } else poke()
-    }, 260)
+    }, timing.singleTap)
   }
   const pointerType = useRef('mouse')
 
@@ -816,7 +817,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   useEffect(() => {
     setRested(false)
     if (!resting) return
-    const t = setTimeout(() => setRested(true), 2400)
+    const t = setTimeout(() => setRested(true), timing.rest)
     return () => clearTimeout(t)
   }, [resting])
   const { data: details } = useQuery({
@@ -833,7 +834,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   useEffect(() => {
     if (skipAt === null) return
     setSkipFresh(skipAt)
-    const t = setTimeout(() => setSkipFresh(null), 6000)
+    const t = setTimeout(() => setSkipFresh(null), timing.skipHint)
     return () => clearTimeout(t)
   }, [skipAt])
   const showSkip = skipFresh === skipAt || showChrome
@@ -921,7 +922,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       {(failure || infoError) && (
         <div className="absolute inset-0 grid place-items-center p-6">
           <Panel className="max-w-md p-5">
-            <p className="text-[15px] font-medium">{failure ? FAILED[failure.kind] : "This video can't play right now"}</p>
+            <p className="text-body font-medium">{failure ? FAILED[failure.kind] : "This video can't play right now"}</p>
             <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{failure?.message ?? (infoError as Error).message}</p>
             <div className="mt-4 flex gap-2">
               <button className="text-sm text-ink underline-offset-4 hover:underline" onClick={() => location.reload()}>
@@ -945,8 +946,8 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
           </ChromeButton>
         )}
         <div className="min-w-0 flex-1 pt-1">
-          <p className="truncate text-[15px] font-medium text-media-ink">{title}</p>
-          {subtitleLine && <p className="truncate text-[13px] text-media-ink/60">{subtitleLine}</p>}
+          <p className="truncate text-body font-medium text-media-ink">{title}</p>
+          {subtitleLine && <p className="truncate text-small text-media-ink/60">{subtitleLine}</p>}
         </div>
         {room && <RoomButton ctx={room} />}
       </div>
@@ -998,12 +999,12 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
             </ChromeButton>
           )}
           <VolumeControl volume={volume} muted={muted} setVolume={setVolume} setMuted={setMuted} />
-          <span className="ml-2 text-[13px] text-media-ink/80 tabular">
+          <span className="ml-2 text-small text-media-ink/80 tabular">
             {clock(time)} <span className="text-media-ink/40">/ {clock(duration)}</span>
           </span>
-          {chapter?.title && <span className="ml-3 hidden truncate text-[13px] text-media-ink/50 sm:inline">{chapter.title}</span>}
+          {chapter?.title && <span className="ml-3 hidden truncate text-small text-media-ink/50 sm:inline">{chapter.title}</span>}
           {shownRate !== 1 && <span className="ml-3 rounded-md bg-media-ink/10 px-1.5 py-0.5 text-2xs text-media-ink/80 tabular">{shownRate}×</span>}
-          {controller && <span className="ml-3 hidden truncate text-[13px] text-media-ink/50 sm:inline">{controller} is in control</span>}
+          {controller && <span className="ml-3 hidden truncate text-small text-media-ink/50 sm:inline">{controller} is in control</span>}
           <div className="flex-1" />
 
           {pb && (
@@ -1207,8 +1208,8 @@ function ShotCard({ shot, onClose }: { shot: Shot; onClose: () => void }) {
   return (
     <>
       <div key={shot.key} className="pointer-events-none absolute inset-0 z-30 animate-[shutter_420ms_ease-out_forwards] bg-media-ink" />
-      <div className="absolute right-5 bottom-28 z-40 w-56 animate-[rise_220ms_cubic-bezier(.2,.8,.2,1)] md:w-64">
-        <Squircle radius={14} edge className="overflow-hidden bg-float shadow-[0_12px_32px_color-mix(in_srgb,var(--color-media-shade)_50%,transparent)]">
+      <div className="absolute right-5 bottom-28 z-40 w-56 animate-rise md:w-64">
+        <Squircle radius={14} edge className="overflow-hidden bg-float shadow-media">
           {error ? (
             <div className="p-3">
               <p className="text-sm font-medium">Couldn’t take a screenshot</p>
@@ -1219,7 +1220,7 @@ function ShotCard({ shot, onClose }: { shot: Shot; onClose: () => void }) {
               <div className="grid aspect-video place-items-center bg-media-shade">
                 {clip?.poster ? <img src={clip.poster} alt="" className="size-full object-cover" /> : <Spinner className="size-5" />}
               </div>
-              <p className="flex items-center gap-2 px-3 py-2 text-[13px] font-medium">
+              <p className="flex items-center gap-2 px-3 py-2 text-small font-medium">
                 <Camera className="size-3.5 text-highlight" />
                 {clip ? 'Saved to Clips' : 'Taking a screenshot…'}
               </p>
@@ -1253,7 +1254,7 @@ export function HudView({ hud }: { hud: Hud }) {
     const back = (hud.amount ?? 0) < 0
     return (
       <div className={`pointer-events-none absolute inset-y-0 flex items-center ${back ? 'left-[12%]' : 'right-[12%]'}`}>
-        <div key={hud.key} className="flex flex-col items-center gap-1 text-media-ink animate-[pop_160ms_ease-out]">
+        <div key={hud.key} className="flex flex-col items-center gap-1 text-media-ink animate-pop">
           <span className="grid size-16 place-items-center rounded-full bg-media-shade/45 backdrop-blur-md">
             {back ? <RotateCcw className="size-7" /> : <RotateCw className="size-7" />}
           </span>
@@ -1316,7 +1317,7 @@ function Ambilight({ video }: { video: RefObject<HTMLVideoElement | null> }) {
       } catch {
         clearInterval(id)
       }
-    }, 150)
+    }, timing.ambient)
     return () => clearInterval(id)
   }, [video])
   return (
@@ -1355,11 +1356,11 @@ function Resting({
         className={`max-w-xl transition-[translate,filter] duration-[1200ms] ease-[cubic-bezier(.16,1,.3,1)] ${shown ? '' : 'translate-y-4 blur-md'}`}
       >
         <p className="text-xs font-medium tracking-[0.2em] text-media-ink/50 uppercase">Paused</p>
-        <p className="mt-3 text-[40px] leading-[1.05] font-semibold tracking-[-0.025em] text-balance text-media-ink md:text-[52px]">
+        <p className="mt-3 text-title-lg leading-[1.05] font-semibold tracking-[-0.025em] text-balance text-media-ink md:text-display">
           {pb.title.name}
         </p>
         {line && <p className="mt-2.5 text-lg text-media-ink/75">{line}</p>}
-        {overview && <p className="mt-4 line-clamp-4 text-[15px] leading-relaxed text-media-ink/60">{overview}</p>}
+        {overview && <p className="mt-4 line-clamp-4 text-body leading-relaxed text-media-ink/60">{overview}</p>}
         {duration > 0 && (
           <p className="mt-6 text-sm text-media-ink/45 tabular">
             {clock(time)} of {clock(duration)}
@@ -1375,10 +1376,10 @@ function Finale({ pb, series, onBack }: { pb: Playback; series: SeriesGlimpse | 
   const n = series?.next
   return (
     <div className="absolute inset-0 grid place-items-center bg-media-shade/60 p-6 backdrop-blur-sm animate-[fade_300ms_ease-out]">
-      <div className="max-w-md text-center animate-[rise_400ms_cubic-bezier(.2,.8,.2,1)]">
+      <div className="max-w-md text-center animate-rise-slow">
         <p className="text-xs font-medium tracking-wide text-media-ink/60 uppercase">{n?.airAt ? 'You’re all caught up' : 'That’s the last one'}</p>
         <p className="mt-2 text-[30px] leading-tight font-semibold tracking-tight text-media-ink">{pb.title.name}</p>
-        <p className="mt-2 text-[15px] text-media-ink/70">
+        <p className="mt-2 text-body text-media-ink/70">
           {n?.airAt
             ? `${episodeCode(n.season, n.episode)}${n.name ? ` “${n.name}”` : ''} airs ${airs(n.airAt).replace(/^(Today|Tomorrow)/, (w) => w.toLowerCase())}.`
             : series?.status === 'finished'
@@ -1388,7 +1389,7 @@ function Finale({ pb, series, onBack }: { pb: Playback; series: SeriesGlimpse | 
         {onBack && (
           <button
             onClick={onBack}
-            className="mt-6 inline-flex h-11 items-center gap-2 rounded-[14px] bg-media-ink px-5 text-[15px] font-medium text-media-shade hover:bg-media-ink/90"
+            className="mt-6 inline-flex h-11 items-center gap-2 rounded-card bg-media-ink px-5 text-body font-medium text-media-shade hover:bg-media-ink/90"
           >
             <ArrowLeft className="size-4.5" /> Back to the show
           </button>
@@ -1431,14 +1432,14 @@ export function ChromeButton({
 function SkipPill({ children, shown, onClick }: { children: ReactNode; shown: boolean; onClick: () => void }) {
   return (
     <div
-      className={`animate-[pop_160ms_ease-out] transition-opacity duration-500 ${shown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+      className={`animate-pop transition-opacity duration-500 ${shown ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
     >
       <Squircle
         as="button"
         radius={12}
         edge
         onClick={onClick}
-        className="flex h-9 items-center gap-2 bg-media-ink/10 px-3.5 text-[13px] font-medium text-media-ink/85 backdrop-blur-xl transition-colors hover:bg-media-ink/20 hover:text-media-ink"
+        className="flex h-9 items-center gap-2 bg-media-ink/10 px-3.5 text-small font-medium text-media-ink/85 backdrop-blur-xl transition-colors hover:bg-media-ink/20 hover:text-media-ink"
       >
         {children}
         <span className="text-2xs text-media-ink/50">S</span>
@@ -1472,10 +1473,10 @@ function UpNext({
       </div>
       {onPlay && (
         <span
-          className={`relative mt-2.5 flex h-9 w-full items-center justify-center gap-2 overflow-hidden rounded-[10px] text-sm font-medium text-on-accent transition-colors ${countdown !== null ? 'bg-accent/40' : 'bg-accent/85 group-hover:bg-accent-hover'}`}
+          className={`relative mt-2.5 flex h-9 w-full items-center justify-center gap-2 overflow-hidden rounded-control text-sm font-medium text-on-accent transition-colors ${countdown !== null ? 'bg-accent/40' : 'bg-accent/85 group-hover:bg-accent-hover'}`}
         >
           {/* The countdown, as a fill sweeping across. */}
-          {countdown !== null && <span className="absolute inset-0 origin-left animate-[sweep_5s_linear_forwards] bg-accent" />}
+          {countdown !== null && <span className="absolute inset-0 origin-left animate-[sweep_var(--countdown)_linear_forwards] bg-accent" style={{ '--countdown': `${COUNTDOWN_SECONDS}s` } as CSSProperties} />}
           <span className="relative flex items-center gap-2">
             <Play className="size-4 fill-current" />
             {countdown !== null ? 'Playing next' : 'Play now'}
@@ -1485,7 +1486,7 @@ function UpNext({
     </>
   )
   return (
-    <div className="lift animate-[pop_180ms_ease-out]">
+    <div className="lift animate-pop">
       {onPlay ? (
         <Squircle
           as="button"
@@ -1636,8 +1637,6 @@ export function Timeline({
   )
 }
 
-const PREVIEW_STEP = 10
-
 /**
  * A frame from around the hovered time. Frames come in 10 s steps so each is
  * made once; while the next one loads, the last one stays up.
@@ -1649,7 +1648,7 @@ function Preview({ base, at }: { base: string; at: number }) {
   const [failed, setFailed] = useState(false)
   // Wait for the pointer to settle a little before asking the server.
   useEffect(() => {
-    const t = setTimeout(() => setWanted(step), 60)
+    const t = setTimeout(() => setWanted(step), timing.preview)
     return () => clearTimeout(t)
   }, [step])
   useEffect(() => {
