@@ -107,6 +107,29 @@ jobs:
           name: tinystream-${{ matrix.target }}
           path: ${{ steps.package.outputs.archive }}
 
+      # The same files as the zip.
+      - name: Installer
+        if: matrix.exe
+        run: |
+          sudo apt-get install -y --no-install-recommends nsis icoutils librsvg2-bin
+          for size in 16 24 32 48 64 128 256; do
+            rsvg-convert -w $size -h $size desktop/app/resources/dev.tinystream.app.svg -o "$RUNNER_TEMP/icon-$size.png"
+          done
+          icotool -c -o "$RUNNER_TEMP/tinystream.ico" "$RUNNER_TEMP"/icon-*.png
+          # The installer's own version needs numbers, which a manual run's branch name isn't.
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)-${GITHUB_SHA::7}"
+          fi
+          dir="$PWD/${{ steps.package.outputs.dir }}"
+          makensis -V2 -WX -DVERSION="$version" -DSOURCE="$dir" -DICON="$RUNNER_TEMP/tinystream.ico" \
+            -DOUTFILE="$dir-setup.exe" packaging/windows/installer.nsi
+      - uses: actions/upload-artifact@v4
+        if: matrix.exe
+        with:
+          name: tinystream-${{ matrix.target }}-installer
+          path: ${{ steps.package.outputs.dir }}-setup.exe
+
       # Each architecture's image is pushed by digest; the docker job below puts them under one tag.
       - uses: docker/setup-buildx-action@v3
         if: matrix.docker && startsWith(github.ref, 'refs/tags/v')
