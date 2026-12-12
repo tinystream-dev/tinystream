@@ -2,6 +2,8 @@
 
 //! Between the server's types and the ones in the WIT package.
 
+use tinystream_ext_protocol::{mirror_enum, mirror_record};
+
 use super::bindings::exports::tinystream::ext::{event_hook, notifier};
 use super::bindings::tinystream::ext::{forms as wit, ui};
 use crate::extensions::channels::Queued;
@@ -9,20 +11,11 @@ use crate::extensions::forms::{Choice, Field, Kind, PerLibrary, Range};
 use crate::extensions::hooks::{self, Hooked};
 use crate::extensions::ui::{ButtonStyle, Component, Node, NoticeLevel, Reply};
 
-impl From<hooks::Request> for event_hook::Request {
-    fn from(r: hooks::Request) -> Self {
-        Self {
-            id: r.id,
-            user: r.user,
-            library: r.library,
-            title_id: r.title_id,
-            name: r.name,
-            year: r.year,
-            poster: r.poster,
-            note: r.note,
-        }
-    }
-}
+mirror_record!(hooks::Request => event_hook::Request { id, user, library, title_id, name, year, poster, note });
+mirror_record!(wit::NumberRange => Range { min, max, integer });
+mirror_record!(wit::Choice => Choice { value, label });
+mirror_enum!(ui::NoticeLevel => NoticeLevel { Info, Success, Warning, Error });
+mirror_enum!(ui::ButtonStyle => ButtonStyle { Normal, Primary, Danger });
 
 impl From<Hooked> for event_hook::Event {
     fn from(hooked: Hooked) -> Self {
@@ -71,13 +64,7 @@ impl From<Queued> for notifier::Notification {
 }
 
 fn choices(choices: Vec<wit::Choice>) -> Vec<Choice> {
-    choices.into_iter().map(|c| Choice { value: c.value, label: c.label }).collect()
-}
-
-impl From<wit::NumberRange> for Range {
-    fn from(r: wit::NumberRange) -> Self {
-        Self { min: r.min, max: r.max, integer: r.integer }
-    }
+    choices.into_iter().map(Into::into).collect()
 }
 
 impl From<wit::FieldKind> for Kind {
@@ -123,24 +110,8 @@ impl TryFrom<ui::Component> for Component {
             ui::Component::List => Component::List,
             ui::Component::Row(r) => Component::Row { label: r.label, detail: r.detail },
             ui::Component::Text(text) => Component::Text(text),
-            ui::Component::Notice(n) => Component::Notice {
-                level: match n.level {
-                    ui::NoticeLevel::Info => NoticeLevel::Info,
-                    ui::NoticeLevel::Success => NoticeLevel::Success,
-                    ui::NoticeLevel::Warning => NoticeLevel::Warning,
-                    ui::NoticeLevel::Error => NoticeLevel::Error,
-                },
-                text: n.text,
-            },
-            ui::Component::Button(b) => Component::Button {
-                label: b.label,
-                action: b.action,
-                style: match b.style {
-                    ui::ButtonStyle::Normal => ButtonStyle::Normal,
-                    ui::ButtonStyle::Primary => ButtonStyle::Primary,
-                    ui::ButtonStyle::Danger => ButtonStyle::Danger,
-                },
-            },
+            ui::Component::Notice(n) => Component::Notice { level: n.level.into(), text: n.text },
+            ui::Component::Button(b) => Component::Button { label: b.label, action: b.action, style: b.style.into() },
             ui::Component::Input(input) => {
                 let field = Field::try_from(input.field)?;
                 let value = match input.value {

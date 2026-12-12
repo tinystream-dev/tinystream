@@ -108,3 +108,32 @@ mod tests {
         assert!(!valid_identity("id", " "));
     }
 }
+
+/// Bridge generated WIT enums, with exhaustive matching on the source.
+#[macro_export]
+macro_rules! mirror_enum {
+    ($from:path => $to:path { $($variant:ident $(($value:ident))?),+ $(,)? }) => {
+        impl From<$from> for $to {
+            fn from(value: $from) -> Self {
+                use $from as Source;
+                match value {
+                    $(Source::$variant $(($value))? => Self::$variant $(($value.into()))?),+
+                }
+            }
+        }
+    };
+}
+
+/// Destructure every field so adding a field on either side fails at compile time.
+#[macro_export]
+macro_rules! mirror_record {
+    ($from:path => $to:path { $($field:ident),+ $(,)? }) => {
+        impl From<$from> for $to {
+            fn from(value: $from) -> Self {
+                use $from as Source;
+                let Source { $($field),+ } = value;
+                Self { $($field: $field.into()),+ }
+            }
+        }
+    };
+}
