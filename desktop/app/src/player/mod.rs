@@ -17,6 +17,7 @@ use crate::ui::video::Screen;
 
 mod clip;
 pub mod clip_player;
+mod controls;
 mod engine;
 pub mod local;
 pub mod room;
@@ -29,6 +30,7 @@ pub(crate) mod timeline;
 mod tracks;
 mod view;
 
+use controls::Controls;
 pub use engine::config_file;
 use engine::{Engine, Source, Update};
 use room::Room;
@@ -229,23 +231,18 @@ pub struct Player {
     pub started: bool,
     pub ended: bool,
     pub error: Option<String>,
-    pub volume: f64,
-    pub muted: bool,
+    controls: Controls,
     pub rate: f64,
     pub aspect: Option<f32>,
     /// Where playback was meant to be when the stream was last (re)built.
     resume: (f64, bool),
     retry: Retry,
 
-    pub idle_since: Option<Instant>,
-    pub hud: Option<Hud>,
     pub shot: Option<Shot>,
     pub clipping: Option<clip::Editor>,
     shots: u64,
     pub menu: Option<Menu>,
     pub hover: Option<Hover>,
-    pub drag: Option<f64>,
-    pub volume_open: bool,
     pub countdown: Option<Instant>,
     pub skip_fresh: Option<(f64, Instant)>,
     pub resting_since: Option<Instant>,
@@ -256,8 +253,6 @@ pub struct Player {
     pub pictures: Pictures,
     previews: Previews,
     last_save: Instant,
-    /// When the volume last changed, while it isn't remembered yet.
-    volume_changed: Option<Instant>,
     discontinuities: u64,
 }
 
@@ -339,7 +334,7 @@ impl Player {
             starting: false,
             fullscreen: false,
             pip: false,
-            volume: prefs.f64("volume").unwrap_or(1.0).clamp(0.0, 1.0),
+            controls: Controls::new(&prefs, false),
             // In a room, the room sets the pace.
             rate: if room.is_some() { 1.0 } else { prefs.f64("rate").unwrap_or(1.0).clamp(0.25, 3.0) },
             room,
@@ -357,19 +352,14 @@ impl Player {
             waiting: true,
             started: false,
             ended: false,
-            muted: false,
             aspect: None,
             resume: (0.0, false),
             retry: Retry::default(),
-            idle_since: Some(Instant::now()),
-            hud: None,
             shot: None,
             clipping: None,
             shots: 0,
             menu: None,
             hover: None,
-            drag: None,
-            volume_open: false,
             countdown: None,
             skip_fresh: None,
             resting_since: None,
@@ -379,11 +369,10 @@ impl Player {
             pictures: HashMap::new(),
             previews: Previews::default(),
             last_save: Instant::now(),
-            volume_changed: None,
             discontinuities: 0,
         };
 
-        player.apply_volume();
+        player.controls.apply_volume(player.engine.as_ref());
         if let Some(engine) = &player.engine {
             engine.set("speed", player.rate);
             let listener = engine.listener();
@@ -458,7 +447,7 @@ impl Player {
             position: self.time,
             playing: self.playback_active(),
             rate: self.rate,
-            volume: if self.muted { 0.0 } else { self.volume },
+            volume: self.controls.audible_volume(),
             seek: self.started,
             discontinuities: self.discontinuities,
             ..Default::default()
@@ -500,7 +489,7 @@ impl Player {
     }
 
     pub fn idle(&self) -> bool {
-        self.idle_since.is_some_and(|since| since.elapsed() >= IDLE)
+        self.controls.idle_since.elapsed() >= IDLE
     }
 
     /// Whether the frame has receded behind what's playing (`rested`).
@@ -510,8 +499,8 @@ impl Player {
 
     pub fn show_chrome(&self) -> bool {
         self.menu.is_some()
-            || self.drag.is_some()
-            || self.volume_open
+            || self.controls.drag.is_some()
+            || self.controls.volume_open
             || (!self.playing && !self.is_rested())
             || !self.idle()
             || self.failure().is_some()
@@ -533,8 +522,8 @@ impl Player {
         if self.show_chrome() {
             return 1.0;
         }
-        let hidden = match (self.playing, self.idle_since, self.rested) {
-            (true, Some(since), _) => since + IDLE,
+        let hidden = match (self.playing, self.controls.idle_since, self.rested) {
+            (true, since, _) => since + IDLE,
             (false, _, Some((true, since))) => since,
             _ => return 0.0,
         };
@@ -599,12 +588,12 @@ impl Player {
         if self.failure().is_some() {
             return false;
         }
-        self.hud.is_some()
+        self.controls.hud.is_some()
             || self.shot.is_some()
             || self.countdown.is_some()
             || self.rested.is_some_and(|(_, since)| since.elapsed() < Duration::from_millis(1400))
             || (self.chrome_alpha() > 0.0 && self.chrome_alpha() < 1.0)
-            || self.idle_since.is_some_and(|since| since.elapsed() < IDLE + Duration::from_millis(300))
+            || self.controls.idle_since.elapsed() < IDLE + Duration::from_millis(300)
             || (self.waiting && self.error.is_none())
             || !self.started
             || self.room.as_ref().is_some_and(Room::animating)
@@ -664,7 +653,7 @@ impl Player {
                                 screen.subtitles(Some(document));
                             }
                         },
-                        Err(error) => self.flash(HudKind::Notice(format!("Couldn't load subtitles: {error}"))),
+                        Err(error) => self.controls.flash(HudKind::Notice(format!("Couldn't load subtitles: {error}"))),
                     }
                 }
             },
@@ -676,7 +665,7 @@ impl Player {
             },
             Message::Started(Err(error)) => {
                 self.starting = false;
-                self.flash(HudKind::Notice(error));
+                self.controls.flash(HudKind::Notice(error));
             },
             Message::Room(message) => {
                 let room = self.room.as_mut()?;
@@ -731,22 +720,20 @@ impl Player {
                 if !playing {
                     self.save(effects);
                 }
-                self.flash(if playing { HudKind::Play } else { HudKind::Pause });
+                self.controls.flash(if playing { HudKind::Play } else { HudKind::Pause });
             },
             Message::Seek(to) => {
-                self.drag = None;
+                self.controls.drag = None;
                 self.seek(to);
             },
             Message::SeekBy(by) => self.seek_by(by),
             Message::Volume(volume) => {
-                self.volume = volume.clamp(0.0, 1.0);
-                self.muted = false;
-                self.apply_volume();
-                self.volume_changed = Some(Instant::now());
+                self.controls.set_volume(volume);
+                self.controls.apply_volume(self.engine.as_ref());
             },
             Message::Mute => {
-                self.muted = !self.muted;
-                self.apply_volume();
+                self.controls.muted = !self.controls.muted;
+                self.controls.apply_volume(self.engine.as_ref());
             },
             Message::Audio(index) => {
                 self.menu = None;
@@ -769,14 +756,14 @@ impl Player {
             Message::Hover(hover) => {
                 self.hover = hover;
                 if let Some(hover) = hover {
-                    if self.drag.is_some() {
-                        self.drag = Some(hover.at);
+                    if self.controls.drag.is_some() {
+                        self.controls.drag = Some(hover.at);
                     }
                     self.previews.hover(hover.at, Instant::now());
                 }
             },
-            Message::Drag(at) => self.drag = Some(at),
-            Message::VolumeHover(open) => self.volume_open = open,
+            Message::Drag(at) => self.controls.drag = Some(at),
+            Message::VolumeHover(open) => self.controls.volume_open = open,
             Message::PictureInPicture => {
                 self.pip = !self.pip;
                 return Some(Out::PictureInPicture(self.pip));
@@ -784,7 +771,7 @@ impl Player {
             Message::PipWindow(action) => return Some(Out::PipWindow(action)),
             Message::PipFailed(error) => {
                 self.pip = false;
-                self.flash(HudKind::Notice(error));
+                self.controls.flash(HudKind::Notice(error));
             },
             Message::Fullscreen => return Some(Out::Fullscreen),
             Message::Back => {
@@ -837,7 +824,7 @@ impl Player {
                 if at > self.resume.0 + 10.0 {
                     self.retry.attempts = 0;
                 }
-                if self.drag.is_none() {
+                if self.controls.drag.is_none() {
                     self.time = at;
                 }
                 if self.ended && at < self.duration() - END_SLACK {
@@ -932,10 +919,8 @@ impl Player {
             room.tick();
         }
         let now = Instant::now();
-        if self.hud.as_ref().is_some_and(|hud| now.duration_since(hud.at) >= HUD) {
-            self.hud = None;
-        }
-        self.remember_volume(false);
+        self.controls.tick(now);
+        self.controls.remember_volume(&mut self.prefs, false);
         if let Some(shot) = &self.shot
             && let Some(done) = shot.done
             && now.duration_since(done) >= Duration::from_secs(if shot.error.is_some() { 6 } else { 4 })
@@ -1045,7 +1030,7 @@ impl Player {
     /// Whether someone else holds the room's controls, saying so if they do.
     fn held(&mut self) -> bool {
         let Some(words) = self.room.as_ref().and_then(room::held_by) else { return false };
-        self.flash(HudKind::Notice(words));
+        self.controls.flash(HudKind::Notice(words));
         true
     }
 
@@ -1177,35 +1162,8 @@ impl Player {
         self.play_from(start, paused);
     }
 
-    fn apply_volume(&mut self) {
-        // mpv's volume is cubic; the web's (and this one's) is the plain amplitude.
-        let volume = if self.muted { 0.0 } else { self.volume.cbrt() * 100.0 };
-        if let Some(engine) = &self.engine {
-            engine.set("volume", volume);
-        }
-    }
-
-    /// Remembers the volume once it's been left alone a moment, or now with `now`.
-    fn remember_volume(&mut self, now: bool) {
-        if self.volume_changed.is_some_and(|at| now || at.elapsed() >= VOLUME_SAVE) {
-            self.volume_changed = None;
-            self.prefs.set("volume", self.volume.to_string());
-        }
-    }
-
     pub fn poke(&mut self) {
-        self.idle_since = Some(Instant::now());
-    }
-
-    fn flash(&mut self, kind: HudKind) {
-        // Seeks the same way add up.
-        let kind = match (&self.hud, kind) {
-            (Some(Hud { kind: HudKind::Seek(before), .. }), HudKind::Seek(by)) if before.signum() == by.signum() => {
-                HudKind::Seek(before + by)
-            },
-            (_, kind) => kind,
-        };
-        self.hud = Some(Hud { kind, at: Instant::now() });
+        self.controls.poke();
     }
 
     /// Plays or pauses (toggles with `None`); returns whether it's now playing.
@@ -1239,9 +1197,7 @@ impl Player {
 
     /// Seeks to `to`; returns whether it did, as a room's controls may be someone else's.
     fn seek(&mut self, to: f64) -> bool {
-        let duration = self.duration();
-        let to = to.max(0.0).min(if duration > 0.0 { duration } else { f64::INFINITY });
-        self.poke();
+        let to = self.controls.seek_target(to, self.duration());
         if let Some(room) = &self.room
             && self.clipping.is_none()
         {
@@ -1271,7 +1227,7 @@ impl Player {
 
     fn seek_by(&mut self, by: f64) {
         if self.seek(self.time + by) {
-            self.flash(HudKind::Seek(by));
+            self.controls.flash(HudKind::Seek(by));
         }
     }
 
@@ -1284,7 +1240,7 @@ impl Player {
             }
             client.set_rate(rate);
             self.rate = rate;
-            self.flash(HudKind::Speed(format!("{}×", number(rate))));
+            self.controls.flash(HudKind::Speed(format!("{}×", number(rate))));
             return;
         }
         self.rate = rate;
@@ -1292,7 +1248,7 @@ impl Player {
             engine.set("speed", rate);
         }
         self.prefs.set("rate", rate.to_string());
-        self.flash(HudKind::Speed(format!("{}×", number(rate))));
+        self.controls.flash(HudKind::Speed(format!("{}×", number(rate))));
     }
 
     fn choose_audio(&mut self, index: i64) {
@@ -1400,7 +1356,7 @@ impl Player {
 
     /// Saves where playback is, so pages behind the player and other devices pick it up.
     pub fn save(&mut self, effects: &mut Vec<Effect>) {
-        self.remember_volume(true);
+        self.controls.remember_volume(&mut self.prefs, true);
         self.last_save = Instant::now();
         let duration = self.duration();
         if self.clipping.is_some()
@@ -1501,26 +1457,22 @@ impl Player {
         if self.room.as_ref().is_some_and(|room| room.panel) && matches!(key, Key::Named(key::Named::Escape)) {
             return Some(Message::Room(room::Message::Panel(false)));
         }
+        if let Some(message) = self.controls.key(key, Message::Toggle, Message::SeekBy, Message::Mute) {
+            return Some(message);
+        }
         let pb = self.pb.as_ref();
         let message = match (key.as_ref(), modified.as_ref()) {
-            (Key::Named(key::Named::Space), _) | (Key::Character("k" | "K"), _) => Message::Toggle,
-            (Key::Named(key::Named::ArrowLeft), _) => Message::SeekBy(-5.0),
-            (Key::Named(key::Named::ArrowRight), _) => Message::SeekBy(5.0),
             (Key::Character("j" | "J"), _) => Message::SeekBy(-10.0),
             (Key::Character("l" | "L"), _) => Message::SeekBy(10.0),
             (Key::Named(key::Named::ArrowUp), _) => {
-                let volume = (self.volume + 0.05).min(1.0);
-                self.flash(HudKind::Volume(volume));
+                let volume = (self.controls.volume + 0.05).min(1.0);
+                self.controls.flash(HudKind::Volume(volume));
                 Message::Volume(volume)
             },
             (Key::Named(key::Named::ArrowDown), _) => {
-                let volume = (self.volume - 0.05).max(0.0);
-                self.flash(HudKind::Volume(volume));
+                let volume = (self.controls.volume - 0.05).max(0.0);
+                self.controls.flash(HudKind::Volume(volume));
                 Message::Volume(volume)
-            },
-            (Key::Character("m" | "M"), _) => {
-                self.flash(HudKind::Volume(if self.muted { self.volume } else { 0.0 }));
-                Message::Mute
             },
             (_, Key::Character("?")) => {
                 self.poke();
@@ -1806,7 +1758,7 @@ pub(crate) mod tests {
     #[test]
     fn track_menu_stays_visible_and_escape_dismisses_it() {
         let mut player = player();
-        player.idle_since = Some(Instant::now() - IDLE * 2);
+        player.controls.idle_since = Instant::now() - IDLE * 2;
         assert!(!player.show_chrome());
         player.menu = Some(Menu::Tracks);
         assert!(player.show_chrome());
@@ -1847,11 +1799,11 @@ pub(crate) mod tests {
         player.update(Message::Mute, &mut effects);
         let message = player.key(&down, &down, Modifiers::empty(), false).unwrap();
         player.update(message, &mut effects);
-        assert!(!player.muted);
-        assert_eq!(player.volume, 0.95);
+        assert!(!player.controls.muted);
+        assert_eq!(player.controls.volume, 0.95);
         player.update(Message::Tick, &mut effects);
         assert_eq!(player.prefs.get("volume"), None);
-        player.volume_changed = Some(Instant::now() - VOLUME_SAVE);
+        player.controls.volume_changed = Some(Instant::now() - VOLUME_SAVE);
         player.update(Message::Tick, &mut effects);
         assert_eq!(player.prefs.get("volume"), Some("0.95"));
     }
@@ -1890,7 +1842,7 @@ pub(crate) mod tests {
         player.update(Message::SeekBy(5.0), &mut Vec::new());
         assert_eq!(player.time, 100.0);
         assert!(
-            matches!(&player.hud, Some(Hud { kind: HudKind::Notice(words), .. }) if words == "david controls playback")
+            matches!(&player.controls.hud, Some(Hud { kind: HudKind::Notice(words), .. }) if words == "david controls playback")
         );
     }
 
@@ -1980,7 +1932,7 @@ pub(crate) mod tests {
         let revision = player.subtitle_loader.revision();
         player.choose_subtitle(None, &mut effects);
         player.update(Message::SubtitleLoaded(revision, Err("obsolete failure".into())), &mut effects);
-        assert!(player.hud.is_none());
+        assert!(player.controls.hud.is_none());
         assert!(player.subtitle.is_none());
         assert_eq!(player.prefs.get("subtitles.7"), Some("off"));
     }

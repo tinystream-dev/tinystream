@@ -8,15 +8,16 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use iced_core::Length::Fill;
-use iced_core::keyboard::{Key, Modifiers, key};
+use iced_core::keyboard::{Key, Modifiers};
 use iced_core::{Alignment, Color, ContentFit, Padding, mouse};
 use iced_widget::image::Handle;
-use iced_widget::{Element, Row, Stack, Widget, column, container, image, mouse_area, row, space};
+use iced_widget::{Element, Stack, Widget, column, container, image, mouse_area, row, space};
 
+use super::controls::Controls;
 use super::engine::{Engine, Update};
 use super::tracks::Prefs;
-use super::view::{chrome_button, clock, downwards, hud_view, media_spinner};
-use super::{Hud, HudKind, IDLE, timeline};
+use super::view::{chrome_button, clock, downwards, hud_view, media_spinner, volume_control};
+use super::{HudKind, IDLE, timeline};
 use crate::api::Api;
 use crate::app::{Effect, Message as AppMessage};
 use crate::ui::Look;
@@ -63,13 +64,8 @@ pub struct ClipPlayer {
     pub waiting: bool,
     pub started: bool,
     pub error: Option<String>,
-    pub volume: f64,
-    pub muted: bool,
+    controls: Controls,
     aspect: Option<f32>,
-    drag: Option<f64>,
-    volume_open: bool,
-    hud: Option<Hud>,
-    idle_since: Instant,
 }
 
 impl ClipPlayer {
@@ -88,11 +84,11 @@ impl ClipPlayer {
             Engine::new(api, runtime).inspect_err(|error| tracing::error!("can't start mpv: {error}")).ok()
         });
         let prefs = Prefs::load(server, user);
-        let volume = prefs.f64("volume").unwrap_or(1.0).clamp(0.0, 1.0);
         let mut player = Self {
             screen: engine.as_ref().map(|engine| Screen::new(engine.mpv.clone())),
             error: engine.is_none().then(|| "the video player couldn't start".to_owned()),
             engine,
+            controls: Controls::new(&prefs, muted),
             prefs: (!muted).then_some(prefs),
             pip: false,
             playing: true,
@@ -101,13 +97,7 @@ impl ClipPlayer {
             cached: 0.0,
             waiting: true,
             started: false,
-            volume,
-            muted,
             aspect: None,
-            drag: None,
-            volume_open: false,
-            hud: None,
-            idle_since: Instant::now(),
         };
         player.apply_volume();
         if let Some(engine) = &player.engine {
@@ -130,11 +120,15 @@ impl ClipPlayer {
     }
 
     pub fn idle(&self) -> bool {
-        self.idle_since.elapsed() >= CLIP_IDLE
+        self.controls.idle_since.elapsed() >= CLIP_IDLE
     }
 
     pub fn show_chrome(&self) -> bool {
-        !self.playing || !self.idle() || self.error.is_some() || self.drag.is_some() || self.volume_open
+        !self.playing
+            || !self.idle()
+            || self.error.is_some()
+            || self.controls.drag.is_some()
+            || self.controls.volume_open
     }
 
     fn failure(&self) -> Option<String> {
@@ -144,13 +138,15 @@ impl ClipPlayer {
     /// Whether something on screen moves by itself, so frames have to keep coming.
     pub fn animating(&self) -> bool {
         self.failure().is_none()
-            && (self.hud.is_some() || self.waiting || self.idle_since.elapsed() < IDLE + Duration::from_millis(300))
+            && (self.controls.hud.is_some()
+                || self.waiting
+                || self.controls.idle_since.elapsed() < IDLE + Duration::from_millis(300))
     }
 
     pub fn update(&mut self, message: Message) -> Option<Out> {
         match message {
             Message::Mpv(update) => match update {
-                Update::Time(at) if self.drag.is_none() => self.time = at,
+                Update::Time(at) if self.controls.drag.is_none() => self.time = at,
                 Update::Paused(paused) => self.playing = !paused,
                 Update::Waiting(waiting) => self.waiting = waiting,
                 Update::Eof(true) => self.playing = false,
@@ -169,35 +165,30 @@ impl ClipPlayer {
                 },
                 _ => {},
             },
-            Message::Tick => {
-                if self.hud.as_ref().is_some_and(|hud| hud.at.elapsed() >= super::HUD) {
-                    self.hud = None;
-                }
-            },
+            Message::Tick => self.controls.tick(Instant::now()),
             Message::Toggle => {
                 let playing = self.toggle();
-                self.flash(if playing { HudKind::Play } else { HudKind::Pause });
+                self.controls.flash(if playing { HudKind::Play } else { HudKind::Pause });
             },
-            Message::Drag(at) => self.drag = Some(at),
+            Message::Drag(at) => self.controls.drag = Some(at),
             Message::Seek(to) => {
-                self.drag = None;
+                self.controls.drag = None;
                 self.seek(to);
             },
             Message::SeekBy(by) => {
                 self.seek(self.time + by);
-                self.flash(HudKind::Seek(by));
+                self.controls.flash(HudKind::Seek(by));
             },
             Message::Volume(volume) => {
-                self.volume = volume.clamp(0.0, 1.0);
-                self.muted = false;
+                self.controls.set_volume(volume);
                 self.apply_volume();
             },
             Message::Mute => {
-                self.muted = !self.muted;
+                self.controls.muted = !self.controls.muted;
                 self.apply_volume();
             },
-            Message::VolumeHover(open) => self.volume_open = open,
-            Message::Poke => self.poke(),
+            Message::VolumeHover(open) => self.controls.volume_open = open,
+            Message::Poke => self.controls.poke(),
             Message::Fullscreen => return Some(Out::Fullscreen),
             Message::PictureInPicture => {
                 self.pip = !self.pip;
@@ -205,20 +196,6 @@ impl ClipPlayer {
             },
         }
         None
-    }
-
-    fn poke(&mut self) {
-        self.idle_since = Instant::now();
-    }
-
-    fn flash(&mut self, kind: HudKind) {
-        let kind = match (&self.hud, kind) {
-            (Some(Hud { kind: HudKind::Seek(before), .. }), HudKind::Seek(by)) if before.signum() == by.signum() => {
-                HudKind::Seek(before + by)
-            },
-            (_, kind) => kind,
-        };
-        self.hud = Some(Hud { kind, at: Instant::now() });
     }
 
     /// Plays or pauses; returns whether it's now playing. Played again from its end, it starts
@@ -236,21 +213,17 @@ impl ClipPlayer {
     }
 
     fn seek(&mut self, to: f64) {
-        let to = to.max(0.0).min(if self.duration > 0.0 { self.duration } else { f64::INFINITY });
+        let to = self.controls.seek_target(to, self.duration);
         self.time = to;
-        self.poke();
         if let Some(engine) = &self.engine {
             engine.seek(to);
         }
     }
 
     fn apply_volume(&mut self) {
-        let volume = if self.muted { 0.0 } else { self.volume.cbrt() * 100.0 };
-        if let Some(engine) = &self.engine {
-            engine.set("volume", volume);
-        }
+        self.controls.apply_volume(self.engine.as_ref());
         if let Some(prefs) = &mut self.prefs {
-            prefs.set("volume", self.volume.to_string());
+            prefs.set("volume", self.controls.volume.to_string());
         }
     }
 
@@ -259,19 +232,15 @@ impl ClipPlayer {
         if modifiers.control() || modifiers.alt() || modifiers.logo() {
             return None;
         }
+        if let Some(message) = self.controls.key(key, Message::Toggle, Message::SeekBy, Message::Mute) {
+            return Some(message);
+        }
         let message = match key.as_ref() {
-            Key::Named(key::Named::Space) | Key::Character("k" | "K") => Message::Toggle,
-            Key::Named(key::Named::ArrowLeft) => Message::SeekBy(-5.0),
-            Key::Named(key::Named::ArrowRight) => Message::SeekBy(5.0),
-            Key::Character("m" | "M") => {
-                self.flash(HudKind::Volume(if self.muted { self.volume } else { 0.0 }));
-                Message::Mute
-            },
             Key::Character("f" | "F") => Message::Fullscreen,
             Key::Character("p" | "P") if self.prefs.is_some() => Message::PictureInPicture,
             _ => return None,
         };
-        self.poke();
+        self.controls.poke();
         Some(message)
     }
 
@@ -300,7 +269,7 @@ impl ClipPlayer {
                     .boxed(),
             );
         }
-        if let Some(hud) = &self.hud {
+        if let Some(hud) = &self.controls.hud {
             layers.push(hud_view(&hud.kind, hud.at, look));
         }
         let chrome = self.show_chrome();
@@ -319,7 +288,7 @@ impl ClipPlayer {
 
     fn controls<'a>(&'a self, fullscreen: bool, look: &Look) -> Element<'a, Message> {
         let ink = look.media_ink;
-        let shown = self.drag.unwrap_or(self.time);
+        let shown = self.controls.drag.unwrap_or(self.time);
         let bar = timeline::timeline(
             shown,
             self.duration,
@@ -328,25 +297,7 @@ impl ClipPlayer {
             ink,
             (|_| Message::Poke, Message::Drag, Message::Seek),
         );
-        let glyph = if self.muted || self.volume == 0.0 {
-            Icon::VolumeX
-        } else if self.volume < 0.5 {
-            Icon::Volume1
-        } else {
-            Icon::Volume2
-        };
-        let mut volume = Row::new().align_y(Alignment::Center);
-        volume = volume.push(chrome_button((glyph, 20.0, false), "Mute (m)", Some(Message::Mute), false, 1.0, look));
-        if self.volume_open {
-            let value = if self.muted { 0.0 } else { self.volume };
-            volume = volume.push(
-                container(timeline::volume(value, ink, Message::Volume).boxed())
-                    .width(80)
-                    .padding(Padding { right: 4.0, ..Padding::ZERO })
-                    .boxed(),
-            );
-        }
-        let volume = mouse_area(volume).on_enter(Message::VolumeHover(true)).on_exit(Message::VolumeHover(false));
+        let volume = volume_control(&self.controls, 1.0, look, Message::Mute, Message::Volume, Message::VolumeHover);
         let buttons = row![
             chrome_button(
                 (if self.playing { Icon::Pause } else { Icon::Play }, 20.0, true),
@@ -452,8 +403,8 @@ mod tests {
         let mut player = clip_player();
         assert!(player.prefs.is_none());
         player.update(Message::Volume(0.3));
-        assert!(!player.muted);
-        assert_eq!(player.volume, 0.3);
+        assert!(!player.controls.muted);
+        assert_eq!(player.controls.volume, 0.3);
         assert!(matches!(player.key(&Key::Character("f".into()), Modifiers::empty()), Some(Message::Fullscreen)));
         assert!(player.key(&Key::Character("f".into()), Modifiers::CTRL).is_none());
     }

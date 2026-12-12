@@ -106,7 +106,7 @@ pub fn view<'a>(player: &'a Player, insets: (f32, f32), look: &Look) -> Element<
         layers.push(container(media_spinner(look)).center(Fill).boxed());
     }
 
-    if let Some(hud) = &player.hud {
+    if let Some(hud) = &player.controls.hud {
         layers.push(hud_view(&hud.kind, hud.at, look));
     }
 
@@ -364,7 +364,7 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
     let ink = l.media_ink;
     let duration = player.duration();
     let pb = player.pb.as_ref();
-    let shown = player.drag.unwrap_or(player.time);
+    let shown = player.controls.drag.unwrap_or(player.time);
     let chapters: Vec<(f64, f64)> =
         pb.map(|pb| pb.media.chapters.iter().map(|c| (c.start, c.end)).collect()).unwrap_or_default();
     let bar = timeline::timeline(
@@ -421,7 +421,14 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
         alpha,
         look,
     ));
-    buttons = buttons.push(volume_control(player, alpha, look));
+    buttons = buttons.push(volume_control(
+        &player.controls,
+        alpha,
+        look,
+        Message::Mute,
+        Message::Volume,
+        Message::VolumeHover,
+    ));
     buttons = buttons.push(
         container(
             row![
@@ -542,23 +549,30 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
 }
 
 /// `VolumeControl`: mute, with the slider sliding out beside it under the pointer.
-fn volume_control<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Message> {
-    let glyph = if player.muted || player.volume == 0.0 {
+pub(super) fn volume_control<'a, M: Clone + 'static>(
+    controls: &super::Controls,
+    alpha: f32,
+    look: &Look,
+    mute: M,
+    volume: fn(f64) -> M,
+    hover: fn(bool) -> M,
+) -> Element<'a, M> {
+    let glyph = if controls.muted || controls.volume == 0.0 {
         Icon::VolumeX
-    } else if player.volume < 0.5 {
+    } else if controls.volume < 0.5 {
         Icon::Volume1
     } else {
         Icon::Volume2
     };
     let mut group = Row::new().align_y(Alignment::Center);
-    group = group.push(chrome_button((glyph, 20.0, false), "Mute (m)", Some(Message::Mute), false, alpha, look));
-    if player.volume_open {
-        let value = if player.muted { 0.0 } else { player.volume };
-        let slider = timeline::volume(value, look.media_ink.scale_alpha(alpha), Message::Volume);
+    group = group.push(chrome_button((glyph, 20.0, false), "Mute (m)", Some(mute), false, alpha, look));
+    if controls.volume_open {
+        let value = controls.audible_volume();
+        let slider = timeline::volume(value, look.media_ink.scale_alpha(alpha), volume);
         group =
             group.push(container(slider.boxed()).width(80).padding(Padding { right: 4.0, ..Padding::ZERO }).boxed());
     }
-    mouse_area(group).on_enter(Message::VolumeHover(true)).on_exit(Message::VolumeHover(false)).boxed()
+    mouse_area(group).on_enter(hover(true)).on_exit(hover(false)).boxed()
 }
 
 /// A frame from around the hovered time, and the time, above the timeline (`Preview`).

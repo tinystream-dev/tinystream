@@ -394,7 +394,7 @@ impl Player {
                     self.seek(start);
                 }
                 let playing = self.set_playing(None);
-                self.flash(if playing { super::HudKind::Play } else { super::HudKind::Pause });
+                self.controls.flash(if playing { super::HudKind::Play } else { super::HudKind::Pause });
             },
             Message::In if editor.ready() => {
                 let t = snap(self.time);
@@ -822,7 +822,7 @@ fn editing<'a>(player: &'a Player, editor: &'a Editor, insets: (f32, f32), look:
             .boxed(),
         );
     }
-    if let Some(hud) = &player.hud {
+    if let Some(hud) = &player.controls.hud {
         stage.push(super::view::hud_view(&hud.kind, hud.at, look));
     }
     let shade = l.media_shade;
