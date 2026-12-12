@@ -47,6 +47,7 @@ metadata = []
 torrent = ["metadata", "dep:libtorrent-sys"]
 smtp = ["dep:lettre"]
 extensions = [
+    "tinystream-ext-protocol/signing",
     "dep:wasmtime",
     "dep:wasmtime-wasi",
     "dep:wasmparser",

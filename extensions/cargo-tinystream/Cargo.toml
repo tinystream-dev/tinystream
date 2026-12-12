@@ -10,7 +10,7 @@ categories = ["development-tools::cargo-plugins", "wasm"]
 include = ["src", "templates/*.rs"]
 
 [dependencies]
-tinystream-ext-protocol = { version = "=0.1.0", path = "../protocol" }
+tinystream-ext-protocol = { version = "=0.1.0", path = "../protocol", features = ["signing"] }
 base64 = "0.22"
 ring = "0.17"
 serde_json = "1"

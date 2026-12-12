@@ -70,29 +70,7 @@ impl Backend for Fake {
 
 /// Adds a manifest to the end of a component, where a custom section can go.
 fn with_manifest(wasm: &[u8], manifest: &Value) -> Vec<u8> {
-    fn leb(mut n: usize, out: &mut Vec<u8>) {
-        loop {
-            let byte = (n & 0x7F) as u8;
-            n >>= 7;
-            if n == 0 {
-                out.push(byte);
-                return;
-            }
-            out.push(byte | 0x80);
-        }
-    }
-
-    let data = manifest.to_string();
-    let mut section = Vec::new();
-    leb(manifest::SECTION.len(), &mut section);
-    section.extend_from_slice(manifest::SECTION.as_bytes());
-    section.extend_from_slice(data.as_bytes());
-
-    let mut out = wasm.to_vec();
-    out.push(0);
-    leb(section.len(), &mut out);
-    out.extend_from_slice(&section);
-    out
+    signing::custom_section(wasm, manifest::SECTION, manifest.to_string().as_bytes())
 }
 
 fn manifest(id: &str, capabilities: Value) -> Value {
