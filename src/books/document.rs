@@ -58,6 +58,11 @@ pub struct Block {
     pub src: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alt: Option<String>,
+    /// A picture's size in pixels, when it's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub w: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub h: Option<u32>,
 }
 
 impl Block {
@@ -87,6 +92,9 @@ pub struct Document {
     pub length: u64,
     pub chapters: Vec<Chapter>,
     pub blocks: Vec<Block>,
+    /// Read right to left, as manga are.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rtl: bool,
 }
 
 impl Document {
@@ -322,20 +330,40 @@ impl Builder {
             self.headings.push((out.iter().map(|s| s.t.as_str()).collect(), index));
         }
 
-        self.add(Block { k: shape.kind, at: 0, s: out, l: shape.level, c: shape.centered, src: None, alt: None });
+        self.add(Block {
+            k: shape.kind,
+            at: 0,
+            s: out,
+            l: shape.level,
+            c: shape.centered,
+            src: None,
+            alt: None,
+            w: None,
+            h: None,
+        });
     }
 
     pub fn image(&mut self, src: String, alt: Option<String>, shape: Shape) {
         self.flush(shape);
         let alt = alt.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
-        self.add(Block { k: Kind::Img, at: 0, s: Vec::new(), l: 0, c: true, src: Some(src), alt });
+        self.add(Block { k: Kind::Img, at: 0, s: Vec::new(), l: 0, c: true, src: Some(src), alt, w: None, h: None });
     }
 
     pub fn rule(&mut self, shape: Shape) {
         self.flush(shape);
 
         if self.doc.blocks.last().is_some_and(|b| b.k != Kind::Hr) {
-            self.add(Block { k: Kind::Hr, at: 0, s: Vec::new(), l: 0, c: false, src: None, alt: None });
+            self.add(Block {
+                k: Kind::Hr,
+                at: 0,
+                s: Vec::new(),
+                l: 0,
+                c: false,
+                src: None,
+                alt: None,
+                w: None,
+                h: None,
+            });
         }
     }
 

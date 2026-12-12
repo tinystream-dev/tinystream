@@ -7,6 +7,7 @@ import { useLocalSearchParams } from 'expo-router'
 import { Text, View } from 'react-native'
 import { bookQuery, useBookContent } from '../../src/books'
 import { Spinner } from '../../src/components/ui'
+import { ComicReader } from '../../src/reader/Comic'
 import { Reader } from '../../src/reader/Reader'
 import { useApi } from '../../src/session'
 
@@ -30,5 +31,6 @@ export default function Read() {
         <Spinner size="large" />
       </View>
     )
+  if (book.format === 'CBZ') return <ComicReader key={book.id} book={book} doc={content.data} />
   return <Reader key={book.id} book={book} doc={content.data} quote={params.quote ? Number(params.quote) : undefined} />
 }
