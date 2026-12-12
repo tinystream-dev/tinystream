@@ -2169,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "mpv"
-version = "0.42.0"
+version = "0.42.1"
 dependencies = [
  "mpv-sys",
 ]
@@ -2188,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "mpv-sys"
-version = "0.42.0"
+version = "0.42.1"
 dependencies = [
  "mpv-src",
  "pkg-config",
@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "native-support"
-version = "0.42.0"
+version = "0.42.1"
 
 [[package]]
 name = "ndk"
@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "tinystream-decoder-core"
-version = "0.42.0"
+version = "0.42.1"
 dependencies = [
  "rubato",
  "symphonia",
@@ -4136,7 +4136,7 @@ dependencies = [
 
 [[package]]
 name = "tinystream-desktop"
-version = "0.42.0"
+version = "0.42.1"
 dependencies = [
  "aes",
  "anyhow",
@@ -4195,18 +4195,18 @@ dependencies = [
 
 [[package]]
 name = "tinystream-squircle"
-version = "0.42.0"
+version = "0.42.1"
 
 [[package]]
 name = "tinystream-subtitle-renderer"
-version = "0.42.0"
+version = "0.42.1"
 dependencies = [
  "rustyass",
 ]
 
 [[package]]
 name = "tinystream-theme"
-version = "0.42.0"
+version = "0.42.1"
 dependencies = [
  "base64 0.22.1",
  "thiserror 2.0.21",
