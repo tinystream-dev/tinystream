@@ -4,7 +4,16 @@ name: Desktop app
 # from release.yml; manual runs upload the same files as workflow artifacts, so testers can try a branch.
 on:
   workflow_dispatch:
+    inputs:
+      intel-mac:
+        description: Also build the Intel Mac disk image
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      intel-mac:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -99,17 +108,16 @@ jobs:
             dist/*.tar.gz
             dist/*.AppImage
 
-  # Built on Apple silicon, like the macOS server.
+  # Built on Apple silicon, like the macOS server. Intel Macs only build when asked: releases ship
+  # Apple silicon alone.
   macos:
     name: Package ${{ matrix.arch }}-macos
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: aarch64, runner: macos-15 }
-          - { arch: x86_64, runner: macos-15-intel }
+        arch: ${{ fromJSON(inputs.intel-mac && '["aarch64", "x86_64"]' || '["aarch64"]') }}
     concurrency:
       group: desktop-macos-${{ matrix.arch }}-${{ github.ref }}
       cancel-in-progress: ${{ github.ref_type != 'tag' }}
