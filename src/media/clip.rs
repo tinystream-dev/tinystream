@@ -81,6 +81,18 @@ pub fn fit(width: i32, height: i32, sar: ffi::AVRational, box_height: i32) -> (i
     (even(w * scale), even(h * scale))
 }
 
+struct Job<'a> {
+    start: f64,
+    end: Option<f64>,
+    audio: Option<usize>,
+    subtitles: Option<burn::Source>,
+    height: i32,
+    half_rate: bool,
+    title: String,
+    fonts: Option<&'a burn::Fonts<'a>>,
+    preset: &'static str,
+}
+
 pub fn render(
     video: &Path,
     recipe: &Recipe,
@@ -90,23 +102,68 @@ pub fn render(
     progress: &mut dyn FnMut(f32),
     cancel: &AtomicBool,
 ) -> anyhow::Result<Rendered> {
+    let job = Job {
+        start: recipe.start,
+        end: Some(recipe.end),
+        audio: recipe.audio,
+        subtitles: recipe.subtitles.clone(),
+        height: recipe.height,
+        half_rate: recipe.half_rate,
+        title: recipe.title.clone(),
+        fonts: Some(fonts),
+        preset: "medium",
+    };
+
+    encode_with_retry(video, &job, out, hw, progress, cancel)
+}
+
+/// Transcodes the full `video` to a faststart MP4 bounded by `height` for offline downloading.
+pub fn transcode(
+    video: &Path,
+    height: i32,
+    audio: Option<usize>,
+    out: &Path,
+    hw: Option<&BufferRef>,
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> anyhow::Result<Rendered> {
+    let job = Job {
+        start: 0.0,
+        end: None,
+        audio,
+        subtitles: None,
+        height,
+        half_rate: false,
+        title: String::new(),
+        fonts: None,
+        preset: "fast",
+    };
+
+    encode_with_retry(video, &job, out, hw, progress, cancel)
+}
+
+fn encode_with_retry(
+    video: &Path,
+    job: &Job<'_>,
+    out: &Path,
+    hw: Option<&BufferRef>,
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> anyhow::Result<Rendered> {
     let tmp = out.with_extension("part");
-    let mut result = run(video, recipe, &tmp, hw, true, fonts, progress, cancel);
+    let mut result = run(video, job, &tmp, hw, true, progress, cancel);
 
     if result.is_err() && hw::is_cuda(hw) && !cancel.load(Ordering::Relaxed) {
-        tracing::info!("retrying clip of {} with software decode and NVENC encode", video.display());
-        result = run(video, recipe, &tmp, hw, false, fonts, progress, cancel);
+        tracing::info!("retrying {} with software decode and NVENC encode", video.display());
+        result = run(video, job, &tmp, hw, false, progress, cancel);
     }
 
     if let Err(e) = &result
         && hw.is_some()
         && !cancel.load(Ordering::Relaxed)
     {
-        tracing::warn!(
-            "hardware transcoding couldn't render a clip of {}: {e:#}; retrying in software",
-            video.display()
-        );
-        result = run(video, recipe, &tmp, None, false, fonts, progress, cancel);
+        tracing::warn!("hardware transcoding couldn't encode {}: {e:#}; retrying in software", video.display());
+        result = run(video, job, &tmp, None, false, progress, cancel);
     }
 
     match result {
@@ -123,28 +180,41 @@ pub fn render(
 
 fn run(
     video: &Path,
-    recipe: &Recipe,
+    job: &Job<'_>,
     out: &Path,
     hw: Option<&BufferRef>,
     hardware_decode: bool,
-    fonts: &burn::Fonts,
     progress: &mut dyn FnMut(f32),
     cancel: &AtomicBool,
 ) -> anyhow::Result<Rendered> {
-    let (start, end) = (recipe.start, recipe.end);
-    anyhow::ensure!(end > start, "the clip ends before it starts");
+    let (start, end) = (job.start, job.end);
+
+    if let Some(end) = end {
+        anyhow::ensure!(end > start, "the clip ends before it starts");
+    }
+
     let mut input = Input::open(video, true)?;
     let v_idx = unsafe { ffi::av_find_best_stream(input.0, ffi::AVMEDIA_TYPE_VIDEO, -1, -1, ptr::null_mut(), 0) };
     anyhow::ensure!(v_idx >= 0, "no video track");
     let v_idx = v_idx as usize;
 
-    let a_idx = recipe.audio.or_else(|| {
-        let i = unsafe {
-            ffi::av_find_best_stream(input.0, ffi::AVMEDIA_TYPE_AUDIO, -1, v_idx as c_int, ptr::null_mut(), 0)
-        };
+    let a_idx = match job.audio {
+        Some(i) => {
+            let st = input.stream(i).ok_or_else(|| anyhow!("no audio track #{i}"))?;
+            anyhow::ensure!(
+                unsafe { (*st.codecpar).codec_type == ffi::AVMEDIA_TYPE_AUDIO },
+                "track #{i} isn't an audio track"
+            );
+            Some(i)
+        },
+        None => {
+            let i = unsafe {
+                ffi::av_find_best_stream(input.0, ffi::AVMEDIA_TYPE_AUDIO, -1, v_idx as c_int, ptr::null_mut(), 0)
+            };
 
-        (i >= 0).then_some(i as usize)
-    });
+            (i >= 0).then_some(i as usize)
+        },
+    };
 
     for (i, &st) in input.streams().iter().enumerate() {
         if i != v_idx && Some(i) != a_idx {
@@ -164,23 +234,41 @@ fn run(
     let vst = input.stream(v_idx).unwrap();
     let par = unsafe { &*vst.codecpar };
     let sar = if par.sample_aspect_ratio.num > 0 { par.sample_aspect_ratio } else { vst.sample_aspect_ratio };
-    let size = fit(par.width, par.height, sar, recipe.height);
+    let size = fit(par.width, par.height, sar, job.height);
     let source_rate = if vst.avg_frame_rate.num > 0 { vst.avg_frame_rate } else { vst.r_frame_rate };
-    let rate = frame_rate(source_rate, recipe.half_rate);
+    let rate = frame_rate(source_rate, job.half_rate);
 
-    let overlay = match &recipe.subtitles {
-        Some(s) => Some(Overlay::new(s.clone(), video, fonts, size, (par.width, par.height), start, end)?),
-        None => None,
+    let overlay = match (&job.subtitles, job.fonts, end) {
+        (Some(s), Some(fonts), Some(end)) => {
+            Some(Overlay::new(s.clone(), video, fonts, size, (par.width, par.height), start, end)?)
+        },
+        (Some(_), _, _) => bail!("subtitles require a bounded clip"),
+        (None, _, _) => None,
     };
 
-    let mut mux = Mux::create(out, &recipe.title, a_idx.is_some())?;
-    let mut pic = Picture::new(vst, hw, hardware_decode, size, rate, start, end, overlay)?;
+    let mut mux = Mux::create(out, &job.title, a_idx.is_some())?;
+    let mut pic = Picture::new(vst, hw, hardware_decode, size, rate, start, end, overlay, job.preset)?;
 
     let mut sound = match a_idx {
         Some(i) => {
             Some(Sound::new(input.stream(i).ok_or_else(|| anyhow!("no audio track #{i}"))?, start, end, &mut mux)?)
         },
         None => None,
+    };
+
+    let span = match end {
+        Some(end) => (end - start).max(0.001),
+        None => {
+            let container = unsafe { (*input.0).duration };
+
+            if container > 0 {
+                container as f64 / ffi::AV_TIME_BASE as f64
+            } else if vst.duration > 0 {
+                vst.duration as f64 * ff::q2d(vst.time_base)
+            } else {
+                0.0
+            }
+        },
     };
 
     let mut pkt = Packet::new();
@@ -195,11 +283,14 @@ fn run(
 
         if idx == v_idx && !pic.done {
             pic.packet(Some(&pkt), &mut mux)?;
-            let p = ((pic.reached - start) / (end - start)).clamp(0.0, 1.0) as f32;
 
-            if p - reported >= 0.01 {
-                reported = p;
-                progress(p * 0.98);
+            if span > 0.0 {
+                let p = ((pic.reached - start) / span).clamp(0.0, 1.0) as f32;
+
+                if p - reported >= 0.01 {
+                    reported = p;
+                    progress(p * 0.98);
+                }
             }
         } else if Some(idx) == a_idx
             && let Some(s) = &mut sound
@@ -326,8 +417,9 @@ struct Picture {
     size: (i32, i32),
     rate: ffi::AVRational,
     start: f64,
-    end: f64,
+    end: Option<f64>,
     overlay: Option<Overlay>,
+    preset: &'static str,
 
     graph: Option<FilterGraph>,
 
@@ -350,8 +442,9 @@ impl Picture {
         size: (i32, i32),
         rate: ffi::AVRational,
         start: f64,
-        end: f64,
+        end: Option<f64>,
         overlay: Option<Overlay>,
+        preset: &'static str,
     ) -> anyhow::Result<Self> {
         let par = unsafe { &*st.codecpar };
         let mut decoder = unsafe { ffi::avcodec_find_decoder(par.codec_id) };
@@ -392,6 +485,7 @@ impl Picture {
             start,
             end,
             overlay,
+            preset,
             graph: None,
             upload: None,
             enc: None,
@@ -443,18 +537,18 @@ impl Picture {
             let at = pts as f64 * ff::q2d(self.tb);
             self.reached = self.reached.max(at);
 
-            if at >= self.end {
+            if self.end.is_some_and(|end| at >= end) {
                 self.done = true;
                 self.frame.unref();
                 break;
             }
 
-            if at < self.start - 0.001 {
+            if self.start > 0.0 && at < self.start - 0.001 {
                 self.frame.unref();
                 continue;
             }
 
-            f.pts = pts - (self.start / ff::q2d(self.tb)).round() as i64;
+            f.pts = if self.start > 0.0 { pts - (self.start / ff::q2d(self.tb)).round() as i64 } else { pts };
 
             if self.graph.is_none() {
                 self.graph = Some(self.build_graph()?);
@@ -534,7 +628,7 @@ impl Picture {
             let tb = unsafe { ffi::av_buffersink_get_time_base(sink) };
             let at = self.filtered.get().pts as f64 * ff::q2d(tb);
 
-            if at >= self.end - self.start - 1e-6 {
+            if self.end.is_some_and(|end| at >= end - self.start - 1e-6) {
                 self.filtered.unref();
                 continue;
             }
@@ -630,7 +724,7 @@ impl Picture {
 
             let level = format!("{}.{}", level / 10, level % 10);
 
-            enc.open(&mut Dict::new(&[("preset", "medium"), ("crf", "22"), ("level", &level)]))
+            enc.open(&mut Dict::new(&[("preset", self.preset), ("crf", "22"), ("level", &level)]))
                 .context("opening libx264")?;
 
             enc
@@ -715,12 +809,12 @@ struct Sound {
     frame: Frame,
     out_pkt: Packet,
     start: f64,
-    end: f64,
+    end: Option<f64>,
 
     skip: Option<i64>,
 
     written: i64,
-    total: i64,
+    total: Option<i64>,
     done: bool,
 }
 
@@ -741,7 +835,7 @@ impl Drop for Sound {
 }
 
 impl Sound {
-    fn new(st: &ffi::AVStream, start: f64, end: f64, mux: &mut Mux) -> anyhow::Result<Self> {
+    fn new(st: &ffi::AVStream, start: f64, end: Option<f64>, mux: &mut Mux) -> anyhow::Result<Self> {
         let par = unsafe { &*st.codecpar };
         let decoder = unsafe { ffi::avcodec_find_decoder(par.codec_id) };
         anyhow::ensure!(!decoder.is_null(), "no decoder for this audio codec");
@@ -793,7 +887,7 @@ impl Sound {
             end,
             skip: None,
             written: 0,
-            total: ((end - start) * RATE as f64).round() as i64,
+            total: end.map(|e| ((e - start) * RATE as f64).round() as i64),
             done: false,
         })
     }
@@ -816,12 +910,12 @@ impl Sound {
             let at = (ts != ffi::AV_NOPTS_VALUE).then(|| ts as f64 * ff::q2d(self.tb));
             let length = f.nb_samples as f64 / f.sample_rate.max(1) as f64;
 
-            if self.skip.is_none() && at.is_some_and(|a| a + length < self.start - 0.5) {
+            if self.start > 0.0 && self.skip.is_none() && at.is_some_and(|a| a + length < self.start - 0.5) {
                 self.frame.unref();
                 continue;
             }
 
-            if at.is_some_and(|a| a >= self.end + 0.5) {
+            if self.end.is_some_and(|end| at.is_some_and(|a| a >= end + 0.5)) {
                 self.done = true;
             }
 
@@ -930,7 +1024,7 @@ impl Sound {
 
     fn encode(&mut self, flush: bool, mux: &mut Mux) -> anyhow::Result<()> {
         loop {
-            let left = self.total - self.written;
+            let left = self.total.map_or(i64::MAX, |total| total - self.written);
             let available = unsafe { ffi::av_audio_fifo_size(self.fifo) } as i64;
 
             if left <= 0 {
@@ -1007,10 +1101,12 @@ impl Sound {
             self.push(&out)?;
         }
 
-        let missing = self.total - self.written - unsafe { ffi::av_audio_fifo_size(self.fifo) } as i64;
+        if let Some(total) = self.total {
+            let missing = total - self.written - unsafe { ffi::av_audio_fifo_size(self.fifo) } as i64;
 
-        if self.skip.is_some() && missing > 0 {
-            self.silence(missing)?;
+            if self.skip.is_some() && missing > 0 {
+                self.silence(missing)?;
+            }
         }
 
         self.encode(true, mux)?;
@@ -1042,6 +1138,163 @@ mod tests {
 
         assert_eq!(fit(720, 480, ff::q(32, 27), 1080), (854, 480));
         assert_eq!(fit(1280, 720, ff::q(1, 1), 1080), (1280, 720));
+    }
+
+    fn write_sample_mp4(path: &Path, width: i32, height: i32) {
+        let mut mux = Mux::create(path, "", true).unwrap();
+        let fps = ff::q(24, 1);
+
+        let v_codec = unsafe { ffi::avcodec_find_encoder_by_name(c"libx264".as_ptr()) };
+        let mut v_enc = Codec::alloc(v_codec).unwrap();
+        let e = v_enc.get_mut();
+        e.width = width;
+        e.height = height;
+        e.time_base = ff::q(1, 24);
+        e.framerate = fps;
+        e.sample_aspect_ratio = ff::q(1, 1);
+        e.pix_fmt = ffi::AV_PIX_FMT_YUV420P;
+        e.gop_size = 12;
+        e.flags |= ffi::AV_CODEC_FLAG_GLOBAL_HEADER as c_int;
+        v_enc.open(&mut Dict::new(&[("preset", "ultrafast"), ("crf", "28")])).unwrap();
+        unsafe {
+            let st = mux.stream(0);
+            ff::check(ffi::avcodec_parameters_from_context((*st).codecpar, v_enc.0), "video params").unwrap();
+            (*st).time_base = v_enc.get().time_base;
+            (*st).avg_frame_rate = fps;
+        }
+        mux.ready().unwrap();
+
+        let a_codec = unsafe { ffi::avcodec_find_encoder(ffi::AV_CODEC_ID_AAC) };
+        let mut a_enc = Codec::alloc(a_codec).unwrap();
+        let mut layout: ffi::AVChannelLayout = unsafe { std::mem::zeroed() };
+        unsafe {
+            ffi::av_channel_layout_default(&mut layout, 2);
+            let e = a_enc.get_mut();
+            ff::check(ffi::av_channel_layout_copy(&mut e.ch_layout, &layout), "layout").unwrap();
+            e.sample_rate = RATE;
+            e.sample_fmt = ffi::AV_SAMPLE_FMT_FLTP;
+            e.bit_rate = 128_000;
+            e.time_base = ff::q(1, RATE);
+            e.flags |= ffi::AV_CODEC_FLAG_GLOBAL_HEADER as c_int;
+        }
+        a_enc.open(&mut Dict::new(&[])).unwrap();
+        unsafe {
+            let st = mux.stream(1);
+            ff::check(ffi::avcodec_parameters_from_context((*st).codecpar, a_enc.0), "audio params").unwrap();
+            (*st).time_base = a_enc.get().time_base;
+        }
+        mux.ready().unwrap();
+
+        let mut pkt = Packet::new();
+        for i in 0..24 {
+            let mut f = Frame::new();
+            unsafe {
+                let fr = f.get_mut();
+                fr.width = width;
+                fr.height = height;
+                fr.format = ffi::AV_PIX_FMT_YUV420P;
+                ff::check(ffi::av_frame_get_buffer(f.0, 0), "vbuf").unwrap();
+                let fr = f.get_mut();
+                for p in 0..3 {
+                    let h = if p == 0 { height } else { height / 2 } as usize;
+                    let stride = fr.linesize[p] as usize;
+                    std::ptr::write_bytes(fr.data[p], 128, stride * h);
+                }
+                fr.pts = i;
+            }
+            v_enc.send_frame(Some(&f)).unwrap();
+            let tb = v_enc.get().time_base;
+            while v_enc.receive_packet(&mut pkt).unwrap() {
+                let mut p = pkt.take();
+                p.get_mut().stream_index = 0;
+                mux.write(p, tb).unwrap();
+            }
+        }
+        v_enc.send_frame(None).unwrap();
+        let v_tb = v_enc.get().time_base;
+        while v_enc.receive_packet(&mut pkt).unwrap() {
+            let mut p = pkt.take();
+            p.get_mut().stream_index = 0;
+            mux.write(p, v_tb).unwrap();
+        }
+
+        for i in 0..47 {
+            let mut f = Frame::new();
+            unsafe {
+                let fr = f.get_mut();
+                fr.nb_samples = AAC_FRAME;
+                fr.format = ffi::AV_SAMPLE_FMT_FLTP;
+                fr.sample_rate = RATE;
+                ffi::av_channel_layout_copy(&mut fr.ch_layout, &layout);
+                ff::check(ffi::av_frame_get_buffer(f.0, 0), "abuf").unwrap();
+                let fr = f.get_mut();
+                ffi::av_samples_set_silence(fr.extended_data, 0, AAC_FRAME, 2, ffi::AV_SAMPLE_FMT_FLTP);
+                fr.pts = i * AAC_FRAME as i64;
+            }
+            a_enc.send_frame(Some(&f)).unwrap();
+            let tb = a_enc.get().time_base;
+            while a_enc.receive_packet(&mut pkt).unwrap() {
+                let mut p = pkt.take();
+                p.get_mut().stream_index = 1;
+                mux.write(p, tb).unwrap();
+            }
+        }
+        a_enc.send_frame(None).unwrap();
+        let a_tb = a_enc.get().time_base;
+        while a_enc.receive_packet(&mut pkt).unwrap() {
+            let mut p = pkt.take();
+            p.get_mut().stream_index = 1;
+            mux.write(p, a_tb).unwrap();
+        }
+        unsafe { ffi::av_channel_layout_uninit(&mut layout) };
+        mux.finish().unwrap();
+    }
+
+    #[test]
+    fn transcodes_full_video_to_faststart_mp4() {
+        let dir = std::env::temp_dir().join(format!("tinystream-clip-transcode-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("source.mp4");
+        let out = dir.join("out.mp4");
+        write_sample_mp4(&src, 960, 540);
+
+        let mut seen = Vec::new();
+        let rendered = transcode(&src, 1080, None, &out, None, &mut |p| seen.push(p), &AtomicBool::new(false)).unwrap();
+        assert_eq!((rendered.width, rendered.height), (960, 540));
+        assert_eq!(seen.last().copied(), Some(1.0));
+        assert!(out.is_file());
+
+        let bytes = std::fs::read(&out).unwrap();
+        let moov = bytes.windows(4).position(|w| w == b"moov").unwrap();
+        let mdat = bytes.windows(4).position(|w| w == b"mdat").unwrap();
+        assert!(moov < mdat);
+
+        let info = super::super::probe::embedded(&out).unwrap();
+        assert_eq!(info.video.as_ref().map(|v| (v.width, v.height)), Some((960, 540)));
+        assert_eq!(info.audio.len(), 1);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn transcode_downscales_validates_audio_and_cleans_up_on_cancel() {
+        let dir = std::env::temp_dir().join(format!("tinystream-clip-transcode-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("source.mp4");
+        let out = dir.join("out-480p.mp4");
+        let cancelled = dir.join("cancelled.mp4");
+        write_sample_mp4(&src, 960, 540);
+
+        let rendered = transcode(&src, 480, Some(1), &out, None, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        assert_eq!((rendered.width, rendered.height), (854, 480));
+        assert!(out.is_file());
+
+        assert!(transcode(&src, 480, Some(0), &cancelled, None, &mut |_| {}, &AtomicBool::new(false)).is_err());
+        assert!(transcode(&src, 480, None, &cancelled, None, &mut |_| {}, &AtomicBool::new(true)).is_err());
+        assert!(!cancelled.exists());
+        assert!(!cancelled.with_extension("part").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 
