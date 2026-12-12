@@ -20,6 +20,7 @@ pub mod clip_player;
 mod engine;
 pub mod local;
 pub mod room;
+mod state;
 pub mod stream;
 mod strip;
 pub mod subtitles;
@@ -31,6 +32,7 @@ mod view;
 pub use engine::config_file;
 use engine::{Engine, Source, Update};
 use room::Room;
+use state::{Lazy, Previews, Retry};
 use sync::SharedTracks;
 use tracks::Prefs;
 pub use view::{pip_view, view};
@@ -233,8 +235,7 @@ pub struct Player {
     pub aspect: Option<f32>,
     /// Where playback was meant to be when the stream was last (re)built.
     resume: (f64, bool),
-    retries: u32,
-    retry_at: Option<Instant>,
+    retry: Retry,
 
     pub idle_since: Option<Instant>,
     pub hud: Option<Hud>,
@@ -250,16 +251,10 @@ pub struct Player {
     pub resting_since: Option<Instant>,
     /// When the frame started receding or coming back, and which.
     pub rested: Option<(bool, Instant)>,
-    pub overview: Option<String>,
-    overview_asked: bool,
-    pub series: Option<Arc<player_schedule::PlayerScheduleTitleSeries>>,
-    series_asked: bool,
+    overview: Lazy<String>,
+    series: Lazy<Arc<player_schedule::PlayerScheduleTitleSeries>>,
     pub pictures: Pictures,
-    pub previews: HashMap<u32, Handle>,
-    preview_wanted: Option<(u32, Instant)>,
-    previews_asked: Vec<u32>,
-    pub preview_shown: Option<u32>,
-    previews_failed: bool,
+    previews: Previews,
     last_save: Instant,
     /// When the volume last changed, while it isn't remembered yet.
     volume_changed: Option<Instant>,
@@ -365,8 +360,7 @@ impl Player {
             muted: false,
             aspect: None,
             resume: (0.0, false),
-            retries: 0,
-            retry_at: None,
+            retry: Retry::default(),
             idle_since: Some(Instant::now()),
             hud: None,
             shot: None,
@@ -380,16 +374,10 @@ impl Player {
             skip_fresh: None,
             resting_since: None,
             rested: None,
-            overview: None,
-            overview_asked: false,
-            series: None,
-            series_asked: false,
+            overview: Lazy::default(),
+            series: Lazy::default(),
             pictures: HashMap::new(),
-            previews: HashMap::new(),
-            preview_wanted: None,
-            previews_asked: Vec::new(),
-            preview_shown: None,
-            previews_failed: false,
+            previews: Previews::default(),
             last_save: Instant::now(),
             volume_changed: None,
             discontinuities: 0,
@@ -622,53 +610,52 @@ impl Player {
             || self.room.as_ref().is_some_and(Room::animating)
     }
 
+    fn loaded(&mut self, data: Arc<playback::ResponseData>, effects: &mut Vec<Effect>) {
+        let Some(pb) = data.video.clone() else {
+            self.info_error = Some("This video isn’t here anymore.".into());
+            return;
+        };
+        self.encoder = if data.server.transcoding.vaapi.is_some() {
+            "VA-API"
+        } else if data.server.transcoding.nvenc.is_some() {
+            "NVENC"
+        } else {
+            "software"
+        };
+        self.can_clip = data.server.clips && data.viewer.as_ref().is_some_and(|v| v.permissions.clip);
+        self.can_together = self.room.is_none() && data.viewer.as_ref().is_some_and(|v| v.permissions.watch_together);
+        let shared = self
+            .room
+            .as_ref()
+            .and_then(|room| room.snap.room.as_ref())
+            .map(|state| sync::pick_shared(&pb, &state.tracks));
+        (self.audio, self.subtitle) = match shared {
+            Some(shared) => shared,
+            None => (tracks::default_audio(&pb, &self.prefs), tracks::default_subtitle(&pb, &self.prefs)),
+        };
+        // In a room, start wherever the room is; it takes over from there.
+        let start = match &self.room {
+            Some(room) => room.client.target(),
+            None => self.start_at.unwrap_or(match (pb.finished, pb.position) {
+                (Some(true), _) => 0.0,
+                (_, Some(position)) if position > 5.0 => position,
+                _ => 0.0,
+            }),
+        };
+        let wanted: Vec<String> =
+            [Some(pb.still.clone()), pb.next.as_ref().map(|next| next.still.clone())].into_iter().flatten().collect();
+        self.pb = Some(pb);
+        for path in wanted {
+            self.picture(path, effects);
+        }
+        self.load_subtitle(effects);
+        self.play_from(start, self.room.is_some());
+        self.attach(effects);
+    }
+
     pub fn update(&mut self, message: Message, effects: &mut Vec<Effect>) -> Option<Out> {
         match message {
-            Message::Info(Ok(data)) => {
-                let Some(pb) = data.video.clone() else {
-                    self.info_error = Some("This video isn’t here anymore.".into());
-                    return None;
-                };
-                self.encoder = if data.server.transcoding.vaapi.is_some() {
-                    "VA-API"
-                } else if data.server.transcoding.nvenc.is_some() {
-                    "NVENC"
-                } else {
-                    "software"
-                };
-                self.can_clip = data.server.clips && data.viewer.as_ref().is_some_and(|v| v.permissions.clip);
-                self.can_together =
-                    self.room.is_none() && data.viewer.as_ref().is_some_and(|v| v.permissions.watch_together);
-                let shared = self
-                    .room
-                    .as_ref()
-                    .and_then(|room| room.snap.room.as_ref())
-                    .map(|state| sync::pick_shared(&pb, &state.tracks));
-                (self.audio, self.subtitle) = match shared {
-                    Some(shared) => shared,
-                    None => (tracks::default_audio(&pb, &self.prefs), tracks::default_subtitle(&pb, &self.prefs)),
-                };
-                // In a room, start wherever the room is; it takes over from there.
-                let start = match &self.room {
-                    Some(room) => room.client.target(),
-                    None => self.start_at.unwrap_or(match (pb.finished, pb.position) {
-                        (Some(true), _) => 0.0,
-                        (_, Some(position)) if position > 5.0 => position,
-                        _ => 0.0,
-                    }),
-                };
-                let wanted: Vec<String> = [Some(pb.still.clone()), pb.next.as_ref().map(|next| next.still.clone())]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                self.pb = Some(pb);
-                for path in wanted {
-                    self.picture(path, effects);
-                }
-                self.load_subtitle(effects);
-                self.play_from(start, self.room.is_some());
-                self.attach(effects);
-            },
+            Message::Info(Ok(data)) => self.loaded(data, effects),
             Message::SubtitleLoaded(revision, result) => {
                 if revision == self.subtitle_loader.revision() {
                     match result {
@@ -720,15 +707,9 @@ impl Player {
                     self.pictures.insert(path, handle);
                 }
             },
-            Message::Preview(at, handle) => match handle {
-                Some(handle) => {
-                    self.previews.insert(at, handle);
-                    self.preview_shown = Some(at);
-                },
-                None => self.previews_failed = true,
-            },
-            Message::Overview(overview) => self.overview = overview,
-            Message::Series(series) => self.series = series,
+            Message::Preview(at, handle) => self.previews.loaded(at, handle),
+            Message::Overview(overview) => self.overview = Lazy::Loaded(overview),
+            Message::Series(series) => self.series = Lazy::Loaded(series),
             Message::Shot(key, result) => {
                 let shot = self.shot.as_mut().filter(|shot| shot.key == key)?;
                 shot.done = Some(Instant::now());
@@ -791,10 +772,7 @@ impl Player {
                     if self.drag.is_some() {
                         self.drag = Some(hover.at);
                     }
-                    let step = (hover.at / PREVIEW_STEP as f64).floor() as u32 * PREVIEW_STEP;
-                    if self.preview_wanted.is_none_or(|(wanted, _)| wanted != step) {
-                        self.preview_wanted = Some((step, Instant::now()));
-                    }
+                    self.previews.hover(hover.at, Instant::now());
                 }
             },
             Message::Drag(at) => self.drag = Some(at),
@@ -840,12 +818,12 @@ impl Player {
                     return None;
                 }
                 self.error = None;
-                self.retries = 0;
+                self.retry.attempts = 0;
                 self.rebuild();
             },
             Message::Convert => {
                 self.error = None;
-                self.retries = 0;
+                self.retry.attempts = 0;
                 self.quality = Quality::Height(720);
                 self.rebuild();
             },
@@ -857,7 +835,7 @@ impl Player {
         match update {
             Update::Time(at) => {
                 if at > self.resume.0 + 10.0 {
-                    self.retries = 0;
+                    self.retry.attempts = 0;
                 }
                 if self.drag.is_none() {
                     self.time = at;
@@ -918,10 +896,7 @@ impl Player {
                 self.started = true;
             },
             Update::Failed(why) => {
-                if self.started && self.retries < RETRIES {
-                    // Picked up again from where it got to, after a wait that grows.
-                    self.retry_at = Some(Instant::now() + Duration::from_secs(1 << self.retries));
-                    self.retries += 1;
+                if self.started && self.retry.schedule(Instant::now()) {
                     self.waiting = true;
                     tracing::info!("playback broke off ({why}), trying again");
                 } else {
@@ -943,10 +918,8 @@ impl Player {
             if self.pb.as_ref().is_some_and(|pb| pb.next.is_some()) {
                 self.countdown = Some(Instant::now());
             }
-        } else if self.retries < RETRIES {
+        } else if self.retry.schedule(Instant::now()) {
             tracing::info!("the stream ended at {:.1}s of {duration:.1}s, picking it up again", self.time);
-            self.retries += 1;
-            self.retry_at = Some(Instant::now() + Duration::from_secs(1 << (self.retries - 1)));
         } else {
             self.error = Some("the video stopped before its end".into());
         }
@@ -972,13 +945,26 @@ impl Player {
         if self.playing && now.duration_since(self.last_save) >= SAVE {
             self.save(effects);
         }
-        if let Some(at) = self.retry_at
-            && now >= at
-        {
-            self.retry_at = None;
+        if self.retry.due(now) {
             self.rebuild();
         }
+        self.tick_overlays(now, effects);
+        if self.hover.is_some()
+            && let Some(step) = self.previews.tick(now)
+        {
+            self.want_preview(step, effects);
+        }
 
+        if self.countdown_left() == Some(0)
+            && let Some(next) = self.pb.as_ref().and_then(|pb| pb.next.as_ref()).map(|next| next.id)
+        {
+            self.countdown = None;
+            return self.go(next, effects);
+        }
+        None
+    }
+
+    fn tick_overlays(&mut self, now: Instant, effects: &mut Vec<Effect>) {
         let resting = !self.playing
             && self.idle()
             && self.started
@@ -997,10 +983,9 @@ impl Player {
             self.rested = Some((rested, now));
         }
         if resting
-            && !self.overview_asked
             && let Some(id) = self.pb.as_ref().map(|pb| pb.title.id)
+            && self.overview.begin()
         {
-            self.overview_asked = true;
             let (api, video) = (self.api.clone(), self.id);
             self.request(effects, async move {
                 let data =
@@ -1012,49 +997,26 @@ impl Player {
         }
 
         if self.ended
-            && !self.series_asked
             && let Some(id) = self
                 .pb
                 .as_ref()
                 .filter(|pb| pb.next.is_none() && matches!(pb.title.kind, playback::TitleKind::SHOW))
                 .map(|pb| pb.title.id)
+            && self.series.begin()
         {
-            self.series_asked = true;
             let api = self.api.clone();
             self.request(effects, async move {
                 let data = api.request::<api::PlayerSchedule>(player_schedule::Variables { id }).await.ok();
                 Message::Series(data.and_then(|d| d.title?.series).map(Arc::new))
             });
         }
-
-        if let Some((step, since)) = self.preview_wanted
-            && self.hover.is_some()
-            && !self.previews_failed
-            && now.duration_since(since) >= Duration::from_millis(60)
-            && !self.previews_asked.contains(&step)
-        {
-            if self.previews.contains_key(&step) {
-                self.preview_shown = Some(step);
-            } else {
-                self.want_preview(step, effects);
-            }
-        }
-
-        if self.countdown_left() == Some(0)
-            && let Some(next) = self.pb.as_ref().and_then(|pb| pb.next.as_ref()).map(|next| next.id)
-        {
-            self.countdown = None;
-            return self.go(next, effects);
-        }
-        None
     }
 
     /// Asks for the server's preview frame at `step`, once.
     fn want_preview(&mut self, step: u32, effects: &mut Vec<Effect>) {
-        if self.previews_failed || self.previews.contains_key(&step) || self.previews_asked.contains(&step) {
+        if !self.previews.begin(step) {
             return;
         }
-        self.previews_asked.push(step);
         let (api, path) = (self.api.clone(), format!("{}/preview/{step}", self.base));
         self.request(effects, async move {
             let bytes = crate::images::fetch(&api, &path).await;
@@ -1193,7 +1155,7 @@ impl Player {
             Quality::Auto => Source::Direct,
             Quality::Height(height) => Source::Transcode { height, start },
         };
-        self.retry_at = None;
+        self.retry.at = None;
         self.resume = (start, paused);
         self.time = start;
         self.waiting = true;
@@ -1784,7 +1746,7 @@ pub(crate) mod tests {
         draw(&mut app, "finale.png", None, &[]);
         let player = app.player.as_mut().unwrap();
         player.start_clip(&mut Vec::new());
-        player.previews.insert(
+        player.previews.frames.insert(
             420,
             Handle::from_rgba(
                 640,
@@ -1825,8 +1787,8 @@ pub(crate) mod tests {
             player.update(Message::Mpv(Update::Eof(true)), &mut effects);
             assert!(!player.ended);
             assert!(player.countdown.is_none());
-            assert!(player.retry_at.is_some());
-            player.retry_at = Some(Instant::now());
+            assert!(player.retry.at.is_some());
+            player.retry.at = Some(Instant::now());
             assert!(player.update(Message::Tick, &mut effects).is_none());
             player.update(Message::Mpv(Update::Loaded(Vec::new())), &mut effects);
             player.update(Message::Mpv(Update::Restarted), &mut effects);

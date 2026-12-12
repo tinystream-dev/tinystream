@@ -575,7 +575,7 @@ fn preview<'a>(player: &'a Player, hover: Hover, look: &Look) -> Element<'a, Mes
     }
     let label = squircle(label, 8.0, look).fill(l.media_panel.scale_alpha(0.9)).padding([4, 8]);
     let mut stacked = Column::new().spacing(6).align_x(Alignment::Center);
-    if let Some(frame) = player.preview_shown.and_then(|at| player.previews.get(&at)) {
+    if let Some(frame) = player.previews.shown() {
         stacked = stacked.push(
             squircle(image(frame.clone()).width(176).height(99).content_fit(ContentFit::Cover), 10.0, look)
                 .fill(l.media_panel.scale_alpha(0.9))
@@ -690,7 +690,7 @@ fn up_next<'a>(player: &'a Player, next: &'a crate::api::playback::PlaybackNext,
 /// `Finale`: the newest episode is over; when the next one comes, if it's known.
 fn finale<'a>(player: &'a Player, pb: &'a crate::api::playback::Playback, look: &Look) -> Element<'a, Message> {
     let l = *look;
-    let next = player.series.as_ref().and_then(|series| series.next.as_ref());
+    let next = player.series.get().and_then(|series| series.next.as_ref());
     let airs = next.and_then(|n| n.air_at.map(|at| (n, at)));
     let heading = if airs.is_some() { "YOU’RE ALL CAUGHT UP" } else { "THAT’S THE LAST ONE" };
     let line = match airs {
@@ -698,7 +698,7 @@ fn finale<'a>(player: &'a Player, pb: &'a crate::api::playback::Playback, look: 
             let name = n.name.as_deref().map(|name| format!(" “{name}”")).unwrap_or_default();
             format!("{}{name} airs {}.", episode_code(n.season, n.episode), lowercase_day(&super::airs(at)))
         },
-        None if player.series.as_ref().and_then(|s| s.status.as_deref()) == Some("finished") => {
+        None if player.series.get().and_then(|s| s.status.as_deref()) == Some("finished") => {
             "You’ve finished the whole show.".into()
         },
         None => match &pb.label {
@@ -769,7 +769,7 @@ fn resting<'a>(
                 .boxed(),
         );
     }
-    if let Some(overview) = &player.overview {
+    if let Some(overview) = player.overview.get() {
         let clipped: String = overview.chars().take(320).collect();
         let clipped = if clipped.len() < overview.len() { format!("{}…", clipped.trim_end()) } else { clipped };
         words = words.push(

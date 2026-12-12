@@ -844,7 +844,7 @@ fn editing<'a>(player: &'a Player, editor: &'a Editor, insets: (f32, f32), look:
             i if i == TILES - 1 => [0.0, corner, corner, 0.0],
             _ => [0.0; 4],
         };
-        match player.previews.get(step) {
+        match player.previews.frames.get(step) {
             Some(frame) => image(frame.clone())
                 .width(Fill)
                 .height(Fill)
@@ -1261,7 +1261,7 @@ mod tests {
         player.room =
             Some(super::super::room::Room::new(client, "test".into(), String::new(), true, false, false, false));
         player.can_clip = true;
-        player.previews_failed = true;
+        player.previews.failed = true;
         player.start_clip(&mut Vec::new());
         assert!(player.clipping.is_some());
         player.seek(12.0);
@@ -1307,7 +1307,7 @@ mod tests {
             player.api = api::Api::new(origin, None).unwrap();
             player.can_clip = true;
             // The filmstrip's frames come from elsewhere.
-            player.previews_failed = true;
+            player.previews.failed = true;
             player.time = 76.25;
             player.audio = Some(2);
             player.subtitle = Some("s3".into());
@@ -1366,7 +1366,7 @@ mod tests {
             player.api = api::Api::new(origin, None).unwrap();
             player.can_clip = true;
             // The filmstrip's frames come from elsewhere.
-            player.previews_failed = true;
+            player.previews.failed = true;
             let mut effects = Vec::new();
             player.edit_existing(7, &mut effects);
             assert!(!player.clipping.as_ref().unwrap().ready());
