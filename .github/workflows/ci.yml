@@ -310,6 +310,33 @@ jobs:
       - run: cargo check --locked --no-default-features --features web-ui,metadata
       - run: cargo check --locked --no-default-features --features extensions
 
+  # The arm64 Linux server, which releases ship but nothing else builds.
+  linux-arm:
+    name: Linux arm64 build and test
+    needs: [changes, web]
+    if: needs.changes.outputs.server == 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04-arm
+    env:
+      TINYSTREAM_SKIP_WEB_BUILD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-deps
+      - uses: ./.github/actions/rust
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: arm64
+          workspaces: |
+            . -> target
+            extensions -> target
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - run: extensions/fixtures/build.sh
+      - run: cargo test --locked
+
   # The macOS server, on Apple silicon, built and tested on a Mac.
   macos:
     name: macOS build and test
