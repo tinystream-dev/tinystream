@@ -895,3 +895,23 @@ fn notice_thumb<'a>(b: &'a Browsing, n: &'a Notice, look: &Look) -> View<'a> {
     let (glyph, color) = notice_kind(n, look);
     squircle(container(crate::ui::icon::icon(glyph, 16.0).color(color)).center(36), 9.0, look).fill(look.panel).boxed()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_scroll_counts_group_headers_and_mixed_row_heights() {
+        let item = |group, image| PaletteItem {
+            label: String::new(),
+            target: PaletteTarget::Discover(String::new()),
+            group,
+            image,
+        };
+        let mut items: Vec<_> = (0..5).map(|_| item("Commands", None)).collect();
+        assert_eq!(palette_offset(&items, 0), 0.0);
+        assert_eq!(palette_offset(&items, 4), 22.0);
+        items.push(item("Movies", Some("poster".into())));
+        assert_eq!(palette_offset(&items, 5), 112.0);
+    }
+}
