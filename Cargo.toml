@@ -57,6 +57,7 @@ extensions = [
 ]
 
 [dependencies]
+tinystream-ext-protocol = { path = "extensions/protocol" }
 anyhow = "1"
 argon2 = "0.5"
 async-stream = "0.3"

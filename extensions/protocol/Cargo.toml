@@ -1,0 +1,12 @@
+[package]
+name = "tinystream-ext-protocol"
+description = "The extension protocol shared by tinystream, tinysdk and cargo-tinystream"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository = "https://github.com/tinystream-dev/tinystream"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"

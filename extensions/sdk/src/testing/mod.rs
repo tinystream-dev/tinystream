@@ -154,11 +154,11 @@ impl<T: Extension> TestHost<T> {
         if let Err(e) = &result {
             self.with(|s| {
                 let failing_since = failing_since.unwrap_or(s.now);
-                if s.now.saturating_sub(failing_since) >= Duration::from_secs(24 * 3600) {
+                let retry = tinystream_ext_protocol::Retry::default();
+                if s.now.saturating_sub(failing_since) >= retry.until {
                     s.failed.push((events, format!("{e:#}")));
                 } else {
-                    let wait =
-                        Duration::from_secs(10).saturating_mul(1 << attempts.min(16)).min(Duration::from_secs(3600));
+                    let wait = retry.delay(attempts);
                     s.queue.push(Queued { events, due: s.now + wait, attempts: attempts + 1, failing_since });
                 }
             });

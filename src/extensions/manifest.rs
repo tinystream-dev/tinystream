@@ -380,16 +380,8 @@ fn valid_host(host: &str) -> bool {
         })
 }
 
-/// Whether `pattern`, written as in the manifest but with any `setting:` already replaced, covers
-/// `host`.
-pub fn host_matches(pattern: &str, host: &str) -> bool {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-
-    match pattern.strip_prefix("*.") {
-        Some(domain) => host.strip_suffix(&domain.to_ascii_lowercase()).is_some_and(|rest| rest.ends_with('.')),
-        None => host == pattern.to_ascii_lowercase(),
-    }
-}
+#[cfg(test)]
+use tinystream_ext_protocol::host_matches;
 
 #[cfg(test)]
 mod tests {

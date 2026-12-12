@@ -20,6 +20,7 @@ users = ["request", "invite", "decide"]
 accounts = true
 
 [dependencies]
+tinystream-ext-protocol = { version = "=0.1.0", path = "../protocol" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

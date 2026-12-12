@@ -49,7 +49,7 @@ pub async fn create(
     if label.is_empty() || label.len() > 64 || label.chars().any(char::is_control) {
         return Err(ApiError::bad_request("give the invite a name (up to 64 characters)"));
     }
-    if !(1..=1000).contains(&max_uses) || !(1..=8760).contains(&hours) {
+    if !tinystream_ext_protocol::valid_invite(max_uses, hours) {
         return Err(ApiError::bad_request("invites need 1–1000 uses and a lifetime of 1–8760 hours"));
     }
     if !creator.is_admin {

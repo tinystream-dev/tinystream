@@ -10,6 +10,7 @@ repository = "https://github.com/tinystream-dev/tinystream"
 proc-macro = true
 
 [dependencies]
+tinystream-ext-protocol = { version = "=0.1.0", path = "../../protocol" }
 proc-macro2 = "1"
 quote = "1"
 serde_json = "1"

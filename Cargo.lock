@@ -4516,6 +4516,7 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "time",
+ "tinystream-ext-protocol",
  "tinystream-theme",
  "tokio",
  "tokio-tungstenite",
@@ -4551,6 +4552,15 @@ dependencies = [
  "rubato",
  "symphonia",
  "symphonia-adapter-libopus",
+]
+
+[[package]]
+name = "tinystream-ext-protocol"
+version = "0.42.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

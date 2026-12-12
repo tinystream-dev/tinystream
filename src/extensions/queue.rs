@@ -41,24 +41,7 @@ pub struct Window {
     pub at_most: Duration,
 }
 
-/// How a failed call is tried again: after `first`, then twice as long each time up to `longest`.
-/// Once it has failed for `until`, it goes on the failed list.
-#[derive(Debug, Clone)]
-pub struct Retry {
-    pub first: Duration,
-    pub longest: Duration,
-    pub until: Duration,
-}
-
-impl Default for Retry {
-    fn default() -> Self {
-        Self {
-            first: Duration::from_secs(10),
-            longest: Duration::from_secs(3600),
-            until: Duration::from_secs(24 * 3600),
-        }
-    }
-}
+pub use tinystream_ext_protocol::Retry;
 
 #[derive(Debug, Clone)]
 pub struct Due {
@@ -245,7 +228,7 @@ pub async fn failed(db: &SqlitePool, id: i64, error: &str, retry: &Retry, now: i
         .execute(&mut *tx)
         .await?;
     } else {
-        let wait = retry.first.saturating_mul(1 << (attempts - 1).min(20)).min(retry.longest);
+        let wait = retry.delay(u32::try_from(attempts - 1).unwrap_or(u32::MAX));
         sqlx::query("UPDATE extension_queue SET attempts = ?, failing_since = ?, error = ?, due_at = ? WHERE id = ?")
             .bind(attempts)
             .bind(since)

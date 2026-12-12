@@ -11,10 +11,11 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use serde_json::{Map, Value};
+pub use tinystream_ext_protocol::allowed;
+use tinystream_ext_protocol::resolve;
 use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
-use url::Url;
 use wasmtime::component::{Accessor, HasData, ResourceTable};
 use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
@@ -29,7 +30,7 @@ use super::bindings::tinystream::ext::{
 use super::{Call, Env, net};
 use crate::extensions::links::{self, Identity};
 use crate::extensions::logs::{Level, Logs};
-use crate::extensions::manifest::{Capabilities, host_matches};
+use crate::extensions::manifest::Capabilities;
 use crate::extensions::store as kv;
 
 const MOST_TIMERS: usize = 256;
@@ -100,8 +101,8 @@ impl Context {
         logs: Logs,
         calls: mpsc::UnboundedSender<Call>,
     ) -> anyhow::Result<Self> {
-        let http_hosts = Arc::new(resolve(&approved.http, settings));
-        let websocket_hosts = resolve(&approved.websocket, settings);
+        let http_hosts = Arc::new(resolve(approved.http.iter().map(String::as_str), settings));
+        let websocket_hosts = resolve(approved.websocket.iter().map(String::as_str), settings);
         let http = net::client(http_hosts.clone())?;
 
         Ok(Self {
@@ -147,28 +148,6 @@ impl Context {
             socket.abort();
         }
     }
-}
-
-/// `setting:<name>` becomes the host in that setting, which is either a URL or a bare host.
-fn resolve(patterns: &[String], settings: &Map<String, Value>) -> Vec<String> {
-    patterns
-        .iter()
-        .filter_map(|p| match p.strip_prefix("setting:") {
-            Some(name) => {
-                let value = settings.get(name)?.as_str()?.trim();
-                let host = match Url::parse(value) {
-                    Ok(url) => url.host_str()?.to_string(),
-                    Err(_) => value.split(['/', ':']).next()?.to_string(),
-                };
-                (!host.is_empty()).then_some(host)
-            },
-            None => Some(p.clone()),
-        })
-        .collect()
-}
-
-pub fn allowed(hosts: &[String], url: &Url) -> bool {
-    url.host_str().is_some_and(|host| hosts.iter().any(|p| host_matches(p, host.trim_matches(['[', ']']))))
 }
 
 /// The store's data: WASI's sandbox, the limits, and the host context.
@@ -569,11 +548,7 @@ impl accounts::HostWithStore<State> for Ext {
         let host = context(accessor);
         host.allow("accounts")?;
 
-        if identity.id.is_empty()
-            || identity.id.len() > 256
-            || identity.name.trim().is_empty()
-            || identity.name.len() > 256
-        {
+        if !tinystream_ext_protocol::valid_identity(&identity.id, &identity.name) {
             return Err(Error::Refused("identities need an ID and a name, each up to 256 bytes".into()));
         }
 

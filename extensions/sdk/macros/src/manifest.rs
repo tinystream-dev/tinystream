@@ -9,8 +9,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use serde_json::{Map, Value, json};
 use syn::{Error, LitByteStr, Result};
-
-const WHERE: &str = "[package.metadata.tinystream] in Cargo.toml";
+use tinystream_ext_protocol::WHERE;
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())

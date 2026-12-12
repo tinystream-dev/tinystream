@@ -458,7 +458,7 @@ pub async fn create_invite(user: i64, invite: NewInvite) -> Result<Invite, HostE
         capabilities::require_operation(&s.manifest, "invite")?;
         account(s, user)?;
         s.allowed(user, "invite")?;
-        if !(1..=1000).contains(&invite.max_uses) || !(1..=8760).contains(&invite.hours) {
+        if !tinystream_ext_protocol::valid_invite(invite.max_uses.into(), invite.hours.into()) {
             return Err(HostError::Refused("invites work for 1 to 1000 accounts, for 1 to 8760 hours".into()));
         }
         let expires_at = (s.now + Duration::from_secs(u64::from(invite.hours) * 3600)).as_secs() as i64;
@@ -471,11 +471,7 @@ pub async fn create_invite(user: i64, invite: NewInvite) -> Result<Invite, HostE
 pub async fn link_url(identity: Identity) -> Result<String, HostError> {
     with(|s| {
         capabilities::require(&s.manifest, "accounts")?;
-        if identity.id.is_empty()
-            || identity.id.len() > 256
-            || identity.name.trim().is_empty()
-            || identity.name.len() > 256
-        {
+        if !tinystream_ext_protocol::valid_identity(&identity.id, &identity.name) {
             return Err(HostError::Refused("identities need an ID and a name, each up to 256 bytes".into()));
         }
         let Some(base) = &s.public_url else {
