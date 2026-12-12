@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::env;
 use std::path::PathBuf;
+use std::process::Command;
 
 use bindgen::callbacks::{MacroParsingBehavior, ParseCallbacks};
 
@@ -32,6 +33,15 @@ fn main() {
 
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows") {
         println!("cargo:rustc-link-lib=static:-bundle,+verbatim=libstdc++.a");
+    }
+
+    // FFmpeg's VideoToolbox code calls `@available`, which needs clang's runtime; rustc links with
+    // -nodefaultlibs, and std's copy of it doesn't survive LTO.
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
+        let output = Command::new("cc").arg("-print-resource-dir").output().expect("can't run cc");
+        let resources = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+        println!("cargo:rustc-link-search=native={}", resources.join("lib/darwin").display());
+        println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
     }
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("bindings.rs");
