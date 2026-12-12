@@ -36,6 +36,7 @@ jobs:
       - uses: ./.github/actions/native-deps
         with:
           cache: native-desktop
+          workspace: desktop
       - name: System packages
         run: |
           sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev libx11-dev libvulkan-dev \
@@ -128,6 +129,7 @@ jobs:
       - uses: ./.github/actions/native-deps
         with:
           cache: native-desktop
+          workspace: desktop
       - run: brew install librsvg
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -189,6 +191,7 @@ jobs:
       - uses: ./.github/actions/native-deps
         with:
           cache: native-desktop-windows
+          workspace: desktop
           mingw: "true"
       - uses: ./.github/actions/rust
         with:
