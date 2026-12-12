@@ -512,7 +512,7 @@ async fn refuses_events_it_cant_handle() {
     wanting["events"] = json!([{"type": "imported", "batch": {"by": "item", "quiet": "1m", "at_most": "1m"}}]);
     t.runtime.install(with_manifest(probe(), &wanting), &approving(&wanting), false).await.unwrap();
 
-    wanting["events"] = json!([{"type": "imported", "batch": {"by": "episodes", "quiet": "1m", "at_most": "1m"}}]);
+    wanting["events"] = json!([{"type": "imported", "batch": {"by": "user", "quiet": "1m", "at_most": "1m"}}]);
     let e = t.runtime.install(with_manifest(probe(), &wanting), &caps(&everything()), false).await.unwrap_err();
     assert!(e.to_string().contains("can only be batched by"), "{e}");
 }

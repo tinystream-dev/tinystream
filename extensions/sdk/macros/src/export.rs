@@ -236,7 +236,7 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
     let json = serde_json::json!({ "events": subscriptions }).to_string();
     let dispatch = dispatch(&events);
     let section = manifest::section(&json);
-    let world = world(&ty, "event_hook", "EventHook");
+    let world = world(ty, "event_hook", "EventHook");
 
     Ok(quote! {
         #item
