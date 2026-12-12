@@ -52,11 +52,8 @@ pub struct Retry {
 
 impl Default for Retry {
     fn default() -> Self {
-        Self {
-            first: Duration::from_secs(10),
-            longest: Duration::from_secs(3600),
-            until: Duration::from_secs(24 * 3600),
-        }
+        use tinystream_ext_protocol::limits;
+        Self { first: limits::FIRST_RETRY, longest: limits::LONGEST_RETRY, until: limits::GIVE_UP_AFTER }
     }
 }
 

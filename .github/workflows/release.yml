@@ -248,8 +248,8 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
-          # The macros first: tinysdk asks for their exact version.
-          for crate in tinysdk-macros tinysdk cargo-tinystream; do
+          # What the others share first, then the macros: tinysdk asks for their exact versions.
+          for crate in tinystream-ext-protocol tinysdk-macros tinysdk cargo-tinystream; do
             version="$(cargo metadata --locked --no-deps --format-version 1 | jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')"
             if curl -sf -A "tinystream releases (https://github.com/tinystream-dev/tinystream)" "https://crates.io/api/v1/crates/$crate/$version" > /dev/null; then
               echo "$crate $version is on crates.io already"
