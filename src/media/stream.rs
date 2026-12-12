@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::VecDeque;
 use std::ffi::c_int;
 use std::path::PathBuf;
 use std::{io, ptr};
@@ -149,9 +150,16 @@ fn run(req: &StreamRequest, hw: Option<&BufferRef>, hardware_decode: bool, sink:
 
     let v_idx = v_idx as usize;
 
+    let is_audio =
+        |i: usize| input.stream(i).is_some_and(|st| unsafe { (*st.codecpar).codec_type } == ffi::AVMEDIA_TYPE_AUDIO);
+
     let a_idx = match req.audio_stream {
-        Some(i) => Some(i),
-        None => {
+        Some(i) if is_audio(i) => Some(i),
+        requested => {
+            if let Some(i) = requested {
+                tracing::warn!("{} has no audio track #{i}; playing the default one", req.path.display());
+            }
+
             let i = unsafe {
                 ffi::av_find_best_stream(input.0, ffi::AVMEDIA_TYPE_AUDIO, -1, v_idx as c_int, ptr::null_mut(), 0)
             };
@@ -270,7 +278,8 @@ fn run(req: &StreamRequest, hw: Option<&BufferRef>, hardware_decode: bool, sink:
         VideoMode::Transcode { .. } => Some(req.start),
     };
 
-    let mut held_audio: Vec<Packet> = Vec::new();
+    let a_tb = a_idx.and_then(|i| input.stream(i)).map(|st| st.time_base);
+    let mut held_audio: VecDeque<Packet> = VecDeque::new();
     let mut pkt = Packet::new();
 
     while input.read(&mut pkt)? {
@@ -319,7 +328,7 @@ fn run(req: &StreamRequest, hw: Option<&BufferRef>, hardware_decode: bool, sink:
 
             match (video_start, &mut audio) {
                 (Some(start), Some(a)) => a.packet(p, start, &mut mux, sink)?,
-                _ => held_audio.push(p),
+                _ => hold_audio(&mut held_audio, p, a_tb),
             }
         } else {
             pkt.unref();
@@ -341,6 +350,28 @@ fn run(req: &StreamRequest, hw: Option<&BufferRef>, hardware_decode: bool, sink:
     mux.out.finish()?;
     sink.send(mux.out.take())?;
     Ok(())
+}
+
+/// How much audio is kept while waiting for the first video keyframe: anything older can't play
+/// with it anyway, and a file without keyframes would otherwise be read into memory whole.
+const HELD_AUDIO_SECS: f64 = 10.0;
+const HELD_AUDIO_PACKETS: usize = 16384;
+
+fn hold_audio(held: &mut VecDeque<Packet>, p: Packet, tb: Option<ffi::AVRational>) {
+    let secs = |p: &Packet| {
+        let p = p.get();
+        let ts = if p.pts != ffi::AV_NOPTS_VALUE { p.pts } else { p.dts };
+        (ts != ffi::AV_NOPTS_VALUE).then(|| ts as f64 * tb.map_or(0.0, ff::q2d))
+    };
+
+    let newest = secs(&p);
+    held.push_back(p);
+
+    while held.len() > HELD_AUDIO_PACKETS
+        || held.front().and_then(secs).zip(newest).is_some_and(|(old, new)| new - old > HELD_AUDIO_SECS)
+    {
+        held.pop_front();
+    }
 }
 
 enum Video {
@@ -994,6 +1025,25 @@ mod tests {
         std::fs::remove_file(output).unwrap();
     }
 
+    #[tokio::test]
+    #[ignore = "streams TINYSTREAM_TEST_VIDEO (a short fixture with its video at stream 0 and an audio track)"]
+    async fn non_audio_index_plays_the_default_audio() {
+        let path = PathBuf::from(std::env::var("TINYSTREAM_TEST_VIDEO").unwrap());
+        let output = std::env::temp_dir().join(format!("ts-audio-{}.mp4", uuid::Uuid::new_v4()));
+        let mut rx = spawn(
+            StreamRequest { path, start: 0.0, video: VideoMode::Copy, audio_stream: Some(0), audio: AudioMode::Copy },
+            None,
+        );
+        let mut bytes = Vec::new();
+        while let Some(chunk) = rx.recv().await {
+            bytes.extend_from_slice(&chunk.unwrap());
+        }
+        std::fs::write(&output, bytes).unwrap();
+        let input = Input::open(&output, true).unwrap();
+        assert_eq!(unsafe { (*input.stream(1).unwrap().codecpar).codec_type }, ffi::AVMEDIA_TYPE_AUDIO);
+        std::fs::remove_file(output).unwrap();
+    }
+
     fn source(bitrate: i64, height: i32, h264_factor: f64) -> Option<SourceRate> {
         Some(SourceRate { bitrate, height, h264_factor })
     }
@@ -1017,5 +1067,28 @@ mod tests {
     #[test]
     fn never_starved() {
         assert_eq!(bitrate_for(720, source(300_000, 1080, 1.25)), MIN_BITRATE);
+    }
+
+    #[test]
+    fn held_audio_is_bounded() {
+        let tb = ffi::AVRational { num: 1, den: 1000 };
+        let mut held = VecDeque::new();
+
+        for ms in (0..60_000).step_by(20) {
+            let mut p = Packet::new();
+            p.get_mut().pts = ms;
+            hold_audio(&mut held, p, Some(tb));
+        }
+
+        assert_eq!(held.front().unwrap().get().pts, 49_980);
+        assert_eq!(held.back().unwrap().get().pts, 59_980);
+
+        let mut held = VecDeque::new();
+
+        for _ in 0..HELD_AUDIO_PACKETS + 10 {
+            hold_audio(&mut held, Packet::new(), Some(tb));
+        }
+
+        assert_eq!(held.len(), HELD_AUDIO_PACKETS);
     }
 }
