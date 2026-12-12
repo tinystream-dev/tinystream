@@ -17,6 +17,7 @@ use permissions::{Overrides, Permissions};
 use rand::RngCore;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
 
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
@@ -24,6 +25,7 @@ use crate::state::AppState;
 
 pub const COOKIE: &str = "tinystream_session";
 const SESSION_DAYS: i64 = 365;
+const SESSION_SECS: i64 = SESSION_DAYS * 24 * 3600;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,7 +120,19 @@ pub(crate) fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+/// Deletes sessions [`user_from_token`] would already reject, and says how many went.
+pub async fn prune_expired_sessions(db: &SqlitePool) -> ApiResult<u64> {
+    let removed = sqlx::query("DELETE FROM sessions WHERE last_seen <= ?")
+        .bind(now() - SESSION_SECS)
+        .execute(db)
+        .await?
+        .rows_affected();
+    Ok(removed)
+}
+
 pub async fn create_session(state: &AppState, user_id: i64) -> ApiResult<String> {
+    prune_expired_sessions(&state.db).await?;
+
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     let token = hex::encode(bytes);
@@ -135,7 +149,7 @@ pub async fn create_session(state: &AppState, user_id: i64) -> ApiResult<String>
 }
 
 pub fn session_cookie(token: &str) -> String {
-    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}", SESSION_DAYS * 24 * 3600)
+    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_SECS}")
 }
 
 pub fn clear_cookie() -> String {
@@ -167,7 +181,7 @@ pub async fn user_from_token(state: &AppState, token: &str) -> ApiResult<Option<
     let row: Option<(i64, i64)> =
         sqlx::query_as("SELECT user_id, last_seen FROM sessions WHERE token_hash = ? AND last_seen > ?")
             .bind(&hash)
-            .bind(now() - SESSION_DAYS * 24 * 3600)
+            .bind(now() - SESSION_SECS)
             .fetch_optional(&state.db)
             .await?;
 
@@ -222,5 +236,40 @@ mod tests {
         assert_eq!(nobody.params, real.params);
         assert_eq!(nobody.hash.unwrap().len(), real.hash.unwrap().len());
         assert!(!verify_password(String::new(), NOBODY.into()).await);
+    }
+
+    #[tokio::test]
+    async fn pruning_removes_only_expired_sessions() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let t = now();
+        for (hash, last_seen) in [
+            ("expired", t - SESSION_SECS - 1),
+            ("at-the-cutoff", t - SESSION_SECS),
+            ("still-live", t - SESSION_SECS + 3600),
+            ("fresh", t),
+        ] {
+            sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, last_seen) VALUES (?, 1, ?, ?)")
+                .bind(hash)
+                .bind(last_seen)
+                .bind(last_seen)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(prune_expired_sessions(&db).await.unwrap(), 2);
+
+        let remaining: Vec<String> =
+            sqlx::query_scalar("SELECT token_hash FROM sessions ORDER BY token_hash").fetch_all(&db).await.unwrap();
+        assert_eq!(remaining, ["fresh", "still-live"]);
+
+        assert_eq!(prune_expired_sessions(&db).await.unwrap(), 0);
     }
 }

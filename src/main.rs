@@ -212,6 +212,15 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
     let config = ConfigStore::load(&paths.config_file, events.clone())?;
     config.watch().context("can't watch config.toml for changes")?;
     let db = db::open(&paths.database()).await.context("can't open the database")?;
+
+    let pruned = auth::prune_expired_sessions(&db)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.message))
+        .context("can't prune expired sessions")?;
+    if pruned > 0 {
+        tracing::info!("pruned {pruned} expired session{}", if pruned == 1 { "" } else { "s" });
+    }
+
     let secrets = Arc::new(secrets::Secrets::open(&paths.secret_key, &db).await?);
 
     let http = reqwest::Client::builder()
