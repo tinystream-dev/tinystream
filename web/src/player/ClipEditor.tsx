@@ -58,8 +58,8 @@ import { bytes } from '../lib/downloads'
 import { language } from '@tinystream/shared/format'
 import { onArrival, useMarkRead } from '../lib/notifications'
 import { ClipPlayer } from './ClipPlayer'
-import { type DirectIssue, StreamEngine, plan } from './engine'
-import { SubtitleRenderer } from './subtitles'
+import { type DirectIssue, plan } from './engine'
+import { useStreamEngine, useSubtitles } from './useStreamEngine'
 
 /** Where the preview's first stretch starts when nothing says otherwise. */
 const DEFAULT_LENGTH = 30
@@ -149,46 +149,19 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
   const [error, setError] = useState<string | null>(null)
   const rangeRef = useRef(range)
   rangeRef.current = range
-  const engine = useRef<StreamEngine | null>(null)
-  const resumeAt = useRef(start)
-  const resumePlaying = useRef(false)
+  const resumeAt = useRef<number | null>(start)
+  const streamPlan = useMemo(() => plan(pb, audio, 'auto', directIssue), [pb, audio, directIssue])
+  const engine = useStreamEngine(video, pb, mediaBase, streamPlan, {
+    resumeAt,
+    paused: true,
+    onLoad() {
+      setError(null)
+      setLoading(true)
+    },
+    onFailure: (failure) => setError(failure.message),
+  })
+  useSubtitles(video, pb, mediaBase, track && burnable(track) ? track.id : null)
 
-  // (Re)build the stream when the audio changes, keeping our place (and
-  // playing on if it was).
-  useEffect(() => {
-    const v = video.current
-    if (!v) return
-    const e = new StreamEngine(v, mediaBase, pb.media.duration, plan(pb, audio, 'auto', directIssue), (ev) => ev.failure && setError(ev.failure.message))
-    engine.current = e
-    setError(null)
-    setLoading(true)
-    const from = resumeAt.current
-    const play = resumePlaying.current
-    void e.start(from).then(() => {
-      if (play && engine.current === e) void v.play().catch(() => {})
-    })
-    return () => {
-      // Until the stream has loaded, the video's time doesn't reflect where
-      // we meant to be, so carry the intent over instead.
-      const loaded = v.readyState > 0
-      resumeAt.current = loaded ? v.currentTime : from
-      resumePlaying.current = loaded ? !v.paused : play
-      engine.current = null
-      e.destroy()
-    }
-  }, [pb, mediaBase, audio, directIssue])
-
-  const subs = useRef<SubtitleRenderer | null>(null)
-  useEffect(() => {
-    const v = video.current
-    if (!v) return
-    const r = new SubtitleRenderer(v, mediaBase, pb.media.fonts.map((f) => `${mediaBase}/fonts/${f.index}`))
-    subs.current = r
-    return () => r.destroy()
-  }, [pb, mediaBase])
-  useEffect(() => {
-    void subs.current?.show(track && burnable(track) ? track.id : null).catch((e) => console.warn('subtitles', e))
-  }, [track])
 
   // Loops the range while it plays.
   useEffect(() => {
