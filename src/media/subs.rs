@@ -19,7 +19,7 @@ pub fn sidecars(video: &Path) -> Vec<SubtitleTrack> {
             SubtitleTrack {
                 id: sidecar_id(&path),
                 codec: ext,
-                language: label.split('.').find(|p| p.len() == 2 || p.len() == 3).map(str::to_string),
+                language: sidecar_language(&label),
                 title: Some(if label.is_empty() { "External".into() } else { label.clone() }),
                 default: false,
                 forced: label.to_lowercase().contains("forced"),
@@ -28,6 +28,92 @@ pub fn sidecars(video: &Path) -> Vec<SubtitleTrack> {
             }
         })
         .collect()
+}
+
+fn is_language_tag(part: &str) -> bool {
+    let lower = part.to_ascii_lowercase();
+    if matches!(lower.as_str(), "sdh" | "hi" | "cc" | "forced" | "default") {
+        return false;
+    }
+    match lower.split_once('-') {
+        Some((lang, region)) => {
+            (2..=3).contains(&lang.len())
+                && lang.bytes().all(|b| b.is_ascii_lowercase())
+                && (2..=4).contains(&region.len())
+                && region.bytes().all(|b| b.is_ascii_alphanumeric())
+        },
+        None => (2..=3).contains(&lower.len()) && lower.bytes().all(|b| b.is_ascii_lowercase()),
+    }
+}
+
+fn sidecar_language(label: &str) -> Option<String> {
+    label.split('.').find(|p| is_language_tag(p)).map(|p| p.to_ascii_lowercase())
+}
+
+fn sanitize_language(language: &str) -> String {
+    let clean: String = language
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c == '_' { '-' } else { c })
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    let clean = clean.trim_matches('-');
+    if clean.is_empty() || clean.contains("--") { "und".into() } else { clean.to_string() }
+}
+
+pub fn write_sidecar(
+    video: &Path,
+    language: &str,
+    hearing_impaired: bool,
+    foreign_parts_only: bool,
+    ext: &str,
+    content: &str,
+) -> std::io::Result<(PathBuf, SubtitleTrack)> {
+    let dir = video
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "video path has no folder"))?;
+    let stem = video
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "video path has no file name"))?;
+
+    let ext = match ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "ass" => "ass",
+        "ssa" => "ssa",
+        "vtt" => "vtt",
+        _ => "srt",
+    };
+
+    let mut tags = vec![sanitize_language(language)];
+    if foreign_parts_only {
+        tags.push("forced".into());
+    }
+    if hearing_impaired {
+        tags.push("sdh".into());
+    }
+    let suffix = tags.join(".");
+
+    let dest = std::iter::once(dir.join(format!("{stem}.{suffix}.{ext}")))
+        .chain((2..=99).map(|n| dir.join(format!("{stem}.{suffix}.{n}.{ext}"))))
+        .find(|p| !p.exists())
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "too many subtitle files"))?;
+
+    let tmp = dir.join(format!(".{stem}.{}.part", uuid::Uuid::new_v4()));
+    std::fs::write(&tmp, content)?;
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+
+    let id = sidecar_id(&dest);
+    let track = sidecars(video)
+        .into_iter()
+        .find(|t| t.id == id)
+        .ok_or_else(|| std::io::Error::other("written subtitle file could not be indexed"))?;
+    Ok((dest, track))
 }
 
 fn sidecar_id(path: &Path) -> String {
@@ -80,7 +166,7 @@ pub fn load(video: &Path, track: &str, cache_dir: &Path) -> anyhow::Result<Subti
             .ok_or_else(|| anyhow::anyhow!("no such subtitle file"))?;
 
         let bytes = std::fs::read(&path)?;
-        let text = String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).into_owned();
+        let text = crate::books::txt::decode(&bytes);
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
 
         return Ok(Subtitles::Script(match ext.as_str() {
@@ -430,5 +516,61 @@ mod tests {
         let (order, line) = dialogue(ffi::AV_CODEC_ID_ASS, "12,0,Default,,0,0,0,,Hi, you", 1.0, 2.0, 0).unwrap();
         assert_eq!(order, 12);
         assert_eq!(line, "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi, you");
+    }
+
+    #[test]
+    fn sidecar_language_parses_bcp47_and_ignores_flags() {
+        assert_eq!(sidecar_language("pt-br.hi"), Some("pt-br".into()));
+        assert_eq!(sidecar_language("zh-CN.sdh"), Some("zh-cn".into()));
+        assert_eq!(sidecar_language("hi.sdh.cc.en.forced"), Some("en".into()));
+        assert_eq!(sidecar_language("part1.es-419"), Some("es-419".into()));
+
+        let dir = std::env::temp_dir().join(format!("tinystream-sidecar-lang-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("Episode1.mkv");
+        std::fs::write(dir.join("Episode1.pt-br.hi.srt"), "Oi").unwrap();
+        std::fs::write(dir.join("Episode1.en.forced.srt"), "Sign").unwrap();
+
+        let tracks = sidecars(&video);
+        assert_eq!(tracks.len(), 2);
+        let pt = tracks.iter().find(|t| t.title.as_deref() == Some("pt-br.hi")).unwrap();
+        assert_eq!(pt.language.as_deref(), Some("pt-br"));
+        assert!(!pt.forced);
+        let en = tracks.iter().find(|t| t.title.as_deref() == Some("en.forced")).unwrap();
+        assert_eq!(en.language.as_deref(), Some("en"));
+        assert!(en.forced);
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn write_sidecar_avoids_clobbering_and_loads_back() {
+        let dir = std::env::temp_dir().join(format!("tinystream-write-sidecar-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("Movie (2024).mkv");
+
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n";
+        let (first, t1) = write_sidecar(&video, "en", false, false, ".SRT", srt).unwrap();
+        assert_eq!(first.file_name().unwrap(), "Movie (2024).en.srt");
+        assert_eq!(t1.language.as_deref(), Some("en"));
+        assert!(!t1.forced);
+
+        let (second, t2) = write_sidecar(&video, "en", false, false, "srt", "alt").unwrap();
+        assert_eq!(second.file_name().unwrap(), "Movie (2024).en.2.srt");
+        assert_ne!(t1.id, t2.id);
+
+        let (forced, t3) = write_sidecar(&video, "pt_BR", true, true, "unknown", srt).unwrap();
+        assert_eq!(forced.file_name().unwrap(), "Movie (2024).pt-br.forced.sdh.srt");
+        assert_eq!(t3.language.as_deref(), Some("pt-br"));
+        assert!(t3.forced);
+
+        // Non-UTF-8 sidecar saved alongside loads with encoding detection.
+        let win1252 = b"1\n00:00:01,000 --> 00:00:02,000\nCaf\xe9\n";
+        std::fs::write(dir.join("Movie (2024).fr.srt"), win1252).unwrap();
+        let fr = sidecars(&video).into_iter().find(|t| t.language.as_deref() == Some("fr")).unwrap();
+        assert!(matches!(load(&video, &fr.id, &dir).unwrap(), Subtitles::Script(s) if s.contains("Café")));
+
+        assert!(matches!(load(&video, &t1.id, &dir).unwrap(), Subtitles::Script(s) if s.contains("Hello")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
