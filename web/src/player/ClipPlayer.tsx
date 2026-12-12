@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { clock } from '@tinystream/shared/format'
 import { Spinner } from '../components/ui'
 import { music } from '../music/player'
-import { ChromeButton, type Hud, HudView, Timeline, VolumeControl } from './controls'
+import { ChromeButton, HudView, Timeline, VolumeControl } from './controls'
 import { pref } from './storage'
+import { usePlayerChrome } from './usePlayerChrome'
 
 /**
  * A rendered clip, played with the player's own controls, cut down to what a
@@ -26,27 +27,7 @@ export function ClipPlayer({ src, poster, muted: startMuted = false }: { src: st
   const [volume, setVolume] = useState(() => Number(pref.get('volume') ?? 1))
   const [muted, setMuted] = useState(startMuted)
   const [fullscreen, setFullscreen] = useState(false)
-  const [idle, setIdle] = useState(false)
-  const [hud, setHud] = useState<Hud | null>(null)
-
-  const hudTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const flash = useCallback((h: Omit<Hud, 'key'>) => {
-    clearTimeout(hudTimer.current)
-    setHud((prev) => {
-      const add = h.kind === 'seek' && prev?.kind === 'seek' && Math.sign(prev.amount ?? 0) === Math.sign(h.amount ?? 0)
-      return { ...h, amount: add ? (prev!.amount ?? 0) + (h.amount ?? 0) : h.amount, key: (prev?.key ?? 0) + 1 }
-    })
-    hudTimer.current = setTimeout(() => setHud(null), 700)
-  }, [])
-  useEffect(() => () => clearTimeout(hudTimer.current), [])
-
-  const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const poke = useCallback(() => {
-    setIdle(false)
-    clearTimeout(idleTimer.current)
-    idleTimer.current = setTimeout(() => setIdle(true), 2000)
-  }, [])
-  useEffect(() => () => clearTimeout(idleTimer.current), [])
+  const { idle, hud, poke, flash } = usePlayerChrome(2000)
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current

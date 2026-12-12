@@ -23,8 +23,7 @@ import { Shortcuts } from '../components/Shortcuts'
 import { MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { toast, toastError } from '../components/feedback'
 import { graphql } from '../gql'
-import { type Chapter, type Clip, type Playback, request } from '../lib/api'
-import { fetchClip } from '../lib/clips'
+import { type Chapter, type Playback, request } from '../lib/api'
 import type { SeriesGlimpse } from '../components/SeriesPanel'
 import { useCanClip, useMe } from '../lib/hooks'
 import { ClipEditor } from './ClipEditor'
@@ -33,9 +32,11 @@ import { type RoomContext, RoomButton, RoomNotices, TapToJoin, controlledBy, use
 import { canControl, roomAudio, roomSubtitle, showable } from './sync'
 import { pref } from './storage'
 import {
-  Ambilight, ChromeButton, Finale, FrameCount, type Hud, HudView, Resting, type Shot, ShotCard,
+  Ambilight, ChromeButton, Finale, FrameCount, HudView, Resting, ShotCard,
   SkipPill, Timeline, TrackHeading, UpNext, VolumeControl,
 } from './controls'
+import { usePlayerChrome, useTouchTap } from './usePlayerChrome'
+import { usePlayerClips } from './usePlayerClips'
 import { useMediaSession } from './useMediaSession'
 import { usePlaybackProgress } from './usePlaybackProgress'
 import { usePlayerKeys } from './usePlayerKeys'
@@ -84,14 +85,6 @@ const RoomPlaybackQuery = graphql(`
       transcoding {
         ...TranscodingFields
       }
-    }
-  }
-`)
-
-const TakeScreenshot = graphql(`
-  mutation TakeScreenshot($input: NewScreenshot!) {
-    takeScreenshot(input: $input) {
-      ...ClipFields
     }
   }
 `)
@@ -172,7 +165,6 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   const [volume, setVolume] = useState(() => Number(pref.get('volume') ?? 1))
   const [muted, setMuted] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
-  const [idle, setIdle] = useState(false)
   const rememberPosition = () => {
     resumeAt.current = videoRef.current?.currentTime ?? null
   }
@@ -183,28 +175,13 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   const [ended, setEnded] = useState(false)
   const [countdown, setCountdown] = useState<number | null>(null)
   const [rate, setRate] = useState(() => Number(pref.get('rate') ?? 1))
-  const [hud, setHud] = useState<Hud | null>(null)
   /** Whether the video has shown a frame yet. */
   const [started, setStarted] = useState(false)
   const [help, setHelp] = useState(false)
-  /** Making a clip: where playback was when it started. */
-  const [clipping, setClipping] = useState<{ at: number; editing?: Clip } | null>(null)
-  /** The screenshot just taken: being taken, saved, or why it wasn't. */
-  const [shot, setShot] = useState<Shot | null>(null)
-  /** The room's sound steps back while a clip's preview plays over it. */
-  const [ducked, setDucked] = useState(false)
   const canClip = useCanClip() && signedIn
-  const hudTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  /** Briefly shows what a key or gesture just did. Repeated seeks add up. */
-  const flash = useCallback((h: Omit<Hud, 'key'>) => {
-    clearTimeout(hudTimer.current)
-    setHud((prev) => {
-      const add = h.kind === 'seek' && prev?.kind === 'seek' && Math.sign(prev.amount ?? 0) === Math.sign(h.amount ?? 0)
-      return { ...h, amount: add ? (prev!.amount ?? 0) + (h.amount ?? 0) : h.amount, key: (prev?.key ?? 0) + 1 }
-    })
-    hudTimer.current = setTimeout(() => setHud(null), 700)
-  }, [])
-  useEffect(() => () => clearTimeout(hudTimer.current), [])
+  const chrome = usePlayerChrome(2600)
+  const { idle, hud, flash, poke } = chrome
+  useEffect(poke, [poke])
 
   const duration = pb?.media.duration ?? 0
   const { data: directIssue } = useQuery({
@@ -251,18 +228,6 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   })
   useSubtitles(videoRef, pb, mediaBase, subtitle)
   const save = usePlaybackProgress(videoRef, mediaId, pb, signedIn)
-
-  // Hide controls and cursor when idle during playback.
-  const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const poke = useCallback(() => {
-    setIdle(false)
-    clearTimeout(idleTimer.current)
-    idleTimer.current = setTimeout(() => setIdle(true), 2600)
-  }, [])
-  useEffect(() => {
-    poke()
-    return () => clearTimeout(idleTimer.current)
-  }, [poke])
 
   /** Plays or pauses (toggles without `play`); returns whether it's now playing. */
   const setPlayback = useCallback(
@@ -359,51 +324,8 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     else void navigate({ to: '/title/$id', params: { id: String(pb?.title.id ?? '') } })
   }, [navigate, router, canGoBack, pb, save, room, canLeave])
 
-  /** Opens the clip editor on what's playing (a room plays on meanwhile). */
-  const startClip = useCallback(() => {
-    const v = videoRef.current
-    if (!pb || !v) return
-    if (!room) setPlayback(false)
-    setClipping({ at: v.currentTime })
-  }, [pb, room, setPlayback])
-  const closeClip = useCallback(() => {
-    setClipping(null)
-    setDucked(false)
-  }, [])
-  /** Screenshots what's on screen (with the subtitles showing), and plays on. */
-  const shooting = useRef(false)
-  const takeScreenshot = useCallback(async () => {
-    const v = videoRef.current
-    if (!pb || !v || shooting.current) return
-    shooting.current = true
-    const key = Date.now()
-    setShot({ key })
-    try {
-      const clip = (await request(TakeScreenshot, { input: { videoId: pb.id, at: v.currentTime, subtitles: subtitle, room: room?.info.code } })).takeScreenshot
-      setShot((s) => (s?.key === key ? { key, clip } : s))
-      void qc.invalidateQueries({ queryKey: ['clips'] })
-    } catch (e) {
-      setShot((s) => (s?.key === key ? { key, error: (e as Error)?.message ?? String(e) } : s))
-    } finally {
-      shooting.current = false
-    }
-  }, [pb, subtitle, room, qc])
-  useEffect(() => {
-    if (!shot?.clip && !shot?.error) return
-    const t = setTimeout(() => setShot(null), shot.error ? 6000 : 4000)
-    return () => clearTimeout(t)
-  }, [shot])
-
-  // Opened to change a clip: straight into the editor with it.
-  useEffect(() => {
-    if (!editClip || !pb) return
-    fetchClip(editClip)
-      .then((c) => {
-        if (!c) throw new Error('That clip isn’t here anymore.')
-        setClipping({ at: c.start, editing: c })
-      })
-      .catch(toastError)
-  }, [editClip, pb])
+  const { clipping, startClip, closeClip, shot, setShot, takeScreenshot, ducked, setDucked } =
+    usePlayerClips(videoRef, pb, room, subtitle, editClip, setPlayback)
 
   /** Moves this video into a new room, right where it is. */
   const [starting, setStarting] = useState(false)
@@ -506,28 +428,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     enabled: !!pb && pb.title.kind === 'SHOW' && !pb.next && ended && signedIn,
   })
 
-  // Touch: tap shows or hides the controls; double-tap a side to skip.
-  const lastTap = useRef<{ t: number; x: number } | null>(null)
-  const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const onTouchTap = (x: number, width: number) => {
-    const now = Date.now()
-    const prev = lastTap.current
-    const side = x < width / 3 ? -1 : x > (width * 2) / 3 ? 1 : 0
-    if (prev && now - prev.t < 300 && side !== 0) {
-      clearTimeout(tapTimer.current)
-      lastTap.current = { t: now, x }
-      seekBy(side * 10)
-      return
-    }
-    lastTap.current = { t: now, x }
-    clearTimeout(tapTimer.current)
-    tapTimer.current = setTimeout(() => {
-      if (!idle && playing) {
-        clearTimeout(idleTimer.current)
-        setIdle(true)
-      } else poke()
-    }, 260)
-  }
+  const onTouchTap = useTouchTap(playing, chrome, seekBy)
   const pointerType = useRef('mouse')
 
   useEffect(() => {
