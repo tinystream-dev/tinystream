@@ -311,7 +311,7 @@ impl Player {
             },
             None => None,
         };
-        let mut player = Self {
+        let player = Self {
             serial,
             id,
             // Rooms have their own copies of the media endpoints, so guests can play.
