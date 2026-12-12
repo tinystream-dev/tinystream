@@ -4,7 +4,7 @@ use iced_core::{Alignment, Length};
 use iced_widget::{Column, Element, Widget as _, column, container, row};
 use serde_json::{Value, json};
 
-use super::{Action, Editor, Message, Tab, fields};
+use super::{Action, Editor, Message, Operation, Tab, fields};
 use crate::app::{App, Message as AppMessage, Overlay};
 use crate::ui::Look;
 use crate::ui::controls::{button, owned_input, toggle};
@@ -117,7 +117,7 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
     // The installed extensions, by ID and name, for people who manage them.
     let manager = app.browsing.can().manage_extensions && app.session.online;
     let pages: Vec<(String, String)> = state
-        .data("InstalledExtensions")
+        .data(Operation::InstalledExtensions)
         .filter(|_| manager)
         .map(|v| array(v, "installedExtensions"))
         .unwrap_or_default()
@@ -197,7 +197,7 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
     }
     for (query, entry) in &state.cache {
         if !state.tab.queries().contains(query)
-            && !(*query == "Folders" && state.editor.as_ref().is_some_and(|e| e.kind == "LibraryInput"))
+            && !(*query == Operation::Folders && state.editor.as_ref().is_some_and(|e| e.kind == "LibraryInput"))
         {
             continue;
         }
@@ -212,7 +212,9 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
             );
         }
     }
-    if let Some(error) = state.data("Settings").and_then(|v| v.pointer("/settings/error")).filter(|v| !v.is_null()) {
+    if let Some(error) =
+        state.data(Operation::Settings).and_then(|v| v.pointer("/settings/error")).filter(|v| !v.is_null())
+    {
         body = body.push(
             (card(
                 "config.toml has a mistake, so your last edit wasn't applied",
@@ -564,11 +566,17 @@ fn field<'a>(
 
 fn config_editor(settings: &Value, section: &'static str, kind: &'static str) -> Editor {
     let value = project(&settings[section], kind);
-    Editor::new(label(section), "SaveSection", kind, &format!("/patch/{section}"), json!({"patch":{section:value}}))
+    Editor::new(
+        label(section),
+        Operation::SaveSection,
+        kind,
+        &format!("/patch/{section}"),
+        json!({"patch":{section:value}}),
+    )
 }
 fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     let s = &app.settings;
-    let settings = s.data("Settings").map(|v| &v["settings"]);
+    let settings = s.data(Operation::Settings).map(|v| &v["settings"]);
     match s.tab {
         Tab::Desktop => app.session.desktop_settings(crate::offline::view::settings(app, look), look),
         Tab::Credits => card(
@@ -581,9 +589,12 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             look,
         ),
         Tab::Account => account(app, look),
-        Tab::Extensions => {
-            s.manage.list(s.data("InstalledExtensions"), s.busy, |title, body| card(title, container(body), look), look)
-        },
+        Tab::Extensions => s.manage.list(
+            s.data(Operation::InstalledExtensions),
+            s.busy,
+            |title, body| card(title, container(body), look),
+            look,
+        ),
         Tab::Extension => s.manage.page(
             s.extensions.page(s.busy, |title, body| card(title, container(body), look), look),
             s.busy,
@@ -596,11 +607,30 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 return loading(look);
             };
             let (title, key, kind, add, update, remove) = match s.tab {
-                Tab::Libraries => {
-                    ("Libraries", "libraries", "LibraryInput", "AddLibrary", "UpdateLibrary", "RemoveLibrary")
-                },
-                Tab::Sources => ("Sources", "sources", "SourceInput", "AddSource", "UpdateSource", "RemoveSource"),
-                _ => ("Quality profiles", "profiles", "ProfileInput", "AddProfile", "UpdateProfile", "RemoveProfile"),
+                Tab::Libraries => (
+                    "Libraries",
+                    "libraries",
+                    "LibraryInput",
+                    Operation::AddLibrary,
+                    Operation::UpdateLibrary,
+                    Operation::RemoveLibrary,
+                ),
+                Tab::Sources => (
+                    "Sources",
+                    "sources",
+                    "SourceInput",
+                    Operation::AddSource,
+                    Operation::UpdateSource,
+                    Operation::RemoveSource,
+                ),
+                _ => (
+                    "Quality profiles",
+                    "profiles",
+                    "ProfileInput",
+                    Operation::AddProfile,
+                    Operation::UpdateProfile,
+                    Operation::RemoveProfile,
+                ),
             };
             let mut list = Column::new().spacing(16);
             if array(settings, key).is_empty() {
@@ -639,14 +669,14 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                                 type_::XS,
                                 look.ink_3
                             ),
-                            action("Scan", Action::new("Scan", json!({"library":n})), s.busy, look)
+                            action("Scan", Action::new(Operation::Scan, json!({"library":n})), s.busy, look)
                         ]
                         .spacing(8))
                         .boxed(),
                     );
                 }
                 if s.tab == Tab::Sources {
-                    item = item.push((action(if v["enabled"] == true {"Disable"} else {"Enable"},Action::new("UpdateSource",json!({"name":n,"input":({ let mut p=project(v,kind); p["enabled"]=json!(v["enabled"]!=true); p })})),s.busy,look)).boxed());
+                    item = item.push((action(if v["enabled"] == true {"Disable"} else {"Enable"},Action::new(Operation::UpdateSource,json!({"name":n,"input":({ let mut p=project(v,kind); p["enabled"]=json!(v["enabled"]!=true); p })})),s.busy,look)).boxed());
                 }
                 list = list.push((item).boxed());
             }
@@ -672,7 +702,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                         "Detect source",
                         Editor::new(
                             "Detect source",
-                            "DetectSource",
+                            Operation::DetectSource,
                             "SourceDetection",
                             "",
                             json!({"url":"","apiKey":null}),
@@ -725,7 +755,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                         "Email",
                         edit(
                             "Send test email",
-                            Editor::new("Send test email", "SendTestEmail", "TestEmail", "", json!({"to":""})),
+                            Editor::new("Send test email", Operation::SendTestEmail, "TestEmail", "", json!({"to":""})),
                             s.busy,
                             look,
                         ),
@@ -736,12 +766,12 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             }
             if s.tab == Tab::General {
                 cards = cards.push(card("Tailscale status", summary(&settings["tailscaleStatus"], look), look));
-                if let Some(data) = s.data("Settings") {
+                if let Some(data) = s.data(Operation::Settings) {
                     cards = cards.push(card("Available encoders", summary(&data["server"]["transcoding"], look), look));
                 }
             }
             if s.tab == Tab::Torrents
-                && let Some(data) = s.data("SettingsEngine")
+                && let Some(data) = s.data(Operation::SettingsEngine)
             {
                 cards = cards.push(card("Download engine", summary(&data["downloadEngine"], look), look));
             }
@@ -758,7 +788,13 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     text(scalar(&settings["raw"]), type_::SM, look.ink_2),
                     edit(
                         "Edit config.toml",
-                        Editor::new("Config file", "ReplaceConfig", "RawConfig", "", json!({"text":settings["raw"]})),
+                        Editor::new(
+                            "Config file",
+                            Operation::ReplaceConfig,
+                            "RawConfig",
+                            "",
+                            json!({"text":settings["raw"]})
+                        ),
                         s.busy,
                         look
                     )
@@ -768,7 +804,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             )
         },
         Tab::Skipped => {
-            let Some(data) = s.data("SkippedFiles") else {
+            let Some(data) = s.data(Operation::SkippedFiles) else {
                 return loading(look);
             };
             let mut rows = Column::new().spacing(16);
@@ -846,7 +882,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         look,
     ));
     if app.session.online
-        && let Some(channels) = s.data("NotificationChannels").and_then(|data| {
+        && let Some(channels) = s.data(Operation::NotificationChannels).and_then(|data| {
             s.extensions.channels(data, s.busy, |title, body| card(title, container(body), look), look)
         })
     {
@@ -871,10 +907,11 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     ),
                     text(user.username.clone(), type_::SM, look.ink),
                     row![
-                        action("Change picture", Action::new("Avatar", json!({"reset":false})), s.busy, look),
+                        action("Change picture", Action::new(Operation::Avatar, json!({"reset":false})), s.busy, look),
                         action(
                             "Remove picture",
-                            Action::new("Avatar", json!({"reset":true})).confirm("Remove your profile picture?"),
+                            Action::new(Operation::Avatar, json!({"reset":true}))
+                                .confirm("Remove your profile picture?"),
                             s.busy,
                             look
                         )
@@ -892,7 +929,13 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             "Password",
             edit(
                 "Change password",
-                Editor::new("Change password", "ChangePassword", "PasswordChange", "", json!({"current":"","new":""})),
+                Editor::new(
+                    "Change password",
+                    Operation::ChangePassword,
+                    "PasswordChange",
+                    "",
+                    json!({"current":"","new":""}),
+                ),
                 s.busy,
                 look,
             ),
@@ -900,7 +943,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         ))
         .boxed(),
     );
-    let email = s.data("MyEmail").map(|v| v["viewer"]["email"].clone()).unwrap_or(Value::Null);
+    let email = s.data(Operation::MyEmail).map(|v| v["viewer"]["email"].clone()).unwrap_or(Value::Null);
     if app.session.connection.as_ref().is_some_and(|c| c.server.email) {
         cards = cards.push(
             (card(
@@ -913,7 +956,13 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     ),
                     edit(
                         "Change email",
-                        Editor::new("Email", "SetEmail", "EmailChange", "", json!({"email":email,"password":""})),
+                        Editor::new(
+                            "Email",
+                            Operation::SetEmail,
+                            "EmailChange",
+                            "",
+                            json!({"email":email,"password":""})
+                        ),
                         s.busy,
                         look
                     )
@@ -925,7 +974,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         );
     }
     let mut keys = Column::new().spacing(12);
-    if let Some(data) = s.data("Passkeys") {
+    if let Some(data) = s.data(Operation::Passkeys) {
         let list = array(&data["viewer"], "passkeys");
         if list.is_empty() {
             keys = keys.push((text("No passkeys yet.", type_::SM, look.ink_3)).boxed());
@@ -944,7 +993,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                         .width(Length::Fill),
                     action(
                         "Remove",
-                        Action::new("DeletePasskey", json!({"id":k["id"]}))
+                        Action::new(Operation::DeletePasskey, json!({"id":k["id"]}))
                             .confirm(format!("Remove {}? It won’t sign you in anymore.", name(k))),
                         s.busy,
                         look
@@ -977,7 +1026,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     );
     cards = cards.push((card("Passkeys", keys, look)).boxed());
     let mut passwords = Column::new().spacing(12);
-    if let Some(data) = s.data("AppPasswords") {
+    if let Some(data) = s.data(Operation::AppPasswords) {
         for p in array(data, "appPasswords") {
             passwords = passwords.push(
                 (row![
@@ -992,7 +1041,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     .width(Length::Fill),
                     action(
                         "Revoke",
-                        Action::new("DeleteAppPassword", json!({"id":p["id"]}))
+                        Action::new(Operation::DeleteAppPassword, json!({"id":p["id"]}))
                             .confirm(format!("Revoke {}? The app using it will be signed out.", name(p))),
                         s.busy,
                         look
@@ -1006,7 +1055,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     passwords = passwords.push(
         (edit(
             "New password",
-            Editor::new("Music app password", "CreateAppPassword", "AppPasswordName", "", json!({"name":""})),
+            Editor::new("Music app password", Operation::CreateAppPassword, "AppPasswordName", "", json!({"name":""})),
             s.busy,
             look,
         ))
@@ -1018,7 +1067,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     }
     if app.session.online {
         let contributions =
-            s.data("ExtensionContributions").map(|v| array(&v["extensionContributions"], "userSections"));
+            s.data(Operation::ExtensionContributions).map(|v| array(&v["extensionContributions"], "userSections"));
         for section in s.extensions.sections(
             contributions.unwrap_or_default(),
             s.busy,
@@ -1035,11 +1084,11 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     let s = &app.settings;
     let mut cards = Column::new().spacing(20);
     let mut list = Column::new().spacing(12);
-    if let Some(data) = s.data("Users") {
+    if let Some(data) = s.data(Operation::Users) {
         for u in array(data, "users") {
             let mut editor = Editor::new(
                 format!("Edit {}", name(u)),
-                "UpdateUser",
+                Operation::UpdateUser,
                 "UserPatch",
                 "/input",
                 json!({"id":u["id"],"input":{"username":u["username"],"isAdmin":u["isAdmin"],"password":null,"permissions":u["overrides"]}}),
@@ -1047,10 +1096,15 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             editor.confirmation=Some("Save this user's role, permissions and account changes? Admins can do everything, including removing you.".into());
             let mut controls = row![
                 edit("Edit", editor, s.busy, look),
-                action("Picture", Action::new("Avatar", json!({"userId":u["id"],"reset":false})), s.busy, look),
+                action(
+                    "Picture",
+                    Action::new(Operation::Avatar, json!({"userId":u["id"],"reset":false})),
+                    s.busy,
+                    look
+                ),
                 action(
                     "Reset permissions",
-                    Action::new("UpdateUser", json!({"id":u["id"],"input":{"permissions":{}}}))
+                    Action::new(Operation::UpdateUser, json!({"id":u["id"],"input":{"permissions":{}}}))
                         .confirm("Reset all custom permissions to the defaults?"),
                     s.busy,
                     look
@@ -1060,7 +1114,7 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 controls = controls.push(
                     (action(
                         "Remove",
-                        Action::new("DeleteUser", json!({"id":u["id"]}))
+                        Action::new(Operation::DeleteUser, json!({"id":u["id"]}))
                             .confirm(format!("Remove {}? Their watch history and requests go too.", name(u))),
                         s.busy,
                         look,
@@ -1082,9 +1136,9 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             );
         }
     }
-    list=list.push((edit("Add person",Editor::new("Add person","CreateUser","NewUser","/input",json!({"input":{"username":"","password":"","isAdmin":false,"permissions":fields::default_value("PermissionOverridesInput")}})),s.busy,look)).boxed());
+    list=list.push((edit("Add person",Editor::new("Add person",Operation::CreateUser,"NewUser","/input",json!({"input":{"username":"","password":"","isAdmin":false,"permissions":fields::default_value("PermissionOverridesInput")}})),s.busy,look)).boxed());
     cards = cards.push((card("People", list, look)).boxed());
-    if let Some(data) = s.data("PermissionDefaults") {
+    if let Some(data) = s.data(Operation::PermissionDefaults) {
         cards = cards.push(
             (card(
                 "Default permissions",
@@ -1092,7 +1146,7 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     "Edit defaults",
                     Editor::new(
                         "Default permissions",
-                        "SetPermissionDefaults",
+                        Operation::SetPermissionDefaults,
                         "PermissionsInput",
                         "/permissions",
                         json!({"permissions":data["permissionDefaults"]}),
@@ -1110,7 +1164,7 @@ fn users<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
 
 fn invites_card<'a>(s: &'a super::Settings, look: &Look) -> Element<'a, AppMessage> {
     let mut invites = Column::new().spacing(12);
-    if let Some(data) = s.data("Invites") {
+    if let Some(data) = s.data(Operation::Invites) {
         for i in array(data, "invites") {
             invites = invites.push(
                 (row![
@@ -1136,7 +1190,7 @@ fn invites_card<'a>(s: &'a super::Settings, look: &Look) -> Element<'a, AppMessa
                     .width(Length::Fill),
                     action(
                         "Revoke",
-                        Action::new("RevokeInvite", json!({"id":i["id"]})).confirm("Revoke this invite?"),
+                        Action::new(Operation::RevokeInvite, json!({"id":i["id"]})).confirm("Revoke this invite?"),
                         s.busy,
                         look
                     )
@@ -1151,7 +1205,7 @@ fn invites_card<'a>(s: &'a super::Settings, look: &Look) -> Element<'a, AppMessa
             "New invite",
             Editor::new(
                 "New invite",
-                "CreateInvite",
+                Operation::CreateInvite,
                 "InviteFields",
                 "",
                 json!({"label":"","maxUses":1,"expiresInHours":168,"email":null,"scope":fields::default_value("PermissionOverridesInput")}),
@@ -1167,7 +1221,7 @@ fn invites_card<'a>(s: &'a super::Settings, look: &Look) -> Element<'a, AppMessa
 fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     let s = &app.settings;
     let mut cards = Column::new().spacing(20);
-    if let Some(data) = s.data("Settings") {
+    if let Some(data) = s.data(Operation::Settings) {
         cards = cards.push(
             (card(
                 "General",
@@ -1181,7 +1235,7 @@ fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             .boxed(),
         );
     }
-    if let Some(data) = s.data("ClipStorage") {
+    if let Some(data) = s.data(Operation::ClipStorage) {
         let data = &data["clipStorage"];
         let mut usage = column![text(
             format!("{} bytes in {}", scalar(&data["bytes"]), scalar(&data["dir"])),
@@ -1209,7 +1263,7 @@ fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         usage = usage.push(
             (action(
                 "Drop every render",
-                Action::new("DropClipRenders", json!({}))
+                Action::new(Operation::DropClipRenders, json!({}))
                     .confirm("Drop every rendered clip? Clips re-render when opened."),
                 s.busy,
                 look,
@@ -1220,10 +1274,10 @@ fn clips<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         let mut public = Column::new().spacing(12);
         for c in array(data, "publicClips") {
             let mut controls = row![
-                action("Turn link off", Action::new("UnpublishClip", json!({"id":c["id"]})), s.busy, look),
+                action("Turn link off", Action::new(Operation::UnpublishClip, json!({"id":c["id"]})), s.busy, look),
                 action(
                     "Delete",
-                    Action::new("AdminDeleteClip", json!({"id":c["id"]}))
+                    Action::new(Operation::AdminDeleteClip, json!({"id":c["id"]}))
                         .confirm(format!("Delete {}'s clip?", name(&c["owner"]))),
                     s.busy,
                     look
@@ -1258,17 +1312,17 @@ fn renames<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     let selected: Vec<_> = s.selected_renames.iter().copied().collect();
     list = list.push(
         row![
-            action("Look again", Action::new("RefreshRenameSuggestions", json!({})), s.busy, look),
+            action("Look again", Action::new(Operation::RefreshRenameSuggestions, json!({})), s.busy, look),
             button("Select all / none", look).small().on_press(msg(Message::SelectAllRenames)).boxed(),
             action(
                 format!("Rename {}", selected.len()),
-                Action::new("ApplyRenames", json!({"ids":selected})).confirm("Rename the selected files?"),
+                Action::new(Operation::ApplyRenames, json!({"ids":selected})).confirm("Rename the selected files?"),
                 s.busy || selected.is_empty(),
                 look
             ),
             action(
                 "Dismiss selected",
-                Action::new("DismissRenames", json!({"ids":selected})),
+                Action::new(Operation::DismissRenames, json!({"ids":selected})),
                 s.busy || selected.is_empty(),
                 look
             )
@@ -1284,7 +1338,7 @@ fn renames<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         .spacing(12)
         .boxed(),
     );
-    if let Some(data) = s.data("RenameSuggestions") {
+    if let Some(data) = s.data(Operation::RenameSuggestions) {
         let visible: Vec<_> =
             array(data, "renameSuggestions").iter().filter(|r| s.show_low || r["confidence"] == "HIGH").collect();
         if visible.is_empty() {
@@ -1314,7 +1368,7 @@ fn renames<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         }
     }
     let mut history = Column::new().spacing(12);
-    if let Some(data) = s.data("FileHistory") {
+    if let Some(data) = s.data(Operation::FileHistory) {
         for h in array(data, "fileHistory") {
             let mut item =
                 column![text(format!("{} · {} files", scalar(&h["label"]), scalar(&h["count"])), type_::SM, look.ink)]
@@ -1328,7 +1382,7 @@ fn renames<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 item = item.push(
                     (action(
                         "Undo",
-                        Action::new("UndoFileChanges", json!({"batch":h["batch"]}))
+                        Action::new(Operation::UndoFileChanges, json!({"batch":h["batch"]}))
                             .confirm("Undo this batch of file changes?"),
                         s.busy,
                         look,
@@ -1345,7 +1399,7 @@ fn renames<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
 fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     let s = &app.settings;
     let mut cards = Column::new().spacing(20);
-    if let Some(data) = s.data("AppearanceSettings") {
+    if let Some(data) = s.data(Operation::AppearanceSettings) {
         let value = project(&data["appearanceSettings"], "AppearanceSettingsInput");
         cards = cards.push(
             (card(
@@ -1356,7 +1410,7 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                         "Edit appearance",
                         Editor::new(
                             "Your appearance",
-                            "SetAppearance",
+                            Operation::SetAppearance,
                             "AppearanceSettingsInput",
                             "/input",
                             json!({"input":value})
@@ -1372,7 +1426,7 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         );
     }
     if app.browsing.viewer().is_some_and(|u| u.is_admin)
-        && let Some(data) = s.data("ServerAppearance")
+        && let Some(data) = s.data(Operation::ServerAppearance)
     {
         cards = cards.push(
             (card(
@@ -1381,7 +1435,7 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     "Edit server appearance",
                     Editor::new(
                         "Server appearance",
-                        "SetServerAppearance",
+                        Operation::SetServerAppearance,
                         "ServerAppearanceInput",
                         "/input",
                         json!({"input":project(&data["serverAppearance"],"ServerAppearanceInput")}),
@@ -1395,10 +1449,10 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         );
     }
     let mut schemes = Column::new().spacing(16);
-    if let Some(data) = s.data("ColorSchemes") {
+    if let Some(data) = s.data(Operation::ColorSchemes) {
         for scheme in array(data, "colorSchemes") {
             let id = scheme["id"].clone();
-            let mut controls=row![action("Use scheme",Action::new("SetAppearance",json!({"input":{"colors":{"mode":"SINGLE","single":id,"light":id,"dark":id},"style":s.data("AppearanceSettings").map(|v|v["appearanceSettings"]["style"].clone()).unwrap_or(Value::Null),"mediaTint":s.data("AppearanceSettings").map(|v|v["appearanceSettings"]["mediaTint"].clone()).unwrap_or(json!(true))}})),s.busy,look),action("Fork",Action::new("ForkScheme",json!({"id":id})),s.busy,look)].spacing(8);
+            let mut controls=row![action("Use scheme",Action::new(Operation::SetAppearance,json!({"input":{"colors":{"mode":"SINGLE","single":id,"light":id,"dark":id},"style":s.data(Operation::AppearanceSettings).map(|v|v["appearanceSettings"]["style"].clone()).unwrap_or(Value::Null),"mediaTint":s.data(Operation::AppearanceSettings).map(|v|v["appearanceSettings"]["mediaTint"].clone()).unwrap_or(json!(true))}})),s.busy,look),action("Fork",Action::new(Operation::ForkScheme,json!({"id":id})),s.busy,look)].spacing(8);
             if let Some(code) = scheme["shareCode"].as_str() {
                 controls = controls.push(
                     (button("Copy ts1 code", look).small().on_press(msg(Message::Copy(code.into()))).boxed()).boxed(),
@@ -1412,7 +1466,7 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                             "Edit",
                             Editor::new(
                                 "Edit scheme",
-                                "SaveScheme",
+                                Operation::SaveScheme,
                                 "SchemeInput",
                                 "/input",
                                 json!({"id":id,"input":input}),
@@ -1425,7 +1479,10 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     .push(
                         (action(
                             if scheme["published"] == true { "Unpublish" } else { "Publish" },
-                            Action::new("PublishScheme", json!({"id":id,"published":scheme["published"]!=true})),
+                            Action::new(
+                                Operation::PublishScheme,
+                                json!({"id":id,"published":scheme["published"]!=true}),
+                            ),
                             s.busy,
                             look,
                         ))
@@ -1434,7 +1491,8 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     .push(
                         (action(
                             "Delete",
-                            Action::new("DeleteScheme", json!({"id":id})).confirm(format!("Delete {}?", name(scheme))),
+                            Action::new(Operation::DeleteScheme, json!({"id":id}))
+                                .confirm(format!("Delete {}?", name(scheme))),
                             s.busy,
                             look,
                         ))
@@ -1457,7 +1515,7 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 "New scheme",
                 Editor::new(
                     "New scheme",
-                    "SaveScheme",
+                    Operation::SaveScheme,
                     "SchemeInput",
                     "/input",
                     json!({"id":null,"input":{"name":"","seeds":seeds,"overrides":[]}})
@@ -1467,7 +1525,13 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             ),
             edit(
                 "Import ts1 code",
-                Editor::new("Import scheme", "ImportScheme", "SchemeImport", "", json!({"code":"","name":null})),
+                Editor::new(
+                    "Import scheme",
+                    Operation::ImportScheme,
+                    "SchemeImport",
+                    "",
+                    json!({"code":"","name":null})
+                ),
                 s.busy,
                 look
             )
@@ -1540,7 +1604,7 @@ fn folder_picker<'a>(state: &'a super::Settings, editor: &Editor, look: &Look) -
             .on_press(msg(Message::BrowseFolder(editor.value()["path"].as_str().unwrap_or_default().into())))
             .boxed(),
     );
-    if let Some(data) = state.data("Folders") {
+    if let Some(data) = state.data(Operation::Folders) {
         let f = &data["folders"];
         let path = f["path"].as_str().unwrap_or_default();
         body = body.push(

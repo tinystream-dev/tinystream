@@ -11,7 +11,7 @@ use iced_core::{Alignment, Length};
 use iced_widget::{Column, Element, Row, Space, Widget as _, column, container, row};
 use serde_json::{Map, Value, json};
 
-use super::{Action, Message as SettingsMessage, requests};
+use super::{Action, Message as SettingsMessage, Operation, requests};
 use crate::api::{self, Api};
 use crate::app::{Effect, Message as AppMessage};
 use crate::ui::Look;
@@ -223,7 +223,7 @@ impl Extensions {
             section.stale = false;
             let (api, id, serial) = (api.clone(), id.clone(), self.serial);
             effects.push(Effect::Request(Box::pin(async move {
-                let view = requests::request(&api, "ExtensionView", json!({"extension": id})).await;
+                let view = requests::request(&api, Operation::ExtensionView, json!({"extension": id})).await;
                 AppMessage::Settings(SettingsMessage::Extension(Message::Loaded(
                     generation,
                     id,
@@ -257,7 +257,7 @@ impl Extensions {
         page.pending = true;
         let (api, id, serial) = (api.clone(), page.extension.clone(), self.serial);
         effects.push(Effect::Request(Box::pin(async move {
-            let page = requests::request(&api, "ExtensionSettings", json!({"extension": id})).await;
+            let page = requests::request(&api, Operation::ExtensionSettings, json!({"extension": id})).await;
             AppMessage::Settings(SettingsMessage::Extension(Message::PageLoaded(
                 generation,
                 id,
@@ -327,14 +327,14 @@ impl Extensions {
                 let page = self.page.as_ref()?;
                 let patch = page.patch();
                 (!patch.is_empty()).then(|| {
-                    Action::new("SaveExtensionSettings", json!({"extension": page.extension, "values": patch}))
+                    Action::new(Operation::SaveExtensionSettings, json!({"extension": page.extension, "values": patch}))
                 })
             },
             Message::Channel(id, on) => {
                 let channel = self.channels.get_mut(&id)?;
                 if !on && channel.open && self.saved_on.contains(&id) {
                     return Some(
-                        Action::new("RemoveNotificationChannel", json!({"extension": id}))
+                        Action::new(Operation::RemoveNotificationChannel, json!({"extension": id}))
                             .confirm("Stop getting notifications this way?"),
                     );
                 }
@@ -362,15 +362,17 @@ impl Extensions {
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 Some(Action::new(
-                    "SaveNotificationChannel",
+                    Operation::SaveNotificationChannel,
                     json!({"extension": id, "recipient": recipient, "kinds": channel.kinds}),
                 ))
             },
             Message::Press { extension, action, label, danger } => {
                 let values = Value::Object(self.sections.get(&extension)?.values.clone());
                 self.acting = Some(extension.clone());
-                let pressed =
-                    Action::new("ExtensionAction", json!({"extension": extension, "action": action, "values": values}));
+                let pressed = Action::new(
+                    Operation::ExtensionAction,
+                    json!({"extension": extension, "action": action, "values": values}),
+                );
                 Some(if danger { pressed.confirm(format!("{label}?")) } else { pressed })
             },
         }
@@ -955,7 +957,7 @@ mod tests {
             danger: true,
         };
         let action = e.update(press).unwrap();
-        assert_eq!(action.operation, "ExtensionAction");
+        assert_eq!(action.operation, Operation::ExtensionAction);
         assert_eq!(
             action.variables,
             json!({"extension": "dev.example.probe", "action": "unlink", "values": {"dms": false}})
@@ -1057,8 +1059,14 @@ mod render_tests {
         let channels = json!({"notificationChannels": [{"extension": "dev.example.probe", "extensionName": "Probe",
             "on": true, "recipient": {"topic": "news"}, "kinds": ["AIRED", "CLIP"], "form": [field("topic", "TEXT", json!(null))]}]});
         let s = &mut app.settings;
-        s.cache.insert("ExtensionContributions", Entry { value: Some(Arc::new(contributions)), ..Entry::default() });
-        s.cache.insert("NotificationChannels", Entry { value: Some(Arc::new(channels.clone())), ..Entry::default() });
+        s.cache.insert(
+            Operation::ExtensionContributions,
+            Entry { value: Some(Arc::new(contributions)), ..Entry::default() },
+        );
+        s.cache.insert(
+            Operation::NotificationChannels,
+            Entry { value: Some(Arc::new(channels.clone())), ..Entry::default() },
+        );
         s.extensions.channels_loaded(&channels);
         loaded(&mut s.extensions, "dev.example.probe", view("dev.example.probe", 1));
 
