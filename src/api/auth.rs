@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
 use serde_json::Value;
+use sqlx::SqlitePool;
 use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential, SecurityKey, Uuid};
 
 use super::schema::Ctx;
@@ -19,6 +20,28 @@ use crate::state::AppState;
 
 async fn user_count(state: &AppState) -> ApiResult<i64> {
     Ok(sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(&state.db).await?)
+}
+
+async fn save_password(db: &SqlitePool, user_id: i64, hash: &str, keep_token: Option<&str>) -> ApiResult<()> {
+    let mut tx = db.begin().await?;
+
+    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(user_id).execute(&mut *tx).await?;
+
+    match keep_token {
+        Some(token) => {
+            sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?")
+                .bind(user_id)
+                .bind(auth::token_hash(token))
+                .execute(&mut *tx)
+                .await?;
+        },
+        None => {
+            sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+        },
+    }
+
+    tx.commit().await?;
+    Ok(())
 }
 
 fn profiles_on(state: &AppState) -> bool {
@@ -343,13 +366,7 @@ impl AuthMutation {
         right(ctx);
 
         let hash = auth::hash_password(new).await?;
-
-        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-            .bind(hash)
-            .bind(user.id)
-            .execute(&state.db)
-            .await?;
-
+        save_password(&state.db, user.id, &hash, ctx.session().token.as_deref()).await?;
         Ok(true)
     }
 
@@ -398,5 +415,68 @@ impl AuthMutation {
             .await?;
 
         passkeys(state, user.id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    use super::*;
+
+    async fn database() -> SqlitePool {
+        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+
+        sqlx::raw_sql(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, password_hash TEXT);
+             CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER);
+             INSERT INTO users VALUES (1, 'old'), (2, 'other');",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for (token, user_id) in [("current", 1), ("other", 1), ("alice", 2)] {
+            sqlx::query("INSERT INTO sessions VALUES (?, ?)")
+                .bind(auth::token_hash(token))
+                .bind(user_id)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+
+        db
+    }
+
+    #[tokio::test]
+    async fn changing_password_signs_out_other_sessions() {
+        let db = database().await;
+        save_password(&db, 1, "new", Some("current")).await.unwrap();
+
+        let hash: String =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = 1").fetch_one(&db).await.unwrap();
+        assert_eq!(hash, "new");
+
+        let sessions: Vec<(String, i64)> =
+            sqlx::query_as("SELECT token_hash, user_id FROM sessions ORDER BY user_id, token_hash")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        let mut expected = vec![(auth::token_hash("current"), 1), (auth::token_hash("alice"), 2)];
+        expected.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        assert_eq!(sessions, expected);
+    }
+
+    #[tokio::test]
+    async fn changing_password_without_token_signs_out_all_user_sessions() {
+        let db = database().await;
+        save_password(&db, 1, "newer", None).await.unwrap();
+
+        let sessions: Vec<(String, i64)> =
+            sqlx::query_as("SELECT token_hash, user_id FROM sessions ORDER BY user_id, token_hash")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(sessions, vec![(auth::token_hash("alice"), 2)]);
     }
 }
