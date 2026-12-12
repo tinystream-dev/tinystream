@@ -64,12 +64,42 @@ pub fn resolve<'a>(patterns: impl IntoIterator<Item = &'a str>, settings: &Map<S
 pub fn allowed(hosts: &[String], url: &Url) -> bool {
     url.host_str().is_some_and(|host| hosts.iter().any(|p| host_matches(p, host.trim_matches(['[', ']']))))
 }
+
 pub fn host_matches(pattern: &str, host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     match pattern.strip_prefix("*.") {
         Some(domain) => host.strip_suffix(&domain.to_ascii_lowercase()).is_some_and(|rest| rest.ends_with('.')),
         None => host == pattern.to_ascii_lowercase(),
     }
+}
+
+/// Bridge generated WIT enums, with exhaustive matching on the source.
+#[macro_export]
+macro_rules! mirror_enum {
+    ($from:path => $to:path { $($variant:ident $(($value:ident))?),+ $(,)? }) => {
+        impl From<$from> for $to {
+            fn from(value: $from) -> Self {
+                use $from as Source;
+                match value {
+                    $(Source::$variant $(($value))? => Self::$variant $(($value.into()))?),+
+                }
+            }
+        }
+    };
+}
+
+/// Destructure every field so adding a field on either side fails at compile time.
+#[macro_export]
+macro_rules! mirror_record {
+    ($from:path => $to:path { $($field:ident),+ $(,)? }) => {
+        impl From<$from> for $to {
+            fn from(value: $from) -> Self {
+                use $from as Source;
+                let Source { $($field),+ } = value;
+                Self { $($field: $field.into()),+ }
+            }
+        }
+    };
 }
 
 #[cfg(test)]
@@ -107,33 +137,4 @@ mod tests {
         assert!(!valid_identity("id", &"é".repeat(129)));
         assert!(!valid_identity("id", " "));
     }
-}
-
-/// Bridge generated WIT enums, with exhaustive matching on the source.
-#[macro_export]
-macro_rules! mirror_enum {
-    ($from:path => $to:path { $($variant:ident $(($value:ident))?),+ $(,)? }) => {
-        impl From<$from> for $to {
-            fn from(value: $from) -> Self {
-                use $from as Source;
-                match value {
-                    $(Source::$variant $(($value))? => Self::$variant $(($value.into()))?),+
-                }
-            }
-        }
-    };
-}
-
-/// Destructure every field so adding a field on either side fails at compile time.
-#[macro_export]
-macro_rules! mirror_record {
-    ($from:path => $to:path { $($field:ident),+ $(,)? }) => {
-        impl From<$from> for $to {
-            fn from(value: $from) -> Self {
-                use $from as Source;
-                let Source { $($field),+ } = value;
-                Self { $($field: $field.into()),+ }
-            }
-        }
-    };
 }

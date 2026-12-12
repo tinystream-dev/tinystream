@@ -269,3 +269,40 @@ pub fn read_manifest(wasm: &[u8]) -> Result<Manifest, String> {
     }
     Manifest::parse(bytes.ok_or_else(|| format!("it has no manifest (a `{SECTION}` custom section)"))?)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn only_listed_batch_fields_are_accepted() {
+        for kind in EventKind::ALL {
+            for field in BatchBy::ALL {
+                let value = json!({
+                    "id": "test.host", "name": "Host", "version": "1",
+                    "events": [{"type": kind, "batch": {"by": field, "quiet": "500ms", "at_most": "24h"}}],
+                });
+                let result = Manifest::parse(value.to_string().as_bytes());
+                assert_eq!(result.is_ok(), kind.batch_fields().contains(field), "{kind:?} by {field:?}");
+            }
+            assert!(kind.field("missing").is_err());
+        }
+    }
+
+    #[test]
+    fn batch_keys_preserve_types_and_escape_values() {
+        let key = |value| BatchBy::Library.key("request-created", &value);
+        assert_ne!(key(Value::Null), key(json!("null")));
+        assert_eq!(key(json!("a\"b")), r#"request-created:library="a\"b""#);
+    }
+
+    #[test]
+    fn refuses_excessive_or_overflowing_windows() {
+        for at_most in ["0s", "499ms", "25h", "18446744073709551615h"] {
+            let batch = Batch { by: BatchBy::Item, quiet: "500ms".into(), at_most: at_most.into() };
+            assert!(batch.window().is_err(), "{at_most}");
+        }
+    }
+}

@@ -84,3 +84,32 @@ pub fn custom_section(wasm: &[u8], name: &str, data: &[u8]) -> Vec<u8> {
     CustomSection { name: name.into(), data: data.into() }.append_to(&mut out);
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EMPTY: &[u8] = b"\0asm\x0d\0\x01\0";
+
+    #[test]
+    fn covers_nested_sections_and_noncanonical_lengths_verbatim() {
+        let mut component = EMPTY.to_vec();
+        let module = custom_section(b"\0asm\x01\0\0\0", SECTION, b"nested");
+        component.extend_from_slice(&[1, 0x80 | module.len() as u8, 0]);
+        component.extend_from_slice(&module);
+        let signed = Signed::parse(&component).unwrap();
+        assert!(signed.signatures.is_empty());
+        let hash = ring::digest::digest(&SHA256, &component);
+        assert_eq!(signed.message, [CONTEXT, hash.as_ref()].concat());
+    }
+
+    #[test]
+    fn refuses_unknown_and_truncated_signature_sections() {
+        let mut payload = vec![0; 2 + PUBLIC_KEY_LEN + SIGNATURE_LEN];
+        assert!(Signed::parse(&custom_section(EMPTY, SECTION, &payload)).is_err());
+        payload[0] = VERSION;
+        payload[1] = ED25519;
+        payload.pop();
+        assert!(Signed::parse(&custom_section(EMPTY, SECTION, &payload)).is_err());
+    }
+}
