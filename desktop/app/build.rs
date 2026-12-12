@@ -44,6 +44,7 @@ fn main() {
         }
     }
 
+    settings(output.as_path(), schema, &parsed.definitions);
     let schema_path = PathBuf::from(schema);
     let mut generated = String::new();
     for definition in &parsed.definitions {
@@ -78,6 +79,45 @@ fn main() {
     }
     fs::write(output.join("graphql.rs"), generated.replace(" ; ", ";\n").replace(" } ", " }\n"))
         .expect("write generated API types");
+}
+
+/// The editor renders input objects recursively, or the operation's own arguments
+/// for forms such as password changes that have no wrapper input object.
+fn settings(output: &Path, schema: &str, definitions: &[Definition<'_, String>]) {
+    use graphql_parser::schema::{self, TypeDefinition};
+    let text = fs::read_to_string(schema).expect("shared schema");
+    let schema = graphql_parser::parse_schema::<String>(&text).expect("valid shared schema");
+    let mut fields =
+        String::from("pub fn fields(name: &str) -> &'static [(&'static str, &'static str)] { match name {\n");
+    let mut options = String::from("pub fn options(name: &str) -> &'static [&'static str] { match name {\n");
+    for def in schema.definitions {
+        let schema::Definition::TypeDefinition(ty) = def else { continue };
+        match ty {
+            TypeDefinition::InputObject(input) => {
+                let items = input.fields.into_iter().map(|f| (f.name, f.value_type.to_string())).collect::<Vec<_>>();
+                writeln!(fields, "{:?} => &{items:?},", input.name).unwrap();
+            },
+            TypeDefinition::Enum(en) => {
+                let values = en.values.into_iter().map(|v| v.name).collect::<Vec<_>>();
+                writeln!(options, "{:?} => &{values:?},", en.name).unwrap();
+            },
+            _ => {},
+        }
+    }
+    for def in definitions {
+        let (name, variables) = match def {
+            Definition::Operation(OperationDefinition::Query(q)) => (&q.name, &q.variable_definitions),
+            Definition::Operation(OperationDefinition::Mutation(m)) => (&m.name, &m.variable_definitions),
+            _ => continue,
+        };
+        if let Some(name) = name.as_ref().filter(|name| name.starts_with("Settings")) {
+            let items = variables.iter().map(|v| (&v.name, v.var_type.to_string())).collect::<Vec<_>>();
+            writeln!(fields, "{name:?} => &{items:?},").unwrap();
+        }
+    }
+    fields.push_str("_ => &[], }}\n");
+    options.push_str("_ => &[], }}\n");
+    fs::write(output.join("fields.rs"), fields + &options).expect("write editor fields");
 }
 
 fn definition_selections<'a, 'd>(definition: &'d Definition<'a, String>) -> &'d SelectionSet<'a, String> {

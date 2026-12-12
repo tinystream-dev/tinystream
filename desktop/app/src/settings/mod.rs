@@ -845,7 +845,7 @@ mod tests {
             Message::Edit(Editor::new(
                 "Invite",
                 "CreateInvite",
-                "InviteFields",
+                "SettingsCreateInvite",
                 "",
                 json!({"label":"Friends","maxUses":1,"expiresInHours":168,"email":null}),
             )),

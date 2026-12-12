@@ -224,7 +224,7 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
     }
     if let Some(editor) = &state.editor {
         body = body.push(
-            (if editor.kind == "RawConfig" {
+            (if editor.kind == "SettingsReplaceConfig" {
                 card(
                     "Config file",
                     column![
@@ -673,7 +673,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                         Editor::new(
                             "Detect source",
                             "DetectSource",
-                            "SourceDetection",
+                            "SettingsDetectSource",
                             "",
                             json!({"url":"","apiKey":null}),
                         ),
@@ -725,7 +725,13 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                         "Email",
                         edit(
                             "Send test email",
-                            Editor::new("Send test email", "SendTestEmail", "TestEmail", "", json!({"to":""})),
+                            Editor::new(
+                                "Send test email",
+                                "SendTestEmail",
+                                "SettingsSendTestEmail",
+                                "",
+                                json!({"to":""}),
+                            ),
                             s.busy,
                             look,
                         ),
@@ -758,7 +764,13 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     text(scalar(&settings["raw"]), type_::SM, look.ink_2),
                     edit(
                         "Edit config.toml",
-                        Editor::new("Config file", "ReplaceConfig", "RawConfig", "", json!({"text":settings["raw"]})),
+                        Editor::new(
+                            "Config file",
+                            "ReplaceConfig",
+                            "SettingsReplaceConfig",
+                            "",
+                            json!({"text":settings["raw"]})
+                        ),
                         s.busy,
                         look
                     )
@@ -892,7 +904,13 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             "Password",
             edit(
                 "Change password",
-                Editor::new("Change password", "ChangePassword", "PasswordChange", "", json!({"current":"","new":""})),
+                Editor::new(
+                    "Change password",
+                    "ChangePassword",
+                    "SettingsChangePassword",
+                    "",
+                    json!({"current":"","new":""}),
+                ),
                 s.busy,
                 look,
             ),
@@ -913,7 +931,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     ),
                     edit(
                         "Change email",
-                        Editor::new("Email", "SetEmail", "EmailChange", "", json!({"email":email,"password":""})),
+                        Editor::new("Email", "SetEmail", "SettingsSetEmail", "", json!({"email":email,"password":""})),
                         s.busy,
                         look
                     )
@@ -1006,7 +1024,7 @@ fn account<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     passwords = passwords.push(
         (edit(
             "New password",
-            Editor::new("Music app password", "CreateAppPassword", "AppPasswordName", "", json!({"name":""})),
+            Editor::new("Music app password", "CreateAppPassword", "SettingsCreateAppPassword", "", json!({"name":""})),
             s.busy,
             look,
         ))
@@ -1152,7 +1170,7 @@ fn invites_card<'a>(s: &'a super::Settings, look: &Look) -> Element<'a, AppMessa
             Editor::new(
                 "New invite",
                 "CreateInvite",
-                "InviteFields",
+                "SettingsCreateInvite",
                 "",
                 json!({"label":"","maxUses":1,"expiresInHours":168,"email":null,"scope":fields::default_value("PermissionOverridesInput")}),
             ),
@@ -1467,7 +1485,13 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             ),
             edit(
                 "Import ts1 code",
-                Editor::new("Import scheme", "ImportScheme", "SchemeImport", "", json!({"code":"","name":null})),
+                Editor::new(
+                    "Import scheme",
+                    "ImportScheme",
+                    "SettingsImportScheme",
+                    "",
+                    json!({"code":"","name":null})
+                ),
                 s.busy,
                 look
             )
