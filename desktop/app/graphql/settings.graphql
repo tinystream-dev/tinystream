@@ -1,19 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-  query SettingsLibraries {
-    libraries {
-      name
-      kind
-      showCount
-      movieCount
-      albumCount
-      trackCount
-      bookCount
-    }
-  }
-
-
-
   query SettingsSettings {
     settings {
       ...SettingsFields
