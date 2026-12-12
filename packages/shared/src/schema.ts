@@ -578,6 +578,20 @@ export type DownloadState =
   | 'REMOVED'
   | 'SEEDING';
 
+export type DownloadTranscode = {
+  audio?: Maybe<Scalars['Int']['output']>;
+  bytes?: Maybe<Scalars['Int']['output']>;
+  error?: Maybe<Scalars['String']['output']>;
+  file?: Maybe<Scalars['String']['output']>;
+  height: Scalars['Int']['output'];
+  heightPx?: Maybe<Scalars['Int']['output']>;
+  id: Scalars['String']['output'];
+  progress: Scalars['Float']['output'];
+  state: TranscodeState;
+  videoId: Scalars['Int']['output'];
+  width?: Maybe<Scalars['Int']['output']>;
+};
+
 export type DownloadsConfig = {
   bindInterface?: Maybe<Scalars['String']['output']>;
   dht: Scalars['Boolean']['output'];
@@ -656,7 +670,7 @@ export type EpisodesImported = {
   titleId?: Maybe<Scalars['Int']['output']>;
 };
 
-export type Event = ClipChanged | ConfigChanged | EpisodesImported | ExtensionViewChanged | LibraryChanged | ListChanged | MetadataChanged | NotificationReceived | PlaybackChanged | QueueChanged | ScanFinished | ScanStarted | SeriesChanged;
+export type Event = ClipChanged | ConfigChanged | EpisodesImported | ExtensionViewChanged | LibraryChanged | ListChanged | MetadataChanged | NotificationReceived | PlaybackChanged | QueueChanged | ScanFinished | ScanStarted | SeriesChanged | TranscodeChanged;
 
 export type Expose =
   /** Tailscale Serve is left as it is. */
@@ -1148,6 +1162,7 @@ export type Mutation = {
   applyRenames: AppliedRenames;
   approveRequest: Request;
   cancelClipRender: Clip;
+  cancelDownload: Scalars['Boolean']['output'];
   changePassword: Scalars['Boolean']['output'];
   /** Links the account in the code to yours, replacing what either was linked to before. */
   confirmAccountLink: LinkedAccount;
@@ -1217,6 +1232,7 @@ export type Mutation = {
    * on what it played offline.
    */
   played: Scalars['Boolean']['output'];
+  prepareDownload: DownloadTranscode;
   /** Shares one of your schemes with everyone here, or takes it back. */
   publishScheme: ColorScheme;
   /** 1 to 5 stars; 0 takes the rating away. */
@@ -1366,6 +1382,11 @@ export type MutationApproveRequestArgs = {
 
 export type MutationCancelClipRenderArgs = {
   id: Scalars['Int']['input'];
+};
+
+
+export type MutationCancelDownloadArgs = {
+  id: Scalars['String']['input'];
 };
 
 
@@ -1587,6 +1608,13 @@ export type MutationPinExtensionKeyArgs = {
 export type MutationPlayedArgs = {
   at?: InputMaybe<Scalars['Int']['input']>;
   trackId: Scalars['Int']['input'];
+};
+
+
+export type MutationPrepareDownloadArgs = {
+  audio?: InputMaybe<Scalars['Int']['input']>;
+  height: Scalars['Int']['input'];
+  videoId: Scalars['Int']['input'];
 };
 
 
@@ -2345,6 +2373,7 @@ export type Query = {
   discover: Discovery;
   download?: Maybe<Download>;
   downloadEngine: DownloadEngine;
+  downloadTranscode?: Maybe<DownloadTranscode>;
   downloads: Array<Download>;
   extensionContributions: Contributions;
   /** An extension's settings page, for people who manage extensions. */
@@ -2499,6 +2528,11 @@ export type QueryDiscoverArgs = {
 
 export type QueryDownloadArgs = {
   id: Scalars['Int']['input'];
+};
+
+
+export type QueryDownloadTranscodeArgs = {
+  id: Scalars['String']['input'];
 };
 
 
@@ -3329,6 +3363,16 @@ export type TracksInput = {
   subtitleTitle?: InputMaybe<Scalars['String']['input']>;
 };
 
+export type TranscodeChanged = {
+  bytes?: Maybe<Scalars['Int']['output']>;
+  error?: Maybe<Scalars['String']['output']>;
+  file?: Maybe<Scalars['String']['output']>;
+  id: Scalars['String']['output'];
+  progress: Scalars['Float']['output'];
+  state?: Maybe<TranscodeState>;
+  videoId: Scalars['Int']['output'];
+};
+
 export type TranscodeConfig = {
   cudaDevice: Scalars['Int']['output'];
   hardware: Hardware;
@@ -3340,6 +3384,12 @@ export type TranscodeConfigInput = {
   hardware: Hardware;
   vaapiDevice: Scalars['String']['input'];
 };
+
+export type TranscodeState =
+  | 'FAILED'
+  | 'QUEUED'
+  | 'READY'
+  | 'TRANSCODING';
 
 export type Transcoding = {
   nvenc?: Maybe<Scalars['String']['output']>;

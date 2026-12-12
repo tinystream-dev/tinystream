@@ -642,6 +642,20 @@ enum DownloadState {
 	REMOVED
 }
 
+type DownloadTranscode {
+	id: String!
+	videoId: Int!
+	height: Int!
+	audio: Int
+	state: TranscodeState!
+	progress: Float!
+	error: String
+	bytes: Int
+	width: Int
+	heightPx: Int
+	file: String
+}
+
 type DownloadsConfig {
 	path: String
 	import: ImportMode!
@@ -723,7 +737,7 @@ type EpisodesImported {
 	episodes: [EpisodeNumber!]!
 }
 
-union Event = ConfigChanged | ScanStarted | ScanFinished | LibraryChanged | MetadataChanged | ListChanged | SeriesChanged | EpisodesImported | NotificationReceived | ClipChanged | QueueChanged | PlaybackChanged | ExtensionViewChanged
+union Event = ConfigChanged | ScanStarted | ScanFinished | LibraryChanged | MetadataChanged | ListChanged | SeriesChanged | EpisodesImported | NotificationReceived | ClipChanged | TranscodeChanged | QueueChanged | PlaybackChanged | ExtensionViewChanged
 
 enum Expose {
 	"""
@@ -1481,6 +1495,8 @@ type Mutation {
 	unshareClip(id: Int!, userId: Int!): Clip!
 	hideClip(id: Int!): Int!
 	dropClipRenders: Int!
+	prepareDownload(videoId: Int!, height: Int!, audio: Int): DownloadTranscode!
+	cancelDownload(id: String!): Boolean!
 	markNotificationsRead(ids: [Int!]): Inbox!
 	deleteNotifications(id: Int): Inbox!
 	updateSettings(patch: ConfigPatch!): Settings!
@@ -2040,6 +2056,7 @@ type Query {
 	clip(id: Int!): Clip
 	clipAllowance: ClipAllowance!
 	clipStorage: ClipStorage!
+	downloadTranscode(id: String!): DownloadTranscode
 	notifications(limit: Int! = 60): Inbox!
 	settings: Settings!
 	folders(path: String): FolderListing!
@@ -2802,6 +2819,16 @@ input TracksInput {
 	subtitleCodec: String
 }
 
+type TranscodeChanged {
+	id: String!
+	videoId: Int!
+	state: TranscodeState
+	progress: Float!
+	error: String
+	bytes: Int
+	file: String
+}
+
 type TranscodeConfig {
 	hardware: Hardware!
 	vaapiDevice: String!
@@ -2812,6 +2839,13 @@ input TranscodeConfigInput {
 	hardware: Hardware!
 	vaapiDevice: String!
 	cudaDevice: Int!
+}
+
+enum TranscodeState {
+	QUEUED
+	TRANSCODING
+	READY
+	FAILED
 }
 
 type Transcoding {

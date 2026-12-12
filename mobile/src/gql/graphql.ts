@@ -997,6 +997,7 @@ export type EventsSubscription = { events:
     | { __typename: 'ScanFinished', library: string }
     | { __typename: 'ScanStarted' }
     | { __typename: 'SeriesChanged', seriesId: number }
+    | { __typename: 'TranscodeChanged' }
    };
 
 export type TitleSeriesQueryVariables = Exact<{
