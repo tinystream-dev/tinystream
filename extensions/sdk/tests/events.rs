@@ -3,10 +3,11 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use tinysdk::__private::{ExportedEvents, Subscription, Window};
+use tinysdk::__private::{Exported, ExportedEvents};
 use tinysdk::events::{Episode, Event, Imported, Request, ScanStarted};
 use tinysdk::testing::TestHost;
 use tinysdk::{Events, Extension, Library, Result, User, export};
+use tinystream_ext_protocol::manifest::{BatchBy, EventKind, Manifest};
 
 #[derive(Default)]
 struct Watcher {
@@ -78,11 +79,14 @@ const MINUTE: Duration = Duration::from_secs(60);
 
 #[test]
 fn subscribes_to_the_methods_it_wrote() {
-    let window = Window { by: "item", quiet: 5 * MINUTE, at_most: 30 * MINUTE };
-    assert_eq!(
-        Watcher::EVENTS,
-        [Subscription { kind: "imported", batch: Some(window) }, Subscription { kind: "request-created", batch: None },]
-    );
+    let manifest = Manifest::parse([Watcher::MANIFEST, Watcher::EVENTS].concat().as_bytes()).unwrap();
+    assert_eq!(manifest.events.len(), 2);
+    assert_eq!(manifest.events[0].kind, EventKind::Imported);
+    let batch = manifest.events[0].batch.as_ref().unwrap();
+    assert_eq!(batch.by, BatchBy::Item);
+    assert_eq!(batch.window().unwrap(), (5 * MINUTE, 30 * MINUTE));
+    assert_eq!(manifest.events[1].kind, EventKind::RequestCreated);
+    assert!(manifest.events[1].batch.is_none());
 }
 
 #[tinysdk::test]

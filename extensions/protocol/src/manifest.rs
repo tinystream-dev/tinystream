@@ -39,6 +39,12 @@ names!(EventKind {
 
 names!(BatchBy { Library => "library", Show => "show", Item => "item", User => "user" });
 
+impl BatchBy {
+    pub fn key(self, kind: &str, value: &Value) -> String {
+        format!("{kind}:{}={value}", self.as_str())
+    }
+}
+
 impl EventKind {
     pub fn batch_fields(self) -> &'static [BatchBy] {
         use BatchBy::*;

@@ -4,7 +4,6 @@
 
 use std::marker::PhantomData;
 use std::pin::Pin;
-use std::time::Duration;
 
 pub use serde_json::{self, Map as Object, Value};
 
@@ -43,26 +42,10 @@ pub trait ExportedTimers {}
 )]
 pub trait ExportedEvents {
     /// The kinds of events it hears about: those it wrote a method for.
-    const EVENTS: &'static [Subscription];
+    const EVENTS: &'static str;
 
     /// Hands `events` to the methods for them, all at once to batched ones.
     fn handle(&self, events: Vec<Event>) -> impl Future<Output = Result<()>>;
-}
-
-/// A kind of event an extension hears about, as in its manifest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Subscription {
-    pub kind: &'static str,
-    pub batch: Option<Window>,
-}
-
-/// How events of a kind wait to come together: those with the same value in the field `by`, until
-/// none came for `quiet`, or the first has waited `at_most`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Window {
-    pub by: &'static str,
-    pub quiet: Duration,
-    pub at_most: Duration,
 }
 
 #[diagnostic::on_unimplemented(
@@ -91,7 +74,7 @@ pub struct Handlers<T> {
     pub fired: Option<for<'a> fn(&'a T, &'a str) -> Boxed<'a, Result<()>>>,
     pub closed: Option<Closed<T>>,
     pub handle: Option<Handle<T>>,
-    pub events: &'static [Subscription],
+    pub events: &'static str,
 }
 
 pub type Handle<T> = for<'a> fn(&'a T, Vec<Event>) -> Boxed<'a, Result<()>>;
@@ -143,7 +126,7 @@ pub mod probe {
 
     pub trait ViaEvents<T> {
         fn handle(&self) -> Option<Handle<T>>;
-        fn events(&self) -> &'static [Subscription];
+        fn events(&self) -> &'static str;
     }
 
     impl<T: Events> ViaEvents<T> for &Probe<T> {
@@ -151,14 +134,14 @@ pub mod probe {
             Some(handle::<T>)
         }
 
-        fn events(&self) -> &'static [Subscription] {
+        fn events(&self) -> &'static str {
             T::EVENTS
         }
     }
 
     pub trait NoEvents<T> {
         fn handle(&self) -> Option<Handle<T>>;
-        fn events(&self) -> &'static [Subscription];
+        fn events(&self) -> &'static str;
     }
 
     impl<T> NoEvents<T> for Probe<T> {
@@ -166,8 +149,8 @@ pub mod probe {
             None
         }
 
-        fn events(&self) -> &'static [Subscription] {
-            &[]
+        fn events(&self) -> &'static str {
+            ""
         }
     }
 

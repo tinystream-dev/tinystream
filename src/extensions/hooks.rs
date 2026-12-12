@@ -78,7 +78,7 @@ impl Hooked {
     pub fn batch(&self, by: BatchBy) -> String {
         let field = by.as_str();
         let value = serde_json::to_value(self).ok().and_then(|v| v.get(field).cloned()).unwrap_or(Value::Null);
-        format!("{}:{field}={value}", self.kind())
+        by.key(self.kind(), &value)
     }
 }
 

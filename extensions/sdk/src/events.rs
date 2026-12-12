@@ -2,6 +2,8 @@
 
 //! Things that happen in tinystream, which an extension hears about by implementing [`Events`].
 
+use tinystream_ext_protocol::manifest::EventKind;
+
 use crate::{Extension, Library, Result, User};
 
 /// Hears about things that happen in tinystream. Mark the impl with
@@ -85,33 +87,36 @@ impl Event {
     /// The kind of event, as manifests write it, like `request-created`.
     pub fn kind(&self) -> &'static str {
         match self {
-            Event::Imported(_) => "imported",
-            Event::ScanStarted(_) => "scan-started",
-            Event::ScanFinished(_) => "scan-finished",
-            Event::RequestCreated(_) => "request-created",
-            Event::RequestApproved(_) => "request-approved",
-            Event::RequestDeclined(_) => "request-declined",
+            Event::Imported(_) => EventKind::Imported,
+            Event::ScanStarted(_) => EventKind::ScanStarted,
+            Event::ScanFinished(_) => EventKind::ScanFinished,
+            Event::RequestCreated(_) => EventKind::RequestCreated,
+            Event::RequestApproved(_) => EventKind::RequestApproved,
+            Event::RequestDeclined(_) => EventKind::RequestDeclined,
         }
+        .as_str()
     }
 
-    /// The value of the field a batch is made by, as text.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub(crate) fn field(&self, by: &str) -> String {
-        let library = |l: &Library| l.name().to_string();
-        match (self, by) {
-            (Event::Imported(i), "library") => library(&i.library),
-            (Event::Imported(i), "show") => i.show.clone(),
-            (Event::Imported(i), "item") => format!("{:?}", i.item),
-            (Event::ScanStarted(s), "library") => library(&s.library),
-            (Event::ScanFinished(s), "library") => library(&s.library),
-            (Event::RequestCreated(r) | Event::RequestApproved(r) | Event::RequestDeclined(r), "library") => {
-                format!("{:?}", r.library)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn batch_key(&self, by: tinystream_ext_protocol::manifest::BatchBy) -> Result<String> {
+        use serde_json::json;
+        use tinystream_ext_protocol::manifest::BatchBy;
+
+        let value = match (self, by) {
+            (Event::Imported(i), BatchBy::Library) => json!(i.library.name()),
+            (Event::Imported(i), BatchBy::Show) => json!(i.show),
+            (Event::Imported(i), BatchBy::Item) => json!(i.item),
+            (Event::ScanStarted(s), BatchBy::Library) => json!(s.library.name()),
+            (Event::ScanFinished(s), BatchBy::Library) => json!(s.library.name()),
+            (Event::RequestCreated(r) | Event::RequestApproved(r) | Event::RequestDeclined(r), BatchBy::Library) => {
+                json!(r.library.as_ref().map(Library::name))
             },
-            (Event::RequestCreated(r) | Event::RequestApproved(r) | Event::RequestDeclined(r), "user") => {
-                r.user.id().to_string()
+            (Event::RequestCreated(r) | Event::RequestApproved(r) | Event::RequestDeclined(r), BatchBy::User) => {
+                json!(r.user.id())
             },
-            _ => String::new(),
-        }
+            _ => crate::bail!("{} events cannot be batched by {}", self.kind(), by.as_str()),
+        };
+        Ok(by.key(self.kind(), &value))
     }
 }
 

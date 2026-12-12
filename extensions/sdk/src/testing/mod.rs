@@ -64,7 +64,7 @@ impl<T: Extension> TestHost<T> {
     /// A tinystream for the test running on this thread. Tests make one before anything calls into
     /// tinystream.
     pub fn new() -> Self {
-        let state = Rc::new(RefCell::new(State::new(T::MANIFEST)));
+        let state = Rc::new(RefCell::new(State::new(&[T::MANIFEST, T::handlers().events].concat())));
         host::install(state.clone());
         Self { state, extension: RefCell::new(None) }
     }
@@ -126,18 +126,18 @@ impl<T: Extension> TestHost<T> {
     where
         T: Events,
     {
-        let Some(subscription) = T::EVENTS.iter().find(|s| s.kind == event.kind()) else { return Ok(()) };
-        let Some(window) = subscription.batch else { return self.hand_over(vec![event], 0, None).await };
-
+        let Some(subscription) = self.with(|s| s.manifest.subscription(event.kind()).cloned()) else { return Ok(()) };
+        let Some(batch) = subscription.batch else { return self.hand_over(vec![event], 0, None).await };
+        let (quiet, at_most) = batch.window().map_err(crate::Error::msg)?;
+        let key = event.batch_key(batch.by)?;
         self.with(|s| {
-            let key = format!("{}:{}", event.kind(), event.field(window.by));
             let now = s.now;
             match s.batches.iter_mut().find(|b| b.key == key) {
                 Some(batch) => {
                     batch.events.push(event);
-                    batch.due = (now + window.quiet).min(batch.created + window.at_most);
+                    batch.due = (now + quiet).min(batch.created + at_most);
                 },
-                None => s.batches.push(Batch { key, created: now, events: vec![event], due: now + window.quiet }),
+                None => s.batches.push(Batch { key, created: now, events: vec![event], due: now + quiet }),
             }
         });
         Ok(())
