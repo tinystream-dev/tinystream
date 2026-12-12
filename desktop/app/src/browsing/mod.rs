@@ -24,7 +24,8 @@ mod view;
 
 use model::*;
 pub use view::{
-    NOTIFICATIONS, allowed, art, dialog, notification_list, notifications, palette, search, view, watch_image,
+    NOTIFICATIONS, allowed, art, dialog, notification_list, notifications, palette, palette_offset, search, view,
+    watch_image,
 };
 pub(crate) use view::{clock_time, medium_date};
 

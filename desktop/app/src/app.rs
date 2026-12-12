@@ -645,23 +645,15 @@ impl App {
             },
             Message::SearchHover(index) => self.browsing.search_index = index,
             Message::SearchStep(step) => {
-                let count = crate::browsing::palette(self).len();
+                let items = crate::browsing::palette(self);
+                let count = items.len();
                 if count > 0 {
                     self.browsing.search_index =
                         (self.browsing.search_index as i32 + step).rem_euclid(count as i32) as usize;
-                    let items = crate::browsing::palette(self);
-                    let mut group = "";
-                    let mut y = 0.0f32;
-                    for item in items.iter().take(self.browsing.search_index + 1) {
-                        if item.group != group {
-                            group = item.group;
-                            y += 32.0;
-                        }
-                        y += 54.0;
-                    }
+                    let offset = crate::browsing::palette_offset(&items, self.browsing.search_index);
                     effects.push(Effect::Operate(Box::new(operation::scrollable::scroll_to(
                         "palette-results".into(),
-                        AbsoluteOffset { x: None, y: Some((y - 220.0).max(0.0)) },
+                        AbsoluteOffset { x: None, y: Some(offset) },
                         Animation::Instant,
                     ))));
                 }

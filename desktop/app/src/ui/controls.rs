@@ -657,6 +657,8 @@ pub fn checkbox<'a, Message: Clone + 'a>(on: bool, message: Option<Message>, loo
     .boxed()
 }
 
+pub const MENU_PADDING_Y: f32 = super::space::TIGHT;
+
 /// `<MenuItem>` and the account menu's `MenuRow`: a row in a menu.
 pub fn menu_item<'a, Message: Clone + 'a>(
     glyph: Option<Icon>,
@@ -687,7 +689,7 @@ pub fn menu_item<'a, Message: Clone + 'a>(
         Appearance { paint: Paint { fill: (hovered || active).then_some(l.hover), ..Paint::NONE }, ink }
     })
     .width(Length::Fill)
-    .padding([6, 10])
+    .padding([MENU_PADDING_Y, super::space::COMPACT])
     .on_press_maybe(message)
     .boxed()
 }

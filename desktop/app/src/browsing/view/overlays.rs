@@ -3,7 +3,27 @@
 use iced_widget::{column, row};
 
 use super::*;
+use crate::ui::controls::MENU_PADDING_Y;
 use crate::ui::popover::Sheet;
+use crate::ui::space as gap;
+
+const PALETTE_HEIGHT: f32 = 440.0;
+const THUMB_WIDTH: f32 = 28.0;
+const POSTER_HEIGHT: f32 = 42.0;
+
+pub fn palette_offset(items: &[PaletteItem], index: usize) -> f32 {
+    let mut group = "";
+    let mut y = 0.0;
+    for item in items.iter().take(index + 1) {
+        if item.group != group {
+            group = item.group;
+            y += ty::XS2.line + 2.0 * gap::SM + gap::HAIRLINE;
+        }
+        let height = if item.image.is_some() { POSTER_HEIGHT } else { THUMB_WIDTH };
+        y += height + 2.0 * MENU_PADDING_Y + gap::HAIRLINE;
+    }
+    (y - gap::HAIRLINE - PALETTE_HEIGHT / 2.0).max(0.0)
+}
 
 pub enum PaletteTarget {
     Route(Route),
@@ -141,7 +161,7 @@ pub fn palette(app: &App) -> Vec<PaletteItem> {
 
 pub fn search<'a>(app: &'a App, look: &Look) -> View<'a> {
     let b = &app.browsing;
-    let mut results = Column::<View<'a>>::new().spacing(2).width(Fill);
+    let mut results = Column::<View<'a>>::new().spacing(gap::HAIRLINE).width(Fill);
     let mut group = "";
     let items = palette(app);
     let searching = !app.query.trim().is_empty()
@@ -149,12 +169,13 @@ pub fn search<'a>(app: &'a App, look: &Look) -> View<'a> {
     for (index, item) in items.iter().enumerate() {
         if item.group != group {
             group = item.group;
-            results = results.push(container(text(group, ty::XS2, look.ink_3)).padding([8, 10]).boxed());
+            results =
+                results.push(container(text(group, ty::XS2, look.ink_3)).padding([gap::SM, gap::COMPACT]).boxed());
         }
         let thumbnail = if item.image.is_some() {
-            picture(b, item.image.as_deref(), 28.0, 42.0, 6.0, look)
+            picture(b, item.image.as_deref(), THUMB_WIDTH, POSTER_HEIGHT, 6.0, look)
         } else {
-            container(crate::ui::icon::icon(Icon::Search, 18.0).color(look.ink_3)).center_x(28).center_y(28).boxed()
+            container(crate::ui::icon::icon(Icon::Search, 18.0).color(look.ink_3)).center(THUMB_WIDTH).boxed()
         };
         let content = row![thumbnail, text(item.label.clone(), ty::SM, look.ink).width(Fill)]
             .spacing(12)
@@ -207,7 +228,7 @@ pub fn search<'a>(app: &'a App, look: &Look) -> View<'a> {
             scrollable(results.padding([0, 8]))
                 .direction(iced_widget::scrollable::Direction::Vertical(iced_widget::scrollable::Scrollbar::hidden()))
                 .id("palette-results")
-                .height(iced_core::Length::Shrink.max(440)),
+                .height(iced_core::Length::Shrink.max(PALETTE_HEIGHT)),
             container(text("↑ ↓ Navigate    Enter Open    Esc Close", ty::XS2, look.ink_3)).padding([8, 16])
         ],
         16.0,
