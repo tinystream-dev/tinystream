@@ -294,12 +294,13 @@ pub struct BookMutation;
 #[Object]
 impl BookMutation {
     /// Where someone is in a book, in characters of its `length`; reaching the end finishes it.
-    async fn save_reading(&self, ctx: &Context<'_>, id: i64, position: i64) -> ApiResult<BookView> {
+    /// `at` is the observation time in Unix milliseconds, defaulting to server time.
+    async fn save_reading(&self, ctx: &Context<'_>, id: i64, position: i64, at: Option<i64>) -> ApiResult<BookView> {
         let state = ctx.state();
         let user = ctx.user()?;
         let b = visible(state, user, id).await?;
-        let r = catalog::save_reading(&state.db, user.id, &b, position, None).await?;
-        Ok(BookView { b, reading: Some(r) })
+        catalog::save_reading(&state.db, user.id, &b, position, None, at).await?;
+        view(state, user, b).await
     }
 
     /// Marks a book read, or not started (which forgets where it was left).
@@ -308,13 +309,9 @@ impl BookMutation {
         let user = ctx.user()?;
         let b = visible(state, user, id).await?;
 
-        if finished {
-            let r = catalog::save_reading(&state.db, user.id, &b, b.length, Some(true)).await?;
-            return Ok(BookView { b, reading: Some(r) });
-        }
-
-        catalog::forget_reading(&state.db, user.id, &b.path).await?;
-        Ok(BookView { b, reading: None })
+        let position = if finished { b.length } else { 0 };
+        catalog::save_reading(&state.db, user.id, &b, position, Some(finished), None).await?;
+        view(state, user, b).await
     }
 
     /// Looks the book up online again.

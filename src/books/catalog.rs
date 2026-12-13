@@ -4,8 +4,6 @@ use std::collections::{HashMap, HashSet};
 
 use sqlx::SqlitePool;
 
-use crate::db::now;
-
 pub const COLUMNS: &str = "id, library, path, size, mtime, format, title, sort_title, authors, series, series_index, \
     description, publisher, published, language, isbn, genres, length, chapters, embedded_cover, provider, \
     provider_id, overview, subjects, online_cover, online_date, rating, pages, fetched_at, added_at";
@@ -194,7 +192,7 @@ pub async fn reading(db: &SqlitePool, user_id: i64, paths: &[&str]) -> sqlx::Res
     for chunk in paths.chunks(500) {
         let marks = vec!["?"; chunk.len()].join(", ");
         let sql = format!(
-            "SELECT book_path, position, length, finished, updated_at FROM reading WHERE user_id = ? AND book_path IN ({marks})"
+            "SELECT book_path, position, length, finished, updated_at FROM reading WHERE user_id = ? AND cleared = 0 AND book_path IN ({marks})"
         );
         let mut q = sqlx::query_as::<_, (String, i64, i64, bool, i64)>(sqlx::AssertSqlSafe(sql)).bind(user_id);
 
@@ -216,37 +214,75 @@ pub async fn save_reading(
     book: &BookRow,
     position: i64,
     finished: Option<bool>,
-) -> sqlx::Result<Reading> {
+    at: Option<i64>,
+) -> sqlx::Result<()> {
     let position = position.clamp(0, book.length);
+    let cleared = finished == Some(false);
     let finished = finished.unwrap_or(book.length > 0 && position >= book.length);
-    let ts = now();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+    let observed = at.unwrap_or(now).clamp(0, now);
 
     sqlx::query(
-        "INSERT INTO reading (user_id, book_path, position, length, finished, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        "INSERT INTO reading (user_id, book_path, position, length, finished, updated_at, observed_ms, cleared)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id, book_path) DO UPDATE SET
             position = excluded.position, length = excluded.length, finished = excluded.finished,
-            updated_at = excluded.updated_at",
+            updated_at = excluded.updated_at, observed_ms = excluded.observed_ms, cleared = excluded.cleared
+         WHERE excluded.observed_ms >= reading.observed_ms",
     )
     .bind(user_id)
     .bind(&book.path)
     .bind(position)
     .bind(book.length)
     .bind(finished)
-    .bind(ts)
+    .bind(observed / 1000)
+    .bind(observed)
+    .bind(cleared)
     .execute(db)
     .await?;
 
-    Ok(Reading { position, length: book.length, finished, updated_at: ts })
-}
-
-pub async fn forget_reading(db: &SqlitePool, user_id: i64, path: &str) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM reading WHERE user_id = ? AND book_path = ?").bind(user_id).bind(path).execute(db).await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::Reading;
+
+    #[tokio::test]
+    async fn reading_follows_observation_time_even_when_moving_backwards() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'reader', 'Reader', '', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO books (id, library, path, size, mtime, format, title, sort_title, length, added_at)
+                     VALUES (1, 'Books', 'a', 0, 0, 'epub', 'A', 'A', 100, 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let book = super::book(&db, 1).await.unwrap().unwrap();
+
+        super::save_reading(&db, 1, &book, 100, None, Some(1234)).await.unwrap();
+        super::save_reading(&db, 1, &book, 10, None, Some(1233)).await.unwrap();
+        let saved = super::reading(&db, 1, &["a"]).await.unwrap();
+        assert!(saved["a"].finished);
+        assert_eq!(saved["a"].position, 100);
+        assert_eq!(saved["a"].updated_at, 1);
+
+        super::save_reading(&db, 1, &book, 5, None, Some(1235)).await.unwrap();
+        let saved = super::reading(&db, 1, &["a"]).await.unwrap();
+        assert!(!saved["a"].finished);
+        assert_eq!(saved["a"].position, 5);
+
+        super::save_reading(&db, 1, &book, 0, Some(false), None).await.unwrap();
+        super::save_reading(&db, 1, &book, 25, None, Some(1236)).await.unwrap();
+        assert!(super::reading(&db, 1, &["a"]).await.unwrap().is_empty());
+    }
 
     #[test]
     fn progress_follows_the_book_as_it_is() {
