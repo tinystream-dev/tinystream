@@ -71,29 +71,29 @@ jobs:
 
       - name: Check linked libraries
         run: |
-          desktop/packaging/check-libs.sh desktop/target/release/tinystream-desktop
-          ldd desktop/target/release/tinystream-desktop
+          desktop/packaging/check-libs.sh desktop/target/release/cobia-desktop
+          ldd desktop/target/release/cobia-desktop
 
       - name: Package
         run: |
           licenses/collect.sh .native x86_64-unknown-linux-gnu desktop > "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
-          desktop/packaging/package.sh desktop/target/release/tinystream-desktop "$RUNNER_TEMP/THIRD_PARTY_LICENSES" \
+          desktop/packaging/package.sh desktop/target/release/cobia-desktop "$RUNNER_TEMP/THIRD_PARTY_LICENSES" \
             "${{ steps.version.outputs.version }}" dist
 
-      # What the release promises: install.sh puts the app in the menu and claims tinystream:// links.
+      # What the release promises: install.sh puts the app in the menu and claims cobia:// links.
       - name: Check install.sh
         run: |
-          name="tinystream-desktop-${{ steps.version.outputs.version }}-x86_64-linux"
+          name="cobia-desktop-${{ steps.version.outputs.version }}-x86_64-linux"
           home="$RUNNER_TEMP/home"
           mkdir -p "$home" "$RUNNER_TEMP/tarball"
           tar -C "$RUNNER_TEMP/tarball" -xzf "dist/$name.tar.gz"
           export HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config" XDG_CURRENT_DESKTOP=X-Generic
           "$RUNNER_TEMP/tarball/$name/install.sh"
-          test -x "$home/.local/bin/tinystream-desktop"
-          test -f "$home/.local/share/icons/hicolor/256x256/apps/dev.tinystream.app.png"
-          handler="$(xdg-mime query default x-scheme-handler/tinystream)"
-          if [ "$handler" != dev.tinystream.app.desktop ]; then
-            echo "tinystream:// opens with '$handler', not the app" >&2
+          test -x "$home/.local/bin/cobia-desktop"
+          test -f "$home/.local/share/icons/hicolor/256x256/apps/org.getcobia.app.png"
+          handler="$(xdg-mime query default x-scheme-handler/cobia)"
+          if [ "$handler" != org.getcobia.app.desktop ]; then
+            echo "cobia:// opens with '$handler', not the app" >&2
             exit 1
           fi
           "$RUNNER_TEMP/tarball/$name/install.sh" --uninstall
@@ -105,7 +105,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tinystream-desktop-x86_64-linux
+          name: cobia-desktop-x86_64-linux
           path: |
             dist/*.tar.gz
             dist/*.AppImage
@@ -164,17 +164,17 @@ jobs:
         run: cargo build --release --locked
 
       - name: Check linked libraries
-        run: desktop/packaging/macos/check-dylibs.sh desktop/target/release/tinystream-desktop
+        run: desktop/packaging/macos/check-dylibs.sh desktop/target/release/cobia-desktop
 
       - name: Package
         run: |
           licenses/collect.sh .native ${{ matrix.arch }}-apple-darwin desktop > "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
-          desktop/packaging/macos/package.sh desktop/target/release/tinystream-desktop "$RUNNER_TEMP/THIRD_PARTY_LICENSES" \
+          desktop/packaging/macos/package.sh desktop/target/release/cobia-desktop "$RUNNER_TEMP/THIRD_PARTY_LICENSES" \
             "${{ steps.version.outputs.version }}" ${{ matrix.arch }} dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tinystream-desktop-${{ matrix.arch }}-macos
+          name: cobia-desktop-${{ matrix.arch }}-macos
           path: dist/*.dmg
 
   # Cross-compiled with mingw, like the Windows server.
@@ -227,34 +227,34 @@ jobs:
 
       - name: Check the linker and imported DLLs
         run: |
-          exe=desktop/target/x86_64-pc-windows-gnu/release/tinystream-desktop.exe
+          exe=desktop/target/x86_64-pc-windows-gnu/release/cobia-desktop.exe
           # LLD stamps itself as linker 14.0, GNU ld as its own version.
           x86_64-w64-mingw32-objdump -p "$exe" | grep -q 'MajorLinkerVersion.*14$'
           desktop/packaging/check-dlls.sh "$exe"
 
       - name: Package
         run: |
-          name="tinystream-desktop-${{ steps.version.outputs.version }}-x86_64-windows"
+          name="cobia-desktop-${{ steps.version.outputs.version }}-x86_64-windows"
           mkdir -p "dist/$name"
           licenses/collect.sh .native x86_64-pc-windows-gnu desktop > "dist/$name/THIRD_PARTY_LICENSES"
-          cp desktop/target/x86_64-pc-windows-gnu/release/tinystream-desktop.exe LICENSE "dist/$name/"
+          cp desktop/target/x86_64-pc-windows-gnu/release/cobia-desktop.exe LICENSE "dist/$name/"
           cp desktop/packaging/README-windows.md "dist/$name/README.md"
           (cd dist && zip -qr "$name.zip" "$name")
 
       # The same files as the zip.
       - name: Installer
         run: |
-          name="tinystream-desktop-${{ steps.version.outputs.version }}-x86_64-windows"
+          name="cobia-desktop-${{ steps.version.outputs.version }}-x86_64-windows"
           for size in 16 24 32 48 64 128 256; do
-            rsvg-convert -w $size -h $size desktop/app/resources/dev.tinystream.app.svg -o "$RUNNER_TEMP/icon-$size.png"
+            rsvg-convert -w $size -h $size desktop/app/resources/org.getcobia.app.svg -o "$RUNNER_TEMP/icon-$size.png"
           done
-          icotool -c -o "$RUNNER_TEMP/tinystream.ico" "$RUNNER_TEMP"/icon-*.png
+          icotool -c -o "$RUNNER_TEMP/cobia.ico" "$RUNNER_TEMP"/icon-*.png
           makensis -V2 -WX -DVERSION="${{ steps.version.outputs.version }}" -DSOURCE="$PWD/dist/$name" \
-            -DICON="$RUNNER_TEMP/tinystream.ico" -DOUTFILE="$PWD/dist/$name-setup.exe" desktop/packaging/windows/installer.nsi
+            -DICON="$RUNNER_TEMP/cobia.ico" -DOUTFILE="$PWD/dist/$name-setup.exe" desktop/packaging/windows/installer.nsi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tinystream-desktop-x86_64-windows
+          name: cobia-desktop-x86_64-windows
           path: |
             dist/*.zip
             dist/*-setup.exe
