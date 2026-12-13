@@ -30,24 +30,13 @@ pub fn sidecars(video: &Path) -> Vec<SubtitleTrack> {
         .collect()
 }
 
-fn is_language_tag(part: &str) -> bool {
-    let lower = part.to_ascii_lowercase();
-    if matches!(lower.as_str(), "sdh" | "hi" | "cc" | "forced" | "default") {
-        return false;
-    }
-    match lower.split_once('-') {
-        Some((lang, region)) => {
-            (2..=3).contains(&lang.len())
-                && lang.bytes().all(|b| b.is_ascii_lowercase())
-                && (2..=4).contains(&region.len())
-                && region.bytes().all(|b| b.is_ascii_alphanumeric())
-        },
-        None => (2..=3).contains(&lower.len()) && lower.bytes().all(|b| b.is_ascii_lowercase()),
-    }
-}
-
 fn sidecar_language(label: &str) -> Option<String> {
-    label.split('.').find(|p| is_language_tag(p)).map(|p| p.to_ascii_lowercase())
+    let label = label.to_ascii_lowercase();
+    label
+        .split('.')
+        .filter(|part| !matches!(*part, "sdh" | "cc") && crate::config::valid_language_code(part))
+        .min_by_key(|part| *part == "hi")
+        .map(|part| part.trim().replace('_', "-"))
 }
 
 fn sanitize_language(language: &str) -> String {
@@ -96,17 +85,21 @@ pub fn write_sidecar(
     }
     let suffix = tags.join(".");
 
-    let dest = std::iter::once(dir.join(format!("{stem}.{suffix}.{ext}")))
-        .chain((2..=99).map(|n| dir.join(format!("{stem}.{suffix}.{n}.{ext}"))))
-        .find(|p| !p.exists())
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::AlreadyExists, "too many subtitle files"))?;
-
     let tmp = dir.join(format!(".{stem}.{}.part", uuid::Uuid::new_v4()));
-    std::fs::write(&tmp, content)?;
-    if let Err(e) = std::fs::rename(&tmp, &dest) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
+    let result = std::fs::write(&tmp, content).and_then(|_| {
+        for dest in std::iter::once(dir.join(format!("{stem}.{suffix}.{ext}")))
+            .chain((2..=99).map(|n| dir.join(format!("{stem}.{suffix}.{n}.{ext}"))))
+        {
+            match std::fs::hard_link(&tmp, &dest) {
+                Ok(()) => return Ok(dest),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "too many subtitle files"))
+    });
+    let _ = std::fs::remove_file(&tmp);
+    let dest = result?;
 
     let id = sidecar_id(&dest);
     let track = sidecars(video)
@@ -520,12 +513,13 @@ mod tests {
 
     #[test]
     fn sidecar_language_parses_bcp47_and_ignores_flags() {
+        assert_eq!(sidecar_language("hi.sdh"), Some("hi".into()));
         assert_eq!(sidecar_language("pt-br.hi"), Some("pt-br".into()));
         assert_eq!(sidecar_language("zh-CN.sdh"), Some("zh-cn".into()));
         assert_eq!(sidecar_language("hi.sdh.cc.en.forced"), Some("en".into()));
         assert_eq!(sidecar_language("part1.es-419"), Some("es-419".into()));
 
-        let dir = std::env::temp_dir().join(format!("tinystream-sidecar-lang-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("cobia-sidecar-lang-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("Episode1.mkv");
         std::fs::write(dir.join("Episode1.pt-br.hi.srt"), "Oi").unwrap();
@@ -545,7 +539,7 @@ mod tests {
 
     #[test]
     fn write_sidecar_avoids_clobbering_and_loads_back() {
-        let dir = std::env::temp_dir().join(format!("tinystream-write-sidecar-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("cobia-write-sidecar-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("Movie (2024).mkv");
 
