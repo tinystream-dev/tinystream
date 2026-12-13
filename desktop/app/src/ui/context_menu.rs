@@ -266,18 +266,11 @@ impl<Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, M
             shell.request_redraw();
             return;
         }
-        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) && !cursor.is_over(self.growth().area()) {
+        if super::overlay::menu_mouse(event, cursor, self.growth().area(), shell, |shell| {
+            let mapped = self.growth().cursor(cursor);
+            self.content.update(self.tree, event, self.layout, mapped, renderer, shell, &self.layout.bounds());
+        }) {
             self.state.at = None;
-            shell.capture_event();
-            shell.request_redraw();
-            return;
-        }
-        let mapped = self.growth().cursor(cursor);
-        self.content.update(self.tree, event, self.layout, mapped, renderer, shell, &self.layout.bounds());
-        if shell.is_event_captured() && matches!(event, Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)))
-        {
-            self.state.at = None;
-            shell.request_redraw();
         }
     }
 
