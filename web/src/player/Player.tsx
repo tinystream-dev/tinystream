@@ -52,6 +52,7 @@ import {
   subtitleChoice,
 } from './sync'
 import { Link } from '../components/Link'
+import { PictureInPicture, canPopOut } from './pip'
 
 type Quality = 'auto' | 1080 | 720 | 480
 
@@ -526,12 +527,28 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     },
     [seek, flash],
   )
+  const pip = useMemo(() => new PictureInPicture(), [])
+  const [popup, setPopup] = useState<Window | null>(null)
+  const shortcut = useRef<((e: KeyboardEvent) => void) | null>(null)
+  useEffect(() => () => pip.close(), [pip])
   const togglePip = useCallback(() => {
     const v = videoRef.current
-    if (!v || !document.pictureInPictureEnabled) return
-    if (document.pictureInPictureElement) void document.exitPictureInPicture()
-    else void v.requestPictureInPicture().catch(() => {})
-  }, [])
+    if (v) void pip.toggle(v, setPopup).catch(toastError)
+  }, [pip])
+  useEffect(() => {
+    if (!popup) return
+    const click = () => togglePlay()
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') pip.close()
+      else if ([' ', 'k', 'j', 'l', 'm', 'c', 'p', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(e.key.toLowerCase())) shortcut.current?.(e)
+    }
+    popup.addEventListener('click', click)
+    popup.addEventListener('keydown', key)
+    return () => {
+      popup.removeEventListener('click', click)
+      popup.removeEventListener('keydown', key)
+    }
+  }, [popup, pip, togglePlay])
   const changeRate = useCallback(
     (r: number) => {
       const next = Math.max(0.25, Math.min(3, Math.round(r * 100) / 100))
@@ -715,8 +732,12 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       } else if (k === 'escape' && !document.fullscreenElement) back()
       else if (/^[0-9]$/.test(k) && duration) (handled(), seek((duration * Number(k)) / 10))
     }
+    shortcut.current = onKey
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      shortcut.current = null
+      window.removeEventListener('keydown', onKey)
+    }
     // chooseSubtitle is rebuilt every render; what it reads is listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [help, clipping, canClip, takeScreenshot, togglePlay, seek, seekBy, flash, changeRate, togglePip, toggleFullscreen, goTo, back, pb, skippable, subtitle, duration, poke, scope, shared?.audio, shared?.subtitle])
@@ -851,50 +872,52 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       className={`fixed inset-0 bg-media-shade select-none ${showChrome || clipping ? '' : 'cursor-none'}`}
     >
       <Ambilight video={videoRef} />
-      <video
-        ref={videoRef}
-        className={
-          clipping && room
-            ? 'absolute top-5 right-5 z-30 aspect-video w-64 rounded-xl bg-media-shade object-cover shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-media-ink)_12%,transparent),0_12px_32px_color-mix(in_srgb,var(--color-media-shade)_60%,transparent)] transition-all duration-300 md:w-80'
-            : 'recede absolute inset-0 size-full'
-        }
-        data-receded={rested || undefined}
-        playsInline
-        onClick={(e) => {
-          if (pointerType.current === 'touch') onTouchTap(e.nativeEvent.offsetX, e.currentTarget.clientWidth)
-          else {
-            const on = togglePlay()
-            if (on !== undefined) flash({ kind: on ? 'play' : 'pause' })
+      <div>
+        <video
+          ref={videoRef}
+          className={
+            clipping && room
+              ? 'absolute top-5 right-5 z-30 aspect-video w-64 rounded-xl bg-media-shade object-cover shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-media-ink)_12%,transparent),0_12px_32px_color-mix(in_srgb,var(--color-media-shade)_60%,transparent)] transition-all duration-300 md:w-80'
+              : 'recede absolute inset-0 size-full'
           }
-        }}
-        onDoubleClick={() => pointerType.current !== 'touch' && toggleFullscreen()}
-        onPlay={() => (setPlaying(true), setEnded(false), setCountdown(null))}
-        onPause={() => (setPlaying(false), save())}
-        onWaiting={() => {
-          // Some files end a little short of their stated length, and the browser waits there instead of ending.
-          if (engine.current?.exhausted()) (setEnded(true), save())
-          else setWaiting(true)
-        }}
-        onPlaying={() => (setWaiting(false), setStarted(true))}
-        onCanPlay={() => (setWaiting(false), setStarted(true))}
-        onStalled={() => engine.current?.recover()}
-        onEnded={() => (setEnded(true), save())}
-        onSeeking={() => {
-          // A paused video doesn't play again on seeking back, so ending has to be undone here.
-          setEnded(false)
-        }}
-        onRateChange={(e) => !room && setRate(e.currentTarget.playbackRate)}
-        onTimeUpdate={(e) => {
-          const v = e.currentTarget
-          setTime(v.currentTime)
-          // Seeking to the end while paused doesn't always fire "ended".
-          if (v.ended) setEnded(true)
-          const b = v.buffered
-          const r: [number, number][] = []
-          for (let i = 0; i < b.length; i++) r.push([b.start(i), b.end(i)])
-          setBuffered(r)
-        }}
-      />
+          data-receded={rested || undefined}
+          playsInline
+          onClick={(e) => {
+            if (pointerType.current === 'touch') onTouchTap(e.nativeEvent.offsetX, e.currentTarget.clientWidth)
+            else {
+              const on = togglePlay()
+              if (on !== undefined) flash({ kind: on ? 'play' : 'pause' })
+            }
+          }}
+          onDoubleClick={() => pointerType.current !== 'touch' && toggleFullscreen()}
+          onPlay={() => (setPlaying(true), setEnded(false), setCountdown(null))}
+          onPause={() => (setPlaying(false), save())}
+          onWaiting={() => {
+            // Some files end a little short of their stated length, and the browser waits there instead of ending.
+            if (engine.current?.exhausted()) (setEnded(true), save())
+            else setWaiting(true)
+          }}
+          onPlaying={() => (setWaiting(false), setStarted(true))}
+          onCanPlay={() => (setWaiting(false), setStarted(true))}
+          onStalled={() => engine.current?.recover()}
+          onEnded={() => (setEnded(true), save())}
+          onSeeking={() => {
+            // A paused video doesn't play again on seeking back, so ending has to be undone here.
+            setEnded(false)
+          }}
+          onRateChange={(e) => !room && setRate(e.currentTarget.playbackRate)}
+          onTimeUpdate={(e) => {
+            const v = e.currentTarget
+            setTime(v.currentTime)
+            // Seeking to the end while paused doesn't always fire "ended".
+            if (v.ended) setEnded(true)
+            const b = v.buffered
+            const r: [number, number][] = []
+            for (let i = 0; i < b.length; i++) r.push([b.start(i), b.end(i)])
+            setBuffered(r)
+          }}
+        />
+      </div>
 
       {/* The still holds the frame until the video has one of its own; the one clicked grows into it. */}
       <img
@@ -1151,7 +1174,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
               <Users className="size-5" />
             </ChromeButton>
           )}
-          {typeof document !== 'undefined' && document.pictureInPictureEnabled && (
+          {canPopOut() && (
             <ChromeButton label="Picture in picture (p)" onClick={togglePip}>
               <PictureInPicture2 className="size-5" />
             </ChromeButton>
