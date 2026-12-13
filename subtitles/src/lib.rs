@@ -96,9 +96,13 @@ impl Subtitles {
 
     /// What's showing at `ms`, or nothing when that's what showed last time (unless `force`).
     pub fn render(&mut self, ms: f64, force: bool) -> Option<Frame> {
+        if !ms.is_finite() || self.frame.0 <= 0 || self.frame.1 <= 0 {
+            return None;
+        }
+
         let images: &[Image] = match &self.track {
             Some(track) => {
-                let r = self.renderer.render(track, ms as i64);
+                let r = self.renderer.render(track, ms.round() as i64);
 
                 if !r.changed && !force {
                     return None;
@@ -261,5 +265,32 @@ mod tests {
             (expected.x, expected.y, expected.width, expected.height)
         );
         assert_eq!(actual.pixels, expected.pixels);
+    }
+
+    #[test]
+    fn skips_non_finite_timestamps_and_invalid_frames() {
+        let mut s = Subtitles::new(include_bytes!("../../assets/fonts/NotoSans-Regular.ttf"));
+        s.set_track(SCRIPT).unwrap();
+        assert!(s.render(1500.0, false).is_none());
+        assert!(s.render(1500.0, true).is_none());
+
+        s.resize(640, 0, 640, 360, 0, 0, 0, 0);
+        assert!(s.render(1500.0, false).is_none());
+
+        s.resize(-1, 360, 640, 360, 0, 0, 0, 0);
+        assert!(s.render(1500.0, false).is_none());
+
+        s.resize(640, 360, 640, 360, 0, 0, 0, 0);
+        assert!(s.render(f64::NAN, false).is_none());
+        assert!(s.render(f64::NAN, true).is_none());
+        assert!(s.render(f64::INFINITY, false).is_none());
+        assert!(s.render(f64::NEG_INFINITY, true).is_none());
+    }
+
+    #[test]
+    fn rounds_fractional_milliseconds() {
+        let mut s = subtitles();
+        let f = s.render(999.9, false).unwrap();
+        assert!(f.width > 0 && f.height > 0);
     }
 }
