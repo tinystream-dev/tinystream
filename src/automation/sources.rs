@@ -381,18 +381,55 @@ fn caps_title(text: &str) -> Option<String> {
     }
 }
 
+fn is_feed_title(path: &[Vec<u8>]) -> bool {
+    match path {
+        [a, b, c] => matches!((a.as_slice(), b.as_slice(), c.as_slice()), (b"rss" | b"RDF", b"channel", b"title")),
+        [a, b] => a.as_slice() == b"feed" && b.as_slice() == b"title",
+        _ => false,
+    }
+}
+
 fn channel_title(text: &str) -> Option<String> {
     let mut r = reader(text);
     let mut path: Vec<Vec<u8>> = Vec::new();
+    let mut buf = String::new();
+    let mut in_title = false;
 
     loop {
         match r.read_event().ok()? {
-            Xml::Start(e) => path.push(e.local_name().as_ref().to_vec()),
-            Xml::End(_) => {
-                path.pop();
+            Xml::Start(e) => {
+                path.push(e.local_name().as_ref().to_vec());
+
+                if is_feed_title(&path) {
+                    in_title = true;
+                    buf.clear();
+                }
             },
-            Xml::Text(t) if path.last().map(Vec::as_slice) == Some(b"title") && path.len() == 3 => {
-                return t.decode().ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            Xml::Text(t) if in_title => {
+                buf.push_str(&t.decode().unwrap_or_default());
+            },
+            Xml::CData(t) if in_title => {
+                buf.push_str(&t.decode().unwrap_or_default());
+            },
+            Xml::GeneralRef(g) if in_title => {
+                let name = g.decode().unwrap_or_default();
+
+                let resolved =
+                    quick_xml::escape::unescape(&format!("&{name};")).map(Cow::into_owned).unwrap_or_default();
+
+                buf.push_str(&resolved);
+            },
+            Xml::End(_) => {
+                if in_title && is_feed_title(&path) {
+                    in_title = false;
+                    let title = buf.trim().to_string();
+
+                    if !title.is_empty() {
+                        return Some(title);
+                    }
+                }
+
+                path.pop();
             },
             Xml::Eof => return None,
             _ => {},
@@ -405,6 +442,27 @@ struct Item {
     fields: HashMap<String, String>,
     attrs: HashMap<String, String>,
     enclosure: Option<(String, Option<i64>)>,
+}
+
+fn apply_item_attrs(it: &mut Item, e: &quick_xml::events::BytesStart) {
+    match e.local_name().as_ref() {
+        b"enclosure" => {
+            if let Some(url) = attr(e, "url") {
+                it.enclosure = Some((url, attr(e, "length").and_then(|l| l.parse().ok())));
+            }
+        },
+        b"attr" => {
+            if let (Some(n), Some(v)) = (attr(e, "name"), attr(e, "value")) {
+                it.attrs.insert(n.to_ascii_lowercase(), v);
+            }
+        },
+        b"link" => {
+            if let Some(href) = attr(e, "href") {
+                it.fields.entry("link".into()).or_insert(href);
+            }
+        },
+        _ => {},
+    }
 }
 
 pub fn parse_feed(text: &str, source: &str) -> anyhow::Result<Vec<Release>> {
@@ -427,38 +485,14 @@ pub fn parse_feed(text: &str, source: &str) -> anyhow::Result<Vec<Release>> {
             },
             Xml::Start(e) => {
                 if let Some(it) = item.as_mut() {
-                    let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
-
-                    if name == "link"
-                        && let Some(href) = attr(&e, "href")
-                    {
-                        it.fields.entry("link".into()).or_insert(href);
-                    }
-
-                    field = Some(name);
+                    apply_item_attrs(it, &e);
+                    field = Some(String::from_utf8_lossy(e.local_name().as_ref()).into_owned());
                     buf.clear();
                 }
             },
             Xml::Empty(e) => {
                 if let Some(it) = item.as_mut() {
-                    match e.local_name().as_ref() {
-                        b"enclosure" => {
-                            if let Some(url) = attr(&e, "url") {
-                                it.enclosure = Some((url, attr(&e, "length").and_then(|l| l.parse().ok())));
-                            }
-                        },
-                        b"attr" => {
-                            if let (Some(n), Some(v)) = (attr(&e, "name"), attr(&e, "value")) {
-                                it.attrs.insert(n.to_ascii_lowercase(), v);
-                            }
-                        },
-                        b"link" => {
-                            if let Some(href) = attr(&e, "href") {
-                                it.fields.entry("link".into()).or_insert(href);
-                            }
-                        },
-                        _ => {},
-                    }
+                    apply_item_attrs(it, &e);
                 }
             },
             Xml::Text(t) => {
@@ -513,17 +547,17 @@ fn to_release(it: Item, source: &str) -> Option<Release> {
     let a = |k: &str| it.attrs.get(k).map(String::as_str);
     let title = f("title")?.trim().to_string();
     let is_http = |s: &&str| s.starts_with("http://") || s.starts_with("https://");
+    let is_magnet = |s: &&str| s.starts_with("magnet:");
+    let enclosure_url = it.enclosure.as_ref().map(|(u, _)| u.as_str());
     let info_hash = a("infohash").or(f("infoHash")).map(|h| h.to_ascii_lowercase());
 
-    let link = it
-        .enclosure
-        .as_ref()
-        .map(|(u, _)| u.as_str())
+    let link = enclosure_url
         .filter(is_http)
         .or(f("link").filter(|l| is_http(l) && !looks_like_page(l, f("guid"))))
         .map(str::to_string)
         .or_else(|| a("magneturl").map(str::to_string))
-        .or_else(|| f("link").filter(|l| l.starts_with("magnet:")).map(str::to_string))
+        .or_else(|| enclosure_url.filter(is_magnet).map(str::to_string))
+        .or_else(|| f("link").filter(is_magnet).map(str::to_string))
         .or_else(|| f("magnetURI").or(f("magnetUri")).map(str::to_string))
         .or_else(|| info_hash.as_ref().map(|h| format!("magnet:?xt=urn:btih:{h}&dn={}", urlencode(&title))))?;
 
@@ -623,5 +657,64 @@ mod tests {
         );
 
         assert!(parse_feed(r#"<error code="100" description="Invalid API Key"/>"#, "x").is_err());
+    }
+
+    #[test]
+    fn atom_and_cdata_titles() {
+        let atom = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom Feed</title>
+  <entry>
+    <title>First Entry Title</title>
+    <link href="https://example.org/download/1.torrent"/>
+  </entry>
+</feed>"#;
+
+        assert_eq!(channel_title(atom).as_deref(), Some("Atom Feed"));
+
+        let atom_no_feed_title = r#"<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><title>First Entry Title</title></entry>
+</feed>"#;
+
+        assert_eq!(channel_title(atom_no_feed_title), None);
+
+        let cdata = r#"<rss version="2.0"><channel><title><![CDATA[My Tracker & Feed]]></title></channel></rss>"#;
+        assert_eq!(channel_title(cdata).as_deref(), Some("My Tracker & Feed"));
+
+        let rdf = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <channel><title>RDF &amp; Feed</title></channel>
+</rdf:RDF>"#;
+
+        assert_eq!(channel_title(rdf).as_deref(), Some("RDF & Feed"));
+    }
+
+    #[test]
+    fn non_self_closing_tags_and_magnet_enclosure() {
+        let feed = r#"<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
+<channel><title>Expanded</title>
+<item>
+  <title>Show.S01E01.1080p</title>
+  <enclosure url="https://tracker.example/dl/1.torrent" length="1500000000" type="application/x-bittorrent"></enclosure>
+  <torznab:attr name="seeders" value="42"></torznab:attr>
+  <torznab:attr name="peers" value="50"></torznab:attr>
+  <torznab:attr name="size" value="1500000000"></torznab:attr>
+  <torznab:attr name="infohash" value="0123456789ABCDEF0123456789ABCDEF01234567"></torznab:attr>
+</item>
+<item>
+  <title>Show.S01E02.1080p</title>
+  <guid>https://tracker.example/t/2</guid>
+  <link>https://tracker.example/t/2</link>
+  <enclosure url="magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01" length="900000000" type="application/x-bittorrent" />
+</item>
+</channel></rss>"#;
+
+        let r = parse_feed(feed, "Expanded").unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].link, "https://tracker.example/dl/1.torrent");
+        assert_eq!((r[0].seeders, r[0].leechers, r[0].size), (Some(42), Some(8), Some(1500000000)));
+        assert_eq!(r[0].info_hash.as_deref(), Some("0123456789abcdef0123456789abcdef01234567"));
+        assert_eq!(r[1].link, "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01");
+        assert_eq!(r[1].size, Some(900000000));
     }
 }
