@@ -880,6 +880,9 @@ export function RenamesSettings() {
         )}
         {apply.data && apply.data.problems.length > 0 && (
           <div className="mb-3 space-y-1">
+            {apply.data.renamed > 0 && (
+              <p className="text-xs text-ink-3">Renamed {apply.data.renamed} file{apply.data.renamed === 1 ? '' : 's'}</p>
+            )}
             {apply.data.problems.map((p) => (
               <p key={p} className="text-xs text-danger">
                 {p}

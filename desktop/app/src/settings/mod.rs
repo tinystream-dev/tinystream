@@ -487,10 +487,22 @@ impl Settings {
                             return;
                         }
                         self.selected_renames.clear();
-                        self.result = Some(value);
-                        self.notice = Some("Saved".into());
                         self.editor = None;
                         self.error = None;
+                        self.notice = Some("Saved".into());
+                        if let Some(applied) = value.get("applyRenames") {
+                            let renamed = applied["renamed"].as_u64().unwrap_or_default();
+                            let problems = applied["problems"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(Value::as_str)
+                                .collect::<Vec<_>>();
+                            self.notice = (renamed > 0)
+                                .then(|| format!("Renamed {renamed} file{}", if renamed == 1 { "" } else { "s" }));
+                            self.error = (!problems.is_empty()).then(|| problems.join("\n"));
+                        }
+                        self.result = Some(value);
                         self.invalidate();
                     },
                     Err(error) => self.error = Some(error.message),
@@ -863,6 +875,16 @@ mod tests {
         assert_eq!(state.editor.as_ref().unwrap().variables["maxUses"], 2);
         assert_eq!(state.error.as_deref(), Some("Not allowed"));
     }
+    #[test]
+    fn rename_result_shows_both_success_and_companion_problem() {
+        let mut state = Settings::default();
+        let problem = "Couldn't rename Show.en.srt";
+        let result = json!({"applyRenames":{"renamed":1,"problems":[problem]}});
+        state.update(Message::Done(0, Ok(Arc::new(result))), &api(), &mut vec![]);
+        assert_eq!(state.notice.as_deref(), Some("Renamed 1 file"));
+        assert_eq!(state.error.as_deref(), Some(problem));
+    }
+
     #[test]
     fn invalidation_during_load_and_old_sessions_do_not_lose_updates() {
         let mut state = Settings::default();

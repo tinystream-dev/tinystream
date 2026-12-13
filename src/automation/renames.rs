@@ -543,13 +543,30 @@ pub struct Applied {
 
 pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied> {
     let config = state.config.current();
+    let (mut result, libraries) =
+        apply_pending(&state.db, ids, |library| config.library(library).is_some_and(|l| l.managed)).await?;
+
+    for l in libraries {
+        if let Err(e) = merge_splits(state, &l).await {
+            result.problems.push(format!("{e:#}"));
+        }
+
+        state.scanner.request(&l);
+    }
+
+    state.events.send(Event::RenamesChanged);
+    Ok(result)
+}
+
+async fn apply_pending(
+    db: &sqlx::SqlitePool,
+    ids: &[i64],
+    managed: impl Fn(&str) -> bool,
+) -> anyhow::Result<(Applied, Vec<String>)> {
     let batch_id = format!("rename-{}", uuid::Uuid::new_v4());
 
-    let batch = Batch::new(
-        &state.db,
-        &batch_id,
-        format!("Renamed {} file{}", ids.len(), if ids.len() == 1 { "" } else { "s" }),
-    );
+    let batch =
+        Batch::new(db, &batch_id, format!("Renamed {} file{}", ids.len(), if ids.len() == 1 { "" } else { "s" }));
 
     let mut result = Applied { batch: batch_id, renamed: 0, problems: Vec::new() };
     let mut libraries = Vec::new();
@@ -558,13 +575,13 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
         let Some((library, src, dst)): Option<(String, String, String)> =
             sqlx::query_as("SELECT library, src, dst FROM rename_suggestions WHERE id = ? AND state = 'pending'")
                 .bind(id)
-                .fetch_optional(&state.db)
+                .fetch_optional(db)
                 .await?
         else {
             continue;
         };
 
-        if !config.library(&library).is_some_and(|l| l.managed) {
+        if !managed(&library) {
             result
                 .problems
                 .push(format!("{library} isn't a managed library; turn on “Managed” to let Cobia rename files there"));
@@ -591,6 +608,7 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
                     && let Err(e) = batch.rename(&side, &dir.join(new_name)).await
                 {
                     tracing::debug!("{}: {e:#}", side.display());
+                    result.problems.push(format!("Couldn't rename {}: {e:#}", side.display()));
                 }
             }
 
@@ -604,7 +622,7 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
 
                 sqlx::query("UPDATE rename_suggestions SET state = 'applied' WHERE id = ?")
                     .bind(id)
-                    .execute(&state.db)
+                    .execute(db)
                     .await?;
 
                 if !libraries.contains(&library) {
@@ -615,16 +633,7 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
         }
     }
 
-    for l in libraries {
-        if let Err(e) = merge_splits(state, &l).await {
-            result.problems.push(format!("{e:#}"));
-        }
-
-        state.scanner.request(&l);
-    }
-
-    state.events.send(Event::RenamesChanged);
-    Ok(result)
+    Ok((result, libraries))
 }
 
 fn stem(p: &Path) -> String {
@@ -645,6 +654,73 @@ fn sidecars(video: &Path) -> Vec<PathBuf> {
                 .is_some_and(|n| n.to_string_lossy().strip_prefix(&s).is_some_and(|rest| rest.starts_with('.')))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod apply_tests {
+    use super::*;
+    use crate::automation::fsops;
+
+    #[tokio::test]
+    async fn companion_conflicts_are_reported_and_successful_moves_can_be_undone() {
+        let dir = std::env::temp_dir().join(format!("cobia-rename-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::db::open(&dir.join("test.db")).await.unwrap();
+
+        let src = dir.join("Show.mkv");
+        let dst = dir.join("Show S01E01.mkv");
+        let subtitle = dir.join("Show.en.srt");
+        let conflict = dir.join("Show S01E01.en.srt");
+        let other_subtitle = dir.join("Show.fr.srt");
+        let moved_subtitle = dir.join("Show S01E01.fr.srt");
+        for (path, contents) in
+            [(&src, "video"), (&subtitle, "English"), (&conflict, "existing English"), (&other_subtitle, "French")]
+        {
+            std::fs::write(path, contents).unwrap();
+        }
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO rename_suggestions (library, src, dst, reason, confidence, created_at)
+             VALUES ('test', ?, ?, 'test', 'high', 0) RETURNING id",
+        )
+        .bind(src.to_str().unwrap())
+        .bind(dst.to_str().unwrap())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+        let (result, libraries) = apply_pending(&db, &[id], |_| true).await.unwrap();
+        assert_eq!(result.renamed, 1);
+        assert_eq!(libraries, ["test"]);
+        let state: String = sqlx::query_scalar("SELECT state FROM rename_suggestions WHERE id = ?")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(state, "applied");
+        let problems = result.problems;
+        assert_eq!(std::fs::read_to_string(&dst).unwrap(), "video");
+        assert_eq!(std::fs::read_to_string(&moved_subtitle).unwrap(), "French");
+        assert_eq!(std::fs::read_to_string(&subtitle).unwrap(), "English");
+        assert_eq!(std::fs::read_to_string(&conflict).unwrap(), "existing English");
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains(subtitle.to_str().unwrap()), "{problems:?}");
+        assert!(problems[0].contains(conflict.to_str().unwrap()), "{problems:?}");
+        assert!(problems[0].contains("already exists"), "{problems:?}");
+
+        let undo = fsops::undo(&db, &result.batch).await.unwrap();
+        assert_eq!(undo.undone, 2);
+        assert!(undo.problems.is_empty(), "{undo:?}");
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "video");
+        assert_eq!(std::fs::read_to_string(&other_subtitle).unwrap(), "French");
+        assert_eq!(std::fs::read_to_string(&subtitle).unwrap(), "English");
+        assert_eq!(std::fs::read_to_string(&conflict).unwrap(), "existing English");
+        assert!(!dst.exists());
+        assert!(!moved_subtitle.exists());
+
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 pub fn spawn(state: Arc<AppState>) {
