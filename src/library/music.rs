@@ -863,6 +863,10 @@ mod tests {
         assert_eq!((&c["n"], &c["t"]), ("03", "Song Name"));
         let c = NUMBERED.captures("1-07 Song").unwrap();
         assert_eq!((&c["d"], &c["n"], &c["t"]), ("1", "07", "Song"));
+        assert_eq!(filename_disc(Some(&c)), Some(1));
+        assert_eq!(filename_disc(NUMBERED.captures("2-01 Part Two").as_ref()), Some(2));
+        assert_eq!(filename_disc(NUMBERED.captures("0-01 Intro").as_ref()), None);
+        assert_eq!(filename_disc(NUMBERED.captures("03 - Song Name").as_ref()), None);
         assert!(NUMBERED.captures("Song").is_none());
     }
 
