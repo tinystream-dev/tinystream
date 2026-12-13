@@ -113,9 +113,9 @@ function SignInTo({ origin, again }: { origin: Origin; again: boolean }) {
     void load()
   }, [load])
 
-  const done = (signed: SignedIn, last: Last) => {
+  const done = async (signed: SignedIn, last: Last) => {
     write(lastKey(origin), { ...read<Last>(lastKey(origin)), ...last })
-    const id = save(origin, signed.user, signed.token)
+    const id = await save(origin, signed.user, signed.token)
     if (id !== servers().active?.id) return switchTo(id)
     haptic('success')
     router.dismissTo('/')
@@ -183,7 +183,7 @@ function Face({ profile, size }: { profile: Profile; size: number }) {
 }
 
 /** Everyone's picture, in an order that says nothing about who they are; the password in a sheet. */
-function Picker({ api, origin, profiles, onDone }: { api: Api; origin: Origin; profiles: Profile[]; onDone: (s: SignedIn, last: Last) => void }) {
+function Picker({ api, origin, profiles, onDone }: { api: Api; origin: Origin; profiles: Profile[]; onDone: (s: SignedIn, last: Last) => Promise<void> }) {
   const [chosen, setChosen] = useState<Profile | null>(null)
   const [open, setOpen] = useState(false)
   const motion = useMotion()
@@ -234,7 +234,7 @@ function Unlock({
   origin: Origin
   profile: Profile
   onBack: () => void
-  onDone: (s: SignedIn, last: Last) => void
+  onDone: (s: SignedIn, last: Last) => Promise<void>
 }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -254,7 +254,7 @@ function Unlock({
     setError(null)
     try {
       const { signIn } = await api.request(SignInMutation, { profile: profile.key, password })
-      onDone(signIn, { profile: profile.key })
+      await onDone(signIn, { profile: profile.key })
     } catch (e) {
       haptic('error')
       setError(message(e))
@@ -302,7 +302,7 @@ function UsernameForm({
   api: Api
   origin: Origin
   setup: boolean
-  onDone: (s: SignedIn, last: Last) => void
+  onDone: (s: SignedIn, last: Last) => Promise<void>
   onBack?: () => void
 }) {
   const [username, setUsername] = useState(() => read<Last>(lastKey(origin))?.username ?? '')
@@ -318,7 +318,7 @@ function UsernameForm({
     setError(null)
     try {
       const signed = setup ? (await api.request(Setup, { username, password })).setup : (await api.request(SignInMutation, { username, password })).signIn
-      onDone(signed, { username: username.trim() })
+      await onDone(signed, { username: username.trim() })
     } catch (e) {
       haptic('error')
       setError(message(e))
