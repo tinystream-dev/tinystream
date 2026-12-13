@@ -131,19 +131,6 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let imported = placed.completed;
     let problems = placed.problems;
     let used = placed.used;
-    if let Some(series_id) = series_id {
-        for &(season, episode) in &placed.episodes {
-            sqlx::query(
-                "UPDATE episodes SET state = 'done', next_search = NULL WHERE series_id = ? AND season = ? AND episode = ?",
-            )
-            .bind(series_id)
-            .bind(season)
-            .bind(episode)
-            .execute(&state.db)
-            .await?;
-        }
-    }
-
     if imported == 0 {
         return fail(state, id, &problems.join("; ")).await;
     }
@@ -160,6 +147,20 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     .bind(id)
     .execute(&state.db)
     .await?;
+
+    if let Some(series_id) = series_id {
+        for &(season, episode) in &placed.episodes {
+            sqlx::query(
+                "UPDATE episodes SET state = 'done', download_id = ?, next_search = NULL WHERE series_id = ? AND season = ? AND episode = ?",
+            )
+            .bind(id)
+            .bind(series_id)
+            .bind(season)
+            .bind(episode)
+            .execute(&state.db)
+            .await?;
+        }
+    }
 
     if used == Transfer::Move && problems.is_empty() {
         state.automation.engine.remove(&hash, false);
