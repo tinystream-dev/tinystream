@@ -4,6 +4,7 @@
 //! the server sends: sections in people's account, settings pages for admins, and channels for
 //! people's notifications.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -19,8 +20,28 @@ use crate::ui::controls::{banner, button, owned_input, toggle};
 use crate::ui::icon::Icon;
 use crate::ui::text::{self as type_, SEMIBOLD, text};
 
-/// A form's values, and the numbers in it as typed.
-type Form<'a> = (&'a mut Map<String, Value>, &'a mut BTreeMap<String, String>);
+/// A form's drafts, numbers as typed, and saved values.
+type Form<'a> = (&'a mut Map<String, Value>, &'a mut Typed, &'a Value);
+type Typed = BTreeMap<Field, String>;
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Field {
+    name: String,
+    library: Option<String>,
+}
+
+impl Field {
+    fn named(name: impl Into<String>) -> Self {
+        Self { name: name.into(), library: None }
+    }
+}
+
+#[derive(Clone)]
+pub enum Edit {
+    Set(Value),
+    /// A number as it's typed, kept so `2.` stays while it's written.
+    Number(String),
+}
 
 /// Where a form's values are kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,9 +69,7 @@ impl Target {
 #[derive(Clone)]
 pub enum Message {
     Loaded(u64, String, u64, Result<Arc<Value>, api::Error>),
-    Set(Target, String, Value),
-    /// A number as it's typed, kept so `2.` stays while it's written.
-    Number(Target, String, String),
+    Edit(Target, Field, Edit),
     Press {
         extension: String,
         action: String,
@@ -86,7 +105,7 @@ struct Channel {
     recipient: Map<String, Value>,
     /// Every kind when None.
     kinds: Option<Vec<String>>,
-    typed: BTreeMap<String, String>,
+    typed: Typed,
 }
 
 impl Channel {
@@ -100,7 +119,7 @@ struct Section {
     /// The view, with its nodes.
     view: Option<Value>,
     values: Map<String, Value>,
-    typed: BTreeMap<String, String>,
+    typed: Typed,
     error: Option<String>,
     pending: bool,
     stale: bool,
@@ -114,7 +133,7 @@ struct Page {
     data: Option<Value>,
     draft: Map<String, Value>,
     secrets: Map<String, Value>,
-    typed: BTreeMap<String, String>,
+    typed: Typed,
     error: Option<String>,
     pending: bool,
     serial: u64,
@@ -292,16 +311,26 @@ impl Extensions {
                 }
                 None
             },
-            Message::Set(target, name, value) => {
-                let (values, typed) = self.form(&target)?;
-                typed.remove(&name);
-                values.insert(name, value);
-                None
-            },
-            Message::Number(target, name, text) => {
-                let (values, typed) = self.form(&target)?;
-                values.insert(name.clone(), typed_number(&text));
-                typed.insert(name, text);
+            Message::Edit(target, field, edit) => {
+                let (values, typed, saved) = self.form(&target)?;
+                let value = match edit {
+                    Edit::Set(value) => {
+                        typed.remove(&field);
+                        value
+                    },
+                    Edit::Number(text) => {
+                        let value = typed_number(&text);
+                        typed.insert(field.clone(), text);
+                        value
+                    },
+                };
+                if let Some(library) = &field.library {
+                    let fallback = &saved[&field.name];
+                    let map = values.entry(field.name).or_insert_with(|| fallback.clone());
+                    *map = with_library(map, library, value);
+                } else {
+                    values.insert(field.name, value);
+                }
                 None
             },
             Message::PageLoaded(_, id, serial, result) => {
@@ -378,10 +407,13 @@ impl Extensions {
 
     fn form(&mut self, target: &Target) -> Option<Form<'_>> {
         match target {
-            Target::Section(id) => self.sections.get_mut(id).map(|s| (&mut s.values, &mut s.typed)),
-            Target::Page => self.page.as_mut().map(|p| (&mut p.draft, &mut p.typed)),
-            Target::Secrets => self.page.as_mut().map(|p| (&mut p.secrets, &mut p.typed)),
-            Target::Channel(id) => self.channels.get_mut(id).map(|c| (&mut c.recipient, &mut c.typed)),
+            Target::Section(id) => self.sections.get_mut(id).map(|s| (&mut s.values, &mut s.typed, &Value::Null)),
+            Target::Page => self.page.as_mut().map(|p| {
+                let saved = p.data.as_ref().map_or(&Value::Null, |data| &data["values"]);
+                (&mut p.draft, &mut p.typed, saved)
+            }),
+            Target::Secrets => self.page.as_mut().map(|p| (&mut p.secrets, &mut p.typed, &Value::Null)),
+            Target::Channel(id) => self.channels.get_mut(id).map(|c| (&mut c.recipient, &mut c.typed, &Value::Null)),
         }
     }
 
@@ -524,7 +556,7 @@ impl Extensions {
             let name = scalar(&field["name"]);
             if field["kind"] != "SECRET" {
                 let value = page.draft.get(&name).or_else(|| data["values"].get(&name)).unwrap_or(&Value::Null);
-                body = body.push(input(field, value, page.typed.get(&name), Target::Page, None, look));
+                body = body.push(input(field, value, &page.typed, Target::Page, None, look));
                 continue;
             }
             let cleared = page.secrets.get(&name).is_some_and(Value::is_null);
@@ -537,9 +569,9 @@ impl Extensions {
                 .filter(|_| !cleared)
                 .unwrap_or("NOT_SET");
             let typed = page.secrets.get(&name).filter(|v| !v.is_null()).unwrap_or(&Value::Null);
-            body = body.push(input(field, typed, None, Target::Secrets, Some(state), look));
+            body = body.push(input(field, typed, &page.typed, Target::Secrets, Some(state), look));
             if state != "NOT_SET" {
-                let clear = send(Message::Set(Target::Secrets, name, Value::Null));
+                let clear = send(Message::Edit(Target::Secrets, Field::named(name), Edit::Set(Value::Null)));
                 let label = format!("Clear {}", scalar(&field["label"]));
                 body = body.push(
                     row![
@@ -601,8 +633,7 @@ impl Extensions {
             for field in c["form"].as_array().into_iter().flatten() {
                 let name = scalar(&field["name"]);
                 let value = channel.recipient.get(&name).unwrap_or(&Value::Null);
-                form =
-                    form.push(input(field, value, channel.typed.get(&name), Target::Channel(id.clone()), None, look));
+                form = form.push(input(field, value, &channel.typed, Target::Channel(id.clone()), None, look));
             }
             let mut kinds = Row::new().spacing(6);
             for (kind, label) in KINDS {
@@ -731,7 +762,7 @@ impl<'a> Draw<'a> {
                 let name = scalar(&c["field"]["name"]);
                 let value = self.section.values.get(&name).unwrap_or(&Value::Null);
                 let target = Target::Section(self.extension.to_owned());
-                input(&c["field"], value, self.section.typed.get(&name), target, None, look)
+                input(&c["field"], value, &self.section.typed, target, None, look)
             },
             _ => Space::new().boxed(),
         }
@@ -744,10 +775,10 @@ fn send(message: Message) -> AppMessage {
 
 /// A form field an extension describes, with the control its kind needs. `secret` is whether a
 /// secret field is set, as the server says it.
-pub fn input<'a>(
+fn input<'a>(
     field: &'a Value,
     value: &'a Value,
-    typed: Option<&String>,
+    typed: &Typed,
     target: Target,
     secret: Option<&str>,
     look: &Look,
@@ -762,12 +793,12 @@ pub fn input<'a>(
         if let Some(help) = help {
             words = words.push(text(help.to_owned(), type_::XS, look.ink_3).boxed());
         }
-        let (t, n) = (target, name);
+        let key = Field::named(name);
         return row![
             words,
             toggle(
                 value.as_bool().unwrap_or(false),
-                move |on| send(Message::Set(t.clone(), n.clone(), json!(on))),
+                move |on| send(Message::Edit(target.clone(), key.clone(), Edit::Set(json!(on)))),
                 look
             )
         ]
@@ -777,7 +808,7 @@ pub fn input<'a>(
     }
 
     let control: Element<'a, AppMessage> = if kind == "LIBRARY_MAP" {
-        library_map(field, value, target.clone(), &name, look)
+        library_map(field, value, typed, target, &name, look)
     } else {
         let id = format!("ext:{}:{name}", target.id());
         let placeholder = match kind {
@@ -789,7 +820,7 @@ pub fn input<'a>(
             "URL" if field["default"].is_null() => "https://".to_owned(),
             _ => scalar(&field["default"]),
         };
-        control(kind, &field["choices"], value, typed, id, placeholder, target.clone(), name.clone(), look)
+        control(field, field["required"] == true, value, typed, id, placeholder, target, Field::named(name), look)
     };
 
     let mut line = column![text(label, type_::SM, look.ink), control].spacing(6);
@@ -801,49 +832,50 @@ pub fn input<'a>(
 
 #[allow(clippy::too_many_arguments)]
 fn control<'a>(
-    kind: &str,
-    choices: &'a Value,
+    field: &'a Value,
+    required: bool,
     value: &'a Value,
-    typed: Option<&String>,
+    typed: &Typed,
     id: String,
     placeholder: String,
     target: Target,
-    name: String,
+    key: Field,
     look: &Look,
 ) -> Element<'a, AppMessage> {
+    let kind = field["kind"].as_str().unwrap_or_default();
+    let raw = typed.get(&key);
+    let edit = move |edit| send(Message::Edit(target.clone(), key.clone(), edit));
     match kind {
-        "TOGGLE" => toggle(
-            value.as_bool().unwrap_or(false),
-            move |on| send(Message::Set(target.clone(), name.clone(), json!(on))),
-            look,
-        ),
+        "TOGGLE" => toggle(value.as_bool().unwrap_or(false), move |on| edit(Edit::Set(json!(on))), look),
         "SELECT" => {
-            let options = choices.as_array().map(Vec::as_slice).unwrap_or_default();
+            let options = select_options(&field["choices"], required);
             let chosen = options.iter().find(|c| c["value"] == *value).cloned();
             crate::ui::select::select(
                 chosen,
                 options,
                 |c| scalar(&c["label"]),
-                move |c| send(Message::Set(target.clone(), name.clone(), c["value"].clone())),
+                move |c| edit(Edit::Set(c["value"].clone())),
                 look,
             )
         },
         "NUMBER" => {
-            let shown = typed.cloned().unwrap_or_else(|| scalar(value));
-            owned_input(id, shown, move |s| send(Message::Number(target.clone(), name.clone(), s)), look)
-                .placeholder(placeholder)
-                .boxed()
+            let shown = raw.cloned().unwrap_or_else(|| scalar(value));
+            owned_input(id, shown, move |s| edit(Edit::Number(s)), look).placeholder(placeholder).boxed()
         },
         _ => {
-            let entered = owned_input(
-                id,
-                scalar(value),
-                move |s| send(Message::Set(target.clone(), name.clone(), json!(s))),
-                look,
-            )
-            .placeholder(placeholder);
+            let entered =
+                owned_input(id, scalar(value), move |s| edit(Edit::Set(json!(s))), look).placeholder(placeholder);
             if kind == "SECRET" { entered.secure().boxed() } else { entered.boxed() }
         },
+    }
+}
+
+fn select_options(choices: &Value, required: bool) -> Cow<'_, [Value]> {
+    let choices = choices.as_array().map(Vec::as_slice).unwrap_or_default();
+    if required {
+        Cow::Borrowed(choices)
+    } else {
+        Cow::Owned(std::iter::once(json!({"label": "None", "value": null})).chain(choices.iter().cloned()).collect())
     }
 }
 
@@ -851,6 +883,7 @@ fn control<'a>(
 fn library_map<'a>(
     field: &'a Value,
     value: &'a Value,
+    typed: &Typed,
     target: Target,
     name: &str,
     look: &Look,
@@ -864,21 +897,10 @@ fn library_map<'a>(
     for library in libraries {
         let library = scalar(library);
         let current = value.get(&library).unwrap_or(&Value::Null);
-        // Each library's value is set into the map as a whole.
         let kind = each["kind"].as_str().unwrap_or_default();
         let id = format!("ext:{}:{name}:{library}", target.id());
-        let inner = Target::Section(String::new());
-        let control = control(kind, &each["choices"], current, None, id, String::new(), inner, String::new(), look);
-        let (map, t, n, l) = (value.clone(), target.clone(), name.to_owned(), library.clone());
-        let control = control.map(move |message| match message {
-            AppMessage::Settings(SettingsMessage::Extension(Message::Set(_, _, v))) => {
-                send(Message::Set(t.clone(), n.clone(), with_library(&map, &l, v)))
-            },
-            AppMessage::Settings(SettingsMessage::Extension(Message::Number(_, _, s))) => {
-                send(Message::Set(t.clone(), n.clone(), with_library(&map, &l, typed_number(&s))))
-            },
-            other => other,
-        });
+        let key = Field { name: name.to_owned(), library: Some(library.clone()) };
+        let control = control(each, false, current, typed, id, String::new(), target.clone(), key, look);
         rows = rows.push(
             row![
                 text(library, type_::SM, look.ink_2).width(Length::Fill),
@@ -947,7 +969,11 @@ mod tests {
         loaded(&mut e, "dev.example.probe", view("dev.example.probe", 1));
         assert_eq!(e.sections["dev.example.probe"].values["dms"], true);
 
-        e.update(Message::Set(Target::Section("dev.example.probe".into()), "dms".into(), json!(false)));
+        e.update(Message::Edit(
+            Target::Section("dev.example.probe".into()),
+            Field::named("dms"),
+            Edit::Set(json!(false)),
+        ));
         let press = Message::Press {
             extension: "dev.example.probe".into(),
             action: "unlink".into(),
@@ -992,11 +1018,11 @@ mod tests {
         let page = e.page.as_mut().unwrap();
         page.data = Some(json!({"extension": "dev.example.probe", "values": {"run": "nothing", "count": 3}}));
 
-        e.update(Message::Set(Target::Page, "run".into(), json!("nothing")));
-        e.update(Message::Number(Target::Page, "count".into(), "".into()));
-        e.update(Message::Set(Target::Secrets, "token".into(), json!("hunter2")));
-        e.update(Message::Set(Target::Secrets, "other".into(), json!("")));
-        e.update(Message::Set(Target::Secrets, "old".into(), Value::Null));
+        e.update(Message::Edit(Target::Page, Field::named("run"), Edit::Set(json!("nothing"))));
+        e.update(Message::Edit(Target::Page, Field::named("count"), Edit::Number("".into())));
+        e.update(Message::Edit(Target::Secrets, Field::named("token"), Edit::Set(json!("hunter2"))));
+        e.update(Message::Edit(Target::Secrets, Field::named("other"), Edit::Set(json!(""))));
+        e.update(Message::Edit(Target::Secrets, Field::named("old"), Edit::Set(Value::Null)));
 
         let action = e.update(Message::Save).unwrap();
         assert_eq!(
@@ -1006,6 +1032,51 @@ mod tests {
 
         e.update(Message::Discard);
         assert!(e.update(Message::Save).is_none());
+    }
+
+    #[test]
+    fn library_numbers_keep_the_text_for_each_row() {
+        let mut e = Extensions::default();
+        e.open("dev.example.probe".into());
+        e.page.as_mut().unwrap().data = Some(json!({"values": {"limits": {"Shows": 1, "Movies": 3}}}));
+        let shows = Field { name: "limits".into(), library: Some("Shows".into()) };
+        let movies = Field { name: "limits".into(), library: Some("Movies".into()) };
+
+        e.update(Message::Edit(Target::Page, shows.clone(), Edit::Number("2.".into())));
+        e.update(Message::Edit(Target::Page, movies.clone(), Edit::Number("4.0".into())));
+        let page = e.page.as_ref().unwrap();
+        assert_eq!(page.typed[&shows], "2.");
+        assert_eq!(page.typed[&movies], "4.0");
+
+        e.update(Message::Edit(Target::Page, shows, Edit::Number("2.5".into())));
+        let action = e.update(Message::Save).unwrap();
+        assert_eq!(action.variables["values"], json!({"limits": {"Shows": 2.5, "Movies": 4.0}}));
+
+        e.update(Message::Discard);
+        assert!(e.page.as_ref().unwrap().typed.is_empty());
+    }
+
+    #[test]
+    fn optional_selects_can_be_cleared() {
+        let mut e = Extensions::default();
+        e.open("dev.example.probe".into());
+        e.page.as_mut().unwrap().data = Some(json!({"values": {"mode": "a", "modes": {"Shows": "a", "Movies": "b"}}}));
+        let field = field("mode", "SELECT", Value::Null);
+        let options = select_options(&field["choices"], false);
+        assert_eq!(options[0], json!({"label": "None", "value": null}));
+        assert_eq!(&options[1..], select_options(&field["choices"], true).as_ref());
+
+        let clear = Edit::Set(options[0]["value"].clone());
+        e.update(Message::Edit(Target::Page, Field::named("mode"), clear.clone()));
+        let shows = Field { name: "modes".into(), library: Some("Shows".into()) };
+        e.update(Message::Edit(Target::Page, shows, clear.clone()));
+        let action = e.update(Message::Save).unwrap();
+        assert_eq!(action.variables["values"], json!({"mode": null, "modes": {"Movies": "b"}}));
+
+        let movies = Field { name: "modes".into(), library: Some("Movies".into()) };
+        e.update(Message::Edit(Target::Page, movies, clear));
+        let action = e.update(Message::Save).unwrap();
+        assert_eq!(action.variables["values"], json!({"mode": null, "modes": null}));
     }
 
     #[test]
@@ -1021,7 +1092,7 @@ mod tests {
         e.update(Message::Kind(id(), "CLIP"));
         assert!(e.channels[&id()].kinds.is_none());
 
-        e.update(Message::Set(Target::Channel(id()), "topic".into(), json!("news")));
+        e.update(Message::Edit(Target::Channel(id()), Field::named("topic"), Edit::Set(json!("news"))));
         let action = e.update(Message::SaveChannel(id())).unwrap();
         assert_eq!(
             action.variables,
