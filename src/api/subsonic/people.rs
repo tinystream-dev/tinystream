@@ -100,22 +100,42 @@ pub async fn create_playlist(state: &Arc<AppState>, call: &Call) -> Result<Reply
     Ok(Reply::one("playlist", full(state, call, id).await?))
 }
 
+fn remaining_paths(
+    entries: Vec<(String, Option<String>)>,
+    libraries: &[String],
+    remove: &std::collections::HashSet<usize>,
+) -> Vec<String> {
+    let mut visible = 0;
+    let mut paths = Vec::new();
+    for (path, library) in entries {
+        if library.is_some_and(|library| libraries.contains(&library)) {
+            let index = visible;
+            visible += 1;
+            if remove.contains(&index) {
+                continue;
+            }
+        }
+        paths.push(path);
+    }
+    paths
+}
+
 pub async fn update_playlist(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     let id = playlist_id(call, "playlistId")?;
     let p = own(state, call, id).await?;
-    let mut paths = catalog::playlist_paths(&state.db, id).await?;
-    let mut remove: Vec<usize> = call.params.all("songIndexToRemove").iter().filter_map(|i| i.parse().ok()).collect();
-    remove.sort_unstable_by(|a, b| b.cmp(a));
-    remove.dedup();
-
-    for i in remove {
-        if i < paths.len() {
-            paths.remove(i);
-        }
-    }
-
-    paths.extend(track_paths(state, call, call.params.all("songIdToAdd")).await?);
-    let mut tx = state.db.begin().await?;
+    let remove = call.params.all("songIndexToRemove").iter().filter_map(|i| i.parse().ok()).collect();
+    let added = track_paths(state, call, call.params.all("songIdToAdd")).await?;
+    let libraries = crate::music::libraries(state, &call.user);
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let entries = sqlx::query_as(
+        "SELECT p.track_path, t.library FROM playlist_tracks p LEFT JOIN tracks t ON t.path = p.track_path
+         WHERE p.playlist_id = ? ORDER BY p.position",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut paths = remaining_paths(entries, &libraries, &remove);
+    paths.extend(added);
 
     sqlx::query("UPDATE playlists SET name = ?, comment = ?, public = ? WHERE id = ?")
         .bind(call.params.get("name").map(str::trim).filter(|n| !n.is_empty()).unwrap_or(&p.name))
@@ -416,4 +436,20 @@ pub async fn start_scan(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
         state.scanner.request(&l);
     }
     Ok(Reply::one("scanStatus", json!({ "scanning": true, "count": 0 })))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn removal_indexes_count_visible_occurrences() {
+        let entries = vec![
+            ("missing".into(), None),
+            ("a".into(), Some("music".into())),
+            ("hidden".into(), Some("other".into())),
+            ("b".into(), Some("music".into())),
+            ("a".into(), Some("music".into())),
+        ];
+        let paths = super::remaining_paths(entries, &["music".into()], &[1, 2, 2, 9].into());
+        assert_eq!(paths, ["missing", "a", "hidden"]);
+    }
 }
