@@ -78,6 +78,8 @@ export class ListenClient {
   private ws: WebSocket | null = null
   private closed = false
   private retry = 0
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private errorTimer: ReturnType<typeof setTimeout> | undefined
   private offset = 0
   private samples: { rtt: number; offset: number }[] = []
   private ping = 0
@@ -130,6 +132,7 @@ export class ListenClient {
       remove: (index) => this.send({ type: 'remove', index }),
       move: (from, to) => this.send({ type: 'move', from, to }),
     })
+    if (this.closed) return
     this.connect()
     this.timers.push(setInterval(() => this.sync(), 1000))
     this.timers.push(setInterval(() => this.measure(), 5000))
@@ -137,9 +140,14 @@ export class ListenClient {
 
   leave() {
     this.closed = true
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    clearTimeout(this.errorTimer)
+    this.errorTimer = undefined
     this.timers.forEach(clearInterval)
     this.timers = []
     this.ws?.close()
+    this.ws = null
     void music.leaveRoom()
   }
 
@@ -155,9 +163,14 @@ export class ListenClient {
     }
     ws.onmessage = (e) => this.receive(JSON.parse(e.data))
     ws.onclose = () => {
+      if (this.ws === ws) this.ws = null
       this.set({ connected: false })
       if (this.closed || this.snap.ended) return
-      setTimeout(() => !this.closed && this.connect(), Math.min(10_000, 500 * 2 ** this.retry++))
+      clearTimeout(this.retryTimer)
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined
+        if (!this.closed) this.connect()
+      }, Math.min(10_000, 500 * 2 ** this.retry++))
     }
   }
 
@@ -194,7 +207,11 @@ export class ListenClient {
         break
       case 'error':
         this.set({ error: m.message as string })
-        setTimeout(() => this.set({ error: null }), 4000)
+        clearTimeout(this.errorTimer)
+        this.errorTimer = setTimeout(() => {
+          this.errorTimer = undefined
+          this.set({ error: null })
+        }, 4000)
         break
     }
   }
@@ -207,19 +224,25 @@ export class ListenClient {
 
   /** Brings the player in line with the room, one change at a time. */
   private sync() {
-    this.following = this.following.then(async () => {
-      const r = this.snap.room
-      const at = this.where()
-      if (!r || !at || !r.queue.length) return
-      const queue = getState().queue
-      const changed = queue.length !== r.queue.length || r.queue.some((id, i) => queue[i]?.track.id !== id)
-      const tracks = changed ? await this.tracks(r.queue) : queue.map((e) => e.track)
-      if (tracks.length !== r.queue.length) return
-      const loading = getState().index !== at.index
-      if (loading) this.tell('loading')
-      await music.follow(tracks, at.index, at.time, at.playing)
-      this.tell(getState().waiting && getState().playing ? 'buffering' : 'ready')
-    })
+    this.following = this.following
+      .then(async () => {
+        if (this.closed) return
+        const r = this.snap.room
+        const at = this.where()
+        if (!r || !at || !r.queue.length) return
+        const queue = getState().queue
+        const changed = queue.length !== r.queue.length || r.queue.some((id, i) => queue[i]?.track.id !== id)
+        const tracks = changed ? await this.tracks(r.queue) : queue.map((e) => e.track)
+        if (this.closed || tracks.length !== r.queue.length) return
+        const loading = getState().index !== at.index
+        if (loading) this.tell('loading')
+        await music.follow(tracks, at.index, at.time, at.playing)
+        if (this.closed) return
+        this.tell(getState().waiting && getState().playing ? 'buffering' : 'ready')
+      })
+      .catch((e) => {
+        if (!this.closed) console.warn('listen sync', e)
+      })
   }
 
   command(m: Outgoing) {
