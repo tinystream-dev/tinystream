@@ -580,6 +580,29 @@ pub async fn search_albums(
     q.build_query_as().fetch_all(db).await
 }
 
+pub async fn track_for_lyrics(
+    db: &SqlitePool,
+    libraries: &[String],
+    title: &str,
+    artist: &str,
+) -> sqlx::Result<Option<Track>> {
+    let mut q = QueryBuilder::new(format!("SELECT {TRACK_COLUMNS} {TRACKS_FROM} WHERE "));
+    in_libraries(&mut q, "t.library", libraries);
+    q.push(" AND t.title = ").push_bind(title.trim()).push(" COLLATE NOCASE");
+
+    let artist = artist.trim();
+    if !artist.is_empty() {
+        q.push(" AND (t.artist = ")
+            .push_bind(artist)
+            .push(" COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(t.artists) WHERE value = ")
+            .push_bind(artist)
+            .push(" COLLATE NOCASE))");
+    }
+
+    q.push(" ORDER BY t.id LIMIT 1");
+    q.build_query_as().fetch_optional(db).await
+}
+
 pub async fn search_tracks(
     db: &SqlitePool,
     libraries: &[String],
