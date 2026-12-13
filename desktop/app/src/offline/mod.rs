@@ -167,6 +167,7 @@ pub enum Message {
     Pause(Key),
     Resume(Key),
     Remove(Key),
+    RetryIndex,
     PauseAll,
     ResumeAll,
     Progress(u64, u64, Option<u64>),
@@ -189,6 +190,7 @@ pub struct Downloads {
     store: Option<Arc<Store>>,
     /// What's kept, as of the last change.
     pub index: Arc<Index>,
+    load_error: Option<String>,
     pub active: Option<Active>,
     serial: u64,
     /// The server couldn't be reached, so the queue waits for it.
@@ -233,7 +235,7 @@ impl Downloads {
 
     /// Whether anything's kept from this server, so there's something to see offline.
     pub fn any(&self) -> bool {
-        self.on && self.index.items.values().any(|item| item.kept)
+        self.on && (self.load_error.is_some() || self.index.items.values().any(|item| item.kept))
     }
 
     pub fn status(&self, key: Key) -> Status {
@@ -263,6 +265,7 @@ impl Downloads {
     }
 
     fn refresh(&mut self) {
+        self.load_error = self.store.as_ref().and_then(|store| store.load_error());
         self.index = Arc::new(self.store.as_ref().map(|store| store.read(Clone::clone)).unwrap_or_default());
         self.measured = false;
     }
@@ -333,6 +336,10 @@ impl Downloads {
                     self.halt();
                 }
                 store.remove(key);
+            },
+            Message::RetryIndex => {
+                store.retry();
+                self.flush(effects);
             },
             Message::PauseAll => {
                 self.halt();

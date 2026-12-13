@@ -225,6 +225,23 @@ pub fn page<'a>(app: &'a App, look: &Look) -> View<'a> {
         return crate::ui::layout::page(page, false);
     }
 
+    if let Some(error) = &d.load_error {
+        page = page.push(container(title).padding(Padding { bottom: 32.0, ..Padding::ZERO }).boxed());
+        page = page.push(crate::ui::layout::empty(
+            "Couldn't load your downloads",
+            Some("Check file access or restore the index from a backup, then retry. To start over, move the damaged index aside first."),
+            look,
+        ));
+        page = page.push(container(text(error.as_str(), ty::SM, look.ink_2)).center_x(Fill).boxed());
+        page = page.push(
+            container(button("Retry", look).on_press(send(Message::RetryIndex)).boxed())
+                .padding(16)
+                .center_x(Fill)
+                .boxed(),
+        );
+        return crate::ui::layout::page(page, false);
+    }
+
     let kept: Vec<Key> = index
         .items
         .iter()
