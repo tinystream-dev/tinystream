@@ -216,7 +216,7 @@ pub async fn get(state: &AppState, track: &Track) -> anyhow::Result<Option<Lyric
     })
     .await;
 
-    state.music.lyrics.0.lock().unwrap().remove(&track.path);
+    crate::media::remove_if_same(&state.music.lyrics.0, &track.path, &cell);
 
     let online: Option<(Option<String>, Option<String>)> =
         sqlx::query_as("SELECT synced, plain FROM lyrics WHERE track_path = ?")

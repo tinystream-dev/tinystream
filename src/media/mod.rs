@@ -13,9 +13,11 @@ pub mod stream;
 pub mod subs;
 pub mod thumb;
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub use probe::MediaInfo;
@@ -72,6 +74,36 @@ pub struct MediaService {
 
     thumbs: tokio::sync::Semaphore,
     previews: tokio::sync::Semaphore,
+}
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn temp_part(file: &Path) -> PathBuf {
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    file.with_extension(format!("{}.{seq}.part", std::process::id()))
+}
+
+pub(crate) fn write_atomic(file: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let tmp = temp_part(file);
+    let res = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, file));
+
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    res
+}
+
+pub(crate) fn remove_if_same<K, Q, V>(map: &Mutex<HashMap<K, Arc<V>>>, key: &Q, cell: &Arc<V>)
+where
+    K: Borrow<Q> + Eq + Hash,
+    Q: ?Sized + Eq + Hash,
+{
+    let mut guard = map.lock().unwrap();
+
+    if guard.get(key).is_some_and(|current| Arc::ptr_eq(current, cell)) {
+        guard.remove(key);
+    }
 }
 
 fn mtime(path: &Path) -> i64 {
@@ -142,9 +174,7 @@ impl MediaService {
         let p = path.to_path_buf();
         let jpeg = tokio::task::spawn_blocking(move || thumb::capture(&p, 640)).await??;
         std::fs::create_dir_all(file.parent().unwrap())?;
-        let tmp = file.with_extension("part");
-        std::fs::write(&tmp, jpeg)?;
-        std::fs::rename(&tmp, &file)?;
+        write_atomic(&file, jpeg)?;
         Ok(file)
     }
 
@@ -166,9 +196,7 @@ impl MediaService {
         let p = path.to_path_buf();
         let jpeg = tokio::task::spawn_blocking(move || thumb::preview(&p, at as f64, 256)).await??;
         std::fs::create_dir_all(file.parent().unwrap())?;
-        let tmp = file.with_extension("part");
-        std::fs::write(&tmp, jpeg)?;
-        std::fs::rename(&tmp, &file)?;
+        write_atomic(&file, jpeg)?;
         Ok(file)
     }
 
@@ -230,7 +258,7 @@ impl MediaService {
             .await
             .clone();
 
-        self.extractions.lock().unwrap().remove(path);
+        remove_if_same(&self.extractions, path, &cell);
         result.map_err(anyhow::Error::msg)
     }
 }
@@ -264,6 +292,64 @@ mod tests {
         assert_eq!(service.probe(&video).await.unwrap().subtitles[0].language.as_deref(), Some("de"));
         std::fs::remove_file(dir.join("Movie.de.srt")).unwrap();
         assert!(service.probe(&video).await.unwrap().subtitles.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn remove_if_same_preserves_newer_cell() {
+        let map: Mutex<HashMap<PathBuf, Arc<OnceCell<()>>>> = Mutex::new(HashMap::new());
+        let key = PathBuf::from("video.mkv");
+        let old = Arc::new(OnceCell::new());
+        let newer = Arc::new(OnceCell::new());
+
+        map.lock().unwrap().insert(key.clone(), old.clone());
+        remove_if_same(&map, key.as_path(), &old);
+        assert!(map.lock().unwrap().is_empty());
+
+        map.lock().unwrap().insert(key.clone(), newer.clone());
+        remove_if_same(&map, key.as_path(), &old);
+        assert!(map.lock().unwrap().get(&key).is_some_and(|c| Arc::ptr_eq(c, &newer)));
+
+        remove_if_same(&map, key.as_path(), &newer);
+        assert!(map.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn temp_part_paths_are_unique_in_same_dir() {
+        let target = PathBuf::from("/tmp/cache/thumb.jpg");
+        let a = temp_part(&target);
+        let b = temp_part(&target);
+
+        assert_ne!(a, b);
+        assert_eq!(a.parent(), target.parent());
+        assert_eq!(b.parent(), target.parent());
+        assert_eq!(a.extension().and_then(|e| e.to_str()), Some("part"));
+        assert_eq!(b.extension().and_then(|e| e.to_str()), Some("part"));
+    }
+
+    #[test]
+    fn write_atomic_replaces_file_and_cleans_up_on_failure() {
+        let dir = std::env::temp_dir().join(format!("tinystream-atomic-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let file = dir.join("thumb.jpg");
+        write_atomic(&file, b"first").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"first");
+
+        write_atomic(&file, b"second").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"second");
+
+        let as_dir = dir.join("existing-dir");
+        std::fs::create_dir(&as_dir).unwrap();
+        assert!(write_atomic(&as_dir, b"fail").is_err());
+
+        let leftover_parts: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|ext| ext == "part"))
+            .collect();
+        assert!(leftover_parts.is_empty());
+
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

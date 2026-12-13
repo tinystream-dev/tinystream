@@ -147,7 +147,7 @@ pub struct Extraction {
     decoder: Option<Decoder>,
     canvas: (i32, i32),
     part: PathBuf,
-    file: BufWriter<File>,
+    file: Option<BufWriter<File>>,
     offsets: Vec<u64>,
     cues: Vec<Cue>,
     failed: bool,
@@ -191,8 +191,8 @@ impl Extraction {
             .inspect_err(|e| tracing::warn!("can't read subtitle track #{}: {e:#}", st.index))
             .ok();
 
-        let part = pictures.with_extension("part");
-        let file = BufWriter::new(File::create(&part)?);
+        let part = super::temp_part(pictures);
+        let file = Some(BufWriter::new(File::create(&part)?));
         Ok(Self { decoder, canvas, part, file, offsets: vec![0], cues: Vec::new(), failed: false })
     }
 
@@ -216,7 +216,7 @@ impl Extraction {
                 Err(_) => continue,
             };
 
-            self.file.write_all(&png)?;
+            self.file.as_mut().unwrap().write_all(&png)?;
             pictures.push(Placed { id: self.offsets.len() - 1, x: r.x, y: r.y, width: r.w, height: r.h });
             self.offsets.push(self.offsets.last().unwrap() + png.len() as u64);
         }
@@ -230,19 +230,22 @@ impl Extraction {
 
     /// Puts the pictures at `pictures`, and gives what shows when, as JSON.
     pub fn finish(mut self, pictures: &Path) -> anyhow::Result<String> {
-        for offset in &self.offsets {
-            self.file.write_all(&offset.to_le_bytes())?;
+        if let Some(mut file) = self.file.take() {
+            for offset in &self.offsets {
+                file.write_all(&offset.to_le_bytes())?;
+            }
+
+            file.write_all(&(self.offsets.len() as u64 - 1).to_le_bytes())?;
+            file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         }
 
-        self.file.write_all(&(self.offsets.len() as u64 - 1).to_le_bytes())?;
-        self.file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         std::fs::rename(&self.part, pictures)?;
+        self.part.clear();
 
         let (width, height) = self.cues.first().map_or(self.canvas, |c| c.canvas);
         let ms = |t: f64| (t * 1000.0).round() / 1000.0;
 
-        let cues = self
-            .cues
+        let cues = std::mem::take(&mut self.cues)
             .into_iter()
             .filter(|c| c.end > c.start)
             .map(|c| {
@@ -266,6 +269,16 @@ impl Extraction {
             .collect();
 
         Ok(serde_json::to_string(&Index { width, height, cues })?)
+    }
+}
+
+impl Drop for Extraction {
+    fn drop(&mut self) {
+        self.file.take();
+
+        if !self.part.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(&self.part);
+        }
     }
 }
 

@@ -1292,7 +1292,7 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
                 state.media.busy.hold(),
             );
 
-            let tmp = file.with_extension("part");
+            let tmp = crate::media::temp_part(&file);
 
             let write = async {
                 tokio::fs::create_dir_all(file.parent().unwrap()).await?;
@@ -1318,7 +1318,7 @@ pub(super) async fn flac_copy(state: &AppState, track: &Track) -> ApiResult<Trac
         .await
         .clone();
 
-    state.music.copies.lock().unwrap().remove(&file);
+    crate::media::remove_if_same(&state.music.copies, &file, &cell);
     made.map_err(|e| ApiError::from(anyhow::anyhow!("can't convert {}: {e}", track.path)))?;
     let size = tokio::fs::metadata(&file).await.map(|m| m.len() as i64).unwrap_or(0);
     Ok(Track { path: file.to_string_lossy().to_string(), size, suffix: "flac".into(), ..track.clone() })
