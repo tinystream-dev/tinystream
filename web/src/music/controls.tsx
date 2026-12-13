@@ -40,8 +40,13 @@ export function Scrubber({ tint, compact = false }: { tint?: string | null; comp
         aria-valuenow={Math.round(shown)}
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowRight') music.seek(time + 5)
-          else if (e.key === 'ArrowLeft') music.seek(time - 5)
+          if (e.key === 'ArrowRight') {
+            e.preventDefault()
+            music.seek(time + 5)
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault()
+            music.seek(time - 5)
+          }
         }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -52,6 +57,7 @@ export function Scrubber({ tint, compact = false }: { tint?: string | null; comp
           if (drag !== null) music.seek(at(e))
           setDrag(null)
         }}
+        onPointerCancel={() => setDrag(null)}
         className="group relative flex h-5 cursor-pointer items-center outline-none"
       >
         <div className={`relative w-full overflow-hidden rounded-full bg-ink/15 transition-[height] duration-200 ${drag !== null ? 'h-2' : 'h-1 group-hover:h-1.5'}`}>
@@ -146,11 +152,18 @@ export function Volume() {
         ref={bar}
         role="slider"
         aria-label="Volume"
+        aria-valuemin={0}
+        aria-valuemax={100}
         aria-valuenow={Math.round(level * 100)}
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowRight') music.settings({ volume: Math.min(1, volume + 0.05), muted: false })
-          else if (e.key === 'ArrowLeft') music.settings({ volume: Math.max(0, volume - 0.05) })
+          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            music.settings({ volume: Math.min(1, volume + 0.05), muted: false })
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            music.settings({ volume: Math.max(0, volume - 0.05) })
+          }
         }}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -159,6 +172,7 @@ export function Volume() {
         }}
         onPointerMove={(e) => drag && set(e)}
         onPointerUp={() => setDrag(false)}
+        onPointerCancel={() => setDrag(false)}
         className="group flex h-5 flex-1 cursor-pointer items-center outline-none"
       >
         <div className="relative h-1 w-full overflow-hidden rounded-full bg-ink/15 transition-[height] group-hover:h-1.5">
