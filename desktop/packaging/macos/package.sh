@@ -5,7 +5,7 @@
 #
 #   desktop/packaging/macos/package.sh <binary> <THIRD_PARTY_LICENSES> <version> <arch> <out-dir>
 #
-# Run it on macOS from the repository root; it needs rsvg-convert (librsvg) for the icon. The app is
+# Run it on macOS from the repository root; it needs Xcode 26's actool for the icon. The app is
 # signed ad hoc, which Apple silicon needs to run it at all; it isn't notarized, so the first launch
 # goes through System Settings, as README-macos.md says.
 
@@ -27,15 +27,11 @@ cp "$binary" "$app/Contents/MacOS/cobia-desktop"
 sed "s/@VERSION@/${version%%-*}/" "$here/Info.plist" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
-iconset=$out/AppIcon.iconset
-rm -rf "$iconset"
-mkdir -p "$iconset"
-for size in 16 32 128 256 512; do
-    rsvg-convert -w $size -h $size desktop/app/resources/org.getcobia.app.svg -o "$iconset/icon_${size}x${size}.png"
-    double=$((size * 2))
-    rsvg-convert -w $double -h $double desktop/app/resources/org.getcobia.app.svg -o "$iconset/icon_${size}x${size}@2x.png"
-done
-iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+# Cobia.icon is an Icon Composer icon: actool makes Assets.car for macOS 26 and Cobia.icns for older ones.
+xcrun actool "$here/Cobia.icon" --compile "$app/Contents/Resources" --app-icon Cobia --platform macosx \
+    --target-device mac --minimum-deployment-target 11.0 --output-partial-info-plist "$out/icon.plist" \
+    --errors --warnings
+test -f "$app/Contents/Resources/Assets.car" -a -f "$app/Contents/Resources/Cobia.icns"
 cp "$licenses" "$app/Contents/Resources/THIRD_PARTY_LICENSES"
 
 codesign --force --sign - --timestamp=none "$app"

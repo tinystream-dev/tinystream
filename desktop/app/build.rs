@@ -110,7 +110,7 @@ fn logo(output: &std::path::Path) {
     println!("cargo:rerun-if-changed={logo}");
     let source = fs::read_to_string(logo).expect("shared logo");
     let mut code = String::new();
-    for name in ["PLATE", "GLYPH", "CUT"] {
+    for name in ["WORDMARK"] {
         let d = source
             .split(&format!("export const {name} = '"))
             .nth(1)

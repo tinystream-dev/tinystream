@@ -9,7 +9,9 @@
     <key>CFBundleExecutable</key>
     <string>cobia-desktop</string>
     <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
+    <string>Cobia</string>
+    <key>CFBundleIconName</key>
+    <string>Cobia</string>
     <key>CFBundleIdentifier</key>
     <string>org.getcobia.app</string>
     <key>CFBundleInfoDictionaryVersion</key>

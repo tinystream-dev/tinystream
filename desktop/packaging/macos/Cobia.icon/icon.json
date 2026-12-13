@@ -1,0 +1,48 @@
+{
+  "fill" : {
+    "solid" : "srgb:0.03922,0.03922,0.04706,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "blend-mode-specializations" : [
+            {
+              "appearance" : "tinted",
+              "value" : "normal"
+            }
+          ],
+          "fill-specializations" : [
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ],
+          "glass" : true,
+          "image-name" : "Cobia-C.svg",
+          "name" : "C"
+        },
+        {
+          "glass" : false,
+          "image-name" : "Cobia-Arc.svg",
+          "name" : "Ív"
+        }
+      ],
+      "name" : "Cobia",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "iOS"
+    ]
+  }
+}

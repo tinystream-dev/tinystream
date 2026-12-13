@@ -278,7 +278,7 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
         Message::Overlay(None),
         look,
     );
-    let brand = row![logo(20.0, look), text("Cobia", type_::S15, look.ink).font(SEMIBOLD).width(Fill), bell]
+    let brand = row![logo(20.0, look), space().width(Fill), bell]
         .spacing(10)
         .align_y(Alignment::Center);
 
