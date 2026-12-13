@@ -537,6 +537,28 @@ async fn durations(db: &SqlitePool, ids: &[i64]) -> sqlx::Result<HashMap<i64, f6
     Ok(out)
 }
 
+fn restore_queue(
+    queue: Vec<i64>,
+    durations: &HashMap<i64, f64>,
+    current: usize,
+    position: f64,
+) -> (Vec<i64>, usize, f64) {
+    let mut kept = Vec::new();
+    let mut next = 0;
+    let mut resume = 0.0;
+    for (index, id) in queue.into_iter().enumerate().filter(|(_, id)| durations.contains_key(id)) {
+        if index < current {
+            next += 1;
+        }
+        if index == current {
+            resume = position;
+        }
+        kept.push(id);
+    }
+    let current = next.min(kept.len().saturating_sub(1));
+    (kept, current, resume)
+}
+
 impl Rooms {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Room>>> {
         self.rooms.lock().unwrap_or_else(|e| e.into_inner())
@@ -587,15 +609,10 @@ impl Rooms {
 
         let queue: Vec<i64> = serde_json::from_str(&queue).unwrap_or_default();
         let lengths = durations(db, &queue).await?;
-        let queue: Vec<i64> = queue.into_iter().filter(|id| lengths.contains_key(id)).collect();
+        let (queue, current, position) = restore_queue(queue, &lengths, current.max(0) as usize, position);
 
-        let info = Info {
-            host_id,
-            public,
-            invited: serde_json::from_str(&invited).unwrap_or_default(),
-            current: (current.max(0) as usize).min(queue.len().saturating_sub(1)),
-            queue,
-        };
+        let info =
+            Info { host_id, public, invited: serde_json::from_str(&invited).unwrap_or_default(), current, queue };
 
         let clock = Clock { paused, running: false, position, at: now_ms(), rate: 1.0 };
 
@@ -711,5 +728,20 @@ impl Rooms {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restores_the_same_queue_entry_or_starts_the_replacement_from_zero() {
+        let durations = HashMap::from([(2, 60.0), (3, 60.0)]);
+        assert_eq!(restore_queue(vec![1, 2, 3], &durations, 1, 12.0), (vec![2, 3], 0, 12.0));
+        assert_eq!(restore_queue(vec![2, 1, 3], &durations, 1, 12.0), (vec![2, 3], 1, 0.0));
+        assert_eq!(restore_queue(vec![2, 3, 1], &durations, 2, 12.0), (vec![2, 3], 1, 0.0));
+        assert_eq!(restore_queue(vec![2, 1, 2, 3], &durations, 2, 12.0), (vec![2, 2, 3], 1, 12.0));
+        assert_eq!(restore_queue(vec![1], &durations, 0, 12.0), (vec![], 0, 0.0));
     }
 }
