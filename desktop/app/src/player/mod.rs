@@ -1763,10 +1763,24 @@ pub(crate) mod tests {
         assert!(!app.player.as_ref().unwrap().playing);
         app.player.as_mut().unwrap().menu = Some(Menu::Quality);
         draw(&mut app, "quality.png", None, &[]);
+        let trigger = Some(Point::new(1064.0, 764.0));
+        crate::snapshot::snapshot_frames(
+            &mut app,
+            Size::new(1280, 800),
+            1.0,
+            trigger,
+            &output.join("quality-pressed.png"),
+            &[Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))],
+            0,
+        )
+        .unwrap();
+        assert_eq!(app.player.as_ref().unwrap().menu, Some(Menu::Quality));
+        let panel = |name| image::open(output.join(name)).unwrap().crop_imm(850, 510, 210, 210).to_rgba8();
+        assert!(panel("quality.png") == panel("quality-pressed.png"), "panel disappeared on mouse down");
         let messages = draw(
             &mut app,
             "quality-closed.png",
-            Some(Point::new(1064.0, 764.0)),
+            trigger,
             &[
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
