@@ -27,6 +27,7 @@ use crate::state::AppState;
 
 pub const COOKIE: &str = "cobia_session";
 const SESSION_DAYS: i64 = 365;
+pub const MAX_PASSWORD_BYTES: usize = 1024;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +61,10 @@ pub async fn load_user(state: &AppState, id: i64) -> ApiResult<Option<User>> {
 }
 
 pub async fn hash_password(password: String) -> anyhow::Result<String> {
+    if password.len() > MAX_PASSWORD_BYTES {
+        anyhow::bail!("password exceeds {MAX_PASSWORD_BYTES} bytes");
+    }
+
     tokio::task::spawn_blocking(move || {
         let mut bytes = [0u8; 16];
         rand::rng().fill_bytes(&mut bytes);
@@ -74,6 +79,10 @@ pub async fn hash_password(password: String) -> anyhow::Result<String> {
 }
 
 pub async fn verify_password(password: String, hash: String) -> bool {
+    if password.len() > MAX_PASSWORD_BYTES {
+        return false;
+    }
+
     tokio::task::spawn_blocking(move || {
         PasswordHash::new(&hash)
             .map(|h| Argon2::default().verify_password(password.as_bytes(), &h).is_ok())
@@ -99,6 +108,10 @@ pub fn validate_credentials(username: &str, password: &str) -> ApiResult<()> {
 }
 
 pub fn validate_password(password: &str) -> ApiResult<()> {
+    if password.len() > MAX_PASSWORD_BYTES {
+        return Err(ApiError::bad_request(format!("passwords can be at most {MAX_PASSWORD_BYTES} bytes")));
+    }
+
     if password.chars().count() < 4 {
         return Err(ApiError::bad_request("passwords need at least 4 characters"));
     }
@@ -339,5 +352,16 @@ mod tests {
 
         assert!(is_https(&HeaderMap::new(), untrusted, &network, Some("https://media.example.com")));
         assert!(!is_https(&HeaderMap::new(), loopback, &network, None));
+    }
+
+    #[tokio::test]
+    async fn password_length_limit_is_enforced() {
+        let at_limit = "a".repeat(MAX_PASSWORD_BYTES);
+        let over_limit = "a".repeat(MAX_PASSWORD_BYTES + 1);
+
+        assert!(validate_credentials("alice", &at_limit).is_ok());
+        assert!(validate_credentials("alice", &over_limit).is_err());
+        assert!(hash_password(over_limit.clone()).await.is_err());
+        assert!(!verify_password(over_limit, NOBODY.into()).await);
     }
 }
