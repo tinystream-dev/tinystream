@@ -126,6 +126,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         }
         let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("popover trigger");
         self.trigger.update(tree, event, child, cursor, renderer, shell, viewport);
+        // iced clears overlays on a captured press, but the button only toggles on release.
+        if self.open && shell.is_event_captured() {
+            shell.invalidate_overlay();
+        }
     }
 
     fn draw(
