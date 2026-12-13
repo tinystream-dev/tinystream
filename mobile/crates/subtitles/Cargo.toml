@@ -13,4 +13,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 jni = "0.21"
-rustyass = "0.1"
+rustyass = "0.1.1"
