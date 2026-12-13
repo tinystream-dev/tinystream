@@ -524,6 +524,45 @@ mod tests {
     }
 
     #[test]
+    fn checks_isbn_labels_and_character_positions() {
+        for (input, expected) in [
+            ("ISBN-13: 978-0-306-40615-7", "9780306406157"),
+            ("ISBN-10: 080442957x", "080442957X"),
+            ("urn:isbn:9780306406157", "9780306406157"),
+        ] {
+            assert_eq!(isbn(input).as_deref(), Some(expected), "{input}");
+        }
+        for input in ["97803064061X5", "0X06406155", "not-an-isbn-9780306406157"] {
+            assert_eq!(isbn(input), None, "{input}");
+        }
+    }
+
+    #[test]
+    fn reads_labeled_isbn_from_package_metadata() {
+        use std::io::Write;
+
+        let path = std::env::temp_dir().join(format!("{}.epub", uuid::Uuid::new_v4()));
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        for (name, text) in [
+            (
+                "META-INF/container.xml",
+                r#"<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>"#,
+            ),
+            (
+                "package.opf",
+                "<package><metadata><identifier>ISBN-13: 978-0-306-40615-7</identifier></metadata></package>",
+            ),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let isbn = Epub::open(&path).unwrap().meta.isbn;
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(isbn.as_deref(), Some("9780306406157"));
+    }
+
+    #[test]
     fn reads_both_kinds_of_contents() {
         let nav = r#"<html><body><nav epub:type="landmarks"><ol><li><a href="x.xhtml">Skip</a></li></ol></nav>
             <nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a><ol><li><a href="c1.xhtml#s2">One &amp; a half</a></li></ol></li>
