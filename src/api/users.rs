@@ -13,6 +13,7 @@ use super::auth::{Passkey, passkeys};
 use super::schema::Ctx;
 use crate::auth::permissions::{self, Overrides, Permissions};
 use crate::auth::{self, User};
+use crate::clips;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -279,9 +280,29 @@ impl UserMutation {
             return Err(ApiError::bad_request("you can't delete your own account"));
         }
 
-        sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&state.db).await?;
-        sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&state.db).await?;
+        let mut tx = state.db.begin().await?;
+        let clip_ids: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM clips WHERE owner_id = ?").bind(id).fetch_all(&mut *tx).await?;
+        sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&mut *tx).await?;
+        let deleted = sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
+
+        if deleted == 0 {
+            return Err(ApiError::not_found("user"));
+        }
+
+        tx.commit().await?;
+
         state.together.forget_host(id);
+        state.music.listen.forget_host(id);
+
+        for clip_id in clip_ids {
+            state.clips.cancel(clip_id);
+
+            if let Ok(f) = clips::file(state, id, clip_id) {
+                clips::remove_files(&f);
+            }
+        }
+
         state.events.send(Event::UsersChanged);
         Ok(id)
     }

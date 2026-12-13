@@ -683,6 +683,18 @@ impl Rooms {
         Ok(())
     }
 
+    pub fn forget_host(&self, host_id: i64) {
+        self.map().retain(|_, r| {
+            let keep = r.info().host_id != host_id;
+
+            if !keep {
+                r.close();
+            }
+
+            keep
+        });
+    }
+
     pub fn spawn(self: Arc<Self>, db: SqlitePool) {
         tokio::spawn(async move {
             let mut ticks = 0u64;
@@ -711,5 +723,52 @@ impl Rooms {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_room(code: &str, host_id: i64) -> Arc<Room> {
+        Arc::new(Rooms::room(
+            code.into(),
+            Info { host_id, public: false, invited: vec![], queue: vec![], current: 0 },
+            HashMap::new(),
+            format!("host-{host_id}"),
+            Settings::default(),
+            Clock { paused: true, running: false, position: 0.0, at: now_ms(), rate: 1.0 },
+        ))
+    }
+
+    #[test]
+    fn forget_host_closes_and_removes_only_that_hosts_rooms() {
+        let rooms = Rooms::default();
+        let r1 = test_room("a", 1);
+        let r2 = test_room("b", 1);
+        let r3 = test_room("c", 2);
+
+        let mut rx1 = r1.subscribe();
+        let mut rx2 = r2.subscribe();
+        let mut rx3 = r3.subscribe();
+
+        {
+            let mut map = rooms.map();
+            map.insert("a".into(), r1);
+            map.insert("b".into(), r2);
+            map.insert("c".into(), r3);
+        }
+
+        rooms.forget_host(1);
+
+        let map = rooms.map();
+        assert!(!map.contains_key("a"));
+        assert!(!map.contains_key("b"));
+        assert!(map.contains_key("c"));
+        drop(map);
+
+        assert_eq!(rx1.try_recv().unwrap().as_ref(), ENDED);
+        assert_eq!(rx2.try_recv().unwrap().as_ref(), ENDED);
+        assert!(rx3.try_recv().is_err());
     }
 }
