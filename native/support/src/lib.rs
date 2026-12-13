@@ -208,10 +208,11 @@ impl Build {
 
     /// Checks out `rev` (a branch, tag or commit) of `url`.
     pub fn git(&self, url: &str, rev: &str) {
-        let clone = self.downloads.join(format!("{}-{}", self.name, self.version));
+        let key = rev.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let clone = self.downloads.join(format!("{}-{}-{key}", self.name, self.version));
 
         if !clone.exists() {
-            let part = clone.with_extension("part");
+            let part = clone.with_added_extension("part");
             let _ = fs::remove_dir_all(&part);
             let git = || {
                 let mut cmd = Command::new("git");
