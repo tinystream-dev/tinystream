@@ -341,10 +341,13 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     for (const e of state.queue.slice(state.index + 1, state.index + 3)) if (e.track.gains.pending) void measure(e.track.id)
   }
 
+  let jumpSeq = 0
+
   /** Starts the entry at `i`, `at` seconds in. */
   async function jump(i: number, play: boolean, keepPosition = false, at = 0) {
     const e = state.queue[i]
     if (!e) return
+    const seq = ++jumpSeq
     const start = keepPosition ? (position()?.time ?? state.resumeAt) : at
     set({ index: i, error: null, waiting: play, resumeAt: start, dismissed: false, remote: null })
     host.storage.set(DISMISSED, null)
@@ -352,13 +355,16 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     if (e.track.gains.pending && state.settings.gain !== 'off') {
       // Measured just now, so the first second is already at the right level; it takes a moment.
       await Promise.race([measure(e.track.id), new Promise((r) => setTimeout(r, 4000))])
+      if (seq !== jumpSeq) return
     }
     const items = [item(state.index), ...upcoming(state.index)]
     // Only a fresh start may change the rate sound goes out at; carrying on keeps it.
     await s.load(items, start, keepPosition ? undefined : (e.track.sampleRate ?? undefined))
+    if (seq !== jumpSeq) return
     s.volume(state.settings.muted ? 0 : state.settings.volume)
     if (play) {
       await s.play()
+      if (seq !== jumpSeq) return
       set({ playing: true })
       host.playing?.(true)
     }
@@ -494,6 +500,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
       }
     }
     if (ticket !== following || state.room) return
+    jumpSeq++
     if (state.playing || engine?.position()) {
       engine?.stop()
       host.playing?.(false)
@@ -540,7 +547,9 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
       const s = sound()
       if (state.suspended) set({ suspended: false })
       if (!s.position()) return jump(state.index, true, false, position()?.time ?? state.resumeAt)
+      const seq = ++jumpSeq
       await s.play()
+      if (seq !== jumpSeq) return
       set({ playing: true, dismissed: false })
       host.playing?.(true)
       started(e)
@@ -548,9 +557,13 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
     pause() {
       if (room) return room.pause()
-      if (!state.playing) return
+      jumpSeq++
+      if (!state.playing) {
+        if (state.waiting) set({ waiting: false })
+        return
+      }
       engine?.pause()
-      set({ playing: false, resumeAt: position()?.time ?? state.resumeAt })
+      set({ playing: false, waiting: false, resumeAt: position()?.time ?? state.resumeAt })
       host.playing?.(false)
       void host.nowPlaying(current()?.track.id ?? null, state.resumeAt, true).catch(() => {})
       void save(0)
@@ -631,9 +644,10 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     },
 
     clear() {
+      jumpSeq++
       engine?.stop()
       host.playing?.(false)
-      set({ queue: [], index: 0, playing: false, resumeAt: 0, unshuffled: null, shuffled: false })
+      set({ queue: [], index: 0, playing: false, waiting: false, resumeAt: 0, unshuffled: null, shuffled: false })
       void host.nowPlaying(null, 0, true).catch(() => {})
       void save(0)
     },
@@ -670,7 +684,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
     /** Steps aside for a video: pauses, and keeps out of sight until it's over. */
     suspend() {
-      if (state.playing) music.pause()
+      if (state.playing || !room) music.pause()
       set({ suspended: true })
     },
 
@@ -703,18 +717,20 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
     /** Hands the controls to a room; the personal queue waits on the server meanwhile. */
     async enterRoom(code: string, control: RoomControl<T>) {
+      jumpSeq++
       if (state.queue.length && !room) await save(0)
       engine?.stop()
       room = control
-      set({ room: code, queue: [], index: 0, playing: false, resumeAt: 0, dismissed: false, suspended: false, remote: null })
+      set({ room: code, queue: [], index: 0, playing: false, waiting: false, resumeAt: 0, dismissed: false, suspended: false, remote: null })
     },
 
     /** Back to your own queue, paused where you left it. */
     async leaveRoom() {
+      jumpSeq++
       room = null
       engine?.stop()
       host.playing?.(false)
-      set({ room: null, queue: [], index: 0, playing: false, remote: null })
+      set({ room: null, queue: [], index: 0, playing: false, waiting: false, remote: null })
       restored = false
       await restore()
     },
@@ -739,12 +755,15 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
         return
       }
       if (playing && !state.playing) {
+        const seq = ++jumpSeq
         await engine!.play()
+        if (seq !== jumpSeq) return
         set({ playing: true })
         host.playing?.(true)
       } else if (!playing && state.playing) {
+        jumpSeq++
         engine!.pause()
-        set({ playing: false, resumeAt: time })
+        set({ playing: false, waiting: false, resumeAt: time })
         host.playing?.(false)
       }
     },
@@ -766,6 +785,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     flush: () => (state.queue.length ? save(0) : Promise.resolve()),
     /** Stops playing and lets go of everything, for signing out. */
     dispose() {
+      jumpSeq++
       timers.forEach(clearInterval)
       if (saving) clearTimeout(saving)
       engine?.stop()
