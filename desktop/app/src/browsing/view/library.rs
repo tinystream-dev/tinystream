@@ -123,6 +123,23 @@ pub(super) fn book_tile<'a>(
             .boxed(),
     )
 }
+fn group_books(books: Vec<&Book>) -> Vec<(Option<&str>, Vec<&Book>)> {
+    let mut groups: Vec<(Option<&str>, Vec<&Book>)> = Vec::new();
+    let mut indices = std::collections::HashMap::new();
+    for book in books {
+        if let Some(series) = &book.series {
+            let index = *indices.entry(series.to_ascii_lowercase()).or_insert(groups.len());
+            if let Some((name, members)) = groups.get_mut(index) {
+                *name = members[0].series.as_deref();
+                members.push(book);
+                continue;
+            }
+        }
+        groups.push((None, vec![book]));
+    }
+    groups
+}
+
 pub(super) fn books<'a>(b: &'a Browsing, name: &str, series: Option<&str>, look: &Look) -> View<'a> {
     let key = Key::Books(name.into());
     let Some(d) = b.data(&key) else { return pending(b, &key, look) };
@@ -236,34 +253,8 @@ pub(super) fn books<'a>(b: &'a Browsing, name: &str, series: Option<&str>, look:
             .boxed(),
         );
     }
-    let mut groups: Vec<(Option<&str>, Vec<&Book>)> = Vec::new();
-    if series.is_some() {
-        for book in books {
-            groups.push((None, vec![book]));
-        }
-    } else {
-        for book in &books {
-            let members = book
-                .series
-                .as_deref()
-                .map(|s| {
-                    books
-                        .iter()
-                        .filter(|b| b.series.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(s)))
-                        .copied()
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            if members.len() < 2 {
-                groups.push((None, vec![book]));
-            } else if !groups
-                .iter()
-                .any(|(s, _)| s.is_some_and(|s| book.series.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(s))))
-            {
-                groups.push((book.series.as_deref(), members));
-            }
-        }
-    }
+    let groups =
+        if series.is_some() { books.into_iter().map(|book| (None, vec![book])).collect() } else { group_books(books) };
     let l = *look;
     let library = name.to_owned();
     let volume = series.is_some();
