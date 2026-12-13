@@ -146,8 +146,27 @@ pub struct UserPatch {
     permissions: Option<Overrides>,
 }
 
-async fn admin_count(conn: &mut SqliteConnection) -> ApiResult<i64> {
-    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = 1").fetch_one(conn).await?)
+async fn require_admin(db: &mut SqliteConnection, actor_id: i64) -> ApiResult<()> {
+    let is_admin: bool = sqlx::query_scalar("SELECT is_admin FROM users WHERE id = ?")
+        .bind(actor_id)
+        .fetch_optional(db)
+        .await?
+        .unwrap_or(false);
+    if !is_admin {
+        return Err(ApiError::forbidden());
+    }
+    Ok(())
+}
+
+async fn require_remaining_admin(db: &mut SqliteConnection, id: i64) -> ApiResult<()> {
+    let remaining: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE is_admin = 1 AND id <> ?)")
+        .bind(id)
+        .fetch_one(db)
+        .await?;
+    if !remaining {
+        return Err(ApiError::bad_request("there has to be at least one admin"));
+    }
+    Ok(())
 }
 
 async fn apply_user_patch(
@@ -171,6 +190,7 @@ async fn apply_user_patch(
     };
 
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    require_admin(&mut tx, actor_id).await?;
 
     let (old_username, was_admin): (String, bool) = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
         .bind(id)
@@ -181,8 +201,8 @@ async fn apply_user_patch(
     let rename = new_username.filter(|n| *n != old_username);
 
     if let Some(is_admin) = input.is_admin {
-        if was_admin && !is_admin && admin_count(&mut tx).await? <= 1 {
-            return Err(ApiError::bad_request("there has to be at least one admin"));
+        if was_admin && !is_admin {
+            require_remaining_admin(&mut tx, id).await?;
         }
 
         if id == actor_id && !is_admin {
@@ -221,6 +241,20 @@ async fn apply_user_patch(
 
     tx.commit().await?;
     Ok(rename.map(|new| (old_username, new.to_string())))
+}
+
+async fn remove_user(db: &SqlitePool, actor_id: i64, id: i64) -> ApiResult<()> {
+    if id == actor_id {
+        return Err(ApiError::bad_request("you can't delete your own account"));
+    }
+
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    require_admin(&mut tx, actor_id).await?;
+    require_remaining_admin(&mut tx, id).await?;
+    sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 const AVATAR_MAX: usize = 512 * 1024;
@@ -290,12 +324,7 @@ impl UserMutation {
     async fn delete_user(&self, ctx: &Context<'_>, id: i64) -> ApiResult<i64> {
         let (state, admin) = (ctx.state(), ctx.admin()?);
 
-        if id == admin.id {
-            return Err(ApiError::bad_request("you can't delete your own account"));
-        }
-
-        sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&state.db).await?;
-        sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&state.db).await?;
+        remove_user(&state.db, admin.id, id).await?;
         state.passkeys.revoke_for_user(id);
         state.together.forget_host(id);
         state.events.send(Event::UsersChanged);
@@ -388,6 +417,7 @@ mod tests {
                 permissions TEXT NOT NULL DEFAULT '{}',
                 created_at INTEGER NOT NULL DEFAULT 0
              );
+             CREATE TABLE schemes (owner_id INTEGER, published INTEGER);
              CREATE TABLE sessions (
                 token_hash TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL
@@ -402,6 +432,20 @@ mod tests {
         .unwrap();
 
         db
+    }
+
+    #[tokio::test]
+    async fn deleting_accounts_requires_current_admin_rights() {
+        let db = database().await;
+        assert_eq!(remove_user(&db, 2, 1).await.unwrap_err().status, StatusCode::FORBIDDEN);
+        assert!(remove_user(&db, 1, 1).await.is_err());
+        let promote = UserPatch { username: None, is_admin: Some(true), password: None, permissions: None };
+        apply_user_patch(&db, 1, 2, promote).await.unwrap();
+        remove_user(&db, 1, 2).await.unwrap();
+
+        let admins: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM users WHERE is_admin = 1").fetch_all(&db).await.unwrap();
+        assert_eq!(admins, [1]);
     }
 
     #[tokio::test]
@@ -442,7 +486,7 @@ mod tests {
 
         let err = apply_user_patch(
             &db,
-            2,
+            1,
             1,
             UserPatch {
                 username: Some("RenamedAdmin".into()),
@@ -513,12 +557,11 @@ mod tests {
         let (first, second) =
             tokio::join!(apply_user_patch(&db, 1, 2, demote()), apply_user_patch(&db, 2, 1, demote()));
 
-        let (ok, err) = match (first, second) {
-            (Ok(_), Err(e)) | (Err(e), Ok(_)) => ((), e),
+        let error = match (first, second) {
+            (Ok(_), Err(error)) | (Err(error), Ok(_)) => error,
             other => panic!("expected one demotion to succeed and one to fail, got {other:?}"),
         };
-        let () = ok;
-        assert_eq!(err.message, "there has to be at least one admin");
+        assert_eq!(error.status, StatusCode::FORBIDDEN);
 
         let admins: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = 1").fetch_one(&db).await.unwrap();
