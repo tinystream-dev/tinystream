@@ -414,6 +414,13 @@ pub async fn artists(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
 /// Folders straight under each library: what file browsers start with.
 pub async fn indexes(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     let libs = folders(state, call)?;
+    let changed: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(revision), 0) FROM music_index_revisions
+         WHERE library IN (SELECT value FROM json_each(?))",
+    )
+    .bind(sqlx::types::Json(&libs))
+    .fetch_one(&state.db)
+    .await?;
     let roots = roots(state);
     let mut index: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut loose = Vec::new();
@@ -431,12 +438,11 @@ pub async fn indexes(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     }
 
     let index: Vec<Value> = index.into_iter().map(|(name, artist)| json!({ "name": name, "artist": artist })).collect();
-    let changed: Option<i64> = sqlx::query_scalar("SELECT MAX(added_at) FROM tracks").fetch_one(&state.db).await?;
 
     Ok(Reply::one(
         "indexes",
         json!({
-            "lastModified": changed.unwrap_or(0) * 1000,
+            "lastModified": changed,
             "ignoredArticles": IGNORED,
             "index": index,
             "child": songs(state, call.user.id, &loose).await?,
