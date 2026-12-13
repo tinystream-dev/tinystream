@@ -299,15 +299,31 @@ pub fn redact(url: &str) -> String {
 fn torznab_url(source: &Source, t: &str, q: Option<&str>) -> anyhow::Result<String> {
     let mut url = url::Url::parse(&source.url).with_context(|| format!("{:?} isn't a URL", source.url))?;
 
+    let api_key = source.api_key.as_deref().filter(|k| !k.is_empty());
+    let has_cats = t == "search" && !source.categories.is_empty();
+
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(k, _)| {
+            !(k.eq_ignore_ascii_case("t")
+                || k.eq_ignore_ascii_case("q")
+                || k.eq_ignore_ascii_case("limit")
+                || (api_key.is_some() && k.eq_ignore_ascii_case("apikey"))
+                || (has_cats && k.eq_ignore_ascii_case("cat")))
+        })
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+
     {
         let mut pairs = url.query_pairs_mut();
+        pairs.clear().extend_pairs(kept);
         pairs.append_pair("t", t);
 
         if let Some(q) = q {
             pairs.append_pair("q", q);
         }
 
-        if let Some(key) = source.api_key.as_deref().filter(|k| !k.is_empty()) {
+        if let Some(key) = api_key {
             pairs.append_pair("apikey", key);
         }
 
@@ -623,5 +639,102 @@ mod tests {
         );
 
         assert!(parse_feed(r#"<error code="100" description="Invalid API Key"/>"#, "x").is_err());
+    }
+
+    fn test_source(url: &str, api_key: Option<&str>, categories: Vec<u32>) -> Source {
+        Source {
+            name: "test".into(),
+            kind: SourceKind::Torznab,
+            url: url.into(),
+            feed: None,
+            api_key: api_key.map(str::to_string),
+            categories,
+            enabled: true,
+            download_path: None,
+            seeding: None,
+        }
+    }
+
+    fn query_pairs(url: &str) -> Vec<(String, String)> {
+        url::Url::parse(url).unwrap().query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect()
+    }
+
+    #[test]
+    fn torznab_url_replaces_existing_params_and_preserves_unrelated() {
+        let src = test_source(
+            "https://indexer.example/api?t=search&apikey=old&cat=2000&q=stale&limit=50&extended=1",
+            Some("newkey"),
+            vec![5000, 5070],
+        );
+
+        let search = torznab_url(&src, "search", Some("frieren")).unwrap();
+        assert_eq!(
+            query_pairs(&search),
+            vec![
+                ("extended".into(), "1".into()),
+                ("t".into(), "search".into()),
+                ("q".into(), "frieren".into()),
+                ("apikey".into(), "newkey".into()),
+                ("cat".into(), "5000,5070".into()),
+                ("limit".into(), "100".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn torznab_url_strips_stale_query_and_limit_on_caps_and_unfiltered_search() {
+        let src =
+            test_source("https://indexer.example/api?T=search&Q=old&LIMIT=25&APIKEY=urlkey&extended=1", None, vec![]);
+
+        let caps = torznab_url(&src, "caps", None).unwrap();
+        assert_eq!(
+            query_pairs(&caps),
+            vec![("APIKEY".into(), "urlkey".into()), ("extended".into(), "1".into()), ("t".into(), "caps".into()),]
+        );
+
+        let feed = torznab_url(&src, "search", None).unwrap();
+        assert_eq!(
+            query_pairs(&feed),
+            vec![
+                ("APIKEY".into(), "urlkey".into()),
+                ("extended".into(), "1".into()),
+                ("t".into(), "search".into()),
+                ("limit".into(), "100".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn torznab_url_preserves_url_apikey_and_cat_when_unset_on_source() {
+        let src = test_source("https://indexer.example/api?apikey=urlkey&cat=5070&t=caps", Some(""), vec![]);
+
+        let search = torznab_url(&src, "search", Some("test")).unwrap();
+        assert_eq!(
+            query_pairs(&search),
+            vec![
+                ("apikey".into(), "urlkey".into()),
+                ("cat".into(), "5070".into()),
+                ("t".into(), "search".into()),
+                ("q".into(), "test".into()),
+                ("limit".into(), "100".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn torznab_url_replaces_case_insensitive_apikey_and_cat() {
+        let src = test_source("https://indexer.example/api?ApiKey=old&Cat=1000&extended=1", Some("fresh"), vec![5070]);
+
+        let search = torznab_url(&src, "search", None).unwrap();
+        assert_eq!(
+            query_pairs(&search),
+            vec![
+                ("extended".into(), "1".into()),
+                ("t".into(), "search".into()),
+                ("apikey".into(), "fresh".into()),
+                ("cat".into(), "5070".into()),
+                ("limit".into(), "100".into()),
+            ]
+        );
     }
 }
