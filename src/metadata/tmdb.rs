@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use anyhow::{Context, bail};
+use futures::StreamExt;
 use serde::Deserialize;
 
+use super::paced::Pacer;
 use super::{
     Candidate, Details, EpisodeDetails, ItemKind, MediaCategory, ScheduledEpisode, SeasonDetails, SeasonSchedule,
     ShowSchedule,
@@ -16,6 +19,7 @@ const IMG: &str = "https://image.tmdb.org/t/p";
 
 pub struct Client {
     http: reqwest::Client,
+    pacer: Pacer,
 }
 
 #[derive(Deserialize)]
@@ -139,7 +143,7 @@ fn candidate(r: SearchResult, kind: ItemKind) -> Candidate {
 
 impl Client {
     pub fn new(http: reqwest::Client) -> Self {
-        Self { http }
+        Self { http, pacer: Pacer::new(Duration::from_millis(30)) }
     }
 
     async fn get<T: for<'de> Deserialize<'de>>(
@@ -152,11 +156,15 @@ impl Client {
             bail!("TMDB needs an API key: set `tmdb-api-key` under [metadata] in config.toml (or in Settings)");
         };
 
-        let mut req =
-            self.http.get(format!("{API}{path}")).query(query).query(&[("language", config.language.as_str())]);
-
-        req = if key.len() > 40 { req.bearer_auth(key) } else { req.query(&[("api_key", key)]) };
-        let res = req.send().await.context("can't reach TMDB")?;
+        let res = self
+            .pacer
+            .send(|| {
+                let req =
+                    self.http.get(format!("{API}{path}")).query(query).query(&[("language", config.language.as_str())]);
+                if key.len() > 40 { req.bearer_auth(key) } else { req.query(&[("api_key", key)]) }
+            })
+            .await
+            .context("can't reach TMDB")?;
 
         if res.status() == reqwest::StatusCode::UNAUTHORIZED {
             bail!("TMDB rejected the API key in config.toml");
@@ -209,15 +217,17 @@ impl Client {
             ItemKind::Movie => "/movie",
         };
 
-        let pages = futures::future::join_all(ids.iter().map(|id| async move {
-            let page: anyhow::Result<SearchPage> = self.get(config, &format!("{base}/{id}/recommendations"), &[]).await;
-            (id, page)
-        }))
-        .await;
+        let mut pages = futures::stream::iter(ids)
+            .map(|id| async move {
+                let page: anyhow::Result<SearchPage> =
+                    self.get(config, &format!("{base}/{id}/recommendations"), &[]).await;
+                (id, page)
+            })
+            .buffer_unordered(4);
 
         let mut out = HashMap::new();
 
-        for (id, page) in pages {
+        while let Some((id, page)) = pages.next().await {
             match page {
                 Ok(page) => {
                     out.insert(id.clone(), page.results.into_iter().map(|r| candidate(r, kind)).collect());

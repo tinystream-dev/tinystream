@@ -5,6 +5,8 @@
 #[cfg(feature = "metadata")]
 mod anilist;
 #[cfg(feature = "metadata")]
+mod paced;
+#[cfg(feature = "metadata")]
 mod tmdb;
 #[cfg(feature = "metadata")]
 mod tvmaze;

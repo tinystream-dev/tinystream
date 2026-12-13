@@ -777,6 +777,7 @@ dependencies = [
  "ffmpeg-sys",
  "futures",
  "hex",
+ "httpdate",
  "humantime",
  "humantime-serde",
  "image",
