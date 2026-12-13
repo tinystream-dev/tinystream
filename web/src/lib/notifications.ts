@@ -100,7 +100,7 @@ export function onArrival(l: Listener) {
 }
 
 /** A notification from the server: into the inbox, to the pill, and to the OS when the tab is hidden. */
-export function receive(qc: QueryClient, n: Notice) {
+export function receive(qc: QueryClient, n: Notice, navigate: (href: string) => Promise<void>) {
   qc.setQueryData<Inbox>(KEY, (inbox) => {
     if (!inbox || inbox.items.some((x) => x.id === n.id)) return inbox
     // An invitation to the same room again replaces the first one.
@@ -112,10 +112,20 @@ export function receive(qc: QueryClient, n: Notice) {
   listeners.forEach((l) => l(n))
   if (n.priority && document.hidden && notifyEnabled()) {
     const os = new Notification(n.title, { body: n.body ?? undefined, icon: n.image ?? '/favicon.svg', tag: `cobia-${n.id}` })
-    os.onclick = () => {
+    os.onclick = async () => {
       window.focus()
-      void request(MarkRead, { ids: [n.id] })
-      if (n.link) location.href = n.link
+      try {
+        const { markNotificationsRead } = await request(MarkRead, { ids: [n.id] })
+        qc.setQueryData<Inbox>(KEY, markNotificationsRead)
+      } catch {
+        refresh(qc)
+      }
+      const link = n.link
+      if (!link?.startsWith('/') || link.startsWith('//') || link.includes('\\')) return
+      const url = new URL(link, window.location.origin)
+      if (url.origin === window.location.origin && !url.pathname.startsWith('//')) {
+        await navigate(url.pathname + url.search + url.hash)
+      }
     }
   }
 }
