@@ -17,25 +17,25 @@ RequestExecutionLevel user
 !include MUI2.nsh
 !include x64.nsh
 
-!define ID "dev.tinystream.server"
-!define EXE "tinystream.exe"
+!define ID "org.getcobia.server"
+!define EXE "cobia.exe"
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}"
 
 ; VIProductVersion wants four numbers, so 0.42.0-abcdef0 becomes 0.42.0.0.
 !searchparse "${VERSION}" "" MAJOR "." MINOR "." PATCH
 !searchparse "${PATCH}-" "" PATCH "-"
 
-Name "tinystream server"
+Name "Cobia server"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Programs\tinystream-server"
+InstallDir "$LOCALAPPDATA\Programs\cobia-server"
 InstallDirRegKey HKCU "${UNINSTALL}" "InstallLocation"
-BrandingText "tinystream ${VERSION}"
+BrandingText "Cobia ${VERSION}"
 
 VIProductVersion "${MAJOR}.${MINOR}.${PATCH}.0"
-VIAddVersionKey "ProductName" "tinystream server"
+VIAddVersionKey "ProductName" "Cobia server"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "tinystream server installer"
+VIAddVersionKey "FileDescription" "Cobia server installer"
 VIAddVersionKey "LegalCopyright" "GNU Affero General Public License version 3 or later"
 
 !define MUI_ICON "${ICON}"
@@ -56,12 +56,12 @@ VIAddVersionKey "LegalCopyright" "GNU Affero General Public License version 3 or
 
 Function .onInit
     ${IfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "tinystream needs 64-bit Windows." /SD IDOK
+        MessageBox MB_ICONSTOP "Cobia needs 64-bit Windows." /SD IDOK
         Abort
     ${EndIf}
 FunctionEnd
 
-Section "tinystream server" server
+Section "Cobia server" server
     SectionIn RO
     SetOutPath "$INSTDIR"
     File "${SOURCE}\${EXE}"
@@ -70,14 +70,14 @@ Section "tinystream server" server
     File "${SOURCE}\README.md"
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
-    CreateShortCut "$SMPROGRAMS\tinystream server.lnk" "$INSTDIR\${EXE}"
-    Delete "$SMSTARTUP\tinystream server.lnk"
+    CreateShortCut "$SMPROGRAMS\Cobia server.lnk" "$INSTDIR\${EXE}"
+    Delete "$SMSTARTUP\Cobia server.lnk"
 
-    WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "tinystream server"
+    WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Cobia server"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" '"$INSTDIR\uninstall.exe",0'
-    WriteRegStr HKCU "${UNINSTALL}" "Publisher" "tinystream"
-    WriteRegStr HKCU "${UNINSTALL}" "URLInfoAbout" "https://github.com/tinystream-dev/tinystream"
+    WriteRegStr HKCU "${UNINSTALL}" "Publisher" "Cobia"
+    WriteRegStr HKCU "${UNINSTALL}" "URLInfoAbout" "https://github.com/getcobia/cobia"
     WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\uninstall.exe"'
     WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
@@ -88,12 +88,12 @@ Section "tinystream server" server
 SectionEnd
 
 Section /o "Start when I sign in"
-    CreateShortCut "$SMSTARTUP\tinystream server.lnk" "$INSTDIR\${EXE}" "" "" 0 SW_SHOWMINIMIZED
+    CreateShortCut "$SMSTARTUP\Cobia server.lnk" "$INSTDIR\${EXE}" "" "" 0 SW_SHOWMINIMIZED
 SectionEnd
 
 Section "Uninstall"
-    Delete "$SMPROGRAMS\tinystream server.lnk"
-    Delete "$SMSTARTUP\tinystream server.lnk"
+    Delete "$SMPROGRAMS\Cobia server.lnk"
+    Delete "$SMSTARTUP\Cobia server.lnk"
     DeleteRegKey HKCU "${UNINSTALL}"
 
     Delete "$INSTDIR\${EXE}"

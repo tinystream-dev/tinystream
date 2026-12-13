@@ -3,8 +3,8 @@
 // where it was left, what it's about, and the rest of its series.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { percent } from '@tinystream/shared/books'
-import { language } from '@tinystream/shared/format'
+import { percent } from '@cobia/shared/books'
+import { language } from '@cobia/shared/format'
 import { useLocalSearchParams } from 'expo-router'
 import { BookOpen, Check, EllipsisVertical, ExternalLink, RefreshCw, Star, Undo2 } from 'lucide-react-native'
 import { useState } from 'react'

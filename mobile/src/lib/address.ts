@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What someone types to reach a server ("tiny.lan", "10.0.0.2:3000",
+// What someone types to reach a server ("cobia.lan", "10.0.0.2:3000",
 // "https://tv.example.com/") as the origins to try, https first.
 
 /** `scheme://host[:port]`, lowercased, without a path or trailing slash. */

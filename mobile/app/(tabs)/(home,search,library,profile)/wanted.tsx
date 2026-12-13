@@ -2,7 +2,7 @@
 // Episodes being looked for (web/src/routes/wanted.tsx), by show and season.
 
 import { useQuery } from '@tanstack/react-query'
-import { airs, countdown, episodeCode, relative } from '@tinystream/shared/downloads'
+import { airs, countdown, episodeCode, relative } from '@cobia/shared/downloads'
 import { EllipsisVertical, Search } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
 import { Text, View } from 'react-native'

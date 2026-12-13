@@ -12,16 +12,16 @@ interface log {
     write: func(level: level, message: string);
 }
 
-/// Facts about the tinystream server the extension runs in.
+/// Facts about the Cobia server the extension runs in.
 interface server {
-    /// Where people open tinystream, like `https://media.example.com`, when it's known.
+    /// Where people open Cobia, like `https://media.example.com`, when it's known.
     public-url: func() -> option<string>;
 
-    /// tinystream's version, like `0.41.0`.
+    /// Cobia's version, like `0.41.0`.
     version: func() -> string;
 }
 
-/// The views the extension shows in tinystream's clients.
+/// The views the extension shows in Cobia's clients.
 interface views {
     use types.{user-id};
 
@@ -30,7 +30,7 @@ interface views {
     changed: func(user: option<user-id>);
 }
 
-/// Timers. tinystream owns them, so they keep going between calls.
+/// Timers. Cobia owns them, so they keep going between calls.
 interface timers {
     /// Calls `timer-handler.fired` with `name` after `delay-ms`, then every `every-ms` when given.
     ///
@@ -69,7 +69,7 @@ interface http {
 
 /// Outgoing WebSocket connections, to the hosts the extension asked for.
 ///
-/// tinystream owns the connection: messages arrive through `websocket-handler.received`, one at a
+/// Cobia owns the connection: messages arrive through `websocket-handler.received`, one at a
 /// time and in order, and `websocket-handler.closed` comes once at the end.
 interface websocket {
     use types.{error, headers};
@@ -166,7 +166,7 @@ interface library {
     find-titles: async func(library: string, query: string) -> result<list<title>, error>;
 }
 
-/// Things done as a tinystream user, with that user's permissions and limits.
+/// Things done as a Cobia user, with that user's permissions and limits.
 interface users {
     use types.{error, user-id};
 
@@ -228,14 +228,14 @@ interface users {
     get-request: async func(id: s64) -> result<option<request>, error>;
 
     /// Approves or declines a pending request on `user`'s behalf, which needs them to be allowed to
-    /// manage requests. The person who asked hears about it, as when it's decided in tinystream.
+    /// manage requests. The person who asked hears about it, as when it's decided in Cobia.
     decide-request: async func(user: user-id, id: s64, approve: bool) -> result<request, error>;
 }
 
-/// Linking tinystream accounts to accounts somewhere else, like Discord.
+/// Linking Cobia accounts to accounts somewhere else, like Discord.
 ///
-/// Each tinystream account links to at most one identity per extension, and each identity to one
-/// tinystream account. Linking again replaces the old link.
+/// Each Cobia account links to at most one identity per extension, and each identity to one
+/// Cobia account. Linking again replaces the old link.
 interface accounts {
     use types.{error, user-id};
 
@@ -246,11 +246,11 @@ interface accounts {
         name: string,
     }
 
-    /// A link that works once, for 10 minutes. Whoever opens it while signed in to tinystream can
+    /// A link that works once, for 10 minutes. Whoever opens it while signed in to Cobia can
     /// link `identity` to their account.
     link-url: async func(identity: identity) -> result<string, error>;
 
-    /// The tinystream account linked to the identity with this ID.
+    /// The Cobia account linked to the identity with this ID.
     user-of: async func(identity: string) -> result<option<user-id>, error>;
 
     /// The identity linked to `user`.

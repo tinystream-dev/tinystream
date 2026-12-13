@@ -2,7 +2,7 @@
 
 import { BookOpen } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
-import { type Shelf, percent } from '@tinystream/shared/books'
+import { type Shelf, percent } from '@cobia/shared/books'
 import { Img } from '../components/Img'
 import { morphFrom } from '../components/Poster'
 import { Squircle } from '../components/Squircle'

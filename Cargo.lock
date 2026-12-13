@@ -756,6 +756,118 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "cobia"
+version = "0.42.1"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "async-graphql",
+ "async-graphql-axum",
+ "async-stream",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chacha20poly1305",
+ "chardetng",
+ "clap",
+ "cobia-theme",
+ "dirs",
+ "ebur128",
+ "encoding_rs",
+ "ffmpeg-sys",
+ "futures",
+ "hex",
+ "humantime",
+ "humantime-serde",
+ "image",
+ "lettre",
+ "libc",
+ "libtorrent-sys",
+ "lofty",
+ "md-5 0.10.6",
+ "mime_guess",
+ "notify",
+ "nucleo-matcher",
+ "openssl-sys",
+ "quick-xml",
+ "rand 0.9.5",
+ "regex",
+ "reqwest",
+ "ring",
+ "rust-embed",
+ "rustls",
+ "rustyass",
+ "same-file",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "toml",
+ "toml_edit",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "wasmparser",
+ "wasmtime",
+ "wasmtime-wasi",
+ "webauthn-rs",
+ "webpki-roots 1.0.10",
+ "zip",
+]
+
+[[package]]
+name = "cobia-decoder"
+version = "0.42.1"
+dependencies = [
+ "cobia-decoder-core",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "cobia-decoder-core"
+version = "0.42.1"
+dependencies = [
+ "rubato",
+ "symphonia",
+ "symphonia-adapter-libopus",
+]
+
+[[package]]
+name = "cobia-squircle"
+version = "0.42.1"
+
+[[package]]
+name = "cobia-subtitle-renderer"
+version = "0.42.1"
+dependencies = [
+ "rustyass",
+]
+
+[[package]]
+name = "cobia-subtitles"
+version = "0.42.1"
+dependencies = [
+ "cobia-subtitle-renderer",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "cobia-theme"
+version = "0.42.1"
+dependencies = [
+ "base64 0.22.1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "cobs"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4466,118 +4578,6 @@ checksum = "b1e27c91459209c2986af3dcf603a5a74a4368754ce37414f59acc971167f643"
 dependencies = [
  "displaydoc",
  "zerovec",
-]
-
-[[package]]
-name = "tinystream"
-version = "0.42.1"
-dependencies = [
- "anyhow",
- "argon2",
- "async-graphql",
- "async-graphql-axum",
- "async-stream",
- "axum",
- "base64 0.22.1",
- "bytes",
- "chacha20poly1305",
- "chardetng",
- "clap",
- "dirs",
- "ebur128",
- "encoding_rs",
- "ffmpeg-sys",
- "futures",
- "hex",
- "humantime",
- "humantime-serde",
- "image",
- "lettre",
- "libc",
- "libtorrent-sys",
- "lofty",
- "md-5 0.10.6",
- "mime_guess",
- "notify",
- "nucleo-matcher",
- "openssl-sys",
- "quick-xml",
- "rand 0.9.5",
- "regex",
- "reqwest",
- "ring",
- "rust-embed",
- "rustls",
- "rustyass",
- "same-file",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "thiserror 2.0.21",
- "time",
- "tinystream-theme",
- "tokio",
- "tokio-tungstenite",
- "tokio-util",
- "toml",
- "toml_edit",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "wasmparser",
- "wasmtime",
- "wasmtime-wasi",
- "webauthn-rs",
- "webpki-roots 1.0.10",
- "zip",
-]
-
-[[package]]
-name = "tinystream-decoder"
-version = "0.42.1"
-dependencies = [
- "tinystream-decoder-core",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "tinystream-decoder-core"
-version = "0.42.1"
-dependencies = [
- "rubato",
- "symphonia",
- "symphonia-adapter-libopus",
-]
-
-[[package]]
-name = "tinystream-squircle"
-version = "0.42.1"
-
-[[package]]
-name = "tinystream-subtitle-renderer"
-version = "0.42.1"
-dependencies = [
- "rustyass",
-]
-
-[[package]]
-name = "tinystream-subtitles"
-version = "0.42.1"
-dependencies = [
- "tinystream-subtitle-renderer",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "tinystream-theme"
-version = "0.42.1"
-dependencies = [
- "base64 0.22.1",
- "thiserror 2.0.21",
 ]
 
 [[package]]

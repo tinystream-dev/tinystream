@@ -3,10 +3,10 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
-group = 'dev.tinystream.notify'
+group = 'org.getcobia.notify'
 
 android {
-  namespace 'dev.tinystream.notify'
+  namespace 'org.getcobia.notify'
   defaultConfig {
     versionCode 1
     versionName '1.0'

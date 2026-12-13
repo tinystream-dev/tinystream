@@ -275,7 +275,7 @@ mod tests {
     #[tokio::test]
     async fn simultaneous_redemptions_cannot_exceed_the_limit() {
         let dir = std::env::temp_dir().join(format!(
-            "tinystream-invite-test-{}-{}",
+            "cobia-invite-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));

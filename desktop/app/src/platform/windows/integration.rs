@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Windows' desktop services: one instance at a time (a second launch hands its arguments over a
-//! named pipe), `tinystream://` links, the media controls Windows shows over its volume flyout and
+//! named pipe), `cobia://` links, the media controls Windows shows over its volume flyout and
 //! lock screen, a tray icon and toast notifications.
 
 use std::sync::{Arc, Mutex, OnceLock};
@@ -40,7 +40,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::platform::integration::{Command, Integration, Media, Notification};
 
-const APP: &str = "dev.tinystream.app";
+const APP: &str = "org.getcobia.app";
 type Sender = Arc<dyn Fn(Command) + Send + Sync>;
 
 /// How far fast forward and rewind go, in seconds.
@@ -71,13 +71,13 @@ pub async fn start(arguments: Vec<String>, send: Sender) -> Result<Option<Integr
     let server = match ServerOptions::new().first_pipe_instance(true).create(&pipe) {
         Ok(server) => server,
         Err(_) => {
-            hand_over(&pipe, arguments).await.map_err(|error| format!("tinystream is already open: {error}"))?;
+            hand_over(&pipe, arguments).await.map_err(|error| format!("Cobia is already open: {error}"))?;
             return Ok(None);
         },
     };
 
     if let Err(error) = tokio::task::spawn_blocking(register).await.map_err(|e| e.to_string())? {
-        tracing::warn!("can't register tinystream with Windows: {error}");
+        tracing::warn!("can't register Cobia with Windows: {error}");
     }
 
     let (media, state) = watch::channel(Media::default());
@@ -146,7 +146,7 @@ async fn serve(mut server: tokio::net::windows::named_pipe::NamedPipeServer, pip
     }
 }
 
-/// Tells Windows how to open `tinystream://` links and what to call the app's notifications.
+/// Tells Windows how to open `cobia://` links and what to call the app's notifications.
 fn register() -> windows::core::Result<()> {
     let exe = std::env::current_exe()
         .map_err(|_| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "can't find the app"))?;
@@ -166,14 +166,14 @@ fn register() -> windows::core::Result<()> {
         }
         .ok()
     };
-    let scheme = r"Software\Classes\tinystream";
-    set(scheme, None, "URL:tinystream")?;
+    let scheme = r"Software\Classes\cobia";
+    set(scheme, None, "URL:cobia")?;
     set(scheme, Some("URL Protocol"), "")?;
     set(&format!(r"{scheme}\DefaultIcon"), None, &format!("\"{exe}\",0"))?;
     set(&format!(r"{scheme}\shell\open\command"), None, &format!("\"{exe}\" \"%1\""))?;
 
     let id = format!(r"Software\Classes\AppUserModelId\{APP}");
-    set(&id, Some("DisplayName"), "tinystream")?;
+    set(&id, Some("DisplayName"), "Cobia")?;
     if let Some(dir) = crate::paths::cache_dir()
         && std::fs::create_dir_all(&dir).is_ok()
         && std::fs::write(dir.join("icon.png"), include_bytes!("../../../resources/tray.png")).is_ok()
@@ -188,7 +188,7 @@ fn register() -> windows::core::Result<()> {
 fn shell(send: Sender, opened: std::sync::mpsc::SyncSender<Result<isize, String>>) {
     let window = (|| {
         let instance = unsafe { GetModuleHandleW(None) }.map_err(|e| e.to_string())?;
-        let class = w!("tinystream-shell");
+        let class = w!("cobia-shell");
         let description = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             hInstance: instance.into(),
@@ -208,7 +208,7 @@ fn shell(send: Sender, opened: std::sync::mpsc::SyncSender<Result<isize, String>
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class,
-                w!("tinystream"),
+                w!("Cobia"),
                 WS_OVERLAPPED,
                 0,
                 0,
@@ -282,7 +282,7 @@ fn tray_data(window: HWND) -> NOTIFYICONDATAW {
         ..Default::default()
     };
     let title = SHELL.get().map(|shell| shell.media.lock().unwrap().title.clone()).unwrap_or_default();
-    let tip = if title.is_empty() { "tinystream".to_string() } else { format!("{title} — tinystream") };
+    let tip = if title.is_empty() { "Cobia".to_string() } else { format!("{title} — Cobia") };
     for (out, unit) in data.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
         *out = unit;
     }
@@ -330,7 +330,7 @@ fn menu(window: HWND) {
         let _ = AppendMenuW(menu, enabled(media.previous), 3, w!("Previous"));
         let _ = AppendMenuW(menu, enabled(media.next), 4, w!("Next"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-        let _ = AppendMenuW(menu, MF_STRING, 5, w!("Show tinystream"));
+        let _ = AppendMenuW(menu, MF_STRING, 5, w!("Show cobia"));
         let _ = AppendMenuW(menu, MF_STRING, 6, w!("Quit"));
         let mut cursor = POINT::default();
         let _ = GetCursorPos(&mut cursor);

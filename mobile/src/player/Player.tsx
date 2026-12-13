@@ -6,7 +6,7 @@
 // for brightness and on the right for volume; pinch to fill the screen.
 
 import { useMusic } from '../music/context'
-import { clock } from '@tinystream/shared/format'
+import { clock } from '@cobia/shared/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import {
@@ -371,7 +371,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
     [flash],
   )
   const enterPip = async () => {
-    if (!(await video.current?.enterPip())) flash({ kind: 'text', text: 'Picture-in-picture is turned off for tinystream' }, 2000)
+    if (!(await video.current?.enterPip())) flash({ kind: 'text', text: 'Picture-in-picture is turned off for cobia' }, 2000)
   }
 
   /** Screenshots what's on screen (with the subtitles showing), and plays on. */

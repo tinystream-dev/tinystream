@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn sidecars_match_boundaries_and_keep_their_identity() {
-        let dir = std::env::temp_dir().join(format!("tinystream-sidecars-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("cobia-sidecars-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("Episode1.mkv");
         std::fs::write(dir.join("Episode10.en.srt"), "wrong").unwrap();
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn image_tracks_become_pictures_and_when_they_show() {
         let video = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/desktop/mpv/tests/data/bitmap.mkv"));
-        let cache = std::env::temp_dir().join(format!("tinystream-pictures-{}", uuid::Uuid::new_v4()));
+        let cache = std::env::temp_dir().join(format!("cobia-pictures-{}", uuid::Uuid::new_v4()));
 
         // A PGS track that clears at 0.7s, and a VobSub one that says how long it shows.
         for (track, end) in [("s1", 0.7), ("s2", 745.642)] {

@@ -339,7 +339,7 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/packages/shared/schema.graphql");
         let sdl = super::sdl();
 
-        if std::env::var_os("TINYSTREAM_WRITE_SCHEMA").is_some() {
+        if std::env::var_os("COBIA_WRITE_SCHEMA").is_some() {
             std::fs::write(path, &sdl).unwrap();
             return;
         }
@@ -348,7 +348,7 @@ mod tests {
 
         assert!(
             current == sdl,
-            "packages/shared/schema.graphql is out of date; run `TINYSTREAM_WRITE_SCHEMA=1 cargo test schema_file_is_current`, \
+            "packages/shared/schema.graphql is out of date; run `COBIA_WRITE_SCHEMA=1 cargo test schema_file_is_current`, \
              then `bun run codegen` in web/"
         );
     }

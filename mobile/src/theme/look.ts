@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type ComponentStyle, type SchemeMode, type Tokens, derive } from '@tinystream/shared/theme'
+import { type ComponentStyle, type SchemeMode, type Tokens, derive } from '@cobia/shared/theme'
 
 export type Look = {
   mode: SchemeMode
@@ -10,7 +10,7 @@ export type Look = {
   mediaTint: boolean
 }
 
-/** Grey, tinystream's own scheme (src/theme.rs), for before any server has said otherwise. */
+/** Grey, Cobia's own scheme (src/theme.rs), for before any server has said otherwise. */
 const GREY = derive(
   {
     canvas: '#191919',

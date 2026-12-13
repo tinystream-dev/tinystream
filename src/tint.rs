@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn reads_a_picture_from_disk() {
-        let file = std::env::temp_dir().join(format!("tinystream-tint-{}.png", std::process::id()));
+        let file = std::env::temp_dir().join(format!("cobia-tint-{}.png", std::process::id()));
         image::RgbImage::from_pixel(64, 96, image::Rgb([30, 120, 200])).save(&file).unwrap();
         let tint = compute(&file).unwrap();
         std::fs::remove_file(&file).unwrap();

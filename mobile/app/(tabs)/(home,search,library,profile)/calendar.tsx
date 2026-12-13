@@ -4,7 +4,7 @@
 // pinned under the bar; tap a day to jump to it.
 
 import { useQuery } from '@tanstack/react-query'
-import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay } from '@tinystream/shared/downloads'
+import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay } from '@cobia/shared/downloads'
 import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react-native'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Text, View, type ViewToken } from 'react-native'

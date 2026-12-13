@@ -24,7 +24,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { clock, language } from '@tinystream/shared/format'
+import { clock, language } from '@cobia/shared/format'
 import { Shortcuts } from '../components/Shell'
 import { Squircle } from '../components/Squircle'
 import { MenuItem, Panel, Popover, Segmented, Spinner, useTip } from '../components/ui'
@@ -68,8 +68,8 @@ function skipLabel(title: string) {
 }
 
 export const pref = {
-  get: (k: string) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(`tinystream.${k}`)),
-  set: (k: string, v: string) => localStorage.setItem(`tinystream.${k}`, v),
+  get: (k: string) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(`cobia.${k}`)),
+  set: (k: string, v: string) => localStorage.setItem(`cobia.${k}`, v),
 }
 
 function readChoice<T>(k: string): T | 'off' | null {

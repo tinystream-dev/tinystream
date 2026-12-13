@@ -3,7 +3,7 @@
 // book it's at, how much of it's been read, and every book in it in order.
 
 import { useQuery } from '@tanstack/react-query'
-import { currentOf, inOrder, percent } from '@tinystream/shared/books'
+import { currentOf, inOrder, percent } from '@cobia/shared/books'
 import { useLocalSearchParams } from 'expo-router'
 import { BookOpen } from 'lucide-react-native'
 import { useCallback, useMemo } from 'react'

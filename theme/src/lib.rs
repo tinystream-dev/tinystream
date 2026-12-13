@@ -162,9 +162,9 @@ pub fn token_index(name: &str) -> Option<usize> {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CodeError {
-    #[error("that isn't a tinystream colour scheme code")]
+    #[error("that isn't a Cobia colour scheme code")]
     NotACode,
-    #[error("this code is from a newer tinystream ({0}); update to use it")]
+    #[error("this code is from a newer Cobia ({0}); update to use it")]
     Version(String),
     #[error("this code is damaged")]
     Damaged,
@@ -348,7 +348,7 @@ fn builtin(id: &'static str, name: &'static str, seeds: [u32; 9], overrides: &[(
     Builtin { id, name, scheme: Scheme { seeds: seeds.map(Color::hex), overrides } }
 }
 
-/// The schemes tinystream ships. Read-only; their codes never change.
+/// The schemes Cobia ships. Read-only; their codes never change.
 pub fn builtins() -> [Builtin; 4] {
     let accents = [0xEB8A7A, 0x8FC79A, 0x7DD3FC, 0xFCD34D, 0xF9A8D4, 0xC4B5FD];
 
@@ -465,7 +465,7 @@ mod tests {
         TOKENS.iter().zip(s.tokens()).map(|(n, c)| format!("{n}: {c}")).collect()
     }
 
-    /// Grey is the palette tinystream had before schemes, to the digit.
+    /// Grey is the palette Cobia had before schemes, to the digit.
     #[test]
     fn grey_is_the_old_palette() {
         let code = "ts1.GRkZ6-vq6-vq64p6j8eafdP8_NNN-ajUxLX9BZubmAZubmsM____ETi9-BP95ooU-78k";

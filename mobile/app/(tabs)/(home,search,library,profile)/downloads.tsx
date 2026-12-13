@@ -5,8 +5,8 @@
 // for everything else.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { bytes, clockTime, duration, episodeCode, relative, speed } from '@tinystream/shared/downloads'
-import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
+import { bytes, clockTime, duration, episodeCode, relative, speed } from '@cobia/shared/downloads'
+import { mediaLabels, mediaOptions, ofMediaType } from '@cobia/shared/media'
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleCheck, FolderInput, Pause, Play, RefreshCw, ShieldAlert, Sprout, Trash2, Turtle, Users } from 'lucide-react-native'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Text, View, type ViewStyle } from 'react-native'

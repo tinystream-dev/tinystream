@@ -1694,7 +1694,7 @@ pub async fn page(
 
     let meta = format!(
         r##"<meta name="robots" content="noindex">
-<meta property="og:site_name" content="tinystream">
+<meta property="og:site_name" content="Cobia">
 <meta property="og:type" content="video.other">
 <meta property="og:url" content="{page}">
 <meta property="og:title" content="{title}">
@@ -1762,7 +1762,7 @@ fn screenshot_page(r: &Row, base: &str, code: &str, title: &str, about: &str, re
 
     let meta = format!(
         r##"<meta name="robots" content="noindex">
-<meta property="og:site_name" content="tinystream">
+<meta property="og:site_name" content="Cobia">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{page}">
 <meta property="og:title" content="{title}">
@@ -1834,7 +1834,7 @@ fn quote_page(r: &Row, quote: &str, base: &str, code: &str, cover: bool, theme: 
 
     let meta = format!(
         r##"<meta name="robots" content="noindex">
-<meta property="og:site_name" content="tinystream">
+<meta property="og:site_name" content="Cobia">
 <meta property="og:type" content="article">
 <meta property="og:url" content="{page}">
 <meta property="og:title" content="{title}">

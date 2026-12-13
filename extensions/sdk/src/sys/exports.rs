@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::bindings::tinystream::ext::ui;
+use super::bindings::cobia::ext::ui;
 use super::bindings::{event_hook, lifecycle, notifier, settings, timer_handler, user_settings, websocket_handler};
 use super::wasm::field;
 use crate::events::{Episode, Event, Events, Imported, Request, ScanFinished, ScanStarted};
@@ -46,7 +46,7 @@ pub(crate) fn values<S: Settings>(json: &str) -> Result<S, String> {
 
 pub struct Lifecycle<T>(PhantomData<T>);
 
-impl<T: Extension> lifecycle::exports::tinystream::ext::lifecycle::Guest for Lifecycle<T> {
+impl<T: Extension> lifecycle::exports::cobia::ext::lifecycle::Guest for Lifecycle<T> {
     async fn start(settings: String) -> Result<(), String> {
         let settings = values::<T::Settings>(&settings)?;
         let extension = T::start(settings).await.map_err(|e| crate::error::shown(&e))?;
@@ -57,15 +57,15 @@ impl<T: Extension> lifecycle::exports::tinystream::ext::lifecycle::Guest for Lif
 
 pub struct SettingsPage<T>(PhantomData<T>);
 
-impl<T: Extension> settings::exports::tinystream::ext::settings::Guest for SettingsPage<T> {
-    async fn schema() -> Vec<settings::exports::tinystream::ext::settings::Field> {
+impl<T: Extension> settings::exports::cobia::ext::settings::Guest for SettingsPage<T> {
+    async fn schema() -> Vec<settings::exports::cobia::ext::settings::Field> {
         T::Settings::fields().await.into_iter().map(field).collect()
     }
 }
 
 pub struct TimerHandler<T>(PhantomData<T>);
 
-impl<T: Timers> timer_handler::exports::tinystream::ext::timer_handler::Guest for TimerHandler<T> {
+impl<T: Timers> timer_handler::exports::cobia::ext::timer_handler::Guest for TimerHandler<T> {
     async fn fired(name: String) -> Result<(), String> {
         running::<T>()?.fired(&name).await.map_err(|e| crate::error::shown(&e))
     }
@@ -73,11 +73,8 @@ impl<T: Timers> timer_handler::exports::tinystream::ext::timer_handler::Guest fo
 
 pub struct WebsocketHandler<T>(PhantomData<T>);
 
-impl<T: Sockets> websocket_handler::exports::tinystream::ext::websocket_handler::Guest for WebsocketHandler<T> {
-    async fn received(
-        socket: u64,
-        message: super::bindings::tinystream::ext::websocket::Message,
-    ) -> Result<(), String> {
+impl<T: Sockets> websocket_handler::exports::cobia::ext::websocket_handler::Guest for WebsocketHandler<T> {
+    async fn received(socket: u64, message: super::bindings::cobia::ext::websocket::Message) -> Result<(), String> {
         let message = super::wasm::from_message(message);
         running::<T>()?.received(Socket(socket), message).await.map_err(|e| crate::error::shown(&e))
     }
@@ -89,17 +86,17 @@ impl<T: Sockets> websocket_handler::exports::tinystream::ext::websocket_handler:
 
 pub struct NotifierExport<T>(PhantomData<T>);
 
-impl<T: Notifier> notifier::exports::tinystream::ext::notifier::Guest for NotifierExport<T> {
-    async fn recipient() -> Vec<notifier::exports::tinystream::ext::notifier::Field> {
+impl<T: Notifier> notifier::exports::cobia::ext::notifier::Guest for NotifierExport<T> {
+    async fn recipient() -> Vec<notifier::exports::cobia::ext::notifier::Field> {
         T::Recipient::fields().await.into_iter().map(field).collect()
     }
 
     async fn send(
         user: i64,
         recipient: String,
-        n: notifier::exports::tinystream::ext::notifier::Notification,
+        n: notifier::exports::cobia::ext::notifier::Notification,
     ) -> Result<(), String> {
-        use notifier::exports::tinystream::ext::notifier::NotificationKind as Kind;
+        use notifier::exports::cobia::ext::notifier::NotificationKind as Kind;
 
         let to = values::<T::Recipient>(&recipient)?;
         let kind = match n.kind {
@@ -129,9 +126,9 @@ impl<T: Notifier> notifier::exports::tinystream::ext::notifier::Guest for Notifi
 
 pub struct EventHook<T>(PhantomData<T>);
 
-impl<T: Events> event_hook::exports::tinystream::ext::event_hook::Guest for EventHook<T> {
-    async fn handle(events: Vec<event_hook::exports::tinystream::ext::event_hook::Event>) -> Result<(), String> {
-        use event_hook::exports::tinystream::ext::event_hook as wit;
+impl<T: Events> event_hook::exports::cobia::ext::event_hook::Guest for EventHook<T> {
+    async fn handle(events: Vec<event_hook::exports::cobia::ext::event_hook::Event>) -> Result<(), String> {
+        use event_hook::exports::cobia::ext::event_hook as wit;
 
         let request = |r: wit::Request| Request {
             id: r.id,
@@ -209,7 +206,7 @@ fn view<A: Action>(view: &View<A>) -> Vec<ui::Node> {
 
 pub struct UserSettingsExport<T>(PhantomData<T>);
 
-impl<T: UserSettings> user_settings::exports::tinystream::ext::user_settings::Guest for UserSettingsExport<T> {
+impl<T: UserSettings> user_settings::exports::cobia::ext::user_settings::Guest for UserSettingsExport<T> {
     async fn get_view(user: i64) -> Result<Vec<ui::Node>, String> {
         let shown = running::<T>()?.view(User::from_id(user)).await.map_err(|e| crate::error::shown(&e))?;
         Ok(view(&shown))

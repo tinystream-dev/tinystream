@@ -186,7 +186,7 @@ impl Interop for Surfaces {
             device.create_texture_from_hal::<Metal>(
                 hal,
                 &wgpu::TextureDescriptor {
-                    label: Some("tinystream video"),
+                    label: Some("Cobia video"),
                     size,
                     mip_level_count: 1,
                     sample_count: 1,

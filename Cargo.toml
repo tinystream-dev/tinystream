@@ -1,5 +1,5 @@
 [package]
-name = "tinystream"
+name = "cobia"
 description = "A small self-hosted media server"
 version.workspace = true
 edition.workspace = true
@@ -12,7 +12,7 @@ categories = [
     "web-programming::http-server",
     "command-line-utilities",
 ]
-default-run = "tinystream"
+default-run = "cobia"
 publish = false
 exclude = [
     "/.native",
@@ -38,7 +38,7 @@ version = "0.42.1"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 authors = ["Phrolova <me@phrolova.moe>"]
-repository = "https://github.com/phrolova/tinystream"
+repository = "https://github.com/getcobia/cobia"
 
 [features]
 default = ["web-ui", "metadata", "torrent", "extensions"]
@@ -114,7 +114,7 @@ time = { version = "0.3", features = [
     "macros",
     "local-offset",
 ] }
-tinystream-theme = { path = "theme" }
+cobia-theme = { path = "theme" }
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["io"] }
 toml = { version = "0.9", features = ["preserve_order"] }

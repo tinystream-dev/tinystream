@@ -36,9 +36,9 @@ export default function Connect() {
   }
 
   return (
-    <Frame title={servers.length ? 'Add a server' : 'Welcome to tinystream'} subtitle="Where do you open tinystream?" back>
+    <Frame title={servers.length ? 'Add a server' : 'Welcome to cobia'} subtitle="Where do you open Cobia?" back>
       <Panel radius={20} className="gap-4 p-5">
-        <Field label="Server address" hint="Like tinystream.lan:3000 or https://tv.example.com">
+        <Field label="Server address" hint="Like cobia.lan:3000 or https://tv.example.com">
           <Input
             value={address}
             onChangeText={setAddress}
@@ -49,7 +49,7 @@ export default function Connect() {
             keyboardType="url"
             returnKeyType="go"
             textContentType="URL"
-            placeholder="tinystream.lan:3000"
+            placeholder="cobia.lan:3000"
           />
         </Field>
         {plain && <Unencrypted />}

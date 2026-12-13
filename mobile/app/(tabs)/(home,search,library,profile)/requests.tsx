@@ -3,7 +3,7 @@
 // request right to approve it, or left to decline it.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { relative } from '@tinystream/shared/downloads'
+import { relative } from '@cobia/shared/downloads'
 import { Check, Plus, X } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'

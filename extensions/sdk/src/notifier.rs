@@ -2,7 +2,7 @@
 
 use crate::{Extension, Result, Settings, User};
 
-/// A channel for people's notifications, next to tinystream's own inbox. Each person turns it on
+/// A channel for people's notifications, next to Cobia's own inbox. Each person turns it on
 /// in their notification settings, fills in its [`Recipient`](Notifier::Recipient) form, and picks
 /// what it gets. Mark the impl with [`#[export]`](crate::export).
 ///
@@ -26,7 +26,7 @@ pub struct Notification {
     pub body: Option<String>,
     /// A picture's URL.
     pub image: Option<String>,
-    /// Where it leads: an absolute URL when tinystream knows its address, a path otherwise.
+    /// Where it leads: an absolute URL when Cobia knows its address, a path otherwise.
     pub link: Option<String>,
     pub priority: bool,
     /// Unix seconds.

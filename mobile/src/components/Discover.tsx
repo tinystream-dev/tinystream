@@ -4,7 +4,7 @@
 // long press says more about it, as web's hover card does.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { mediaLabels } from '@tinystream/shared/media'
+import { mediaLabels } from '@cobia/shared/media'
 import { Check, Clock, Plus, Send } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { Text, View } from 'react-native'

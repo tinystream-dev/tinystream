@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinysdk::testing::TestHost;
-use tinysdk::{Extension, Notification, Notifier, Result, Secret, Settings, Url, export, http};
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::{Extension, Notification, Notifier, Result, Secret, Settings, Url, export, http};
 
 #[derive(Settings)]
 struct Config {
@@ -45,7 +45,7 @@ impl Notifier for Ntfy {
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn sends_notifications() -> Result<()> {
     let host = TestHost::<Ntfy>::new();
     host.on("POST", "https://ntfy.example/*");
@@ -62,7 +62,7 @@ async fn sends_notifications() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn fails_when_the_server_does() -> Result<()> {
     let host = TestHost::<Ntfy>::new();
     host.on("POST", "https://ntfy.example/ada").status(403).body("no");

@@ -76,7 +76,7 @@ pub struct Personal {
     pub media_tint: bool,
 }
 
-/// How tinystream looks for whoever's asking.
+/// How Cobia looks for whoever's asking.
 #[derive(SimpleObject)]
 pub struct Appearance {
     mode: SchemeMode,
@@ -462,7 +462,7 @@ pub struct AppearanceQuery;
 
 #[Object]
 impl AppearanceQuery {
-    /// How tinystream should look right now. Works signed out too, with the server's defaults.
+    /// How Cobia should look right now. Works signed out too, with the server's defaults.
     async fn appearance(&self, ctx: &Context<'_>) -> ApiResult<Appearance> {
         resolve(ctx.state(), ctx.maybe_user()).await
     }

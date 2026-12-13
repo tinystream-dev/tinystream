@@ -5,8 +5,8 @@
 // own sheet for its menus.
 
 import { DISABLED_OPACITY, floatShadow } from '../theme/materials'
-import { clock } from '@tinystream/shared/format'
-import { airs, episodeCode } from '@tinystream/shared/downloads'
+import { clock } from '@cobia/shared/format'
+import { airs, episodeCode } from '@cobia/shared/downloads'
 import { ArrowLeft, Camera, Play } from 'lucide-react-native'
 import { type ReactNode, useEffect } from 'react'
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'

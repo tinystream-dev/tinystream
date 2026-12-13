@@ -27,7 +27,7 @@ const Haptics = requireNativeModule<{
   play(event: HapticEvent, amount: number | null): void
   intensity(): HapticIntensity
   setIntensity(level: HapticIntensity): void
-}>('TinystreamHaptics')
+}>('CobiaHaptics')
 
 /** Plays an event. `amount` (0–1) is how far along something is, e.g. a pull to refresh. */
 export function haptic(event: HapticEvent, amount?: number) {

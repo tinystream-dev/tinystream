@@ -17,7 +17,7 @@ export function UpdateSheet() {
     <Sheet open={open} onClose={dismiss}>
       {release && (
         <View className="gap-1 pt-1">
-          <Text className="font-sans text-lg font-semibold text-ink">tinystream {release.version} is out</Text>
+          <Text className="font-sans text-lg font-semibold text-ink">Cobia {release.version} is out</Text>
           <Text className="font-sans text-sm text-ink-2">You have {app}. The app and your server work best on the same version.</Text>
           <View className="mt-4 gap-2">
             <Button variant="primary" size="lg" icon={<Download size={18} color={tokens['on-accent']} />} onPress={() => void Linking.openURL(release.download)}>

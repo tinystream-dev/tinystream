@@ -2,13 +2,13 @@
 // The music player (packages/shared/src/music.ts) with the browser's sound,
 // storage and media keys.
 
-import { createPlayer, type Entry as SharedEntry, type State as SharedState } from '@tinystream/shared/music'
+import { createPlayer, type Entry as SharedEntry, type State as SharedState } from '@cobia/shared/music'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { request } from '../lib/api'
 import { MeasureLoudness, NowPlaying, PlayQueueQuery, Played, type MusicTrack, SavePlayQueue, TrackQuery, cover } from './api'
 import { Engine } from './engine'
 
-export type { GainMode, Remote, RoomControl, Settings } from '@tinystream/shared/music'
+export type { GainMode, Remote, RoomControl, Settings } from '@cobia/shared/music'
 export type Entry = SharedEntry<MusicTrack>
 export type State = SharedState<MusicTrack>
 

@@ -10,21 +10,16 @@ const BACKGROUND = '#191919'
 const [major, minor, patch] = version.split('.').map(Number)
 
 const config: ExpoConfig = {
-  name: 'tinystream',
-  slug: 'tinystream',
-  scheme: 'tinystream',
+  name: 'Cobia',
+  slug: 'cobia',
+  scheme: 'cobia',
   version,
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   android: {
-    package: 'dev.tinystream.app',
+    package: 'org.getcobia.app',
     versionCode: major * 1_000_000 + minor * 1_000 + patch,
-    adaptiveIcon: {
-      backgroundColor: BACKGROUND,
-      foregroundImage: './assets/android-icon-foreground.png',
-      monochromeImage: './assets/android-icon-monochrome.png',
-    },
     predictiveBackGestureEnabled: true,
   },
   plugins: [
@@ -69,6 +64,7 @@ const config: ExpoConfig = {
     './plugins/scrollbars',
     './plugins/network',
     './plugins/pip',
+    './plugins/icon',
   ],
   experiments: {
     typedRoutes: true,

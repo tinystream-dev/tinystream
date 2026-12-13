@@ -17,7 +17,7 @@ pub struct Channel {
     pub kinds: Option<Vec<String>>,
 }
 
-/// The kinds of notifications tinystream sends.
+/// The kinds of notifications Cobia sends.
 pub const KINDS: [&str; 8] =
     ["aired", "ready", "invite", "request", "requestApproved", "requestDeclined", "clip", "clipReady"];
 

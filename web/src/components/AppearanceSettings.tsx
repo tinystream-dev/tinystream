@@ -14,7 +14,7 @@ import {
   derive,
   parseColor,
   toRecord,
-} from '@tinystream/shared/theme'
+} from '@cobia/shared/theme'
 import { graphql } from '../gql'
 import type { AppearanceSettingsInput, ComponentStyle, SchemeChoiceInput, SchemeMode } from '../gql/graphql'
 import { request } from '../lib/api'

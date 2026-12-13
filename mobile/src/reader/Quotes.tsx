@@ -4,7 +4,7 @@
 // book's quotes in order.
 
 import { useQueryClient } from '@tanstack/react-query'
-import { type BookDocument, percent } from '@tinystream/shared/books'
+import { type BookDocument, percent } from '@cobia/shared/books'
 import * as Clipboard from 'expo-clipboard'
 import { Copy, Highlighter, Send, Share2, Trash2, X } from 'lucide-react-native'
 import { useEffect, useState } from 'react'

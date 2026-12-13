@@ -5,17 +5,19 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>tinystream</string>
+    <string>Cobia</string>
     <key>CFBundleExecutable</key>
-    <string>tinystream-desktop</string>
+    <string>cobia-desktop</string>
     <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
+    <string>Cobia</string>
+    <key>CFBundleIconName</key>
+    <string>Cobia</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.tinystream.app</string>
+    <string>org.getcobia.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>tinystream</string>
+    <string>Cobia</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -26,10 +28,10 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>tinystream link</string>
+            <string>Cobia link</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>tinystream</string>
+                <string>cobia</string>
             </array>
         </dict>
     </array>

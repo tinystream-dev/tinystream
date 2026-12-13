@@ -8,9 +8,9 @@ use serde_json::{Map, Value};
 use super::hooks;
 
 /// The custom section a `.wasm` carries its manifest in, as JSON.
-pub const SECTION: &str = "tinystream:manifest";
+pub const SECTION: &str = "cobia:manifest";
 
-/// The `tinystream:ext` version this server speaks.
+/// The `cobia:ext` version this server speaks.
 pub const INTERFACES: &str = "0.1.0";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -218,7 +218,7 @@ impl Manifest {
 
         for (i, sub) in self.events.iter().enumerate() {
             let Some((_, fields)) = hooks::KINDS.iter().find(|(kind, _)| *kind == sub.kind) else {
-                return Err(format!("it hooks into {:?} events, which tinystream doesn't have", sub.kind));
+                return Err(format!("it hooks into {:?} events, which Cobia doesn't have", sub.kind));
             };
             if self.events[..i].iter().any(|other| other.kind == sub.kind) {
                 return Err(format!("it subscribes to {} events twice", sub.kind));
@@ -251,7 +251,7 @@ impl Capabilities {
         if unknown.is_empty() {
             Ok(())
         } else {
-            Err(format!("it asks for capabilities this tinystream doesn't know: {}", unknown.join(", ")))
+            Err(format!("it asks for capabilities this Cobia doesn't know: {}", unknown.join(", ")))
         }
     }
 
@@ -265,10 +265,7 @@ impl Capabilities {
         let unknown: Vec<&str> = self.users.iter().map(String::as_str).filter(|op| !OPERATIONS.contains(op)).collect();
 
         if !unknown.is_empty() {
-            return Err(format!(
-                "it asks to do things as a user that tinystream doesn't offer: {}",
-                unknown.join(", ")
-            ));
+            return Err(format!("it asks to do things as a user that Cobia doesn't offer: {}", unknown.join(", ")));
         }
 
         Ok(())
@@ -325,7 +322,7 @@ impl Capabilities {
         out
     }
 
-    /// The capability a `tinystream:ext` interface needs, or `None` for ones everyone gets.
+    /// The capability a `cobia:ext` interface needs, or `None` for ones everyone gets.
     pub fn needed_for(interface: &str) -> Option<&'static str> {
         match interface {
             "http" => Some("http"),

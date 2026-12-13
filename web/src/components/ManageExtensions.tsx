@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@tinystream/shared/extensions'
+import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@cobia/shared/extensions'
 import { ChevronRight, FileUp, KeyRound, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { graphql } from '../gql'
@@ -160,7 +160,7 @@ export function InstalledExtensions() {
     <>
       <Card
         title="Extensions"
-        description="Extensions add to tinystream, like a Discord bot or another place to get notifications. Each one only gets what you allow when you install it."
+        description="Extensions add to Cobia, like a Discord bot or another place to get notifications. Each one only gets what you allow when you install it."
         aside={
           <Button variant="primary" onClick={() => setInstalling(true)}>
             <Plus className="size-4" /> Install

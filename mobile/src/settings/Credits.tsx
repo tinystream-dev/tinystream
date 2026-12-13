@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Who and what tinystream is built on (web's Credits.tsx), and the licenses
+// Who and what Cobia is built on (web's Credits.tsx), and the licenses
 // the APK carries.
 
 import { useQuery } from '@tanstack/react-query'
@@ -20,7 +20,7 @@ const libraries = [
   { name: 'Opus', license: 'BSD-3-Clause', href: 'https://opus-codec.org', does: 'Opus audio' },
   { name: 'zimg', license: 'WTFPL', href: 'https://github.com/sekrit-twc/zimg', does: 'Scaling and color conversion' },
   { name: 'libva', license: 'MIT', href: 'https://github.com/intel/libva', does: 'Hardware transcoding' },
-  { name: 'rustyass', license: 'LGPL-3.0-or-later', href: 'https://github.com/tinystream-dev/rustyass', does: 'Subtitles' },
+  { name: 'rustyass', license: 'LGPL-3.0-or-later', href: 'https://github.com/getcobia/rustyass', does: 'Subtitles' },
   { name: 'HarfRust', license: 'MIT', href: 'https://github.com/harfbuzz/harfrust', does: 'Text shaping' },
   { name: 'Fontations', license: 'MIT OR Apache-2.0', href: 'https://github.com/googlefonts/fontations', does: 'Font reading' },
   { name: 'unicode-bidi', license: 'MIT OR Apache-2.0', href: 'https://github.com/servo/unicode-bidi', does: 'Right-to-left text' },
@@ -36,7 +36,7 @@ export function Credits() {
     <>
       <Card
         title="Open source"
-        description="tinystream is built on the work of these projects, and of many Rust crates and JavaScript packages besides. The app carries their full licenses."
+        description="Cobia is built on the work of these projects, and of many Rust crates and JavaScript packages besides. The app carries their full licenses."
       >
         <Press
           radius={12}
@@ -49,7 +49,7 @@ export function Credits() {
             <ArrowUpRight size={14} color={tokens['ink-3']} />
           </View>
           <Text className="font-sans text-xs leading-[19px] text-ink-3">
-            Every video and song tinystream plays is probed, decoded, transcoded and muxed by FFmpeg. Without it, there would be no tinystream. Used under the GPL-2.0-or-later.
+            Every video and song Cobia plays is probed, decoded, transcoded and muxed by FFmpeg. Without it, there would be no Cobia. Used under the GPL-2.0-or-later.
           </Text>
         </Press>
         <View className="-mx-1.5 mt-4">
@@ -77,10 +77,10 @@ export function Credits() {
       <Card title="Metadata" description="Titles, artwork and episode details come from these services.">
         <View className="gap-5">
           <Source href="https://anilist.co" logo="AniList">
-            A huge thank you to AniList for all of tinystream's anime information. tinystream is not affiliated with or endorsed by AniList.
+            A huge thank you to AniList for all of Cobia's anime information. Cobia is not affiliated with or endorsed by AniList.
           </Source>
           <Source href="https://www.themoviedb.org" logo="TMDB">
-            tinystream uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
+            Cobia uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
           </Source>
         </View>
       </Card>

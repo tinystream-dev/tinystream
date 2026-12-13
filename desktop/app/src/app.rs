@@ -584,7 +584,7 @@ impl App {
                         ))
                         .map(|route| (url.clone(), route));
                         self.session.update(crate::session::Message::Add, effects);
-                        self.session.address = if url.scheme() == "tinystream" {
+                        self.session.address = if url.scheme() == "cobia" {
                             url.authority().to_string()
                         } else {
                             url.origin().ascii_serialization()
@@ -834,7 +834,7 @@ impl App {
             }
             return;
         };
-        if !matches!(url.scheme(), "http" | "https" | "tinystream")
+        if !matches!(url.scheme(), "http" | "https" | "cobia")
             || url.host_str().is_none()
             || !url.username().is_empty()
             || url.password().is_some()
@@ -883,7 +883,7 @@ impl App {
         server.set_path("/");
         server.set_query(None);
         server.set_fragment(None);
-        if server.scheme() == "tinystream" {
+        if server.scheme() == "cobia" {
             let Ok(origin) =
                 url::Url::parse(&format!("{}://{}/", if insecure { "http" } else { "https" }, server.authority()))
             else {
@@ -920,7 +920,7 @@ impl App {
                     .find(|origin| same(origin));
                 let origin = match saved {
                     Some(origin) => origin,
-                    None if server.scheme() == "tinystream" => {
+                    None if server.scheme() == "cobia" => {
                         let Ok(origin) = url::Url::parse(&format!("https://{}/", server.authority())) else { return };
                         origin
                     },
@@ -1509,7 +1509,7 @@ mod desktop_tests {
         app.handle(Message::LinkChoice(1), &mut effects);
         assert_eq!(app.pending_route.as_ref().map(|(_, route)| route), Some(&Route::Watch(42, Some(12))));
         assert_eq!(app.session.address, "https://example.org");
-        app.unknown_link = Some("tinystream://example.org/together/ROOM".into());
+        app.unknown_link = Some("cobia://example.org/together/ROOM".into());
         app.handle(Message::LinkChoice(2), &mut effects);
         assert_eq!(app.history.current().route, Route::Together("ROOM".into()));
         assert!(app.together.is_some());
@@ -1526,7 +1526,7 @@ mod music_link_tests {
     fn an_unknown_listening_link_can_join_as_a_guest_without_switching_servers() {
         let mut app = App::new(Route::Home, WindowState::default());
         let mut effects = vec![];
-        app.unknown_link = Some("tinystream://music.example/listen/ROOM".into());
+        app.unknown_link = Some("cobia://music.example/listen/ROOM".into());
         app.handle(Message::LinkChoice(2), &mut effects);
         assert_eq!(app.history.current().route, Route::Listen("ROOM".into()));
         assert_eq!(app.music.room_code.as_deref(), Some("ROOM"));

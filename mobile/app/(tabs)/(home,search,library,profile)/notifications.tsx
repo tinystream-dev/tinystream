@@ -2,7 +2,7 @@
 // The inbox (web's components/Notifications.tsx): new, then earlier. Tap one
 // to go where it points; swipe it away to delete it.
 
-import { relative } from '@tinystream/shared/downloads'
+import { relative } from '@cobia/shared/downloads'
 import { BellOff, CircleCheck, CirclePlay, CircleX, Inbox as InboxIcon, type LucideIcon, Radio, Scissors, Send, Trash2, Users } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
@@ -20,7 +20,7 @@ import type { NotificationKind } from '../../../src/gql/graphql'
 import { useFollow } from '../../../src/nav'
 import { useInbox, useMarkRead, useRemove } from '../../../src/notifications'
 import { type Notice, useNow } from '../../../src/queries'
-import type { Tokens } from '@tinystream/shared/theme'
+import type { Tokens } from '@cobia/shared/theme'
 import { useTheme } from '../../../src/theme/ThemeProvider'
 
 const KINDS: Record<NotificationKind, { icon: LucideIcon; tint: keyof Tokens }> = {

@@ -99,14 +99,12 @@ impl InviteMutation {
 
         if let (Some(to), Some(base)) = (&email, &base) {
             let body = format!(
-                "{} invited you to tinystream.\n\nMake your account here:\n{base}/{link}\n\nThe link works for {}.\n",
+                "{} invited you to cobia.\n\nMake your account here:\n{base}/{link}\n\nThe link works for {}.\n",
                 me.username,
                 lifetime(expires_in_hours),
             );
 
-            if let Err(e) =
-                mail::send(&config.smtp, to, &format!("{} invited you to tinystream", me.username), body).await
-            {
+            if let Err(e) = mail::send(&config.smtp, to, &format!("{} invited you to cobia", me.username), body).await {
                 invites::delete(&state.db, invite.id).await?;
                 return Err(e.into());
             }

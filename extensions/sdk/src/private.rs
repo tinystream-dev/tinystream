@@ -19,7 +19,7 @@ use crate::websocket::{Socket, Sockets};
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't exported",
     label = "add `#[export]` to its `impl Extension`",
-    note = "`#[export]` embeds the manifest from `Cargo.toml` and plugs the extension into tinystream"
+    note = "`#[export]` embeds the manifest from `Cargo.toml` and plugs the extension into cobia"
 )]
 pub trait Exported {
     /// The manifest, as JSON.

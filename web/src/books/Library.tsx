@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { shelve } from '@tinystream/shared/books'
+import { shelve } from '@cobia/shared/books'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { PosterGridSkeleton } from '../components/Skeleton'
 import { Segmented } from '../components/ui'
