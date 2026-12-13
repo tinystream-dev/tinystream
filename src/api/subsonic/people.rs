@@ -175,14 +175,16 @@ pub async fn set_rating(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
 
 pub async fn scrobble(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     let submission = call.params.flag("submission").unwrap_or(true);
-    let times: Vec<i64> = call.params.all("time").iter().filter_map(|t| t.parse::<i64>().ok()).collect();
+    let times = call.params.all("time");
 
     for (i, id) in call.params.all("id").into_iter().enumerate() {
         let t = visible_track(state, call, id).await?;
 
         if submission {
-            let at = times.get(i).map(|ms| ms / 1000).unwrap_or_else(now);
-            catalog::record_play(&state.db, call.user.id, &t.path, at).await?;
+            let time = times.get(i).and_then(|ms| ms.parse::<i64>().ok());
+            let at = time.map(|ms| ms / 1000).unwrap_or_else(now);
+            let submission_key = time.map(|ms| format!("subsonic:{ms}"));
+            catalog::record_play(&state.db, call.user.id, &t.path, at, submission_key).await?;
         } else {
             let playing = Playing {
                 track_id: t.id,
@@ -224,7 +226,7 @@ pub async fn report_playback(state: &Arc<AppState>, call: &Call) -> Result<Reply
             let enough = position >= (t.duration / 2.0).min(240.0);
 
             if enough && !p.flag("ignoreScrobble").unwrap_or(false) {
-                catalog::record_play(&state.db, call.user.id, &t.path, now() - position as i64).await?;
+                catalog::record_play(&state.db, call.user.id, &t.path, now() - position as i64, None).await?;
             }
         },
         other => return Err(Failure::new(10, format!("{other:?} isn't a playback state"))),
