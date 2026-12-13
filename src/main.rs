@@ -151,36 +151,107 @@ fn check(paths: &Paths) -> std::process::ExitCode {
 }
 
 async fn reset_password(paths: Paths, username: String, password: Option<String>) -> anyhow::Result<()> {
+    let username = username.trim();
+    let db_path = paths.database();
+    anyhow::ensure!(db_path.exists(), "database not found at {} (check --data-dir)", db_path.display());
+
     let password = match password {
         Some(p) => p,
-        None => {
-            eprint!("New password for {username}: ");
-            let mut line = String::new();
-            std::io::stdin().read_line(&mut line)?;
-            line.trim_end_matches(['\r', '\n']).to_string()
-        },
+        None => read_password(username)?,
     };
 
-    auth::validate_credentials(&username, &password).map_err(|e| anyhow::anyhow!(e.message))?;
-    let db = db::open(&paths.database()).await?;
+    auth::validate_credentials(username, &password).map_err(|e| anyhow::anyhow!(e.message))?;
+    let db = db::open(&db_path).await?;
     let hash = auth::hash_password(password).await?;
 
-    let updated = sqlx::query("UPDATE users SET password_hash = ? WHERE username = ?")
-        .bind(hash)
-        .bind(&username)
-        .execute(&db)
-        .await?
-        .rows_affected();
-
-    anyhow::ensure!(updated == 1, "there's no account called {username:?}");
-
-    sqlx::query("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?)")
-        .bind(&username)
-        .execute(&db)
-        .await?;
+    apply_password_reset(&db, username, &hash).await?;
 
     println!("Password for {username} changed; they've been signed out everywhere.");
     Ok(())
+}
+
+async fn apply_password_reset(db: &sqlx::SqlitePool, username: &str, hash: &str) -> anyhow::Result<()> {
+    let username = username.trim();
+    let mut tx = db.begin().await?;
+
+    let user_id: Option<i64> = sqlx::query_scalar("UPDATE users SET password_hash = ? WHERE username = ? RETURNING id")
+        .bind(hash)
+        .bind(username)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+    let Some(user_id) = user_id else {
+        anyhow::bail!("there's no account called {username:?}");
+    };
+
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM password_resets WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn read_password(username: &str) -> std::io::Result<String> {
+    use std::io::Write;
+
+    eprint!("New password for {username}: ");
+    std::io::stderr().flush()?;
+
+    let stdin = std::io::stdin();
+
+    #[cfg(unix)]
+    let echo_guard = {
+        use std::io::IsTerminal;
+        if stdin.is_terminal() { disable_echo(&stdin)? } else { None }
+    };
+
+    let mut line = String::new();
+    let read_result = stdin.read_line(&mut line);
+
+    #[cfg(unix)]
+    if let Some(guard) = echo_guard {
+        drop(guard);
+        eprintln!();
+    }
+
+    read_result?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_string())
+}
+
+#[cfg(unix)]
+struct EchoGuard {
+    fd: libc::c_int,
+    orig: libc::termios,
+}
+
+#[cfg(unix)]
+impl Drop for EchoGuard {
+    fn drop(&mut self) {
+        unsafe {
+            libc::tcsetattr(self.fd, libc::TCSANOW, &self.orig);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn disable_echo(stdin: &std::io::Stdin) -> std::io::Result<Option<EchoGuard>> {
+    use std::os::fd::AsRawFd;
+
+    let fd = stdin.as_raw_fd();
+    let mut orig = std::mem::MaybeUninit::<libc::termios>::uninit();
+
+    if unsafe { libc::tcgetattr(fd, orig.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let orig = unsafe { orig.assume_init() };
+    let mut no_echo = orig;
+    no_echo.c_lflag &= !libc::ECHO;
+
+    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &no_echo) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    Ok(Some(EchoGuard { fd, orig }))
 }
 
 async fn rotate_secret_key(paths: Paths) -> anyhow::Result<()> {
@@ -377,4 +448,86 @@ async fn shutdown_signal() {
 
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn test_db() -> sqlx::SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+
+        sqlx::raw_sql(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT);
+             CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER);
+             CREATE TABLE password_resets (token_hash TEXT PRIMARY KEY, user_id INTEGER, created_at INTEGER, expires_at INTEGER);
+             INSERT INTO users VALUES (1, 'Admin', 'old-admin'), (2, 'Guest', 'old-guest');
+             INSERT INTO sessions VALUES ('s1', 1), ('s2', 1), ('s3', 2);
+             INSERT INTO password_resets VALUES ('r1', 1, 100, 200), ('r2', 2, 100, 200);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        db
+    }
+
+    #[tokio::test]
+    async fn reset_password_trims_username_and_clears_sessions_and_resets() {
+        let db = test_db().await;
+
+        apply_password_reset(&db, "  admin \n", "new-hash").await.unwrap();
+
+        let admin_hash: String =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = 1").fetch_one(&db).await.unwrap();
+        let guest_hash: String =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = 2").fetch_one(&db).await.unwrap();
+        assert_eq!(admin_hash, "new-hash");
+        assert_eq!(guest_hash, "old-guest");
+
+        let admin_sessions: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 1").fetch_one(&db).await.unwrap();
+        let guest_sessions: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 2").fetch_one(&db).await.unwrap();
+        assert_eq!(admin_sessions, 0);
+        assert_eq!(guest_sessions, 1);
+
+        let admin_resets: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM password_resets WHERE user_id = 1").fetch_one(&db).await.unwrap();
+        let guest_resets: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM password_resets WHERE user_id = 2").fetch_one(&db).await.unwrap();
+        assert_eq!(admin_resets, 0);
+        assert_eq!(guest_resets, 1);
+    }
+
+    #[tokio::test]
+    async fn reset_password_errors_on_missing_user() {
+        let db = test_db().await;
+
+        let err = apply_password_reset(&db, "  nobody  ", "new-hash").await.unwrap_err();
+        assert!(err.to_string().contains("\"nobody\""), "unexpected error: {err}");
+
+        let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions").fetch_one(&db).await.unwrap();
+        let resets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM password_resets").fetch_one(&db).await.unwrap();
+        assert_eq!(sessions, 3);
+        assert_eq!(resets, 2);
+    }
+
+    #[tokio::test]
+    async fn reset_password_errors_when_database_missing() {
+        let dir = std::env::temp_dir().join(format!("tinystream-reset-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let paths = Paths {
+            config_file: dir.join("config.toml"),
+            config_source: paths::Source::Flag,
+            data_dir: dir.clone(),
+            data_source: paths::Source::Flag,
+            secret_key: dir.join("secret.key"),
+        };
+
+        let err = reset_password(paths.clone(), "admin".into(), Some("secret123".into())).await.unwrap_err();
+        assert!(err.to_string().contains("database not found"), "unexpected error: {err}");
+        assert!(!paths.database().exists());
+    }
 }
