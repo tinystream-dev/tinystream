@@ -120,6 +120,7 @@ pub fn draw(renderer: &mut iced_widget::Renderer, clip: Rectangle, bounds: Recta
 pub struct Liquid {
     blobs: Vec<Blob>,
     material: Material,
+    opacity: f32,
     /// The pointer, relative to where the glass is drawn: its light leans that way.
     pointer: Option<Point>,
     /// What it may bend, relative to where it's drawn.
@@ -141,11 +142,19 @@ impl Liquid {
         Self {
             blobs: blobs.into_iter().take(MOST).collect(),
             material,
+            opacity: 1.0,
             pointer,
             within: None,
             laid_out: None,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
+    }
+
+    /// Fade the glass and its bridge as the menu collapses into the trigger.
+    pub fn morph(mut self, opened: f32) -> Self {
+        self.opacity = (opened / 0.3).clamp(0.0, 1.0);
+        self.material.merge = 20.0 * self.opacity;
+        self
     }
 
     /// Bends only what's inside `within`, relative to where it's drawn, as when it's clipped to
@@ -288,6 +297,7 @@ impl Primitive for Liquid {
             values[64 + i * 4..68 + i * 4].copy_from_slice(&[corner, exponent, blob.lift, blob.stretch]);
         }
         values[96] = if m.beyond { 1.0 } else { 0.0 };
+        values[97] = self.opacity;
         values[100..104].copy_from_slice(&self.within.map_or([0.0, 0.0, fw, fh], |r| {
             let (x, y) = (left + r.x * inner, top + r.y * inner);
             [x, y, x + r.width * inner, y + r.height * inner]

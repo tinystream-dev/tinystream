@@ -767,17 +767,10 @@ impl Player {
                 self.muted = !self.muted;
                 self.apply_volume();
             },
-            Message::Audio(index) => {
-                self.menu = None;
-                self.choose_audio(index);
-            },
+            Message::Audio(index) => self.choose_audio(index),
             Message::CycleSubtitles => self.cycle_subtitles(effects),
-            Message::Subtitle(id) => {
-                self.menu = None;
-                self.choose_subtitle(id, effects);
-            },
+            Message::Subtitle(id) => self.choose_subtitle(id, effects),
             Message::Quality(quality) => {
-                self.menu = None;
                 if quality != self.quality {
                     self.quality = quality;
                     self.rebuild();
@@ -1770,6 +1763,32 @@ pub(crate) mod tests {
         assert!(!app.player.as_ref().unwrap().playing);
         app.player.as_mut().unwrap().menu = Some(Menu::Quality);
         draw(&mut app, "quality.png", None, &[]);
+        let trigger = Some(Point::new(1064.0, 764.0));
+        crate::snapshot::snapshot_frames(
+            &mut app,
+            Size::new(1280, 800),
+            1.0,
+            trigger,
+            &output.join("quality-pressed.png"),
+            &[Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))],
+            0,
+        )
+        .unwrap();
+        assert_eq!(app.player.as_ref().unwrap().menu, Some(Menu::Quality));
+        let panel = |name| image::open(output.join(name)).unwrap().crop_imm(850, 510, 210, 210).to_rgba8();
+        assert!(panel("quality.png") == panel("quality-pressed.png"), "panel disappeared on mouse down");
+        let messages = draw(
+            &mut app,
+            "quality-closed.png",
+            trigger,
+            &[
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ],
+        );
+        assert!(messages.iter().any(|message| matches!(message, AppMessage::Player(_, Message::Menu(None)))));
+        let below_button = |name| image::open(output.join(name)).unwrap().crop_imm(1040, 785, 48, 15).to_rgba8();
+        assert!(below_button("quality.png") == below_button("quality-closed.png"), "tooltip flashed on close");
         app.player.as_mut().unwrap().menu = Some(Menu::Tracks);
         draw(&mut app, "tracks.png", None, &[]);
         let player = app.player.as_mut().unwrap();
@@ -1838,6 +1857,18 @@ pub(crate) mod tests {
         player.update(Message::Mpv(Update::Eof(true)), &mut effects);
         assert!(player.ended);
         assert_eq!(player.countdown_left(), Some(COUNTDOWN));
+    }
+
+    #[test]
+    fn selections_keep_the_player_menu_open() {
+        let mut player = player();
+        let mut effects = Vec::new();
+        player.menu = Some(Menu::Tracks);
+        player.update(Message::Subtitle(None), &mut effects);
+        assert_eq!(player.menu, Some(Menu::Tracks));
+        player.menu = Some(Menu::Quality);
+        player.update(Message::Quality(Quality::Height(720)), &mut effects);
+        assert_eq!(player.menu, Some(Menu::Quality));
     }
 
     #[test]
