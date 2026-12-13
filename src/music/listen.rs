@@ -716,3 +716,27 @@ impl Rooms {
         });
     }
 }
+
+#[cfg(test)]
+mod duration_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn batches_distinct_durations_and_skips_missing_tracks() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        assert!(durations(&db, &[]).await.unwrap().is_empty());
+        sqlx::raw_sql(
+            "CREATE TABLE tracks(id INTEGER PRIMARY KEY, duration REAL);
+                       WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 1000)
+                       INSERT INTO tracks SELECT i, i*2 FROM n;",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let ids = (1..=1001).chain([1, 1001, 500]).collect::<Vec<_>>();
+        let lengths = durations(&db, &ids).await.unwrap();
+        assert_eq!(lengths.len(), 1000);
+        assert!(!lengths.contains_key(&1001));
+        assert_eq!(lengths[&501], 1002.0);
+    }
+}
