@@ -114,3 +114,36 @@ test('a series is one stack, at the next book to read', () => {
   expect(currentOf([book(1, 'A', 1, read), book(2, 'A', 2, { position: 5, finished: false, updatedAt: 9 }), book(3, 'A', 3)]).id).toBe(2)
   expect(currentOf([book(1, 'A', 1), book(2, 'A', 2, read), book(3, 'A', 3, read)]).id).toBe(1)
 })
+
+test('a pending save serializes flushes and keeps the newest backward move', async () => {
+  const calls: number[][] = []
+  const pending = Promise.withResolvers<void>()
+  const saver = createProgressSaver(async (position, at) => {
+    calls.push([position, at])
+    if (position === 10) await pending.promise
+  })
+  saver.update(10)
+  saver.flush()
+  saver.update(25)
+  saver.flush()
+  saver.update(5)
+  saver.flush()
+  expect(calls.map(([p]) => p)).toEqual([10])
+  pending.reject(new Error('offline'))
+  await Bun.sleep(0)
+  expect(calls.map(([p]) => p)).toEqual([10, 5])
+  expect(calls[1][1]).toBeGreaterThan(calls[0][1])
+})
+
+test('retrying a failed save keeps the original observation time', async () => {
+  const calls: number[][] = []
+  const saver = createProgressSaver(async (position, at) => {
+    calls.push([position, at])
+    if (calls.length === 1) throw new Error('offline')
+  }, 5)
+  saver.update(42)
+  saver.flush()
+  await Bun.sleep(25)
+  expect(calls).toHaveLength(2)
+  expect(calls[1]).toEqual(calls[0])
+})
