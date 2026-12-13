@@ -246,7 +246,7 @@ impl ClipQuote<'_> {
             return Ok(Some(QuoteRange { start: r.range_start as i64, end: r.range_end as i64 }));
         }
 
-        let Ok(book) = state.books.get(FsPath::new(&b.path), b.mtime).await else { return Ok(None) };
+        let Ok(book) = state.books.get(FsPath::new(&b.path), (b.mtime, b.size)).await else { return Ok(None) };
         let was = r.book_length.filter(|&l| l > 0).unwrap_or(b.length);
         let near = (r.range_start * b.length as f64 / was as f64).max(0.0) as u64;
         let text = r.quote.clone().unwrap_or_default();

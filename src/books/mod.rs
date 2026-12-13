@@ -209,16 +209,16 @@ const KEEP: usize = 4;
 /// The last few books opened, so turning back to one doesn't read it all again.
 #[derive(Default)]
 pub struct Books {
-    open: Mutex<Vec<(PathBuf, i64, Arc<Book>)>>,
+    open: Mutex<Vec<(PathBuf, (i64, i64), Arc<Book>)>>,
     pub online: online::Lookups,
 }
 
 impl Books {
-    pub async fn get(&self, path: &Path, mtime: i64) -> anyhow::Result<Arc<Book>> {
+    pub async fn get(&self, path: &Path, revision: (i64, i64)) -> anyhow::Result<Arc<Book>> {
         {
             let mut open = self.open.lock().unwrap();
 
-            if let Some(i) = open.iter().position(|(p, m, _)| p == path && *m == mtime) {
+            if let Some(i) = open.iter().position(|(p, r, _)| p == path && *r == revision) {
                 let entry = open.remove(i);
                 let book = entry.2.clone();
                 open.push(entry);
@@ -230,7 +230,7 @@ impl Books {
         let book = Arc::new(tokio::task::spawn_blocking(move || Book::read(&p)).await??);
         let mut open = self.open.lock().unwrap();
         open.retain(|(p, ..)| p != path);
-        open.push((path.to_path_buf(), mtime, book.clone()));
+        open.push((path.to_path_buf(), revision, book.clone()));
 
         if open.len() > KEEP {
             open.remove(0);
