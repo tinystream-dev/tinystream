@@ -7,6 +7,7 @@ pub mod resets;
 pub mod throttle;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -17,6 +18,7 @@ use permissions::{Overrides, Permissions};
 use rand::RngCore;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
 
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
@@ -161,6 +163,29 @@ pub async fn delete_session(state: &AppState, token: &str) -> ApiResult<()> {
     Ok(())
 }
 
+pub async fn prune_sessions(db: &SqlitePool) -> sqlx::Result<u64> {
+    let result = sqlx::query("DELETE FROM sessions WHERE last_seen <= ?")
+        .bind(now() - SESSION_DAYS * 24 * 3600)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected())
+}
+
+pub fn spawn(db: SqlitePool) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(24 * 3600));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        loop {
+            interval.tick().await;
+
+            if let Err(e) = prune_sessions(&db).await {
+                tracing::warn!("can't prune expired sessions: {e}");
+            }
+        }
+    });
+}
+
 pub async fn user_from_token(state: &AppState, token: &str) -> ApiResult<Option<User>> {
     let hash = token_hash(token);
 
@@ -222,5 +247,40 @@ mod tests {
         assert_eq!(nobody.params, real.params);
         assert_eq!(nobody.hash.unwrap().len(), real.hash.unwrap().len());
         assert!(!verify_password(String::new(), NOBODY.into()).await);
+    }
+
+    #[tokio::test]
+    async fn prune_sessions_deletes_expired_and_keeps_active() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+
+        sqlx::raw_sql(
+            "CREATE TABLE sessions (
+                 token_hash TEXT PRIMARY KEY,
+                 user_id    INTEGER NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 last_seen  INTEGER NOT NULL
+             );",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let cutoff = now() - SESSION_DAYS * 24 * 3600;
+        for (hash, last_seen) in [("expired", cutoff - 10), ("at-cutoff", cutoff), ("active", cutoff + 60)] {
+            sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, last_seen) VALUES (?, 1, ?, ?)")
+                .bind(hash)
+                .bind(last_seen)
+                .bind(last_seen)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+
+        let removed = prune_sessions(&db).await.unwrap();
+        assert_eq!(removed, 2);
+
+        let remaining: Vec<String> =
+            sqlx::query_scalar("SELECT token_hash FROM sessions").fetch_all(&db).await.unwrap();
+        assert_eq!(remaining, ["active"]);
     }
 }
