@@ -315,10 +315,15 @@ impl Sequencer {
 
     /// Frames long the fade out of the current item is, if it fades into another.
     fn fade_length(&self) -> u64 {
-        match self.list.get(self.index) {
-            Some(item) if self.list.len() > self.index + 1 => (item.crossfade * self.rate as f64).round() as u64,
-            _ => 0,
+        let Some(item) = self.list.get(self.index) else { return 0 };
+        if self.list.len() <= self.index + 1 || !item.crossfade.is_finite() || item.crossfade <= 0.0 {
+            return 0;
         }
+        let Some(c) = self.current.as_ref().filter(|c| c.track.duration() > 0.0) else { return 0 };
+        let rate = self.rate as f64;
+        let requested = (item.crossfade * rate).round() as u64;
+        let playable = ((c.track.duration() - c.offset) * rate).round().max(0.0) as u64;
+        requested.min(playable / 2)
     }
 
     /// Frames to go before the current item's last `total` begin; its length is the decoder's best
@@ -328,5 +333,92 @@ impl Sequencer {
         let rate = self.rate as f64;
         let done = (self.written - c.began) as f64 + c.offset * rate;
         Some((c.track.duration() * rate - total as f64 - done).ceil().max(0.0) as usize)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::PathBuf;
+
+    use super::*;
+
+    struct File(Vec<u8>);
+
+    impl RangeSource for File {
+        fn len(&self) -> io::Result<u64> {
+            Ok(self.0.len() as u64)
+        }
+
+        fn read_range(&self, start: u64, end: u64) -> io::Result<Vec<u8>> {
+            Ok(self.0[start as usize..=end as usize].to_vec())
+        }
+    }
+
+    fn item(key: &str, name: &str, crossfade: f64) -> Item {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+        let source = Arc::new(File(std::fs::read(path).unwrap()));
+        let ext = name.rsplit('.').next().unwrap().to_string();
+        Item { key: key.into(), source, size: 0, ext, gain: 1.0, crossfade }
+    }
+
+    fn drain(seq: &mut Sequencer, chunk: usize) -> Vec<f32> {
+        let mut all = Vec::new();
+        let mut out = vec![0.0; chunk * 2];
+
+        loop {
+            let n = seq.read(&mut out);
+            all.extend_from_slice(&out[..n * 2]);
+
+            if n < chunk {
+                return all;
+            }
+        }
+    }
+
+    fn marks(events: &[Event]) -> Vec<(String, u64)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Mark { key, frame, .. } => Some((key.clone(), *frame)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn caps_crossfade_on_short_track() {
+        let mut seq = Sequencer::new(44100);
+        seq.play(vec![item("a", "a.flac", 5.0), item("b", "b.flac", 0.0)], 0.0, 0);
+        assert_eq!(seq.fade_length(), 22050 / 2);
+        let all = drain(&mut seq, 1024);
+        let marks = marks(&seq.events());
+        let overlap = 22050 + 33075 - all.len() / 2;
+        assert_eq!(overlap, 22050 / 2);
+        assert_eq!(marks[1], ("b".into(), (22050 - overlap) as u64));
+    }
+
+    #[test]
+    fn caps_crossfade_when_seeking_near_eof() {
+        let mut seq = Sequencer::new(44100);
+        seq.play(vec![item("a", "a.flac", 0.2), item("b", "b.flac", 0.0)], 0.4, 0);
+        let remaining = 22050 - 17640;
+        assert_eq!(seq.fade_length(), remaining / 2);
+        let all = drain(&mut seq, 1024);
+        let marks = marks(&seq.events());
+        let overlap = remaining as usize + 33075 - all.len() / 2;
+        assert_eq!(overlap, (remaining / 2) as usize);
+        assert_eq!(marks[1], ("b".into(), remaining - overlap as u64));
+    }
+
+    #[test]
+    fn ignores_negative_and_non_finite_crossfade() {
+        for bad in [-1.0, -0.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut seq = Sequencer::new(44100);
+            seq.play(vec![item("a", "a.flac", bad), item("b", "b.flac", 0.0)], 0.0, 0);
+            assert_eq!(seq.fade_length(), 0);
+            let all = drain(&mut seq, 1024);
+            assert_eq!(all.len() / 2, 22050 + 33075);
+        }
     }
 }
