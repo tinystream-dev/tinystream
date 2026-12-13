@@ -1310,6 +1310,11 @@ fn renames<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 )
             ]
             .spacing(6);
+            for file in array(r, "companions") {
+                item = item.push(
+                    text(format!("{} → {}", scalar(&file["src"]), scalar(&file["dst"])), type_::XS, look.ink_3).boxed(),
+                );
+            }
             if r["managed"] != true {
                 item = item.push(text("Not managed; can't rename.", type_::XS, look.warn).boxed());
             }

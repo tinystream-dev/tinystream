@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::path::Path;
 use std::sync::Arc;
 
 use async_graphql::{ComplexObject, Context, Enum, InputObject, MaybeUndefined, Object, SimpleObject};
@@ -780,6 +781,7 @@ pub enum Confidence {
 }
 
 #[derive(SimpleObject)]
+#[graphql(complex)]
 pub struct RenameSuggestion {
     id: i64,
     library: String,
@@ -791,6 +793,25 @@ pub struct RenameSuggestion {
     dst: String,
     reason: String,
     confidence: Confidence,
+}
+
+#[derive(SimpleObject)]
+struct RenameCompanion {
+    src: String,
+    dst: String,
+}
+
+#[ComplexObject]
+impl RenameSuggestion {
+    async fn companions(&self) -> Vec<RenameCompanion> {
+        renames::sidecar_moves(Path::new(&self.src), Path::new(&self.dst))
+            .into_iter()
+            .map(|(src, dst)| RenameCompanion {
+                src: src.to_string_lossy().into_owned(),
+                dst: dst.to_string_lossy().into_owned(),
+            })
+            .collect()
+    }
 }
 
 #[derive(SimpleObject)]

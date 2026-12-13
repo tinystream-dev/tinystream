@@ -109,6 +109,10 @@ const RenameSuggestions = graphql(`
       dst
       reason
       confidence
+      companions {
+        src
+        dst
+      }
     }
   }
 `)
@@ -893,6 +897,9 @@ export function Renames() {
                       <Checkbox checked={selected.has(s.id)} />
                       <View className="min-w-0 flex-1 gap-1">
                         <Diff from={s.src} to={s.dst} root={s.root} />
+                        {s.companions.map((file) => (
+                          <Diff key={file.src} from={file.src} to={file.dst} root={s.root} />
+                        ))}
                         <View className="flex-row items-center gap-2">
                           <Text className="font-sans text-xs text-ink-3">{s.reason}</Text>
                           {s.confidence === 'LOW' && <Badge tone="warn">guess</Badge>}

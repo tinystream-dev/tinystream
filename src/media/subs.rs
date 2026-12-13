@@ -9,7 +9,7 @@ use super::bitmaps;
 use super::ff::{self, Input, Packet, ffi};
 use super::probe::{SubtitleTrack, TEXT_SUBTITLE_CODECS};
 
-const SIDECAR_EXTENSIONS: &[&str] = &["ass", "ssa", "srt", "vtt"];
+pub(crate) const SIDECAR_EXTENSIONS: &[&str] = &["ass", "ssa", "srt", "vtt"];
 
 pub fn sidecars(video: &Path) -> Vec<SubtitleTrack> {
     sidecar_files(video)

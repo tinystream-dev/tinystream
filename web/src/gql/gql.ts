@@ -60,7 +60,7 @@ type Documents = {
     "\n  mutation AddProfile($input: ProfileInput!) {\n    addProfile(input: $input) {\n      raw\n    }\n  }\n": typeof types.AddProfileDocument,
     "\n  mutation UpdateProfile($name: String!, $input: ProfileInput!) {\n    updateProfile(name: $name, input: $input) {\n      raw\n    }\n  }\n": typeof types.UpdateProfileDocument,
     "\n  mutation RemoveProfile($name: String!) {\n    removeProfile(name: $name) {\n      raw\n    }\n  }\n": typeof types.RemoveProfileDocument,
-    "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n    }\n  }\n": typeof types.RenameSuggestionsDocument,
+    "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n      companions {\n        src\n        dst\n      }\n    }\n  }\n": typeof types.RenameSuggestionsDocument,
     "\n  query FileHistory {\n    fileHistory {\n      batch\n      label\n      at\n      count\n      undone\n      operations {\n        kind\n        src\n        dst\n      }\n    }\n  }\n": typeof types.FileHistoryDocument,
     "\n  mutation RefreshRenameSuggestions {\n    refreshRenameSuggestions\n  }\n": typeof types.RefreshRenameSuggestionsDocument,
     "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": typeof types.ApplyRenamesDocument,
@@ -281,7 +281,7 @@ const documents: Documents = {
     "\n  mutation AddProfile($input: ProfileInput!) {\n    addProfile(input: $input) {\n      raw\n    }\n  }\n": types.AddProfileDocument,
     "\n  mutation UpdateProfile($name: String!, $input: ProfileInput!) {\n    updateProfile(name: $name, input: $input) {\n      raw\n    }\n  }\n": types.UpdateProfileDocument,
     "\n  mutation RemoveProfile($name: String!) {\n    removeProfile(name: $name) {\n      raw\n    }\n  }\n": types.RemoveProfileDocument,
-    "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n    }\n  }\n": types.RenameSuggestionsDocument,
+    "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n      companions {\n        src\n        dst\n      }\n    }\n  }\n": types.RenameSuggestionsDocument,
     "\n  query FileHistory {\n    fileHistory {\n      batch\n      label\n      at\n      count\n      undone\n      operations {\n        kind\n        src\n        dst\n      }\n    }\n  }\n": types.FileHistoryDocument,
     "\n  mutation RefreshRenameSuggestions {\n    refreshRenameSuggestions\n  }\n": types.RefreshRenameSuggestionsDocument,
     "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": types.ApplyRenamesDocument,
@@ -640,7 +640,7 @@ export function graphql(source: "\n  mutation RemoveProfile($name: String!) {\n 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n    }\n  }\n"): typeof import('./graphql').RenameSuggestionsDocument;
+export function graphql(source: "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n      companions {\n        src\n        dst\n      }\n    }\n  }\n"): typeof import('./graphql').RenameSuggestionsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

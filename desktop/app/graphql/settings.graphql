@@ -247,6 +247,10 @@
       dst
       reason
       confidence
+      companions {
+        src
+        dst
+      }
     }
   }
 

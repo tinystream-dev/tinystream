@@ -16,7 +16,9 @@ use super::{release, series};
 use crate::config::{Monitor, Provider};
 use crate::db::now;
 use crate::events::Event;
+use crate::library::IMAGE_EXTENSIONS;
 use crate::library::parse::{self, FileKind};
+use crate::media::subs::SIDECAR_EXTENSIONS;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -579,17 +581,11 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
                 bail!("{} is gone", src.display());
             }
 
-            let sidecars = if src.is_file() { sidecars(&src) } else { Vec::new() };
+            let companions = sidecar_moves(&src, &dst);
             batch.rename(&src, &dst).await?;
-            let (old_stem, new_stem) = (stem(&src), stem(&dst));
 
-            for side in sidecars {
-                let name = side.file_name().unwrap_or_default().to_string_lossy().to_string();
-                let new_name = format!("{new_stem}{}", &name[old_stem.len()..]);
-
-                if let Some(dir) = dst.parent()
-                    && let Err(e) = batch.rename(&side, &dir.join(new_name)).await
-                {
+            for (side, target) in companions {
+                if let Err(e) = batch.rename(&side, &target).await {
                     tracing::debug!("{}: {e:#}", side.display());
                 }
             }
@@ -627,24 +623,49 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
     Ok(result)
 }
 
-fn stem(p: &Path) -> String {
-    p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
-}
+pub fn sidecar_moves(video: &Path, target: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let (Some(dir), Some(stem), Some(target_dir), Some(target_stem)) = (
+        video.parent(),
+        video.file_stem().and_then(|s| s.to_str()),
+        target.parent(),
+        target.file_stem().and_then(|s| s.to_str()),
+    ) else {
+        return Vec::new();
+    };
+    if !video.is_file() {
+        return Vec::new();
+    }
 
-fn sidecars(video: &Path) -> Vec<PathBuf> {
-    let (Some(dir), s) = (video.parent(), stem(video)) else { return Vec::new() };
+    let siblings: Vec<_> =
+        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    let other_stems: Vec<_> = siblings
+        .iter()
+        .filter(|p| matches!(parse::file_kind(p), FileKind::Video))
+        .filter_map(|p| p.file_stem()?.to_str())
+        .filter(|other| other.strip_prefix(stem).is_some_and(|suffix| suffix.starts_with('.')))
+        .collect();
 
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p != video && p.is_file())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().strip_prefix(&s).is_some_and(|rest| rest.starts_with('.')))
+    let mut moves: Vec<_> = siblings
+        .iter()
+        .filter_map(|path| {
+            let name = path.file_name()?.to_str()?;
+            let suffix = name.strip_prefix(stem)?.strip_prefix('.')?;
+            let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+            if !(SIDECAR_EXTENSIONS.contains(&extension.as_str())
+                || IMAGE_EXTENSIONS.contains(&extension.as_str())
+                || matches!(extension.as_str(), "sub" | "idx" | "sup" | "nfo"))
+                || other_stems
+                    .iter()
+                    .any(|other| name.strip_prefix(other).is_some_and(|suffix| suffix.starts_with('.')))
+            {
+                return None;
+            }
+
+            Some((path.clone(), target_dir.join(format!("{target_stem}.{suffix}"))))
         })
-        .collect()
+        .collect();
+    moves.sort();
+    moves
 }
 
 pub fn spawn(state: Arc<AppState>) {
@@ -666,4 +687,50 @@ pub fn spawn(state: Arc<AppState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sidecar_plan_keeps_other_editions_in_place() {
+        let dir = std::env::temp_dir().join(format!("cobia-rename-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::db::open(&dir.join("test.db")).await.unwrap();
+        for name in [
+            "Show.mkv",
+            "Show.Directors.Cut.mkv",
+            "Show.Directors.Cut.en.srt",
+            "Show.en.forced.SRT",
+            "Show.thumbnail.webp",
+            "Show.notes.txt",
+        ] {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        let src = dir.join("Show.mkv");
+        let dst = dir.join("Season 01/Show S01E01.mkv");
+        let moves = sidecar_moves(&src, &dst);
+        assert_eq!(
+            moves,
+            vec![
+                (dir.join("Show.en.forced.SRT"), dir.join("Season 01/Show S01E01.en.forced.SRT")),
+                (dir.join("Show.thumbnail.webp"), dir.join("Season 01/Show S01E01.thumbnail.webp")),
+            ]
+        );
+
+        let batch = Batch::new(&db, "rename", "test");
+        batch.rename(&src, &dst).await.unwrap();
+        for (src, dst) in moves {
+            batch.rename(&src, &dst).await.unwrap();
+            assert!(!src.exists());
+            assert!(dst.is_file());
+        }
+        assert!(dst.is_file());
+        for name in ["Show.Directors.Cut.mkv", "Show.Directors.Cut.en.srt", "Show.notes.txt"] {
+            assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), name);
+        }
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
