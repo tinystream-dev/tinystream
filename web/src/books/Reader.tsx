@@ -19,9 +19,10 @@ import {
   pieces,
   positionOf,
   styleOf,
+  supplementAt,
 } from '@cobia/shared/books'
 import { Empty, Page } from '../components/Page'
-import { IconButton, Panel, Popover, Spinner } from '../components/ui'
+import { Dialog, IconButton, Panel, Popover, Spinner } from '../components/ui'
 import { request } from '../lib/api'
 import { useClipsOn } from '../lib/hooks'
 import { type BookDetail, SaveReading, contentQuery, patchReading } from './api'
@@ -458,7 +459,15 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
     [doc, sizes, learn],
   )
 
-  const jump = useCallback((block: number) => doc && goTo(doc.blocks[block]?.at ?? 0), [doc, goTo])
+  const [supplement, setSupplement] = useState<Block[] | null>(null)
+  const jump = useCallback(
+    (block: number) => {
+      if (!doc) return
+      setSupplement(supplementAt(doc, block))
+      if (doc.blocks[block]) goTo(doc.blocks[block].at)
+    },
+    [doc, goTo],
+  )
 
   useLayoutEffect(() => {
     shown.current = win
@@ -666,6 +675,16 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
         >
           <Focus className="size-4.5" />
         </button>
+      )}
+      {supplement && (
+        <Dialog label="Linked passage" onClose={() => setSupplement(null)}>
+          <div key={supplement[0].at} className="max-h-[70vh] overflow-y-auto leading-[1.75] text-ink" style={{ fontSize: text.size }}>
+            {supplement.map((block, index) => (
+              <BlockView key={index} block={block} index={index} files={book.files} flash={null} onJump={jump} />
+            ))}
+          </div>
+          <button className="mt-4 text-sm text-ink-2 hover:text-ink" onClick={() => setSupplement(null)}>Back to book</button>
+        </Dialog>
       )}
       {picked && doc && !card && <SelectionBar book={book.id} doc={doc} picked={picked} onDone={unpick} />}
       {card && (
