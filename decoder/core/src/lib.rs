@@ -72,7 +72,15 @@ impl Remote {
         } else {
             let start = index * BLOCK;
             let end = (start + BLOCK).min(self.len) - 1;
+            let expected = (end - start + 1) as usize;
             let data = self.source.read_range(start, end)?;
+
+            if data.len() != expected {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    format!("short range read: got {} of {expected} bytes", data.len()),
+                ));
+            }
 
             if self.blocks.len() >= KEEP {
                 self.blocks.remove(0);
@@ -108,16 +116,13 @@ impl Read for Remote {
 impl Seek for Remote {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let pos = match to {
-            SeekFrom::Start(p) => p as i64,
-            SeekFrom::End(d) => self.len as i64 + d,
-            SeekFrom::Current(d) => self.pos as i64 + d,
-        };
-
-        if pos < 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "seek before the start"));
+            SeekFrom::Start(p) => Some(p),
+            SeekFrom::End(d) => self.len.checked_add_signed(d),
+            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
         }
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid seek position"))?;
 
-        self.pos = pos as u64;
+        self.pos = pos;
         Ok(self.pos)
     }
 }
@@ -422,5 +427,70 @@ impl Track {
         }
 
         Ok(written)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    struct StubSource {
+        data: Vec<u8>,
+        truncate_first: bool,
+        calls: AtomicUsize,
+    }
+
+    impl RangeSource for StubSource {
+        fn len(&self) -> io::Result<u64> {
+            Ok(self.data.len() as u64)
+        }
+
+        fn read_range(&self, start: u64, end: u64) -> io::Result<Vec<u8>> {
+            let call = self.calls.fetch_add(1, Ordering::Relaxed);
+            let slice = &self.data[start as usize..=end as usize];
+            if self.truncate_first && call == 0 {
+                Ok(slice[..slice.len().saturating_sub(1)].to_vec())
+            } else {
+                Ok(slice.to_vec())
+            }
+        }
+    }
+
+    fn remote(data: Vec<u8>, truncate_first: bool) -> Remote {
+        let len = data.len() as u64;
+        let source = Arc::new(StubSource { data, truncate_first, calls: AtomicUsize::new(0) });
+        Remote { source, len, pos: 0, blocks: Vec::new() }
+    }
+
+    #[test]
+    fn seek_handles_u64_max_and_checked_overflow_underflow() {
+        let mut r = remote(vec![1, 2, 3, 4], false);
+
+        assert_eq!(r.seek(SeekFrom::Start(u64::MAX)).unwrap(), u64::MAX);
+
+        let err = r.seek(SeekFrom::Current(i64::MAX)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(r.pos, u64::MAX);
+
+        let err = r.seek(SeekFrom::End(i64::MIN)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(r.pos, u64::MAX);
+    }
+
+    #[test]
+    fn block_rejects_truncated_read_without_caching() {
+        let mut r = remote(vec![10, 20, 30, 40], true);
+        let mut buf = [0u8; 4];
+
+        let err = r.read(&mut buf).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
+        assert!(r.blocks.is_empty());
+
+        let n = r.read(&mut buf).unwrap();
+        assert_eq!(n, 4);
+        assert_eq!(buf, [10, 20, 30, 40]);
+        assert_eq!(r.blocks.len(), 1);
     }
 }
