@@ -546,6 +546,33 @@ mod tests {
     }
 
     #[test]
+    fn discarded_seed_leaves_its_titles_for_later_shelves() {
+        let mut shown = HashSet::from(["main".to_string()]);
+        let mut shelf = |ids: &[&str]| {
+            let found = ids
+                .iter()
+                .map(|id| show(id))
+                .filter(|c| !shown.contains(&c.id))
+                .map(|candidate| Found {
+                    candidate,
+                    library: "shows".into(),
+                    title_id: None,
+                    series_id: None,
+                    monitor: None,
+                    request_state: None,
+                    because: None,
+                })
+                .collect();
+
+            select_shelf(found, &mut shown, 4).into_iter().map(|f| f.candidate.id).collect::<Vec<_>>()
+        };
+
+        assert!(shelf(&["main", "x", "y", "z"]).is_empty());
+        assert_eq!(shelf(&["x", "p", "q", "r"]), ["x", "p", "q", "r"]);
+        assert_eq!(shelf(&["main", "x", "y", "z", "s", "t"]), ["y", "z", "s", "t"]);
+    }
+
+    #[test]
     fn shows_several_seeds_agree_on_come_first() {
         let seeds = [seed("a", 1.0), seed("b", 1.0)];
 
