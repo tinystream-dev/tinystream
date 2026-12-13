@@ -844,6 +844,25 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn episode_removal_notifies_once() {
+        let library = Library::new(&["Show/Season 01/Show S01E01.mkv", "Show/Season 01/Show S01E02.mkv"]);
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        apply_scan(&db, &events, "Shows", &library.scan(), std::time::Instant::now()).await.unwrap();
+        std::fs::remove_file(library.0.join("Show/Season 01/Show S01E02.mkv")).unwrap();
+        let mut rx = events.subscribe();
+        for changed in [true, false] {
+            apply_scan(&db, &events, "Shows", &library.scan(), std::time::Instant::now()).await.unwrap();
+            assert!(matches!(rx.try_recv(), Ok(Event::ScanFinished { items: 1, media: 1, .. })));
+            if changed {
+                assert!(matches!(rx.try_recv(), Ok(Event::LibraryChanged { .. })));
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
     #[test]
     fn unreadable_regions_make_the_scan_non_authoritative() {
         let library = Library::new(&["Good/Season 01/Good S01E01.mkv"]);
