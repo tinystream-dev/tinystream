@@ -6,6 +6,10 @@
 import { type Href, useRouter } from 'expo-router'
 import { NavigationContext } from 'expo-router/react-navigation'
 import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
+import { Linking } from 'react-native'
+import { ask, toastError } from './components/Feedback'
+import { resolve } from './lib/address'
+import { useSession } from './session'
 
 /** The tabs' stacks that hold the shared screens. */
 export type Tab = '(home)' | '(search)' | '(library)' | '(profile)'
@@ -15,7 +19,7 @@ const TABS: Tab[] = ['(home)', '(search)', '(library)', '(profile)']
 export type Place = string
 
 /** Where a web path goes in the app, or null when it's somewhere the app doesn't have. */
-export function place(link: string): { tab?: Tab; path: Place; root?: boolean } | null {
+export function place(link: string): { tab?: Tab; path: Place; root?: boolean; room?: string } | null {
   const url = new URL(link, 'http://x')
   const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
   const q = url.searchParams
@@ -41,6 +45,10 @@ export function place(link: string): { tab?: Tab; path: Place; root?: boolean } 
       return { tab: '(search)', path: q.get('q') ? `search?q=${encodeURIComponent(q.get('q')!)}` : 'search' }
     case 'settings':
       return { tab: '(profile)', path: q.get('tab') ? `settings/${q.get('tab')}` : 'settings' }
+    case 'listen':
+    case 'together':
+      if (parts.length !== 2 || !/^[\w-]+$/.test(parts[1])) return null
+      return { path: `${parts[0]}/${parts[1]}`, room: parts[0] === 'listen' ? 'Listen together' : 'Watch together' }
     case 'calendar':
     case 'requests':
     case 'wanted':
@@ -110,39 +118,51 @@ export function useRead() {
 /** Follows a server link (a notification's) wherever it leads in the app. */
 export function useFollow() {
   const router = useRouter()
+  const { server } = useSession()
   const go = useGo()
   const leave = useLeave()
   return useCallback(
     (link: string | null | undefined) => {
       const to = link ? place(link) : null
       if (!to) return false
-      if (to.root) leave(() => router.push(`/${to.path}` as Href))
+      if (to.room) {
+        const title = to.room
+        leave(async () => {
+          const open = await ask({
+            title,
+            body: 'Rooms open in your browser. You may need to sign in there to join.',
+            confirm: 'Open in browser',
+          })
+          if (open) void Linking.openURL(resolve(server.url, to.path)).catch(toastError)
+        })
+      } else if (to.root) leave(() => router.push(`/${to.path}` as Href))
       // A tab's own first screen is gone to; anything else is pushed onto a stack.
       else if (to.tab && /^(|library|search)(\?|$)/.test(to.path)) router.navigate(`/(tabs)/${to.tab}/${to.path}` as Href)
       else go(to.path, to.tab)
       return true
     },
-    [router, go, leave],
+    [router, go, leave, server.url],
   )
 }
 
 /** A link to follow once the app is on the right server and showing its tabs (from a notification). */
-let pending: string | null = null
+let pending: { server: string; link: string } | null = null
 const pendingListeners = new Set<() => void>()
 
-export function followLater(link: string | null) {
-  pending = link
+export function followLater(link: string | null, server: string) {
+  pending = link ? { server, link } : null
   pendingListeners.forEach((l) => l())
 }
 
 /** Follows the pending link, if any, as soon as there is one. */
 export function usePendingLink() {
+  const { server } = useSession()
   const follow = useFollow()
   const latest = useRef(follow)
   latest.current = follow
   const link = useSyncExternalStore(
     (l) => (pendingListeners.add(l), () => void pendingListeners.delete(l)),
-    () => pending,
+    () => (pending?.server === server.id ? pending.link : null),
   )
   useEffect(() => {
     if (!link) return
