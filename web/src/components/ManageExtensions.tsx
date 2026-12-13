@@ -233,6 +233,10 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
   const [file, setFile] = useState<File | null>(null)
   const [url, setUrl] = useState('')
   const [trust, setTrust] = useState(false)
+  const chooseFile = (file: File | null) => {
+    setFile(file)
+    setUrl('')
+  }
   const inspect = useMutation({
     mutationFn: async () => (await request(Inspect, { file: file ?? null, url: file ? null : url.trim() })).inspectExtension,
     onSuccess: () => setTrust(false),
@@ -305,7 +309,14 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
         )}
         {install.error && <p className="mt-4 text-sm text-danger">{(install.error as Error).message}</p>}
         <div className="flex justify-end gap-2 pt-6">
-          <Button variant="plain" onClick={() => inspect.reset()}>
+          <Button
+            variant="plain"
+            disabled={install.isPending}
+            onClick={() => {
+              install.reset()
+              inspect.reset()
+            }}
+          >
             Back
           </Button>
           <Button variant="primary" disabled={(pkg.keyChanged && !trust) || install.isPending} onClick={() => install.mutate(pkg)}>
@@ -332,7 +343,7 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
           onDrop={(e) => {
             e.preventDefault()
             const dropped = e.dataTransfer.files[0]
-            if (dropped) setFile(dropped)
+            if (dropped) chooseFile(dropped)
           }}
         >
           <FileUp className="size-5 text-ink-3" />
@@ -341,10 +352,7 @@ function InstallDialog({ onClose, updating }: { onClose: () => void; updating?: 
             type="file"
             accept=".wasm,application/wasm"
             className="hidden"
-            onChange={(e) => {
-              setFile(e.target.files?.[0] ?? null)
-              setUrl('')
-            }}
+            onChange={(e) => chooseFile(e.target.files?.[0] ?? null)}
           />
         </label>
         <Field label="Or download it from">
