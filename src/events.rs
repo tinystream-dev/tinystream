@@ -22,6 +22,7 @@ pub enum Event {
         items: usize,
         media: usize,
         skipped: usize,
+        preserved: bool,
     },
     LibraryChanged {
         library: String,

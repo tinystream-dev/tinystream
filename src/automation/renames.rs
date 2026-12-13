@@ -653,7 +653,7 @@ pub fn spawn(state: Arc<AppState>) {
 
         loop {
             match rx.recv().await {
-                Ok(Event::ScanFinished { library, .. }) => {
+                Ok(Event::ScanFinished { library, preserved: false, .. }) => {
                     if !state.config.current().automation.rename_suggestions {
                         continue;
                     }

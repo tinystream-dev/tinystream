@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use super::scanner::{ScanOutcome, preserve_catalog};
 use crate::books::{Book, Format};
 use crate::db::now;
-use crate::events::Event;
-use crate::state::AppState;
+use crate::events::{Event, Events};
 
 struct Found {
     path: PathBuf,
@@ -78,7 +78,13 @@ fn json(v: &[String]) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
-pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
+pub(super) async fn scan(
+    db: &sqlx::SqlitePool,
+    events: &Events,
+    name: &str,
+    root: &Path,
+    download_dirs: Vec<PathBuf>,
+) -> anyhow::Result<ScanOutcome> {
     let started = std::time::Instant::now();
 
     let found = {
@@ -92,8 +98,6 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         .await??
     };
 
-    let db = &state.db;
-
     let known: Vec<(i64, String, i64, i64)> =
         sqlx::query_as("SELECT id, path, size, mtime FROM books WHERE library = ?").bind(name).fetch_all(db).await?;
 
@@ -105,7 +109,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
             known.len()
         );
 
-        return Ok(());
+        return Ok(preserve_catalog(events, name, 0));
     }
 
     let unchanged: HashMap<&str, (i64, i64)> = known.iter().map(|(_, p, s, m)| (p.as_str(), (*s, *m))).collect();
@@ -218,17 +222,17 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
+    events.send(Event::ScanFinished {
         library: name.to_string(),
         items: books as usize,
         media: books as usize,
         skipped: skipped.len(),
+        preserved: false,
     });
 
     if !read.is_empty() || !gone.is_empty() {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+        events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
-    crate::books::online::wake(state);
-    Ok(())
+    Ok(ScanOutcome::Applied)
 }

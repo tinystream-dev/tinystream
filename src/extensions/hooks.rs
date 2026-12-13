@@ -54,7 +54,7 @@ impl Hooked {
                 episodes: episodes.clone(),
             }),
             Event::ScanStarted { library } => Some(Hooked::ScanStarted { library: library.clone() }),
-            Event::ScanFinished { library, items, media, skipped } => Some(Hooked::ScanFinished {
+            Event::ScanFinished { library, items, media, skipped, .. } => Some(Hooked::ScanFinished {
                 library: library.clone(),
                 titles: *items as u64,
                 videos: *media as u64,

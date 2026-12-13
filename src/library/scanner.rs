@@ -9,8 +9,9 @@ use notify::{RecursiveMode, Watcher};
 use tokio::sync::mpsc;
 
 use super::parse::{self, FileKind};
+use crate::config::LibraryKind;
 use crate::db::now;
-use crate::events::Event;
+use crate::events::{Event, Events};
 use crate::state::AppState;
 
 #[derive(Clone)]
@@ -428,21 +429,46 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
         return Ok(());
     }
 
-    state.events.send(Event::ScanStarted { library: name.to_string() });
-
-    if library.is_music() {
-        return super::music::scan(state, name, &root, download_dirs(state, &config)).await;
+    let outcome = scan_root(&state.db, &state.events, name, library.kind, &root, download_dirs(state, &config)).await?;
+    if outcome == ScanOutcome::Applied {
+        match library.kind {
+            LibraryKind::Music => crate::music::loudness::wake(state),
+            LibraryKind::Books => crate::books::online::wake(state),
+            LibraryKind::Video => {
+                state.metadata.wake();
+                crate::media::probe::fill_missing_durations(state.clone(), name.to_string());
+            },
+        }
     }
+    Ok(())
+}
 
-    if library.is_books() {
-        return super::books::scan(state, name, &root, download_dirs(state, &config)).await;
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ScanOutcome {
+    Applied,
+    Preserved,
+}
+
+async fn scan_root(
+    db: &sqlx::SqlitePool,
+    events: &Events,
+    name: &str,
+    kind: LibraryKind,
+    root: &Path,
+    download_dirs: Vec<PathBuf>,
+) -> anyhow::Result<ScanOutcome> {
+    events.send(Event::ScanStarted { library: name.to_string() });
+
+    match kind {
+        LibraryKind::Music => return super::music::scan(db, events, name, root, download_dirs).await,
+        LibraryKind::Books => return super::books::scan(db, events, name, root, download_dirs).await,
+        LibraryKind::Video => {},
     }
 
     let started = std::time::Instant::now();
 
     let walk = {
-        let root = root.clone();
-        let download_dirs = download_dirs(state, &config);
+        let root = root.to_path_buf();
         tokio::task::spawn_blocking(move || walk(&root, &download_dirs)).await??
     };
 
@@ -453,18 +479,18 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
                 .bind(name)
                 .bind("incomplete scan: path could not be read; existing catalog kept")
                 .bind(now())
-                .execute(&state.db)
+                .execute(db)
                 .await?;
         }
-        state.events.send(Event::ScanFinished {
+        events.send(Event::ScanFinished {
             library: name.to_string(),
             items: walk.items.len(),
             media: 0,
             skipped: walk.skipped.len(),
+            preserved: true,
         });
         return Err(error);
     }
-    let db = &state.db;
 
     let existing: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM items WHERE library = ?").bind(name).fetch_one(db).await?;
@@ -476,7 +502,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
             root.display()
         );
 
-        return Ok(());
+        return Ok(preserve_catalog(events, name, walk.skipped.len()));
     }
 
     let ts = now();
@@ -611,20 +637,24 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
         walk.skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
+    events.send(Event::ScanFinished {
         library: name.to_string(),
         items: walk.items.len(),
         media: media_count,
         skipped: walk.skipped.len(),
+        preserved: false,
     });
 
     if new_media > 0 || removed > 0 {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+        events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
-    state.metadata.wake();
-    crate::media::probe::fill_missing_durations(state.clone(), name.to_string());
-    Ok(())
+    Ok(ScanOutcome::Applied)
+}
+
+pub(super) fn preserve_catalog(events: &Events, name: &str, skipped: usize) -> ScanOutcome {
+    events.send(Event::ScanFinished { library: name.to_string(), items: 0, media: 0, skipped, preserved: true });
+    ScanOutcome::Preserved
 }
 
 async fn prune_removed_libraries(state: &AppState, names: &[String]) -> anyhow::Result<()> {
