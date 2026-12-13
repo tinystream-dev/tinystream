@@ -58,8 +58,13 @@ pub fn parse(text: &str) -> (bool, Vec<Line>) {
 
             if let Some(ms) = timestamp(tag) {
                 starts.push(ms);
-            } else if let Some(v) = tag.strip_prefix("offset:") {
-                offset = v.trim().parse().unwrap_or(0);
+            } else {
+                let Some((key, value)) = tag.split_once(':') else { break };
+                match key.trim().to_ascii_lowercase().as_str() {
+                    "offset" => offset = value.trim().parse().unwrap_or(0),
+                    "ar" | "al" | "ti" | "au" | "by" | "length" | "re" | "ve" | "la" => {},
+                    _ => break,
+                }
             }
 
             rest = body[end + 1..].trim_start();
@@ -68,7 +73,7 @@ pub fn parse(text: &str) -> (bool, Vec<Line>) {
         let words = strip_word_times(rest);
 
         if starts.is_empty() {
-            if !raw.trim_start().starts_with('[') {
+            if !rest.is_empty() || raw.trim().is_empty() {
                 plain.push(Line { start: None, text: words });
             }
         } else {
