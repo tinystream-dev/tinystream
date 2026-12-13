@@ -60,9 +60,42 @@ fn entry(path: &str, file: EmbeddedFile, cache: &'static str, headers: &HeaderMa
 
 #[cfg(test)]
 mod tests {
-    use axum::http::HeaderValue;
+    use axum::body::{Body, to_bytes};
+    use axum::http::{HeaderValue, Method, Request};
+    use tower::ServiceExt;
 
     use super::*;
+
+    #[tokio::test]
+    async fn dotted_routes_serve_the_spa() {
+        let app = router::<()>();
+        let get =
+            app.clone().oneshot(Request::builder().uri("/users/j.doe").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(get.status(), StatusCode::OK);
+        assert_eq!(get.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert!(!to_bytes(get.into_body(), usize::MAX).await.unwrap().is_empty());
+
+        let head = app
+            .oneshot(Request::builder().method(Method::HEAD).uri("/users/j.doe").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(head.status(), StatusCode::OK);
+        assert_eq!(head.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert!(to_bytes(head.into_body(), usize::MAX).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn fallback_rejects_other_methods() {
+        let app = router::<()>();
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            for path in ["/users/jane", "/favicon.svg"] {
+                let request = Request::builder().method(method.clone()).uri(path).body(Body::empty()).unwrap();
+                let response = app.clone().oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
+                assert!(to_bytes(response.into_body(), usize::MAX).await.unwrap().is_empty());
+            }
+        }
+    }
 
     #[test]
     fn hashed_assets_are_immutable_and_index_revalidates() {
@@ -83,7 +116,9 @@ mod tests {
         assert_eq!(asset_res.headers().get(header::CACHE_CONTROL).unwrap(), IMMUTABLE);
         assert!(asset_res.headers().contains_key(header::ETAG));
 
-        let missing = serve(&Uri::from_static("/assets/does-not-exist.js"), &HeaderMap::new());
-        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        for path in ["/assets", "/assets/does-not-exist.js", "/assets/does-not-exist"] {
+            let missing = serve(&Uri::from_static(path), &HeaderMap::new());
+            assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{path}");
+        }
     }
 }
