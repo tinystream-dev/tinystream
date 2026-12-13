@@ -28,6 +28,7 @@ import { type BookDetail, SaveReading, contentQuery, patchReading } from './api'
 import { setFocus, useFocus } from './focus'
 import { type Mark, QuoteCard, QuoteList, SelectionBar, marksByBlock, useQuotes, useSelectionIn } from './quotes'
 import { Link } from '../components/Link'
+import { ReadingEnd } from './ReadingEnd'
 
 const SIZES = [15, 16, 17, 18, 20, 22, 24, 27]
 const SIZE_KEY = 'reader.size'
@@ -486,6 +487,13 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
     if (doc && !placed) goTo(start.current)
   }, [doc, placed, goTo])
 
+  // A finished book reopens at the start, which is also the end if the whole page fits.
+  useLayoutEffect(() => {
+    if (!placed || !doc || !book.reading?.finished || win.from !== 0 || win.to !== doc.blocks.length) return
+    const root = document.scrollingElement ?? document.documentElement
+    if (root.scrollHeight <= innerHeight) setPosition(doc.length)
+  }, [placed, doc, book.reading?.finished, win])
+
   // Opened from a quote: go to it, and point it out.
   const shownQuote = useRef<number | null>(null)
   useEffect(() => {
@@ -655,7 +663,13 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
           style={{ fontSize: text.size } as CSSProperties}
         >
           <Text doc={doc} win={win} above={above} below={below} files={book.files} marks={byBlock} flash={flash} onJump={jump} onMark={onMark} articleRef={article} />
-          <p className="mt-16 text-center text-sm text-ink-3 tabular">{pct >= 100 ? 'The end' : `${pct}% read`}</p>
+          <div className="mt-16 flex h-8 items-center justify-center text-sm text-ink-3 tabular">
+            {placed && win.to === doc.blocks.length ? (
+              <ReadingEnd length={doc.length} finished={pct >= 100 || !!book.reading?.finished} saver={saver} />
+            ) : (
+              `${pct}% read`
+            )}
+          </div>
         </div>
       )}
       {focus && (
