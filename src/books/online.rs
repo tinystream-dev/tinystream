@@ -413,6 +413,11 @@ mod tests {
         assert_eq!(s("It's Over", &["Kazuki Miya"], "Its Over", &["Miya Kazuki"]), Some(5));
     }
 
+    #[test]
+    fn strips_open_library_sources() {
+        assert_eq!(strip_links("A [book](https://x) about it.\n----------\nAlso see"), "A book about it.");
+    }
+
     #[tokio::test]
     async fn ignores_lookup_results_from_before_a_book_was_replaced() {
         let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
@@ -445,10 +450,5 @@ mod tests {
         let saved = catalog::book(&db, 1).await.unwrap().unwrap();
         assert_eq!(saved.provider_id.as_deref(), Some("second"));
         assert!(saved.fetched_at.is_some());
-    }
-
-    #[test]
-    fn strips_open_library_sources() {
-        assert_eq!(strip_links("A [book](https://x) about it.\n----------\nAlso see"), "A book about it.");
     }
 }
