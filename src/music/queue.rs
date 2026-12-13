@@ -138,3 +138,36 @@ impl NowPlaying {
         map.iter().map(|(u, report)| (*u, report.playing.clone())).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn now_playing_expires_relative_to_the_report_time() {
+        let now_playing = NowPlaying::default();
+        for (user, position) in [(1, 2400), (2, 0)] {
+            now_playing.set(
+                user,
+                Some(Playing {
+                    track_id: user,
+                    client: "test".into(),
+                    since: now() - position,
+                    position: position as f64,
+                    duration: 3600.0,
+                    paused: false,
+                }),
+            );
+        }
+
+        assert_eq!(now_playing.all().len(), 2);
+
+        for report in now_playing.0.lock().unwrap().values_mut() {
+            report.reported_at -= 1810;
+        }
+
+        let all = now_playing.all();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].0, 2);
+    }
+}
