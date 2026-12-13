@@ -78,3 +78,28 @@ pub async fn send(smtp: &Smtp, to: &str, subject: &str, body: String) -> anyhow:
 pub async fn send(_: &Smtp, _: &str, _: &str, _: String) -> anyhow::Result<()> {
     anyhow::bail!("this Cobia was built without email; rebuild it with the `smtp` feature")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn availability_requires_smtp_support_and_a_valid_sender() {
+        let smtp = Smtp { host: Some("smtp.example.com".into()), ..Smtp::default() };
+        assert!(!available(&smtp));
+        assert!(!available(&Smtp { from: Some("user@.com".into()), ..smtp.clone() }));
+
+        let smtp = Smtp { from: Some(" Cobia <cobia@example.com> ".into()), ..smtp };
+        assert_eq!(available(&smtp), cfg!(feature = "smtp"));
+        assert!(!available(&Smtp { host: Some(" ".into()), ..smtp }));
+    }
+
+    #[cfg(feature = "smtp")]
+    #[test]
+    fn account_email_must_be_a_bare_mailbox_address() {
+        assert!(plausible(" user+tag@example.com "));
+        for invalid in ["user@.", "user@.com", "user@a@b.com", "user@example..com", "Name <user@example.com>"] {
+            assert!(!plausible(invalid), "{invalid}");
+        }
+    }
+}
