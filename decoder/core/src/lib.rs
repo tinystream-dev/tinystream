@@ -11,6 +11,7 @@ use std::sync::{Arc, LazyLock};
 
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
+use symphonia::core::audio::{ChannelLabel, Channels, Position};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error as Symphonia;
@@ -203,18 +204,70 @@ impl Rate {
     }
 }
 
-fn stereo(src: &[f32], channels: usize, into: &mut Vec<f32>) {
-    match channels {
+fn position_weights(pos: Position) -> (f32, f32) {
+    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+    match pos {
+        Position::FRONT_LEFT => (1.0, 0.0),
+        Position::FRONT_RIGHT => (0.0, 1.0),
+        Position::FRONT_CENTER => (K, K),
+        Position::REAR_LEFT | Position::SIDE_LEFT | Position::FRONT_LEFT_CENTER => (K, 0.0),
+        Position::REAR_RIGHT | Position::SIDE_RIGHT | Position::FRONT_RIGHT_CENTER => (0.0, K),
+        Position::REAR_CENTER => (0.5, 0.5),
+        Position::LFE1 | Position::LFE2 => (0.0, 0.0),
+        _ => (0.0, 0.0),
+    }
+}
+
+fn stereo(src: &[f32], channels: &Channels, into: &mut Vec<f32>) {
+    match channels.count() {
+        0 => {},
         1 => src.iter().for_each(|&s| into.extend_from_slice(&[s, s])),
         2 => into.extend_from_slice(src),
         n => {
-            const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+            let weights: Vec<(f32, f32)> = match channels {
+                Channels::Positioned(positions) => positions.iter().map(position_weights).collect(),
+                Channels::Custom(labels) => labels
+                    .iter()
+                    .map(|label| match label {
+                        ChannelLabel::Positioned(pos) => position_weights(*pos),
+                        _ => (0.0, 0.0),
+                    })
+                    .collect(),
+                _ => {
+                    for f in src.chunks_exact(n) {
+                        into.push(f[0]);
+                        into.push(f[1]);
+                    }
+                    return;
+                },
+            };
+
+            let max_l: f32 = weights.iter().map(|(l, _)| *l).sum();
+            let max_r: f32 = weights.iter().map(|(_, r)| *r).sum();
+            let norm = max_l.max(max_r);
+
+            if norm == 0.0 {
+                for _ in src.chunks_exact(n) {
+                    into.push(0.0);
+                    into.push(0.0);
+                }
+                return;
+            }
+
+            let scale = 1.0 / norm;
 
             for f in src.chunks_exact(n) {
-                let c = f.get(2).copied().unwrap_or(0.0);
-                let (sl, sr) = (f.get(4).copied().unwrap_or(0.0), f.get(5).copied().unwrap_or(0.0));
-                into.push((f[0] + K * c + K * sl) * K);
-                into.push((f[1] + K * c + K * sr) * K);
+                let mut l = 0.0;
+                let mut r = 0.0;
+
+                for (&s, &(wl, wr)) in f.iter().zip(&weights) {
+                    l += s * wl;
+                    r += s * wr;
+                }
+
+                into.push(l * scale);
+                into.push(r * scale);
             }
         },
     }
@@ -355,7 +408,8 @@ impl Track {
                 Err(e) => return Err(error("can't decode", e)),
             };
 
-            let channels = buf.spec().channels().count().max(1);
+            let spec_channels = buf.spec().channels();
+            let channels = spec_channels.count().max(1);
             self.scratch.clear();
             buf.copy_to_vec_interleaved::<f32>(&mut self.scratch);
             let mut frames = &self.scratch[..];
@@ -367,7 +421,7 @@ impl Track {
             }
 
             let mut two = Vec::with_capacity(frames.len() / channels * 2);
-            stereo(frames, channels, &mut two);
+            stereo(frames, spec_channels, &mut two);
 
             match &mut self.resampler {
                 Some(r) => r.push(&two, &mut self.ready),
@@ -422,5 +476,100 @@ impl Track {
         }
 
         Ok(written)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    const EPS: f32 = 1e-6;
+
+    fn assert_close(actual: &[f32], expected: &[f32]) {
+        assert_eq!(actual.len(), expected.len());
+        for (i, (a, e)) in actual.iter().zip(expected).enumerate() {
+            assert!((a - e).abs() < EPS, "index {i}: actual={a}, expected={e}");
+        }
+    }
+
+    #[test]
+    fn stereo_mono_1_0() {
+        let channels = Channels::Positioned(Position::FRONT_CENTER);
+        let mut out = Vec::new();
+        stereo(&[0.25, -0.5], &channels, &mut out);
+        assert_close(&out, &[0.25, 0.25, -0.5, -0.5]);
+    }
+
+    #[test]
+    fn stereo_2_0() {
+        let channels = Channels::Positioned(Position::FRONT_LEFT | Position::FRONT_RIGHT);
+        let mut out = Vec::new();
+        stereo(&[0.25, -0.5, 0.75, 1.0], &channels, &mut out);
+        assert_close(&out, &[0.25, -0.5, 0.75, 1.0]);
+    }
+
+    #[test]
+    fn stereo_quad_4_0() {
+        let channels = Channels::Positioned(
+            Position::FRONT_LEFT | Position::FRONT_RIGHT | Position::REAR_LEFT | Position::REAR_RIGHT,
+        );
+        let norm = 1.0 + K;
+        let mut out = Vec::new();
+        // FL=1.0, FR=0.0, RL=0.5, RR=0.25
+        stereo(&[1.0, 0.0, 0.5, 0.25], &channels, &mut out);
+        assert_close(&out, &[(1.0 + K * 0.5) / norm, (K * 0.25) / norm]);
+    }
+
+    #[test]
+    fn stereo_5_0() {
+        let channels = Channels::Positioned(
+            Position::FRONT_LEFT
+                | Position::FRONT_RIGHT
+                | Position::FRONT_CENTER
+                | Position::REAR_LEFT
+                | Position::REAR_RIGHT,
+        );
+        let norm = 1.0 + 2.0 * K;
+        let mut out = Vec::new();
+        // FL=1.0, FR=0.2, FC=0.4, RL=0.6, RR=0.8
+        stereo(&[1.0, 0.2, 0.4, 0.6, 0.8], &channels, &mut out);
+        assert_close(&out, &[(1.0 + K * 0.4 + K * 0.6) / norm, (0.2 + K * 0.4 + K * 0.8) / norm]);
+    }
+
+    #[test]
+    fn stereo_5_1() {
+        let channels = Channels::Positioned(
+            Position::FRONT_LEFT
+                | Position::FRONT_RIGHT
+                | Position::FRONT_CENTER
+                | Position::LFE1
+                | Position::REAR_LEFT
+                | Position::REAR_RIGHT,
+        );
+        let norm = 1.0 + 2.0 * K;
+        let mut out = Vec::new();
+        // FL=1.0, FR=0.2, FC=0.4, LFE1=0.9 (skipped), RL=0.6, RR=0.8
+        stereo(&[1.0, 0.2, 0.4, 0.9, 0.6, 0.8], &channels, &mut out);
+        assert_close(&out, &[(1.0 + K * 0.4 + K * 0.6) / norm, (0.2 + K * 0.4 + K * 0.8) / norm]);
+    }
+
+    #[test]
+    fn stereo_7_1() {
+        let channels = Channels::Positioned(
+            Position::FRONT_LEFT
+                | Position::FRONT_RIGHT
+                | Position::FRONT_CENTER
+                | Position::LFE1
+                | Position::REAR_LEFT
+                | Position::REAR_RIGHT
+                | Position::SIDE_LEFT
+                | Position::SIDE_RIGHT,
+        );
+        let norm = 1.0 + 3.0 * K;
+        let mut out = Vec::new();
+        // FL=1.0, FR=0.1, FC=0.2, LFE1=0.9 (skipped), RL=0.3, RR=0.4, SL=0.5, SR=0.6
+        stereo(&[1.0, 0.1, 0.2, 0.9, 0.3, 0.4, 0.5, 0.6], &channels, &mut out);
+        assert_close(&out, &[(1.0 + K * 0.2 + K * 0.3 + K * 0.5) / norm, (0.1 + K * 0.2 + K * 0.4 + K * 0.6) / norm]);
     }
 }
