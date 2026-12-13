@@ -13,7 +13,7 @@ import { type Settings, useSettings } from '../queries'
 import { useApi } from '../session'
 import { STACK } from '../theme/layout'
 import { useTheme } from '../theme/ThemeProvider'
-import { Card, FormRow, SaveBar, uncsv, useDraft, useSaved } from './kit'
+import { Card, FormRow, SaveBar, csv, uncsv, useDraft, useSaved } from './kit'
 
 const ReplaceConfig = graphql(`
   mutation ReplaceConfig($text: String!) {
@@ -39,7 +39,9 @@ const serverPart = ({ network, log, scan, metadata, transcode, signIn }: Setting
 
 export function General() {
   const { data, draft, set, bar } = useDraft(serverPart, (d) => d)
+  const [corsText, setCorsText] = useState<string | null>(null)
   if (!data || !draft) return { body: <ListSkeleton rows={5} height={120} /> }
+  const cors = csv(draft.network.cors)
   const t = data.transcoding
   return {
     footer: bar,
@@ -54,7 +56,16 @@ export function General() {
               <Input keyboardType="number-pad" value={String(draft.network.port)} onChangeText={(v) => set((c) => void (c.network.port = Number(v.replace(/\D/g, '')) || 0))} />
             </Field>
             <Field label="Allowed origins (CORS)" hint="Comma-separated, or *">
-              <Input value={draft.network.cors.join(', ')} autoCapitalize="none" placeholder="https://example.com" onChangeText={(v) => set((c) => void (c.network.cors = uncsv(v)))} />
+              <Input
+                value={corsText !== null && csv(uncsv(corsText)) === cors ? corsText : cors}
+                autoCapitalize="none"
+                placeholder="https://example.com"
+                onChangeText={(text) => {
+                  setCorsText(text)
+                  set((c) => void (c.network.cors = uncsv(text)))
+                }}
+                onBlur={() => setCorsText(null)}
+              />
             </Field>
           </View>
         </Card>
@@ -111,7 +122,14 @@ export function General() {
               />
             </Field>
             <Field label="CUDA device index">
-              <Input keyboardType="number-pad" value={String(draft.transcode.cudaDevice)} onChangeText={(v) => set((c) => void (c.transcode.cudaDevice = Number(v)))} />
+              <Input
+                keyboardType="number-pad"
+                value={String(draft.transcode.cudaDevice)}
+                onChangeText={(v) => {
+                  const index = Number(v.replace(/\D/g, ''))
+                  if (index <= 2_147_483_647) set((c) => void (c.transcode.cudaDevice = index))
+                }}
+              />
             </Field>
             <Field label="GPU device">
               <Input autoCapitalize="none" value={draft.transcode.vaapiDevice} onChangeText={(v) => set((c) => void (c.transcode.vaapiDevice = v))} />
