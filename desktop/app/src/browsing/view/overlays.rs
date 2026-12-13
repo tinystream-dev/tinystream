@@ -139,13 +139,34 @@ pub fn palette(app: &App) -> Vec<PaletteItem> {
     items
 }
 
+enum SearchStatus {
+    Loading,
+    Failed(Key),
+    Ready,
+}
+
+fn search_status(app: &App) -> SearchStatus {
+    let query = app.query.trim();
+    let b = &app.browsing;
+    if query.is_empty() {
+        return SearchStatus::Ready;
+    }
+    if query != b.search_query {
+        return SearchStatus::Loading;
+    }
+    let key = Key::Search(query.into());
+    match b.cache.get(&key) {
+        Some(entry) if entry.error.is_some() => SearchStatus::Failed(key),
+        Some(entry) if entry.data.is_some() => SearchStatus::Ready,
+        _ => SearchStatus::Loading,
+    }
+}
+
 pub fn search<'a>(app: &'a App, look: &Look) -> View<'a> {
     let b = &app.browsing;
     let mut results = Column::<View<'a>>::new().spacing(2).width(Fill);
     let mut group = "";
     let items = palette(app);
-    let searching = !app.query.trim().is_empty()
-        && (b.search_query != app.query.trim() || b.data(&Key::Search(b.search_query.clone())).is_none());
     for (index, item) in items.iter().enumerate() {
         if item.group != group {
             group = item.group;
@@ -172,13 +193,14 @@ pub fn search<'a>(app: &'a App, look: &Look) -> View<'a> {
             .boxed(),
         );
     }
-    if searching {
-        results = results.push(container(spinner(16.0, look)).padding(16).boxed());
-    } else if items.is_empty() {
-        results = results.push(
+    results = match search_status(app) {
+        SearchStatus::Loading => results.push(container(spinner(16.0, look)).padding(16).boxed()),
+        SearchStatus::Failed(key) => results.push(container(pending(b, &key, look)).padding(16).boxed()),
+        SearchStatus::Ready if items.is_empty() => results.push(
             container(text(format!("Nothing called “{}”.", app.query.trim()), ty::SM, look.ink_3)).padding(24).boxed(),
-        );
-    }
+        ),
+        SearchStatus::Ready => results,
+    };
     let l = *look;
     let field = row![
         crate::ui::icon::icon(Icon::Search, 18.0).color(look.ink_3),
