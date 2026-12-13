@@ -718,14 +718,14 @@ async fn run_once(state: &Arc<AppState>) -> anyhow::Result<()> {
         }
     }
 
-    let stale: Vec<(i64, String, String, String)> = sqlx::query_as(
-        "SELECT DISTINCT i.id, i.library, i.provider, i.provider_id FROM items i JOIN media m ON m.item_id = i.id
+    let stale: Vec<(i64, String, String, String, String)> = sqlx::query_as(
+        "SELECT DISTINCT i.id, i.library, i.provider, i.provider_id, i.match_state FROM items i JOIN media m ON m.item_id = i.id
          WHERE i.match_state IN ('matched', 'manual') AND i.kind = 'show' AND m.title IS NULL AND m.episode IS NOT NULL AND i.provider_id IS NOT NULL",
     )
     .fetch_all(&state.db)
     .await?;
 
-    for (id, library, provider, provider_id) in stale {
+    for (id, library, provider, provider_id, match_state) in stale {
         let Some(p) = provider_of(&library) else {
             continue;
         };
@@ -744,7 +744,7 @@ async fn run_once(state: &Arc<AppState>) -> anyhow::Result<()> {
             backoff.insert(id, Instant::now());
         }
 
-        if let Err(e) = state.metadata.apply(state, id, p, &provider_id, false).await {
+        if let Err(e) = state.metadata.apply(state, id, p, &provider_id, match_state == "manual").await {
             tracing::debug!("refreshing episodes of item {id}: {e:#}");
         }
     }
