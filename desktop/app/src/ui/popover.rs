@@ -453,6 +453,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn speed_changes_preserve_the_open_player_popover() {
+        use crate::player::{self, Menu, Message};
+
+        fn quality(tree: &mut Tree) -> Option<&mut State> {
+            if tree.tag == tree::Tag::of::<State>() {
+                return Some(tree.state.downcast_mut());
+            }
+            tree.children.iter_mut().rev().find_map(quality)
+        }
+
+        let look = Look { style: Style::Glass, ..Look::default() };
+        let mut player = player::tests::player();
+        player.menu = Some(Menu::Quality);
+        let mut tree = Tree::empty();
+        let refresh = |tree: &mut Tree, player: &player::Player| {
+            tree.diff::<Message, Theme, Renderer>(&mut player::view(player, (0.0, 0.0), &look));
+        };
+        refresh(&mut tree, &player);
+        quality(&mut tree).unwrap().morph = Some(Morph::from(Rectangle::with_size(Size::new(32.0, 32.0))));
+        player.update(Message::Rate(1.5), &mut Vec::new());
+        refresh(&mut tree, &player);
+        assert!(quality(&mut tree).unwrap().morph.is_some());
+        player.hud = None;
+        refresh(&mut tree, &player);
+        assert!(quality(&mut tree).unwrap().morph.is_some());
+    }
+
+    #[test]
     fn grows_out_of_its_button_and_back_in() {
         let anchor = Rectangle::new(Point::new(200.0, 12.0), Size::new(32.0, 32.0));
         let full = Rectangle::new(Point::new(12.0, 52.0), Size::new(384.0, 420.0));
@@ -468,6 +496,8 @@ mod tests {
         assert!((morph.bounds().width - full.width).abs() < 1.0);
         let opened = n;
         while morph.step(frame(n), false, anchor, full) && n < opened + 480 {
+            let rect = morph.bounds();
+            assert!(rect.width >= anchor.width && rect.height >= anchor.height, "{rect:?}");
             n += 1;
         }
         assert!((morph.bounds().width - anchor.width).abs() < 1.0);

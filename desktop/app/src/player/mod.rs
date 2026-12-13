@@ -1841,6 +1841,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn selections_keep_the_player_menu_open() {
+        let mut player = player();
+        let mut effects = Vec::new();
+        player.menu = Some(Menu::Tracks);
+        player.update(Message::Subtitle(None), &mut effects);
+        assert_eq!(player.menu, Some(Menu::Tracks));
+        player.menu = Some(Menu::Quality);
+        player.update(Message::Quality(player.quality), &mut effects);
+        assert_eq!(player.menu, Some(Menu::Quality));
+    }
+
+    #[test]
     fn track_menu_stays_visible_and_escape_dismisses_it() {
         let mut player = player();
         player.idle_since = Some(Instant::now() - IDLE * 2);
