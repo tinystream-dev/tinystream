@@ -1053,3 +1053,52 @@ async fn runs_an_extension_built_with_the_sdk() {
     t.rerun("test.sdk", json!({"mode": "loud"})).await;
     t.logged("test.sdk", "started 2 with a token: true, mode Some(\"loud\")").await;
 }
+
+#[test]
+fn concurrent_write_atomically_leaves_no_partial_files() {
+    use std::sync::Barrier;
+
+    let dir = std::env::temp_dir().join(format!("tinystream-atomic-write-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("ext@0123456789abcdef@0123456789abcdef.cwasm");
+
+    let threads = 8;
+    let barrier = Arc::new(Barrier::new(threads));
+    let payloads: Vec<Vec<u8>> = (0..threads).map(|i| vec![b'a' + (i as u8); 4096]).collect();
+
+    std::thread::scope(|s| {
+        for payload in &payloads {
+            let barrier = Arc::clone(&barrier);
+            let target = target.clone();
+            s.spawn(move || {
+                barrier.wait();
+                for _ in 0..20 {
+                    write_atomically(&target, payload).unwrap();
+                }
+            });
+        }
+    });
+
+    let written = std::fs::read(&target).unwrap();
+    assert!(payloads.contains(&written));
+
+    let mut entries: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    assert_eq!(entries, ["ext@0123456789abcdef@0123456789abcdef.cwasm"]);
+
+    let blocker = dir.join("blocked");
+    std::fs::create_dir(&blocker).unwrap();
+    assert!(write_atomically(&blocker, b"data").is_err());
+
+    let leftover_partials: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".partial"))
+        .collect();
+    assert!(leftover_partials.is_empty(), "leftover partial files: {leftover_partials:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
