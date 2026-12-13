@@ -64,7 +64,7 @@ pub(super) fn right(ctx: &Context<'_>) {
 pub(super) async fn sign_in(ctx: &Context<'_>, user_id: i64) -> ApiResult<SignedIn> {
     let state = ctx.state();
     let token = auth::create_session(state, user_id).await?;
-    ctx.append_http_header(header::SET_COOKIE, auth::session_cookie(&token));
+    ctx.append_http_header(header::SET_COOKIE, auth::session_cookie(&token, ctx.session().secure));
     let user = auth::load_user(state, user_id).await?.ok_or_else(ApiError::unauthorized)?;
     Ok(SignedIn { user, token })
 }
@@ -259,7 +259,7 @@ impl AuthMutation {
             auth::delete_session(ctx.state(), t).await?;
         }
 
-        ctx.append_http_header(header::SET_COOKIE, auth::clear_cookie());
+        ctx.append_http_header(header::SET_COOKIE, auth::clear_cookie(ctx.session().secure));
         Ok(true)
     }
 
