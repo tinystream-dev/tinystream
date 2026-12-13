@@ -73,7 +73,7 @@ type AppPassword {
 }
 
 """
-How tinystream looks for whoever's asking.
+How Cobia looks for whoever's asking.
 """
 type Appearance {
 	mode: SchemeMode!
@@ -527,7 +527,7 @@ type ContrastWarning {
 }
 
 """
-A page or section an extension adds to tinystream.
+A page or section an extension adds to Cobia.
 """
 type Contribution {
 	extension: String!
@@ -535,7 +535,7 @@ type Contribution {
 }
 
 """
-What extensions add to tinystream for you.
+What extensions add to Cobia for you.
 """
 type Contributions {
 	"""
@@ -731,7 +731,7 @@ enum Expose {
 	"""
 	MANUAL
 	"""
-	Serve puts tinystream behind HTTPS on the tailnet.
+	Serve puts Cobia behind HTTPS on the tailnet.
 	"""
 	TAILNET
 	"""
@@ -815,7 +815,7 @@ enum ExtensionReplyKind {
 	"""
 	REPLACE
 	"""
-	Open `to`: a tinystream path like `/requests`, or an absolute URL.
+	Open `to`: a Cobia path like `/requests`, or an absolute URL.
 	"""
 	NAVIGATE
 	"""
@@ -850,7 +850,7 @@ type ExtensionSigning {
 	"""
 	author: String
 	"""
-	The tinystream maintainers who reviewed it and signed it.
+	The Cobia maintainers who reviewed it and signed it.
 	"""
 	maintainers: [String!]!
 	"""
@@ -1438,12 +1438,12 @@ type Mutation {
 	"""
 	played(trackId: Int!, at: Int): Boolean!
 	"""
-	What's playing in tinystream's own player right now (the web's, or `client`, the app's), so
+	What's playing in Cobia's own player right now (the web's, or `client`, the app's), so
 	other apps see it; no track means it stopped.
 	"""
 	nowPlaying(trackId: Int, position: Float! = 0.0, paused: Boolean! = false, client: String): Boolean!
 	"""
-	Saves the queue of tinystream's own player: the web's, or `client`, the app's.
+	Saves the queue of Cobia's own player: the web's, or `client`, the app's.
 	"""
 	savePlayQueue(input: QueueInput!, client: String): PlayQueue!
 	"""
@@ -1961,7 +1961,7 @@ type Query {
 	"""
 	extensionView(extension: String!): ExtensionView!
 	"""
-	The extensions you can get notifications through, besides tinystream's own inbox.
+	The extensions you can get notifications through, besides Cobia's own inbox.
 	"""
 	notificationChannels: [NotificationChannel!]!
 	"""
@@ -2045,7 +2045,7 @@ type Query {
 	folders(path: String): FolderListing!
 	skippedFiles: [SkippedFile!]!
 	"""
-	How tinystream should look right now. Works signed out too, with the server's defaults.
+	How Cobia should look right now. Works signed out too, with the server's defaults.
 	"""
 	appearance: Appearance!
 	appearanceSettings: AppearanceSettings!
@@ -2475,7 +2475,7 @@ type Shelf {
 type SignInConfig {
 	style: SignInStyle!
 	"""
-	Keeps showing profile pictures while Funnel has tinystream open to the internet.
+	Keeps showing profile pictures while Funnel has Cobia open to the internet.
 	"""
 	publicProfiles: Boolean!
 }
@@ -2483,7 +2483,7 @@ type SignInConfig {
 input SignInConfigInput {
 	style: SignInStyle!
 	"""
-	Keeps showing profile pictures while Funnel has tinystream open to the internet.
+	Keeps showing profile pictures while Funnel has Cobia open to the internet.
 	"""
 	publicProfiles: Boolean!
 }
@@ -2625,7 +2625,7 @@ type TailscaleStatus {
 	dnsName: String
 	ips: [String!]!
 	"""
-	Tailscale Serve puts tinystream behind HTTPS.
+	Tailscale Serve puts Cobia behind HTTPS.
 	"""
 	https: Boolean!
 	"""
@@ -2633,7 +2633,7 @@ type TailscaleStatus {
 	"""
 	funnel: Boolean!
 	"""
-	Where the tailnet reaches tinystream, when it can.
+	Where the tailnet reaches Cobia, when it can.
 	"""
 	url: String
 	warning: String
@@ -2911,7 +2911,7 @@ enum ViewButtonStyle {
 }
 
 """
-tinystream's components extensions build their views from.
+Cobia's components extensions build their views from.
 """
 union ViewComponent = ViewSection | ViewList | ViewRow | ViewText | ViewNotice | ViewButton | ViewInput
 
