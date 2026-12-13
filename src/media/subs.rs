@@ -280,7 +280,7 @@ fn ass_time(secs: f64) -> String {
 }
 
 fn html_to_ass(text: &str) -> String {
-    let mut s = text.trim().replace("\r\n", "\n").replace('\n', "\\N");
+    let mut s = text.trim().replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\\N");
 
     for (from, to) in [
         ("<i>", "{\\i1}"),
@@ -294,17 +294,26 @@ fn html_to_ass(text: &str) -> String {
     }
 
     let mut out = String::with_capacity(s.len());
-    let mut in_tag = false;
+    let mut rest = s.as_str();
 
-    for c in s.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {},
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let after_lt = &rest[lt + 1..];
+
+        if let Some(gt) = after_lt.find('>') {
+            let inside = &after_lt[..gt];
+            if !inside.contains('<') && inside.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/')
+            {
+                rest = &after_lt[gt + 1..];
+                continue;
+            }
         }
+
+        out.push('<');
+        rest = after_lt;
     }
 
+    out.push_str(rest);
     out
 }
 
@@ -338,10 +347,11 @@ fn parse_cue_time(s: &str) -> Option<f64> {
 
 fn cues_to_ass(text: &str) -> String {
     let mut out = DEFAULT_HEADER.to_string();
-    let text = text.replace("\r\n", "\n");
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = text.lines().collect();
 
-    for block in text.split("\n\n") {
-        let mut lines = block.lines().skip_while(|l| !l.contains("-->"));
+    for block in lines.split(|l| l.trim().is_empty()) {
+        let mut lines = block.iter().copied().skip_while(|l| !l.contains("-->"));
         let Some(timing) = lines.next() else { continue };
         let mut t = timing.split("-->");
         let (Some(a), Some(b)) = (t.next(), t.next()) else { continue };
@@ -423,6 +433,27 @@ mod tests {
 
         assert!(ass.contains("Dialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\i1}Hello{\\i0}\\Nthere"));
         assert!(ass.contains("0:01:00.00,0:01:01.00"));
+    }
+
+    #[test]
+    fn html_to_ass_preserves_literal_angle_brackets() {
+        assert_eq!(html_to_ass("x < 5"), "x < 5");
+        assert_eq!(html_to_ass("<-- look"), "<-- look");
+        assert_eq!(html_to_ass("a < b > c"), "a < b > c");
+        assert_eq!(html_to_ass("x <y and <span>hi</span>"), "x <y and hi");
+        assert_eq!(html_to_ass("<b>Bold</b> <font color=\"red\">text</font>"), "{\\b1}Bold{\\b0} text");
+    }
+
+    #[test]
+    fn cues_to_ass_splits_whitespace_blank_lines_and_cr() {
+        let ws =
+            cues_to_ass("1\n00:00:01,000 --> 00:00:02,000\nFirst\n   \t  \n2\n00:00:03,000 --> 00:00:04,000\nSecond\n");
+        assert!(ws.contains("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,First\n"));
+        assert!(ws.contains("Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Second\n"));
+
+        let cr = cues_to_ass("1\r00:00:01,000 --> 00:00:02,000\rFirst\r\r2\r00:00:03,000 --> 00:00:04,000\rSecond\r");
+        assert!(cr.contains("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,First\n"));
+        assert!(cr.contains("Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Second\n"));
     }
 
     #[test]
