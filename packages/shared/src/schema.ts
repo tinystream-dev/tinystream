@@ -1372,6 +1372,7 @@ export type MutationAddToPlaylistArgs = {
 
 export type MutationApplyRenamesArgs = {
   ids: Array<Scalars['Int']['input']>;
+  previewToken?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -2242,6 +2243,12 @@ export type PermissionsInput = {
   watchTogether: Scalars['Boolean']['input'];
 };
 
+export type PlannedRename = {
+  id: Scalars['Int']['output'];
+  moves: Array<RenameMove>;
+  problems: Array<Scalars['String']['output']>;
+};
+
 export type PlayQueue = {
   changedBy?: Maybe<Scalars['String']['output']>;
   current: Scalars['Int']['output'];
@@ -2405,6 +2412,7 @@ export type Query = {
   playQueue: PlayQueue;
   playlist?: Maybe<Playlist>;
   playlists: Array<Playlist>;
+  previewRenames: RenamePreview;
   /** Books part read, the latest first. */
   readingNow: Array<Book>;
   renameSuggestions: Array<RenameSuggestion>;
@@ -2601,6 +2609,11 @@ export type QueryPlaylistArgs = {
 };
 
 
+export type QueryPreviewRenamesArgs = {
+  ids: Array<Scalars['Int']['input']>;
+};
+
+
 export type QueryReadingNowArgs = {
   limit?: Scalars['Int']['input'];
 };
@@ -2748,6 +2761,16 @@ export type ReleaseInput = {
   size?: InputMaybe<Scalars['Int']['input']>;
   source: Scalars['String']['input'];
   title: Scalars['String']['input'];
+};
+
+export type RenameMove = {
+  dst: Scalars['String']['output'];
+  src: Scalars['String']['output'];
+};
+
+export type RenamePreview = {
+  renames: Array<PlannedRename>;
+  token: Scalars['String']['output'];
 };
 
 export type RenameSuggestion = {

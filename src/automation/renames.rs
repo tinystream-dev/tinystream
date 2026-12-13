@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::bail;
+use anyhow::Context;
 use regex::Regex;
 use serde::Serialize;
+use sqlx::SqlitePool;
 
-use super::fsops::Batch;
+use super::fsops::{Batch, check_rename};
 use super::matching::{Match, Matcher, Numbering, Scope};
 use super::naming::{self, Style, Values};
 use super::{release, series};
-use crate::config::{Monitor, Provider};
+use crate::config::{Config, Monitor, Provider};
 use crate::db::now;
 use crate::events::Event;
 use crate::library::parse::{self, FileKind};
@@ -541,80 +543,142 @@ pub struct Applied {
     pub problems: Vec<String>,
 }
 
-pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied> {
-    let config = state.config.current();
-    let batch_id = format!("rename-{}", uuid::Uuid::new_v4());
+#[derive(Hash)]
+struct RenameMove {
+    src: PathBuf,
+    dst: PathBuf,
+}
 
-    let batch = Batch::new(
-        &state.db,
-        &batch_id,
-        format!("Renamed {} file{}", ids.len(), if ids.len() == 1 { "" } else { "s" }),
-    );
+#[async_graphql::Object]
+impl RenameMove {
+    async fn src(&self) -> String {
+        self.src.display().to_string()
+    }
 
-    let mut result = Applied { batch: batch_id, renamed: 0, problems: Vec::new() };
-    let mut libraries = Vec::new();
+    async fn dst(&self) -> String {
+        self.dst.display().to_string()
+    }
+}
 
-    for &id in ids {
-        let Some((library, src, dst)): Option<(String, String, String)> =
+#[derive(Hash, async_graphql::SimpleObject)]
+struct PlannedRename {
+    id: i64,
+    #[graphql(skip)]
+    library: String,
+    #[graphql(skip)]
+    blocked: bool,
+    moves: Vec<RenameMove>,
+    problems: Vec<String>,
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct RenamePreview {
+    token: String,
+    renames: Vec<PlannedRename>,
+}
+
+pub async fn preview(state: &AppState, ids: &[i64]) -> anyhow::Result<RenamePreview> {
+    plan(&state.db, &state.config.current(), ids).await
+}
+
+async fn plan(db: &SqlitePool, config: &Config, ids: &[i64]) -> anyhow::Result<RenamePreview> {
+    let mut renames = Vec::new();
+    let mut seen = HashSet::new();
+
+    for &id in ids.iter().filter(|&&id| seen.insert(id)) {
+        let row: Option<(String, String, String)> =
             sqlx::query_as("SELECT library, src, dst FROM rename_suggestions WHERE id = ? AND state = 'pending'")
                 .bind(id)
-                .fetch_optional(&state.db)
-                .await?
-        else {
-            continue;
-        };
-
-        if !config.library(&library).is_some_and(|l| l.managed) {
-            result
-                .problems
-                .push(format!("{library} isn't a managed library; turn on “Managed” to let Cobia rename files there"));
-
-            continue;
-        }
-
-        let (src, dst) = (PathBuf::from(src), PathBuf::from(dst));
-
-        let outcome: anyhow::Result<()> = async {
-            if !src.exists() {
-                bail!("{} is gone", src.display());
+                .fetch_optional(db)
+                .await?;
+        let mut rename =
+            PlannedRename { id, library: String::new(), blocked: false, moves: Vec::new(), problems: Vec::new() };
+        if let Some((library, src, dst)) = row {
+            if !config.library(&library).is_some_and(|l| l.managed) {
+                rename.blocked = true;
+                rename.problems.push(format!(
+                    "{library} isn't a managed library; turn on “Managed” to let Cobia rename files there"
+                ));
             }
 
-            let sidecars = if src.is_file() { sidecars(&src) } else { Vec::new() };
-            batch.rename(&src, &dst).await?;
-            let (old_stem, new_stem) = (stem(&src), stem(&dst));
-
-            for side in sidecars {
-                let name = side.file_name().unwrap_or_default().to_string_lossy().to_string();
-                let new_name = format!("{new_stem}{}", &name[old_stem.len()..]);
-
-                if let Some(dir) = dst.parent()
-                    && let Err(e) = batch.rename(&side, &dir.join(new_name)).await
-                {
-                    tracing::debug!("{}: {e:#}", side.display());
-                }
+            let (src, dst) = (PathBuf::from(src), PathBuf::from(dst));
+            let companions = sidecar_moves(&src, &dst);
+            rename.library = library;
+            rename.moves.push(RenameMove { src, dst });
+            match companions {
+                Ok(moves) => rename.moves.extend(moves),
+                Err(e) => {
+                    rename.blocked = true;
+                    rename.problems.push(format!("{e:#}"));
+                },
             }
 
-            Ok(())
-        }
-        .await;
-
-        match outcome {
-            Ok(()) => {
-                result.renamed += 1;
-
-                sqlx::query("UPDATE rename_suggestions SET state = 'applied' WHERE id = ?")
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
-
-                if !libraries.contains(&library) {
-                    libraries.push(library);
+            for (i, m) in rename.moves.iter().enumerate() {
+                if let Err(e) = check_rename(&m.src, &m.dst) {
+                    rename.blocked |= i == 0;
+                    rename.problems.push(m.problem(&e));
                 }
-            },
-            Err(e) => result.problems.push(format!("{e:#}")),
+            }
+        } else {
+            rename.blocked = true;
+            rename.problems.push(format!("Rename suggestion {id} is no longer available"));
+        }
+        renames.push(rename);
+    }
+
+    check_overlaps(&mut renames);
+    let mut revision = DefaultHasher::new();
+    renames.hash(&mut revision);
+    let token = format!("{:016x}", revision.finish());
+    Ok(RenamePreview { token, renames })
+}
+
+fn check_overlaps(renames: &mut [PlannedRename]) {
+    let mut paths: BTreeMap<&Path, Vec<usize>> = BTreeMap::new();
+    for (i, rename) in renames.iter().enumerate() {
+        for m in rename.moves.iter().filter(|m| m.src != m.dst) {
+            for path in [&m.src, &m.dst] {
+                paths.entry(path).or_default().push(i);
+            }
         }
     }
 
+    let mut conflicts = BTreeMap::<usize, Vec<String>>::new();
+    for (path, owners) in &paths {
+        if owners.len() > 1 {
+            for &i in owners {
+                conflicts
+                    .entry(i)
+                    .or_default()
+                    .push(format!("{} is used by multiple moves in this batch", path.display()));
+            }
+        }
+        for parent in path.ancestors().skip(1) {
+            if let Some(other) = paths.get(parent) {
+                for &i in owners.iter().chain(other) {
+                    conflicts.entry(i).or_default().push(format!(
+                        "{} overlaps another move at {} in this batch",
+                        path.display(),
+                        parent.display()
+                    ));
+                }
+            }
+        }
+    }
+
+    for (i, mut problems) in conflicts {
+        problems.sort();
+        problems.dedup();
+        renames[i].blocked = true;
+        renames[i].problems.extend(problems);
+    }
+}
+
+static APPLY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub async fn apply(state: &Arc<AppState>, ids: &[i64], token: Option<&str>) -> anyhow::Result<Applied> {
+    let _guard = APPLY_LOCK.lock().await;
+    let (mut result, libraries) = apply_plan(&state.db, &state.config.current(), ids, token).await?;
     for l in libraries {
         if let Err(e) = merge_splits(state, &l).await {
             result.problems.push(format!("{e:#}"));
@@ -627,24 +691,104 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
     Ok(result)
 }
 
+async fn apply_plan(
+    db: &SqlitePool,
+    config: &Config,
+    ids: &[i64],
+    token: Option<&str>,
+) -> anyhow::Result<(Applied, Vec<String>)> {
+    let plan = plan(db, config, ids).await?;
+    if let Some(reviewed) = token {
+        if reviewed != plan.token {
+            anyhow::bail!("The selected renames changed. Refresh the preview before applying them.");
+        }
+        if plan.renames.iter().any(|rename| !rename.problems.is_empty()) {
+            anyhow::bail!("Resolve the problems in the rename preview before applying it.");
+        }
+    }
+
+    let batch_id = format!("rename-{}", uuid::Uuid::new_v4());
+    let count = plan.renames.len();
+    let batch = Batch::new(db, &batch_id, format!("Renamed {count} file{}", if count == 1 { "" } else { "s" }));
+
+    let mut result = Applied { batch: batch_id, renamed: 0, problems: Vec::new() };
+    let mut libraries = Vec::new();
+
+    for rename in plan.renames {
+        if rename.blocked {
+            result.problems.extend(rename.problems);
+            continue;
+        }
+
+        let [primary, companions @ ..] = &rename.moves[..] else { continue };
+        if token.is_some() {
+            let problems: Vec<_> =
+                companions.iter().filter_map(|m| check_rename(&m.src, &m.dst).err().map(|e| m.problem(&e))).collect();
+            if !problems.is_empty() {
+                result.problems.extend(problems);
+                continue;
+            }
+        }
+        if let Err(e) = batch.rename(&primary.src, &primary.dst).await {
+            result.problems.push(primary.problem(&e));
+            continue;
+        }
+
+        for m in companions {
+            if let Err(e) = batch.rename(&m.src, &m.dst).await {
+                result.problems.push(m.problem(&e));
+            }
+        }
+        result.renamed += 1;
+        sqlx::query(
+            "UPDATE rename_suggestions SET state = 'applied' WHERE id = ? AND state = 'pending' AND src = ? AND dst = ?",
+        )
+        .bind(rename.id)
+        .bind(primary.src.to_string_lossy().as_ref())
+        .bind(primary.dst.to_string_lossy().as_ref())
+        .execute(db)
+        .await?;
+
+        if !libraries.contains(&rename.library) {
+            libraries.push(rename.library);
+        }
+    }
+
+    Ok((result, libraries))
+}
+
 fn stem(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
 }
 
-fn sidecars(video: &Path) -> Vec<PathBuf> {
-    let (Some(dir), s) = (video.parent(), stem(video)) else { return Vec::new() };
+impl RenameMove {
+    fn problem(&self, error: &anyhow::Error) -> String {
+        format!("{} → {}: {error:#}", self.src.display(), self.dst.display())
+    }
+}
 
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p != video && p.is_file())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().strip_prefix(&s).is_some_and(|rest| rest.starts_with('.')))
-        })
-        .collect()
+fn sidecar_moves(src: &Path, dst: &Path) -> anyhow::Result<Vec<RenameMove>> {
+    let (Some(dir), Some(target)) = (src.parent(), dst.parent()) else { return Ok(Vec::new()) };
+    if !src.is_file() {
+        return Ok(Vec::new());
+    }
+
+    let (old_stem, new_stem) = (stem(src), stem(dst));
+    let mut moves = Vec::new();
+    let entries = std::fs::read_dir(dir).with_context(|| format!("can't look for companions in {}", dir.display()))?;
+    for entry in entries {
+        let path = entry?.path();
+        if path == src || !path.is_file() {
+            continue;
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if let Some(suffix) = name.strip_prefix(&old_stem).filter(|suffix| suffix.starts_with('.')) {
+            let dst = target.join(format!("{new_stem}{suffix}"));
+            moves.push(RenameMove { src: path, dst });
+        }
+    }
+    moves.sort_by(|a, b| a.src.cmp(&b.src));
+    Ok(moves)
 }
 
 pub fn spawn(state: Arc<AppState>) {
@@ -666,4 +810,130 @@ pub fn spawn(state: Arc<AppState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn setup() -> (PathBuf, SqlitePool, Config) {
+        let dir = std::env::temp_dir().join(format!("cobia-rename-preview-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::db::open(&dir.join("test.db")).await.unwrap();
+        let config = Config {
+            libraries: vec![crate::config::Library {
+                name: "test".into(),
+                path: dir.display().to_string(),
+                kind: Default::default(),
+                metadata_provider: None,
+                managed: true,
+                profile: None,
+                download_path: None,
+            }],
+            ..Default::default()
+        };
+        (dir, db, config)
+    }
+
+    async fn suggest(db: &SqlitePool, dir: &Path, id: i64, src: &str, dst: &str) {
+        sqlx::query(
+            "INSERT INTO rename_suggestions (id, library, src, dst, reason, confidence, created_at)
+                     VALUES (?, 'test', ?, ?, '', 'high', 0)",
+        )
+        .bind(id)
+        .bind(dir.join(src).display().to_string())
+        .bind(dir.join(dst).display().to_string())
+        .execute(db)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn preview_is_read_only_and_apply_rechecks_the_reviewed_moves() {
+        let (dir, db, config) = setup().await;
+        for path in ["old.mkv", "old.en.forced.srt", "old.fr.ass", "older.srt"] {
+            std::fs::write(dir.join(path), path).unwrap();
+        }
+        suggest(&db, &dir, 1, "old.mkv", "Season 01/new.mkv").await;
+
+        let reviewed = plan(&db, &config, &[1, 1]).await.unwrap();
+        assert_eq!(reviewed.renames.len(), 1);
+        assert!(reviewed.renames[0].problems.is_empty());
+        let moves: Vec<_> = reviewed.renames[0].moves.iter().map(|m| (m.src.clone(), m.dst.clone())).collect();
+        assert_eq!(
+            moves,
+            [
+                (dir.join("old.mkv"), dir.join("Season 01/new.mkv")),
+                (dir.join("old.en.forced.srt"), dir.join("Season 01/new.en.forced.srt")),
+                (dir.join("old.fr.ass"), dir.join("Season 01/new.fr.ass")),
+            ]
+        );
+        assert!(moves.iter().all(|(src, dst)| src.is_file() && !dst.exists()));
+        assert!(!dir.join("Season 01").exists());
+        let history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM file_ops").fetch_one(&db).await.unwrap();
+        assert_eq!(history, 0);
+        let state: String =
+            sqlx::query_scalar("SELECT state FROM rename_suggestions WHERE id = 1").fetch_one(&db).await.unwrap();
+        assert_eq!(state, "pending");
+
+        let (src, dst) = &moves[1];
+        std::fs::create_dir(dir.join("Season 01")).unwrap();
+        std::fs::write(dst, "occupied").unwrap();
+        assert!(apply_plan(&db, &config, &[1], Some(&reviewed.token)).await.is_err());
+        let blocked = plan(&db, &config, &[1]).await.unwrap();
+        assert!(blocked.renames[0].problems[0].contains("new.en.forced.srt"));
+        assert!(apply_plan(&db, &config, &[1], Some(&blocked.token)).await.is_err());
+        assert_eq!(std::fs::read_to_string(dst).unwrap(), "occupied");
+        assert!(moves.iter().all(|(src, _)| src.is_file()));
+        std::fs::remove_file(dst).unwrap();
+
+        std::fs::remove_file(src).unwrap();
+        assert!(apply_plan(&db, &config, &[1], Some(&reviewed.token)).await.is_err());
+        std::fs::write(src, "old.en.forced.srt").unwrap();
+        let (applied, _) = apply_plan(&db, &config, &[1], Some(&reviewed.token)).await.unwrap();
+        assert!(applied.problems.is_empty());
+        assert_eq!(applied.renamed, 1);
+        assert!(moves.iter().all(|(src, dst)| !src.exists() && dst.is_file()));
+        assert!(dir.join("older.srt").is_file());
+        let recorded: Vec<(String, String)> =
+            sqlx::query_as("SELECT src, dst FROM file_ops WHERE batch = ? ORDER BY id")
+                .bind(&applied.batch)
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        let recorded: Vec<_> =
+            recorded.into_iter().map(|(src, dst)| (PathBuf::from(src), PathBuf::from(dst))).collect();
+        assert_eq!(recorded, moves);
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_reports_missing_and_overlapping_moves() {
+        let (dir, db, config) = setup().await;
+        for folder in ["a", "b"] {
+            std::fs::create_dir(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join("old.srt"), "").unwrap();
+        }
+        std::fs::write(dir.join("a/old.mkv"), "").unwrap();
+        std::fs::write(dir.join("b/old.mp4"), "").unwrap();
+        suggest(&db, &dir, 1, "a/old.mkv", "new/episode.mkv").await;
+        suggest(&db, &dir, 2, "b/old.mp4", "new/episode.mp4").await;
+        suggest(&db, &dir, 3, "missing.mkv", "another.mkv").await;
+        suggest(&db, &dir, 4, "a", "different").await;
+
+        let preview = plan(&db, &config, &[1, 2, 3, 4, 5]).await.unwrap();
+        for rename in &preview.renames[..2] {
+            assert!(rename.problems.iter().any(|p| p.contains("episode.srt") && p.contains("multiple moves")));
+        }
+        assert!(preview.renames[2].problems[0].contains("missing.mkv is gone"));
+        assert!(preview.renames[3].problems.iter().any(|p| p.contains("overlaps another move")));
+        assert!(preview.renames[4].problems[0].contains("no longer available"));
+        assert_eq!(apply_plan(&db, &config, &[1, 2, 3, 4, 5], None).await.unwrap().0.renamed, 0);
+        assert!(!dir.join("new").exists());
+        let history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM file_ops").fetch_one(&db).await.unwrap();
+        assert_eq!(history, 0);
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

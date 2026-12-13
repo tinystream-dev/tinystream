@@ -14,7 +14,7 @@ use crate::auth::{self, User};
 use crate::automation::fsops::UndoReport;
 use crate::automation::matching::Numbering;
 use crate::automation::naming::Style;
-use crate::automation::renames::Applied;
+use crate::automation::renames::{Applied, RenamePreview};
 use crate::automation::series::Counts;
 use crate::automation::sources::{Detected, Release};
 use crate::automation::{self, Candidate, Grab, fsops, movies, naming, release, renames, series};
@@ -1494,6 +1494,12 @@ impl AutomationQuery {
             .collect())
     }
 
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
+    async fn preview_renames(&self, ctx: &Context<'_>, ids: Vec<i64>) -> ApiResult<RenamePreview> {
+        ctx.admin()?;
+        Ok(renames::preview(ctx.state(), &ids).await?)
+    }
+
     async fn file_history(&self, ctx: &Context<'_>) -> ApiResult<Vec<HistoryBatch>> {
         let state = ctx.state();
         ctx.admin()?;
@@ -1955,9 +1961,14 @@ impl AutomationMutation {
         Ok(true)
     }
 
-    async fn apply_renames(&self, ctx: &Context<'_>, ids: Vec<i64>) -> ApiResult<Applied> {
+    async fn apply_renames(
+        &self,
+        ctx: &Context<'_>,
+        ids: Vec<i64>,
+        preview_token: Option<String>,
+    ) -> ApiResult<Applied> {
         ctx.admin()?;
-        Ok(renames::apply(ctx.state(), &ids).await?)
+        renames::apply(ctx.state(), &ids, preview_token.as_deref()).await.map_err(bad)
     }
 
     async fn dismiss_renames(&self, ctx: &Context<'_>, ids: Vec<i64>) -> ApiResult<bool> {
