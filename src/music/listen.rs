@@ -10,12 +10,15 @@ use rand::RngCore;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
-use tokio::sync::broadcast;
+use tokio::sync::{Mutex as AsyncMutex, broadcast};
 
 use crate::db::now;
 use crate::together::{Clock, Control, EXPIRY_SECS, MAX_INVITED, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms};
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
+
+const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(15);
+const CHECKPOINT_RETRY: Duration = Duration::from_secs(1);
 
 struct Member {
     id: u64,
@@ -104,6 +107,7 @@ struct State {
     members: Vec<Member>,
     action: Option<(u64, u64, String, &'static str)>,
     seq: u64,
+    playback_revision: u64,
 }
 
 impl State {
@@ -155,6 +159,10 @@ impl State {
             self.clock.position = over;
             self.clock.at = t;
             moved = true;
+        }
+
+        if moved {
+            self.playback_revision += 1;
         }
 
         moved
@@ -211,11 +219,18 @@ impl State {
 
 pub type Refusal = &'static str;
 
+struct Checkpoint {
+    revision: u64,
+    saved_at: Instant,
+    retry_at: Instant,
+}
+
 pub struct Room {
     pub code: String,
     st: Mutex<State>,
     tx: broadcast::Sender<Arc<str>>,
     next_member: AtomicU64,
+    checkpoint: Arc<AsyncMutex<Checkpoint>>,
 }
 
 impl Room {
@@ -285,7 +300,7 @@ impl Room {
         self.lock().info.queue.contains(&track_id)
     }
 
-    pub fn command(&self, member: u64, cmd: Command) -> Result<(), Refusal> {
+    fn command(&self, member: u64, cmd: Command) -> Result<(), Refusal> {
         let controlled = !matches!(
             cmd,
             Command::Ping { .. }
@@ -308,6 +323,7 @@ impl Room {
 
                 self.change(|st, t| {
                     st.clock = Clock { paused: false, running: false, position, at: t, rate: 1.0 };
+                    st.playback_revision += 1;
                     st.act(member, "play");
                 });
             },
@@ -316,6 +332,7 @@ impl Room {
 
                 self.change(|st, t| {
                     st.clock = Clock { paused: true, running: false, position, at: t, rate: 1.0 };
+                    st.playback_revision += 1;
                     st.act(member, "pause");
                 });
             },
@@ -326,6 +343,7 @@ impl Room {
                     st.clock.position = position;
                     st.clock.at = t;
                     st.clock.running = false;
+                    st.playback_revision += 1;
 
                     for m in st.members.iter_mut().filter(|m| m.status == Status::Ready) {
                         m.status = Status::Buffering;
@@ -550,6 +568,7 @@ impl Rooms {
         settings: Settings,
         clock: Clock,
     ) -> Room {
+        let at = Instant::now();
         Room {
             code,
             st: Mutex::new(State {
@@ -561,9 +580,11 @@ impl Rooms {
                 members: Vec::new(),
                 action: None,
                 seq: 0,
+                playback_revision: 0,
             }),
             tx: broadcast::channel(64).0,
             next_member: AtomicU64::new(1),
+            checkpoint: Arc::new(AsyncMutex::new(Checkpoint { revision: 0, saved_at: at, retry_at: at })),
         }
     }
 
@@ -649,10 +670,41 @@ impl Rooms {
         Ok(room)
     }
 
+    pub async fn command(&self, db: &SqlitePool, room: &Room, member: u64, cmd: Command) -> Result<(), Refusal> {
+        let persist = matches!(
+            cmd,
+            Command::Play { .. }
+                | Command::Pause { .. }
+                | Command::Seek { .. }
+                | Command::Skip { .. }
+                | Command::Remove { .. }
+                | Command::Move { .. }
+        );
+        room.command(member, cmd)?;
+
+        if persist && let Err(e) = self.save(db, room).await {
+            tracing::warn!("can't save the room: {e}");
+        }
+
+        Ok(())
+    }
+
     pub async fn save(&self, db: &SqlitePool, room: &Room) -> sqlx::Result<()> {
-        let (info, settings, clock) = {
+        let mut checkpoint = room.checkpoint.lock().await;
+        Self::write_checkpoint(db, room, &mut checkpoint).await
+    }
+
+    async fn write_checkpoint(db: &SqlitePool, room: &Room, checkpoint: &mut Checkpoint) -> sqlx::Result<()> {
+        let (info, settings, position, paused, revision, saved_at) = {
             let st = room.lock();
-            (st.info.clone(), st.settings.clone(), st.clock)
+            (
+                st.info.clone(),
+                st.settings.clone(),
+                st.clock.position_at(now_ms()),
+                st.clock.paused,
+                st.playback_revision,
+                Instant::now(),
+            )
         };
 
         sqlx::query(
@@ -664,14 +716,39 @@ impl Rooms {
         .bind(info.public)
         .bind(serde_json::to_string(&info.invited).unwrap_or_else(|_| "[]".into()))
         .bind(serde_json::to_string(&settings).unwrap_or_else(|_| "{}".into()))
-        .bind(clock.position_at(now_ms()))
-        .bind(clock.paused)
+        .bind(position)
+        .bind(paused)
         .bind(now())
         .bind(&room.code)
         .execute(db)
         .await?;
 
+        *checkpoint = Checkpoint { revision, saved_at, retry_at: saved_at };
         Ok(())
+    }
+
+    fn checkpoint(db: &SqlitePool, room: &Arc<Room>) {
+        let Ok(mut checkpoint) = room.checkpoint.clone().try_lock_owned() else {
+            return;
+        };
+        let due = {
+            let st = room.lock();
+            checkpoint.revision != st.playback_revision
+                || (st.clock.running && checkpoint.saved_at.elapsed() >= CHECKPOINT_INTERVAL)
+        };
+
+        if !due || Instant::now() < checkpoint.retry_at {
+            return;
+        }
+
+        let db = db.clone();
+        let room = room.clone();
+        tokio::spawn(async move {
+            if let Err(e) = Self::write_checkpoint(&db, &room, &mut checkpoint).await {
+                checkpoint.retry_at = Instant::now() + CHECKPOINT_RETRY;
+                tracing::warn!("can't save the room: {e}");
+            }
+        });
     }
 
     pub async fn end(&self, db: &SqlitePool, code: &str) -> sqlx::Result<()> {
@@ -692,14 +769,15 @@ impl Rooms {
                 interval.tick().await;
                 let rooms: Vec<Arc<Room>> = self.map().values().cloned().collect();
 
-                for r in rooms.iter().filter(|r| !r.is_empty()) {
+                for r in rooms.into_iter().filter(|r| !r.is_empty()) {
                     r.tick();
+                    Self::checkpoint(&db, &r);
                 }
 
                 ticks += 1;
 
                 if ticks % 14400 == 1 {
-                    self.map().retain(|_, r| !r.is_empty());
+                    self.map().retain(|_, r| !r.is_empty() || Arc::strong_count(r) > 1);
 
                     if let Err(e) = sqlx::query("DELETE FROM listen_rooms WHERE last_active < ?")
                         .bind(now() - EXPIRY_SECS)

@@ -347,11 +347,7 @@ async fn handle(state: &AppState, room: &Arc<Room>, me: u64, user: Option<&User>
                 Err("only whoever started the room can end it")
             }
         },
-        other => {
-            let structural = matches!(other, Command::Skip { .. } | Command::Remove { .. } | Command::Move { .. });
-            let r = room.command(me, other);
-            if structural { save(r).await } else { r }
-        },
+        other => state.music.listen.command(&state.db, room, me, other).await,
     };
 
     result.err().map(error)
