@@ -1381,9 +1381,10 @@ pub async fn still(
     let jpeg = tokio::task::spawn_blocking(move || {
         const WIDTH: i32 = 960;
         let fonts = burn::Fonts { dir: dir.as_deref(), default: &default };
-        let size = (WIDTH, thumb::scaled_height(w, h, WIDTH));
-        let mut overlay = burn::Overlay::new(sub, &path, &fonts, size, (w, h), at, at + 0.1)?;
-        thumb::still(&path, at, WIDTH, &mut |f| overlay.draw(f, at))
+        thumb::still(&path, at, WIDTH, |f| {
+            let size = (f.get().width, f.get().height);
+            burn::Overlay::new(sub, &path, &fonts, size, (w, h), at, at + 0.1)?.draw(f, at)
+        })
     })
     .await
     .map_err(|e| ApiError::from(anyhow::anyhow!(e)))??;
