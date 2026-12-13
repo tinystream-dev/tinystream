@@ -88,7 +88,7 @@ nucleo-matcher = "0.3"
 quick-xml = { version = "0.41", features = ["escape-html"] }
 rand = "0.9"
 rust-embed = { version = "8", optional = true }
-rustyass = "0.1"
+rustyass = "0.1.1"
 same-file = "1"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = [
