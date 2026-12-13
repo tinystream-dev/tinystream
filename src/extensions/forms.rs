@@ -74,6 +74,21 @@ pub fn check_form(fields: &[Field], libraries: &[String]) -> Result<(), String> 
             return Err(format!("its form's field {} has no label", field.name));
         }
 
+        let range = match &field.kind {
+            Kind::Number(range) | Kind::LibraryMap(PerLibrary::Number(range)) => Some(range),
+            _ => None,
+        };
+        if let Some(range) = range {
+            if range.min.is_some_and(|n| !n.is_finite()) || range.max.is_some_and(|n| !n.is_finite()) {
+                return Err(format!("its form's field {} has a non-finite range", field.name));
+            }
+            if let (Some(min), Some(max)) = (range.min, range.max)
+                && min > max
+            {
+                return Err(format!("its form's field {} has a range where min is greater than max", field.name));
+            }
+        }
+
         let choices = match &field.kind {
             Kind::Select(choices) | Kind::LibraryMap(PerLibrary::Select(choices)) => Some(choices),
             _ => None,
@@ -267,5 +282,20 @@ mod tests {
 
         let secret_default = vec![Field { default: Some(json!("x")), ..field("a", Kind::Secret) }];
         assert!(check_form(&secret_default, &[]).is_err());
+
+        let equal_bounds = vec![field("a", Kind::Number(Range { min: Some(5.0), max: Some(5.0), integer: true }))];
+        check_form(&equal_bounds, &[]).unwrap();
+
+        let bad_ranges = [
+            Range { min: Some(f64::NAN), max: None, integer: false },
+            Range { min: None, max: Some(f64::NAN), integer: false },
+            Range { min: Some(f64::NEG_INFINITY), max: None, integer: false },
+            Range { min: None, max: Some(f64::INFINITY), integer: false },
+            Range { min: Some(10.0), max: Some(5.0), integer: true },
+        ];
+        for range in bad_ranges {
+            assert!(check_form(&[field("a", Kind::Number(range))], &[]).is_err());
+            assert!(check_form(&[field("a", Kind::LibraryMap(PerLibrary::Number(range)))], &[]).is_err());
+        }
     }
 }
