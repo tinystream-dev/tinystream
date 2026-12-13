@@ -31,8 +31,8 @@ struct Corner {
 }
 
 fn corner(radius: f64, smoothing: f64, max_p: f64) -> Corner {
-    let r = radius.min(max_p);
-    let mut s = smoothing;
+    let r = if radius.is_finite() && radius > 0.0 { radius.min(max_p) } else { 0.0 };
+    let mut s = if smoothing.is_finite() { smoothing.clamp(0.0, 1.0) } else { 0.0 };
     let mut p = (1.0 + s) * r;
     if p > max_p {
         s = s.min(max_p / r - 1.0).max(0.0);
@@ -95,7 +95,7 @@ fn edges(w: f64, h: f64, p: f64) -> [(Point, Point); 4] {
 /// plain rounded rectangle; 0.6 is iOS-like. Each corner's arc becomes a single cubic, which is
 /// within a thousandth of a pixel for arcs of 90° or less.
 pub fn outline(w: f64, h: f64, radius: f64, smoothing: f64) -> Vec<Segment> {
-    if w <= 0.0 || h <= 0.0 {
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
         return Vec::new();
     }
     let k = corner(radius, smoothing, w.min(h) / 2.0);
@@ -145,6 +145,7 @@ fn arc(from: Point, to: Point, r: f64) -> Segment {
 /// The outline as points, each cubic cut into straight pieces no longer than `step`. It's convex,
 /// so it can be filled as a fan from its centre.
 pub fn polygon(w: f64, h: f64, radius: f64, smoothing: f64, step: f64) -> Vec<Point> {
+    let step = if step.is_finite() { step.max(0.01) } else { 0.01 };
     let mut points = Vec::new();
     let mut at = (0.0, 0.0);
     for segment in outline(w, h, radius, smoothing) {
@@ -161,7 +162,7 @@ pub fn polygon(w: f64, h: f64, radius: f64, smoothing: f64, step: f64) -> Vec<Po
             },
             Segment::Cubic(c1, c2, p) => {
                 let length = dist(at, c1) + dist(c1, c2) + dist(c2, p);
-                let n = (length / step.max(0.01)).ceil().max(1.0) as usize;
+                let n = (length / step).ceil().max(1.0) as usize;
                 for i in 1..=n {
                     let t = i as f64 / n as f64;
                     let u = 1.0 - t;
@@ -192,7 +193,7 @@ fn f(n: f64) -> String {
 
 /// The SVG path, exactly as `squirclePath` makes it.
 pub fn svg(w: f64, h: f64, radius: f64, smoothing: f64) -> String {
-    if w <= 0.0 || h <= 0.0 {
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
         return String::new();
     }
     let k = corner(radius, smoothing, w.min(h) / 2.0);
@@ -277,6 +278,50 @@ mod tests {
         let from = (0.0, 0.0);
         let Segment::Cubic(_, _, to) = arc(from, (k.arc, k.arc), k.r) else { panic!("a cubic") };
         assert_eq!(to, (k.arc, k.arc));
+    }
+
+    #[test]
+    fn non_finite_dimensions_return_empty() {
+        for (w, h) in [
+            (f64::NAN, 10.0),
+            (10.0, f64::NAN),
+            (f64::INFINITY, 10.0),
+            (10.0, f64::INFINITY),
+            (f64::NEG_INFINITY, 10.0),
+            (10.0, f64::NEG_INFINITY),
+        ] {
+            assert!(outline(w, h, 4.0, 0.6).is_empty());
+            assert!(polygon(w, h, 4.0, 0.6, 0.5).is_empty());
+            assert_eq!(svg(w, h, 4.0, 0.6), "");
+        }
+    }
+
+    #[test]
+    fn invalid_radius_falls_back_to_plain_rect() {
+        let plain = svg(20.0, 10.0, 0.0, 0.6);
+        for radius in [-5.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(svg(20.0, 10.0, radius, 0.6), plain);
+            assert_eq!(outline(20.0, 10.0, radius, 0.6), outline(20.0, 10.0, 0.0, 0.6));
+            assert_eq!(polygon(20.0, 10.0, radius, 0.6, 0.5), polygon(20.0, 10.0, 0.0, 0.6, 0.5));
+        }
+    }
+
+    #[test]
+    fn smoothing_is_clamped_to_unit_interval() {
+        assert_eq!(svg(40.0, 40.0, 8.0, -1.0), svg(40.0, 40.0, 8.0, 0.0));
+        assert_eq!(svg(40.0, 40.0, 8.0, f64::NAN), svg(40.0, 40.0, 8.0, 0.0));
+        assert_eq!(svg(40.0, 40.0, 8.0, f64::NEG_INFINITY), svg(40.0, 40.0, 8.0, 0.0));
+        assert_eq!(svg(40.0, 40.0, 8.0, 2.5), svg(40.0, 40.0, 8.0, 1.0));
+        assert_eq!(svg(40.0, 40.0, 8.0, f64::INFINITY), svg(40.0, 40.0, 8.0, 0.0));
+    }
+
+    #[test]
+    fn polygon_handles_invalid_step() {
+        for step in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let points = polygon(40.0, 40.0, 8.0, 0.6, step);
+            assert!(!points.is_empty());
+            assert!(points.iter().all(|&(x, y)| x.is_finite() && y.is_finite()));
+        }
     }
 
     const VECTORS: &[((f64, f64, f64, f64), &str)] = &include!("vectors.in");
