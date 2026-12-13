@@ -119,29 +119,33 @@ fn local(name: &[u8]) -> String {
 }
 
 pub fn isbn(s: &str) -> Option<String> {
-    let digits: String = s.chars().filter(|c| c.is_ascii_digit() || *c == 'X' || *c == 'x').collect();
+    let s = s.trim().to_ascii_uppercase();
+    let value = ["URN:ISBN:", "ISBN-13:", "ISBN-10:", "ISBN:", "ISBN "]
+        .into_iter()
+        .find_map(|prefix| s.strip_prefix(prefix))
+        .unwrap_or(&s);
+    let digits: String = value.chars().filter(|c| *c != '-' && !c.is_whitespace()).collect();
 
-    let valid = match digits.len() {
-        13 => {
-            let sum: u32 = digits
-                .chars()
-                .enumerate()
-                .map(|(i, c)| c.to_digit(10).unwrap_or(99) * if i % 2 == 0 { 1 } else { 3 })
-                .sum();
+    let bytes = digits.as_bytes();
+    let valid = match bytes.len() {
+        13 if bytes.iter().all(u8::is_ascii_digit) => {
+            let sum: u32 =
+                bytes.iter().enumerate().map(|(i, b)| u32::from(b - b'0') * if i % 2 == 0 { 1 } else { 3 }).sum();
             sum % 10 == 0 && (digits.starts_with("978") || digits.starts_with("979"))
         },
-        10 => {
-            let sum: u32 = digits
-                .chars()
-                .enumerate()
-                .map(|(i, c)| (10 - i as u32) * if c == 'X' || c == 'x' { 10 } else { c.to_digit(10).unwrap_or(99) })
-                .sum();
-            sum % 11 == 0
+        10 if bytes[..9].iter().all(u8::is_ascii_digit) => {
+            let check = match bytes[9] {
+                b'0'..=b'9' => u32::from(bytes[9] - b'0'),
+                b'X' => 10,
+                _ => return None,
+            };
+            let sum: u32 = bytes[..9].iter().enumerate().map(|(i, b)| (10 - i as u32) * u32::from(b - b'0')).sum();
+            (sum + check) % 11 == 0
         },
         _ => false,
     };
 
-    valid.then(|| digits.to_ascii_uppercase())
+    valid.then_some(digits)
 }
 
 impl Epub {
@@ -168,9 +172,8 @@ impl Epub {
         let mut creators: Vec<(Option<String>, String, Option<String>)> = Vec::new();
         let mut collections: Vec<(Option<String>, String)> = Vec::new();
         let mut refines: Vec<(String, String, String)> = Vec::new();
-        let mut identifiers: Vec<(Option<String>, String)> = Vec::new();
 
-        let mut field: Option<(String, Option<String>, Option<String>, Option<String>)> = None;
+        let mut field: Option<(String, Option<String>, Option<String>)> = None;
         let mut text = String::new();
         let mut in_metadata = false;
 
@@ -219,13 +222,12 @@ impl Epub {
                                     format!("meta:{property}"),
                                     attr(&e, "id"),
                                     attr(&e, "refines").map(|r| r.trim_start_matches('#').to_string()),
-                                    None,
                                 ));
                                 text.clear();
                             }
                         },
                         _ if in_metadata => {
-                            field = Some((name, attr(&e, "id"), attr(&e, "role"), attr(&e, "scheme")));
+                            field = Some((name, attr(&e, "id"), attr(&e, "role")));
                             text.clear();
                         },
                         _ => {},
@@ -242,7 +244,7 @@ impl Epub {
                         continue;
                     }
 
-                    let Some((f, id, extra, scheme)) = field.take() else { continue };
+                    let Some((f, id, extra)) = field.take() else { continue };
                     let value = text.trim().to_string();
 
                     if value.is_empty() {
@@ -257,7 +259,7 @@ impl Epub {
                         "date" if self.meta.published.is_none() => self.meta.published = Some(value),
                         "language" if self.meta.language.is_none() => self.meta.language = Some(value),
                         "subject" => self.meta.genres.push(value),
-                        "identifier" => identifiers.push((scheme, value)),
+                        "identifier" if self.meta.isbn.is_none() => self.meta.isbn = isbn(&value),
                         "meta:belongs-to-collection" => collections.push((id, value)),
                         p if p.starts_with("meta:") => {
                             if let Some(target) = extra {
@@ -290,15 +292,6 @@ impl Epub {
             self.meta.series = Some(name.clone());
             self.meta.series_index = refined(id, "group-position").and_then(|p| p.trim().parse().ok());
         }
-
-        self.meta.isbn = identifiers
-            .iter()
-            .filter(|(scheme, v)| {
-                scheme.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("isbn"))
-                    || v.to_lowercase().contains("isbn")
-                    || isbn(v).is_some()
-            })
-            .find_map(|(_, v)| isbn(v.trim_start_matches(|c: char| !c.is_ascii_digit())));
 
         self.spine = spine_ids.iter().filter_map(|id| manifest.get(id)).map(|i| i.path.clone()).collect();
         self.nav =
