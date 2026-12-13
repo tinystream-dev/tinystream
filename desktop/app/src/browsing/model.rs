@@ -33,6 +33,7 @@ pub struct Document {
     pub series: Option<Series>,
     pub settings: Option<Options>,
     pub aired_episodes: Option<i64>,
+    pub search_subtitles: Vec<SubtitleCandidate>,
     pub titles: Vec<Card>,
     pub books: Vec<Book>,
     pub reading_now: Vec<Book>,
@@ -66,6 +67,7 @@ pub struct Permissions {
 pub struct Features {
     pub downloads: bool,
     pub clips: bool,
+    pub subtitles: bool,
     pub public_url: Option<String>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -552,4 +554,22 @@ pub struct Attributes {
     pub source: Option<String>,
     pub dual_audio: bool,
     pub version: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SubtitleCandidate {
+    pub file_id: i64,
+    pub file_name: String,
+    pub language: String,
+    pub release: Option<String>,
+    pub fps: Option<f64>,
+    pub download_count: i64,
+    pub hearing_impaired: bool,
+    pub foreign_parts_only: bool,
+    pub ai_translated: bool,
+    pub machine_translated: bool,
+    pub from_trusted: bool,
+    pub moviehash_match: bool,
+    pub uploader: Option<String>,
 }

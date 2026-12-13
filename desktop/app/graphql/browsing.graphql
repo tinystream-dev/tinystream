@@ -436,7 +436,7 @@
     }
   }
 
-query BrowseShell { viewer { ...Viewer } libraries { name kind showCount movieCount albumCount trackCount bookCount } server { downloads clips publicUrl } }
+query BrowseShell { viewer { ...Viewer } libraries { name kind showCount movieCount albumCount trackCount bookCount } server { downloads clips subtitles publicUrl } }
 query BrowseBooks($library: String!) { books(library: $library) { ...BookCard } }
 fragment InboxFields on Inbox { items { ...NotificationFields } unread }
 query BrowseOptions { settings { libraries { name metadataProvider managed profile } profiles { name } sources { name } automation { defaultMonitor } } }
@@ -449,3 +449,28 @@ query BrowseBookHome {
 }
 
 query BrowseRecents($ids: [Int!]!) { titles(ids: $ids) { ...Card } }
+
+query BrowseSubtitles($videoId: Int!, $languages: [String!], $query: String) {
+  searchSubtitles(videoId: $videoId, languages: $languages, query: $query) {
+    fileId
+    fileName
+    language
+    release
+    fps
+    downloadCount
+    hearingImpaired
+    foreignPartsOnly
+    aiTranslated
+    machineTranslated
+    fromTrusted
+    moviehashMatch
+    uploader
+  }
+}
+
+mutation BrowseDownloadSubtitle($input: DownloadSubtitleInput!) {
+  downloadSubtitle(input: $input) {
+    filename
+    remaining
+  }
+}

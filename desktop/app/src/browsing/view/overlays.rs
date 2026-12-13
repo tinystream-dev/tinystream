@@ -755,6 +755,107 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                 content = content.push((pending(b, &key, look)).boxed());
             }
         },
+        Dialog::Subtitles { video, name } => {
+            content = content
+                .push(text(format!("Download subtitles for “{name}”"), ty::S15, look.ink).font(SEMIBOLD).boxed())
+                .push(
+                    row![
+                        container(
+                            input(
+                                "subtitle-query",
+                                &b.subtitle_input,
+                                "Filter by title or release (optional)",
+                                move |q| msg(b, Message::SubtitleQuery(q)),
+                                look,
+                            )
+                            .on_submit(msg(b, Message::SubtitleSubmit))
+                            .boxed(),
+                        )
+                        .width(Fill),
+                        container(
+                            input(
+                                "subtitle-langs",
+                                &b.subtitle_langs_input,
+                                "en, es",
+                                move |l| msg(b, Message::SubtitleLangs(l)),
+                                look,
+                            )
+                            .on_submit(msg(b, Message::SubtitleSubmit))
+                            .boxed(),
+                        )
+                        .width(120),
+                        button("Search", look).primary().on_press(msg(b, Message::SubtitleSubmit)).boxed()
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .boxed(),
+                );
+            let key = Key::Subtitles(*video, b.subtitle_query.clone(), b.subtitle_langs.clone());
+            if let Some(d) = b.data(&key) {
+                let mut list = Column::<View<'a>>::new().spacing(6);
+                for c in &d.search_subtitles {
+                    let mut badges = vec![badge(c.language.to_uppercase(), Tone::Quiet, look)];
+                    if c.moviehash_match {
+                        badges.push(badge("Exact match", Tone::Ok, look));
+                    }
+                    if c.hearing_impaired {
+                        badges.push(badge("SDH", Tone::Quiet, look));
+                    }
+                    if c.foreign_parts_only {
+                        badges.push(badge("Forced", Tone::Quiet, look));
+                    }
+                    if c.from_trusted {
+                        badges.push(badge("Trusted", Tone::Quiet, look));
+                    }
+                    if c.ai_translated || c.machine_translated {
+                        badges.push(badge("AI", Tone::Quiet, look));
+                    }
+                    let mut meta = vec![format!("{} downloads", c.download_count)];
+                    if let Some(fps) = c.fps {
+                        meta.push(format!("{fps} fps"));
+                    }
+                    if let Some(uploader) = &c.uploader {
+                        meta.push(uploader.clone());
+                    }
+                    let done = b.downloaded_subs.contains(&c.file_id);
+                    let action = act(
+                        b,
+                        Action::DownloadSubtitle {
+                            video: *video,
+                            file_id: c.file_id,
+                            language: c.language.clone(),
+                            hearing_impaired: c.hearing_impaired,
+                            foreign_parts_only: c.foreign_parts_only,
+                        },
+                    );
+                    list = list.push(raised(
+                        column![
+                            text(c.release.as_deref().unwrap_or(&c.file_name), ty::S13, look.ink).font(MEDIUM).boxed(),
+                            line(badges),
+                            row![
+                                text(meta.join(" · "), ty::XS, look.ink_3).width(Fill),
+                                button(if done { "Downloaded" } else { "Download" }, look)
+                                    .primary()
+                                    .small()
+                                    .on_press_maybe((!b.busy && !done).then_some(action))
+                                    .boxed()
+                            ]
+                            .spacing(12)
+                            .align_y(Alignment::Center)
+                        ]
+                        .spacing(6)
+                        .boxed(),
+                        look,
+                    ));
+                }
+                if d.search_subtitles.is_empty() {
+                    list = list.push(layout::empty("No subtitles found", None, look));
+                }
+                content = content.push(scrollable(list).height(iced_core::Length::Shrink.max(420)).boxed());
+            } else {
+                content = content.push(pending(b, &key, look));
+            }
+        },
     }
     if let Some(error) = &b.error {
         content = content.push((text(error, ty::SM, look.danger)).boxed());
