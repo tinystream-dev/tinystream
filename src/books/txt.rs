@@ -27,6 +27,10 @@ static HEADING: LazyLock<Regex> = LazyLock::new(|| {
 
 static FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(Title|Author|Language):\s*(.+)$").unwrap());
 
+static GUTENBERG_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\*\*\*\s+(START|END) OF (?:THE|THIS) PROJECT GUTENBERG (?:EBOOK|ETEXT)\b.*\s+\*\*\*$").unwrap()
+});
+
 /// The file's text, from its BOM, as UTF-8, or as whatever it looks most like.
 pub fn decode(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
@@ -73,10 +77,13 @@ pub fn parse(text: &str, title: &str) -> (Meta, Document) {
     }
 
     // Not Project Gutenberg's licence, before and after the book.
-    if let Some(start) = lines.iter().position(|l| l.starts_with("*** START OF")) {
+    let marker = |line: &&str, kind: &str| {
+        GUTENBERG_MARKER.captures(line.trim()).is_some_and(|c| c[1].eq_ignore_ascii_case(kind))
+    };
+    if let Some(start) = lines.iter().position(|line| marker(line, "start")) {
         lines.drain(..=start);
     }
-    if let Some(end) = lines.iter().position(|l| l.starts_with("*** END OF")) {
+    if let Some(end) = lines.iter().position(|line| marker(line, "end")) {
         lines.truncate(end);
     }
 
