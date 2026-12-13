@@ -11,10 +11,14 @@ use std::path::PathBuf;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 
 const SECTION: &str = "cobia:signature";
 const CONTEXT: &[u8] = b"cobia extension\0";
+const VERSION: u8 = 1;
+const ALGORITHM: u8 = 1;
+const KEY: usize = 32;
+const SIGNATURE: usize = 64;
 
 fn default_key() -> Result<PathBuf, String> {
     Ok(crate::config_dir()?.join("signing.key"))
@@ -75,14 +79,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `wasm` with a signature by `pair` added to its end, or `None` when it has one by `pair` already.
+fn valid_signature(data: &[u8], public: &[u8], message: &[u8]) -> bool {
+    let [VERSION, ALGORITHM, rest @ ..] = data else { return false };
+    if rest.len() != KEY + SIGNATURE {
+        return false;
+    }
+    let (key, signature) = rest.split_at(KEY);
+    key == public && UnparsedPublicKey::new(&ED25519, key).verify(message, signature).is_ok()
+}
+
+/// `wasm` with a valid signature by `pair`, replacing any invalid one by `pair`, or `None` when
+/// it already has a valid signature by `pair`.
 fn sign(wasm: &[u8], pair: &Ed25519KeyPair) -> Result<Option<Vec<u8>>, String> {
     let sections = sections(wasm)?;
     let public = pair.public_key().as_ref();
-    let signed = sections.iter().any(|s| s.signature.is_some_and(|data| data.get(2..34) == Some(public)));
-    if signed {
-        return Ok(None);
-    }
 
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     hash.update(&wasm[..8]);
@@ -91,19 +101,39 @@ fn sign(wasm: &[u8], pair: &Ed25519KeyPair) -> Result<Option<Vec<u8>>, String> {
     }
     let message = [CONTEXT, hash.finish().as_ref()].concat();
 
-    let mut data = vec![1, 1];
-    data.extend_from_slice(public);
-    data.extend_from_slice(pair.sign(&message).as_ref());
+    let for_us = |s: &Section| s.signature.is_some_and(|data| data.get(2..2 + KEY) == Some(public));
+    let valid_for_us = |s: &Section| s.signature.is_some_and(|data| valid_signature(data, public, &message));
+    let has_valid = sections.iter().any(valid_for_us);
+    let has_invalid = sections.iter().any(|s| for_us(s) && !valid_for_us(s));
+    if has_valid && !has_invalid {
+        return Ok(None);
+    }
 
-    let mut section = Vec::new();
-    leb(SECTION.len(), &mut section);
-    section.extend_from_slice(SECTION.as_bytes());
-    section.extend_from_slice(&data);
+    let mut out = if has_invalid {
+        let mut stripped = Vec::with_capacity(wasm.len());
+        stripped.extend_from_slice(&wasm[..8]);
+        for section in sections.iter().filter(|s| !(for_us(s) && !valid_for_us(s))) {
+            stripped.extend_from_slice(&wasm[section.range.clone()]);
+        }
+        stripped
+    } else {
+        wasm.to_vec()
+    };
 
-    let mut out = wasm.to_vec();
-    out.push(0);
-    leb(section.len(), &mut out);
-    out.extend_from_slice(&section);
+    if !has_valid {
+        let mut data = vec![VERSION, ALGORITHM];
+        data.extend_from_slice(public);
+        data.extend_from_slice(pair.sign(&message).as_ref());
+
+        let mut section = Vec::new();
+        leb(SECTION.len(), &mut section);
+        section.extend_from_slice(SECTION.as_bytes());
+        section.extend_from_slice(&data);
+
+        out.push(0);
+        leb(section.len(), &mut out);
+        out.extend_from_slice(&section);
+    }
     Ok(Some(out))
 }
 
@@ -209,5 +239,29 @@ mod tests {
     fn refuses_what_isnt_webassembly() {
         assert!(sign(b"not wasm", &pair(1)).is_err());
         assert!(sign(b"\0asm\x0d\0\x01\0\x00\x05", &pair(1)).is_err());
+    }
+
+    #[test]
+    fn replaces_corrupted_or_stale_signature_with_matching_key() {
+        let (author, reviewer) = (pair(1), pair(2));
+        let signed = sign(EMPTY, &author).unwrap().unwrap();
+        let co_signed = sign(&signed, &reviewer).unwrap().unwrap();
+
+        let mut corrupted = co_signed.clone();
+        let author_end = sections(&corrupted).unwrap()[0].range.end;
+        corrupted[author_end - 1] ^= 0xFF;
+
+        let resigned = sign(&corrupted, &author).unwrap().expect("should re-sign corrupted signature");
+        assert_eq!(sign(&resigned, &author).unwrap(), None);
+        assert_eq!(sign(&resigned, &reviewer).unwrap(), None);
+        let sigs: Vec<&[u8]> = sections(&resigned).unwrap().iter().filter_map(|s| s.signature).collect();
+        assert_eq!(sigs.len(), 2);
+
+        let mut modified = signed;
+        modified.extend_from_slice(&[0, 5, 3, b'f', b'o', b'o', 42]);
+        let resigned = sign(&modified, &author).unwrap().expect("should re-sign modified wasm");
+        assert_eq!(sign(&resigned, &author).unwrap(), None);
+        let sigs: Vec<&[u8]> = sections(&resigned).unwrap().iter().filter_map(|s| s.signature).collect();
+        assert_eq!(sigs.len(), 1);
     }
 }
