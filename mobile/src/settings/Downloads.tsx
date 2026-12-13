@@ -417,6 +417,14 @@ export function Sources() {
   )
 }
 
+function sourceHostname(url: string) {
+  try {
+    return new URL(url.replace('{query}', '')).hostname
+  } catch {
+    return ''
+  }
+}
+
 function SourceForm({ source, onClose }: { source: SourceConfig | null; onClose: () => void }) {
   const api = useApi()
   const { tokens } = useTheme()
@@ -435,7 +443,7 @@ function SourceForm({ source, onClose }: { source: SourceConfig | null; onClose:
         kind: d.kind,
         url: d.url,
         feed: d.feed,
-        name: x.name || d.name?.replace(/\s*[-–|].*$/, '').trim() || new URL(link.replace('{query}', '')).hostname,
+        name: x.name || d.name?.replace(/\s*[-–|].*$/, '').trim() || sourceHostname(d.url) || sourceHostname(link),
       }))
     },
   })
