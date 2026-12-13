@@ -216,7 +216,47 @@ pub fn episodes_label(episodes: &[(u32, u32)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::episodes_label;
+    use super::*;
+
+    #[tokio::test]
+    async fn concurrent_invites_replace_only_unread_matches_and_roll_back_on_failure() {
+        let path = std::env::temp_dir().join(format!("invites-{}.db", uuid::Uuid::new_v4()));
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0);
+                       INSERT INTO notifications (user_id, kind, title, link, created_at, read_at) VALUES
+                       (1, 'invite', 'read', '/room', 0, 1), (1, 'invite', 'other', '/other', 0, NULL);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let invite = New {
+            kind: "invite",
+            link: Some("/room".into()),
+            replace: true,
+            title: "first".into(),
+            ..Default::default()
+        };
+        let other = New { title: "second".into(), ..invite.clone() };
+        let (a, b) = tokio::join!(save(&db, 1, &invite), save(&db, 1, &other));
+        a.unwrap();
+        b.unwrap();
+        let rows =
+            || sqlx::query_as::<_, (i64, String)>("SELECT id,title FROM notifications ORDER BY id").fetch_all(&db);
+        let before = rows().await.unwrap();
+        assert_eq!(before.len(), 3);
+        assert_eq!(before[0].1, "read");
+        assert_eq!(before[1].1, "other");
+        assert!(save(&db, 1, &New { actor_id: Some(999), ..invite }).await.is_err());
+        assert_eq!(rows().await.unwrap(), before);
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn labels_episodes() {
