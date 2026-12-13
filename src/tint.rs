@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -12,6 +12,20 @@ use crate::media::thumb;
 use crate::state::AppState;
 
 const SIZE: i32 = 24;
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+
+struct Picture {
+    path: PathBuf,
+    temporary: bool,
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        if self.temporary {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
 
 /// How long a request waits for a picture that's quick to read, so pages don't need a second visit.
 const GRACE: Duration = Duration::from_millis(300);
@@ -35,12 +49,12 @@ impl Source {
         }
     }
 
-    async fn file(&self, state: &AppState) -> anyhow::Result<(PathBuf, bool)> {
+    async fn file(&self, state: &AppState) -> anyhow::Result<Picture> {
         match self {
-            Source::File(path) => Ok((path.clone(), false)),
+            Source::File(path) => Ok(Picture { path: path.clone(), temporary: false }),
             Source::Remote(url) => {
                 let dir = state.paths.cache_dir().join("images");
-                Ok((crate::api::image_cache::remote(&state.http, &dir, url).await?, false))
+                Ok(Picture { path: crate::api::image_cache::remote(&state.http, &dir, url).await?, temporary: false })
             },
             Source::Upload { id, kind, .. } => {
                 let sql = match *kind {
@@ -52,9 +66,12 @@ impl Source {
                 let data = data.ok_or_else(|| anyhow::anyhow!("the picture is gone"))?;
                 let dir = state.paths.cache_dir().join("tints");
                 tokio::fs::create_dir_all(&dir).await?;
-                let file = dir.join(format!("{}.img", hex::encode(&Sha256::digest(self.key())[..8])));
-                tokio::fs::write(&file, data).await?;
-                Ok((file, true))
+                tokio::task::spawn_blocking(move || {
+                    let picture = Picture { path: dir.join(format!("{}.img", uuid::Uuid::new_v4())), temporary: true };
+                    std::fs::write(&picture.path, data)?;
+                    Ok(picture)
+                })
+                .await?
             },
         }
     }
@@ -64,7 +81,32 @@ impl Source {
 /// for.
 #[derive(Default)]
 pub struct Tints {
-    pending: Mutex<HashSet<String>>,
+    requests: Mutex<Requests>,
+}
+
+#[derive(Default)]
+struct Requests {
+    pending: HashSet<String>,
+    failed: VecDeque<(Instant, String)>,
+}
+
+impl Requests {
+    fn start(&mut self, key: &str, now: Instant) -> bool {
+        while self.failed.front().is_some_and(|(until, _)| *until <= now) {
+            self.failed.pop_front();
+        }
+        !self.failed.iter().any(|(_, k)| k == key) && self.pending.insert(key.to_string())
+    }
+
+    fn finish(&mut self, key: &str, failed: bool, now: Instant) {
+        self.pending.remove(key);
+        if failed {
+            if self.failed.len() == 512 {
+                self.failed.pop_front();
+            }
+            self.failed.push_back((now + RETRY_AFTER, key.to_string()));
+        }
+    }
 }
 
 impl Tints {
@@ -85,7 +127,7 @@ impl Tints {
             },
         }
 
-        if !self.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+        if !self.requests.lock().unwrap_or_else(|e| e.into_inner()).start(&key, Instant::now()) {
             return None;
         }
 
@@ -94,7 +136,11 @@ impl Tints {
 
             async move {
                 let tint = work(&state, &source, &key).await;
-                state.tints.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+                state.tints.requests.lock().unwrap_or_else(|e| e.into_inner()).finish(
+                    &key,
+                    tint.is_err(),
+                    Instant::now(),
+                );
                 tint.map_err(|e| tracing::debug!("tint {key}: {e:#}")).ok()
             }
         });
@@ -115,19 +161,13 @@ impl Tints {
 }
 
 async fn work(state: &AppState, source: &Source, key: &str) -> anyhow::Result<String> {
-    let (file, temporary) = source.file(state).await?;
-
-    let tint = tokio::task::spawn_blocking({
-        let file = file.clone();
-        move || compute(&file)
+    let picture = source.file(state).await?;
+    let tint = tokio::task::spawn_blocking(move || {
+        let result = compute(&picture.path);
+        drop(picture);
+        result
     })
-    .await?;
-
-    if temporary {
-        let _ = tokio::fs::remove_file(&file).await;
-    }
-
-    let tint = tint?;
+    .await??;
 
     sqlx::query("INSERT OR REPLACE INTO image_tints (key, tint) VALUES (?, ?)")
         .bind(key)
@@ -139,12 +179,12 @@ async fn work(state: &AppState, source: &Source, key: &str) -> anyhow::Result<St
 }
 
 fn compute(file: &Path) -> anyhow::Result<String> {
-    Ok(average(&thumb::pixels(file, SIZE)?))
+    average(&thumb::pixels(file, SIZE)?).ok_or_else(|| anyhow::anyhow!("no pixels in picture"))
 }
 
 /// The weighted mean of the pixels, favouring saturated, mid-bright ones over greys, blacks and
 /// whites.
-fn average(rgb: &[u8]) -> String {
+fn average(rgb: &[u8]) -> Option<String> {
     let (mut r, mut g, mut b, mut total) = (0.0, 0.0, 0.0, 0.0);
 
     for px in rgb.chunks_exact(3) {
@@ -160,30 +200,30 @@ fn average(rgb: &[u8]) -> String {
         total += w;
     }
 
-    format!("{} {} {}", (r / total).round(), (g / total).round(), (b / total).round())
+    (total > 0.0).then(|| format!("{} {} {}", (r / total).round(), (g / total).round(), (b / total).round()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{average, compute};
+    use super::*;
 
     #[test]
     fn saturated_pixels_win_over_greys() {
         let mut px = vec![128; 3 * 100];
         px.extend([200, 40, 40].repeat(10));
-        let tint = average(&px);
+        let tint = average(&px).unwrap();
         let c: Vec<u32> = tint.split(' ').map(|n| n.parse().unwrap()).collect();
         assert!(c[0] > 190 && c[1] < 60 && c[2] < 60, "{tint}");
     }
 
     #[test]
     fn a_plain_grey_stays_grey() {
-        assert_eq!(average(&[90; 3 * 576]), "90 90 90");
+        assert_eq!(average(&[90; 3 * 576]).unwrap(), "90 90 90");
     }
 
     #[test]
     fn black_is_not_a_division_by_zero() {
-        assert_eq!(average(&[0; 3 * 576]), "0 0 0");
+        assert_eq!(average(&[0; 3 * 576]).unwrap(), "0 0 0");
     }
 
     #[test]
