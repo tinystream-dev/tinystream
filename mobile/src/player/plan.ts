@@ -23,7 +23,9 @@ export const TRANSCODED_VIDEO = 'avc1.640029'
 export const TRANSCODED_AUDIO = 'mp4a.40.2'
 
 /** Whether a `video/mp4; codecs="…"` type plays here, as MediaSource.isTypeSupported says on the web. */
-export type Supported = (mime: string) => boolean
+export type Supported = (mime: string, channels?: number) => boolean
+
+const audioKey = (codec: string, channels: number) => `${codec}:${channels}`
 
 /** What a codec check needs to know about a track. */
 export type Decoder = (mime: 'video/mp4' | 'audio/mp4', track: { codecs: string; width?: number; height?: number; fps?: number; channels?: number }) => Promise<boolean>
@@ -45,13 +47,13 @@ export async function supportFor(pb: Playback, canDecode: Decoder): Promise<Supp
   if (v?.codecString) check(v.codecString, () => canDecode('video/mp4', { codecs: v.codecString!, width: v.width, height: v.height, fps: v.fps }))
   check(TRANSCODED_VIDEO, () => canDecode('video/mp4', { codecs: TRANSCODED_VIDEO, width: 1920, height: 1080 }))
   for (const a of pb.media.audio) {
-    if (a.codecString) check(a.codecString, () => canDecode('audio/mp4', { codecs: a.codecString!, channels: a.channels }))
+    if (a.codecString) check(audioKey(a.codecString, a.channels), () => canDecode('audio/mp4', { codecs: a.codecString!, channels: a.channels }))
   }
-  check(TRANSCODED_AUDIO, () => canDecode('audio/mp4', { codecs: TRANSCODED_AUDIO, channels: 2 }))
+  check(audioKey(TRANSCODED_AUDIO, 2), () => canDecode('audio/mp4', { codecs: TRANSCODED_AUDIO, channels: 2 }))
   await Promise.all(checks)
-  return (mime) => {
+  return (mime, channels = 2) => {
     const codecs = mime.match(/codecs="([^"]*)"/)?.[1].split(',').map((c) => c.trim()) ?? []
-    return codecs.length > 0 && codecs.every((c) => known.get(c) === true)
+    return codecs.length > 0 && codecs.every((c, i) => known.get(i > 0 || mime.startsWith('audio/') ? audioKey(c, channels) : c) === true)
   }
 }
 
@@ -73,12 +75,12 @@ export function plan(pb: Playback, audioIndex: number | null, maxHeight: Quality
 
   let audioMode: 'copy' | 'aac' = 'aac'
   let aCodec: string | null = a ? TRANSCODED_AUDIO : null
-  if (a?.codecString && supported(`audio/mp4; codecs="${a.codecString}"`)) {
+  if (a?.codecString && supported(`audio/mp4; codecs="${a.codecString}"`, a.channels)) {
     audioMode = 'copy'
     aCodec = a.codecString
   }
   let mime = `video/mp4; codecs="${aCodec ? `${vCodec}, ${aCodec}` : vCodec}"`
-  if (!supported(mime) && audioMode === 'copy') {
+  if (audioMode === 'copy' && !supported(mime, a?.channels)) {
     audioMode = 'aac'
     mime = `video/mp4; codecs="${vCodec}, ${TRANSCODED_AUDIO}"`
   }
