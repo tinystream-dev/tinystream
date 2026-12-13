@@ -427,7 +427,7 @@ impl SubtitlesService {
 }
 
 pub fn user_agent() -> String {
-    format!("tinystream v{}", env!("CARGO_PKG_VERSION"))
+    format!("cobia v{}", env!("CARGO_PKG_VERSION"))
 }
 
 fn credentials_fingerprint(base: &str, api_key: &str, username: &str, password: &str) -> [u8; 32] {
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn movie_hash_matches_reference_and_skips_small_files() {
-        let dir = std::env::temp_dir().join(format!("tinystream-oshash-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("cobia-oshash-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let small = dir.join("small.mkv");
@@ -839,7 +839,7 @@ mod tests {
                 "/api/v1/login",
                 post(|State(m): State<Arc<MockState>>, headers: HeaderMap, Json(body): Json<Value>| async move {
                     assert_eq!(headers.get("Api-Key").unwrap(), "test-key");
-                    assert!(headers.get(header::USER_AGENT).unwrap().to_str().unwrap().starts_with("tinystream v"));
+                    assert!(headers.get(header::USER_AGENT).unwrap().to_str().unwrap().starts_with("cobia v"));
                     assert_eq!(body["username"], "alice");
                     assert_eq!(body["password"], "secret");
                     let n = m.login_calls.fetch_add(1, Ordering::SeqCst) + 1;
@@ -933,7 +933,7 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let dir = std::env::temp_dir().join(format!("tinystream-os-client-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("cobia-os-client-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("The Matrix (1999).mkv");
         std::fs::write(&video, vec![0x11; MIN_HASH_FILE_BYTES as usize]).unwrap();
