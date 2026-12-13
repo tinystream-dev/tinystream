@@ -900,3 +900,38 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     tx.commit().await?;
     Ok(id)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn search_matches_unicode_case_and_ranks_exact_titles_first() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(sqlx::sqlite::SqliteConnectOptions::new().in_memory(true).with_regexp())
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0011_music.sql")).execute(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO artists (library, key, name, sort_name, added_at) VALUES ('m', 'édith', 'Édith', 'édith', 0);
+             INSERT INTO albums (library, key, title, sort_title, artist, dir, added_at)
+             VALUES ('m', 'a', 'Álom', 'álom', 'Édith', '/', 0);
+             INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES ('m', '1', 0, 0, 'a', 'A prelude', 'Édith', 'Álom', 1, 'mp3', 'mp3', 0),
+                    ('m', '2', 0, 0, 'a', 'Álom', 'Édith', 'Álom', 1, 'mp3', 'mp3', 0);",
+        ).execute(&db).await.unwrap();
+
+        let libs = ["m".to_owned()];
+        for query in ["Édith", "éDITH"] {
+            let artists = search_artists(&db, &libs, query, 0, 10).await.unwrap();
+            assert_eq!(artists.len(), 1);
+            assert_eq!(artists[0].name, "Édith");
+        }
+        let albums = search_albums(&db, &libs, "éDITH álOM", 0, 10).await.unwrap();
+        assert_eq!(albums[0].title, "Álom");
+        let tracks = search_tracks(&db, &libs, "álOM", 0, 1).await.unwrap();
+        assert_eq!(tracks[0].title, "Álom");
+        assert!(search_tracks(&db, &libs, "Ál.m", 0, 10).await.unwrap().is_empty());
+    }
+}
