@@ -405,15 +405,16 @@ pub async fn scan_status(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
             .await?;
     }
 
-    Ok(Reply::one("scanStatus", json!({ "scanning": false, "count": count })))
+    Ok(Reply::one("scanStatus", json!({ "scanning": state.scanner.scanning(&libs), "count": count })))
 }
 
 pub async fn start_scan(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     if !call.user.is_admin {
         return Err(Failure::forbidden());
     }
-    for l in crate::music::libraries(state, &call.user) {
-        state.scanner.request(&l);
+    let libs = crate::music::libraries(state, &call.user);
+    for l in &libs {
+        state.scanner.request(l);
     }
-    Ok(Reply::one("scanStatus", json!({ "scanning": true, "count": 0 })))
+    Ok(Reply::one("scanStatus", json!({ "scanning": state.scanner.scanning(&libs), "count": 0 })))
 }
