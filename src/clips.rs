@@ -21,12 +21,14 @@ const DEFAULT_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf
 
 pub struct Clips {
     queue: Mutex<Queue>,
+    // Serialize recipe edits with the worker's reads and writes of render state.
+    pub(crate) render_state: tokio::sync::Mutex<()>,
     shots: tokio::sync::Semaphore,
 }
 
 impl Default for Clips {
     fn default() -> Self {
-        Clips { queue: Default::default(), shots: tokio::sync::Semaphore::new(2) }
+        Clips { queue: Default::default(), render_state: Default::default(), shots: tokio::sync::Semaphore::new(2) }
     }
 }
 
@@ -34,6 +36,33 @@ impl Default for Clips {
 struct Queue {
     waiting: VecDeque<(i64, i64)>,
     running: HashMap<i64, Running>,
+}
+
+impl Queue {
+    fn enqueue(&mut self, clip: i64, owner: i64, replace: bool) {
+        if let Some(r) = self.running.get(&clip) {
+            if !replace {
+                return;
+            }
+
+            r.cancel.store(true, Ordering::Relaxed);
+        }
+
+        if !self.is_waiting(clip) {
+            self.waiting.push_back((clip, owner));
+        }
+    }
+
+    fn is_waiting(&self, clip: i64) -> bool {
+        self.waiting.iter().any(|(c, _)| *c == clip)
+    }
+
+    fn next(&mut self) -> Option<(i64, i64)> {
+        let pos = self.waiting.iter().position(|(clip, owner)| {
+            !self.running.contains_key(clip) && !self.running.values().any(|r| r.owner == *owner)
+        })?;
+        self.waiting.remove(pos)
+    }
 }
 
 struct Running {
@@ -95,16 +124,12 @@ impl Clips {
     }
 
     pub fn enqueue(self: &Arc<Self>, state: &Arc<AppState>, clip: i64, owner: i64) {
-        {
-            let mut q = self.queue.lock().unwrap();
+        self.queue.lock().unwrap().enqueue(clip, owner, false);
+        self.kick(state);
+    }
 
-            if q.running.contains_key(&clip) || q.waiting.iter().any(|(c, _)| *c == clip) {
-                return;
-            }
-
-            q.waiting.push_back((clip, owner));
-        }
-
+    pub fn replace_render(self: &Arc<Self>, state: &Arc<AppState>, clip: i64, owner: i64) {
+        self.queue.lock().unwrap().enqueue(clip, owner, true);
         self.kick(state);
     }
 
@@ -118,19 +143,24 @@ impl Clips {
         let mut q = self.queue.lock().unwrap();
 
         while q.running.len() < config.clips.concurrency as usize {
-            let busy: Vec<i64> = q.running.values().map(|r| r.owner).collect();
-
-            let Some(pos) = q.waiting.iter().position(|(_, owner)| !busy.contains(owner)) else {
+            let Some((clip, owner)) = q.next() else {
                 break;
             };
 
-            let (clip, owner) = q.waiting.remove(pos).unwrap();
             let cancel = Arc::new(AtomicBool::new(false));
             q.running.insert(clip, Running { owner, cancel: cancel.clone(), progress: 0.0 });
             let (this, state) = (self.clone(), state.clone());
 
             tokio::spawn(async move {
-                if let Err(e) = this.render(&state, clip, &cancel).await {
+                let result = this.render(&state, clip, &cancel).await;
+                let persist = this.render_state.lock().await;
+                let replacing = this.queue.lock().unwrap().is_waiting(clip);
+
+                if replacing {
+                    if let Ok(out) = file(&state, owner, clip) {
+                        remove_files(&out);
+                    }
+                } else if let Err(e) = result {
                     let stopped = cancel.load(Ordering::Relaxed);
 
                     let result = if stopped && !state.config.current().clips.enabled {
@@ -158,6 +188,7 @@ impl Clips {
                 }
 
                 this.queue.lock().unwrap().running.remove(&clip);
+                drop(persist);
                 changed(&state, clip).await;
                 this.kick(&state);
             });
@@ -179,9 +210,10 @@ impl Clips {
 
     pub fn pause_all(&self) {
         let mut q = self.queue.lock().unwrap();
-        q.waiting.clear();
+        let Queue { waiting, running } = &mut *q;
+        waiting.retain(|(clip, _)| running.contains_key(clip));
 
-        for r in q.running.values() {
+        for r in running.values() {
             r.cancel.store(true, Ordering::Relaxed);
         }
     }
@@ -192,6 +224,8 @@ impl Clips {
 
     async fn render(self: &Arc<Self>, state: &Arc<AppState>, id: i64, cancel: &Arc<AtomicBool>) -> anyhow::Result<()> {
         let _busy = state.media.busy.hold();
+        let persist = self.render_state.lock().await;
+        anyhow::ensure!(!cancel.load(Ordering::Relaxed), "stopped");
 
         let row: Option<(
             i64,
@@ -242,6 +276,7 @@ impl Clips {
             .execute(&state.db)
             .await?;
 
+        drop(persist);
         changed(state, id).await;
 
         let what = if is_screenshot { "screenshot" } else { "clip" };
@@ -306,6 +341,13 @@ impl Clips {
         let bytes = std::fs::metadata(&out)?.len() as i64;
         let t = now();
 
+        let persist = self.render_state.lock().await;
+
+        if cancel.load(Ordering::Relaxed) {
+            remove_files(&out);
+            anyhow::bail!("stopped");
+        }
+
         let updated = sqlx::query(
             "UPDATE clips SET state = 'ready', error = NULL, bytes = ?, width_px = ?, height_px = ?, fps = ?,
                 rendered_at = ?, viewed_at = ? WHERE id = ?",
@@ -320,6 +362,7 @@ impl Clips {
         .execute(&state.db)
         .await?
         .rows_affected();
+        drop(persist);
 
         if updated == 0 {
             remove_files(&out);
@@ -408,6 +451,51 @@ impl Clips {
     }
 }
 
+#[cfg(test)]
+mod replacement_tests {
+    use super::*;
+
+    #[test]
+    fn replacement_waits_for_the_old_render() {
+        let mut queue = Queue::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        queue.running.insert(1, Running { owner: 1, cancel: cancel.clone(), progress: 0.0 });
+
+        queue.enqueue(1, 1, false);
+        assert!(!queue.is_waiting(1));
+        assert!(!cancel.load(Ordering::Relaxed));
+
+        queue.enqueue(1, 1, true);
+        queue.enqueue(1, 1, true);
+        queue.enqueue(2, 1, false);
+        queue.enqueue(3, 2, false);
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(queue.is_waiting(1));
+        assert_eq!(queue.next(), Some((3, 2)));
+        assert_eq!(queue.next(), None);
+
+        queue.running.remove(&1);
+        assert_eq!(queue.next(), Some((1, 1)));
+        assert_eq!(queue.next(), Some((2, 1)));
+        assert_eq!(queue.next(), None);
+    }
+
+    #[test]
+    fn explicit_cancel_discards_the_replacement() {
+        let clips = Clips::default();
+        {
+            let mut queue = clips.queue.lock().unwrap();
+            queue.running.insert(1, Running { owner: 1, cancel: Arc::default(), progress: 0.0 });
+            queue.enqueue(1, 1, true);
+        }
+
+        clips.pause_all();
+        assert!(clips.queue.lock().unwrap().is_waiting(1));
+        assert!(clips.cancel(1));
+        assert!(!clips.queue.lock().unwrap().is_waiting(1));
+    }
+}
+
 pub async fn changed(state: &AppState, id: i64) {
     let row: Option<(i64, String)> = sqlx::query_as("SELECT owner_id, state FROM clips WHERE id = ?")
         .bind(id)
@@ -462,6 +550,7 @@ async fn evict(state: &AppState, id: i64, owner: i64) -> sqlx::Result<()> {
 }
 
 pub async fn delete(state: &AppState, id: i64, owner: i64) -> sqlx::Result<()> {
+    let persist = state.clips.render_state.lock().await;
     state.clips.cancel(id);
 
     if let Ok(f) = file(state, owner, id) {
@@ -472,6 +561,7 @@ pub async fn delete(state: &AppState, id: i64, owner: i64) -> sqlx::Result<()> {
         sqlx::query_scalar("SELECT user_id FROM clip_shares WHERE clip_id = ?").bind(id).fetch_all(&state.db).await?;
 
     sqlx::query("DELETE FROM clips WHERE id = ?").bind(id).execute(&state.db).await?;
+    drop(persist);
     notifications::withdraw(state, &format!("/clips?clip={id}")).await;
     let mut users = users;
     users.push(owner);
