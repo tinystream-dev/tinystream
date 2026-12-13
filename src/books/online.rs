@@ -195,39 +195,51 @@ async fn apple(state: &AppState, book: &BookRow) -> anyhow::Result<Option<Found>
         .map(|(_, b)| b.found()))
 }
 
-async fn open_library(state: &AppState, book: &BookRow) -> anyhow::Result<Option<Found>> {
-    let authors = book.authors();
-    let mut url = url::Url::parse("https://openlibrary.org/search.json")?;
-
-    match &book.isbn {
-        Some(isbn) => {
-            url.query_pairs_mut().append_pair("isbn", isbn);
-        },
-        None => {
-            url.query_pairs_mut().append_pair("title", &book.title);
-
-            if let Some(a) = authors.first() {
-                url.query_pairs_mut().append_pair("author", a);
-            }
-        },
-    }
-
+async fn open_library_search(http: &reqwest::Client, mut url: url::Url) -> anyhow::Result<Vec<OpenLibraryBook>> {
     url.query_pairs_mut().append_pair("limit", "10").append_pair(
         "fields",
         "key,title,author_name,first_publish_year,cover_i,subject,number_of_pages_median,ratings_average,ratings_count",
     );
 
-    let r: OpenLibraryResults = state.http.get(url).send().await?.error_for_status()?.json().await?;
+    let r: OpenLibraryResults = http.get(url).send().await?.error_for_status()?.json().await?;
+    Ok(r.docs)
+}
 
-    let best = r
-        .docs
+async fn open_library_match(
+    http: &reqwest::Client,
+    mut url: url::Url,
+    isbn: Option<&str>,
+    title: &str,
+    authors: &[String],
+) -> anyhow::Result<Option<OpenLibraryBook>> {
+    if let Some(isbn) = isbn {
+        let mut isbn_url = url.clone();
+        isbn_url.query_pairs_mut().append_pair("isbn", isbn);
+
+        if let Some(d) = open_library_search(http, isbn_url).await?.into_iter().last() {
+            return Ok(Some(d));
+        }
+    }
+
+    url.query_pairs_mut().append_pair("title", title);
+    if let Some(author) = authors.first() {
+        url.query_pairs_mut().append_pair("author", author);
+    }
+
+    Ok(open_library_search(http, url)
+        .await?
         .into_iter()
         .filter_map(|d| {
-            let s = if book.isbn.is_some() { 9 } else { score(&book.title, &authors, &d.title, &d.author_name)? };
+            let s = score(title, authors, &d.title, &d.author_name)?;
             Some((s, d))
         })
         .max_by_key(|(s, _)| *s)
-        .map(|(_, d)| d);
+        .map(|(_, d)| d))
+}
+
+async fn open_library(state: &AppState, book: &BookRow) -> anyhow::Result<Option<Found>> {
+    let url = url::Url::parse("https://openlibrary.org/search.json")?;
+    let best = open_library_match(&state.http, url, book.isbn.as_deref(), &book.title, &book.authors()).await?;
 
     let Some(d) = best else { return Ok(None) };
 
@@ -400,6 +412,61 @@ mod tests {
         assert_eq!(s("Dune", &["Frank Herbert"], "Dune", &["Someone Else"]), None);
         assert_eq!(s("Dune", &[], "Dune Messiah", &["Frank Herbert"]), None);
         assert_eq!(s("It's Over", &["Kazuki Miya"], "Its Over", &["Miya Kazuki"]), Some(5));
+    }
+
+    #[tokio::test]
+    async fn searches_by_title_and_author_only_after_an_isbn_miss() {
+        use std::collections::HashMap;
+        use std::sync::Mutex;
+
+        use axum::extract::Query;
+        use axum::routing::get;
+        use axum::{Json, Router};
+        use serde_json::json;
+
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new().route(
+            "/search.json",
+            get({
+                let requests = Arc::clone(&requests);
+                move |Query(q): Query<HashMap<String, String>>| async move {
+                    requests.lock().unwrap().push(q.clone());
+
+                    let docs = match q.get("isbn").map(String::as_str) {
+                        Some("9780000000002") => json!([{ "key": "/works/isbn", "title": "Different edition" }]),
+                        Some(_) => json!([]),
+                        None => json!([{ "key": "/works/text", "title": "Dune", "author_name": ["Frank Herbert"] }]),
+                    };
+                    Json(json!({ "docs": docs }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = url::Url::parse(&format!("http://{}/search.json", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = reqwest::Client::new();
+
+        for (isbn, author, expected) in [
+            ("9780000000002", "Frank Herbert", Some("/works/isbn")),
+            ("9780000000019", "Frank Herbert", Some("/works/text")),
+            ("9780000000026", "Jane Austen", None),
+        ] {
+            let found = open_library_match(&http, url.clone(), Some(isbn), "Dune", &[author.into()]).await.unwrap();
+            assert_eq!(found.as_ref().map(|d| d.key.as_str()), expected);
+        }
+
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 5);
+        for (index, isbn) in [(0, "9780000000002"), (1, "9780000000019"), (3, "9780000000026")] {
+            assert_eq!(requests[index].get("isbn").map(String::as_str), Some(isbn));
+            assert!(!requests[index].contains_key("title"));
+        }
+        for (index, author) in [(2, "Frank Herbert"), (4, "Jane Austen")] {
+            assert!(!requests[index].contains_key("isbn"));
+            assert_eq!(requests[index].get("title").map(String::as_str), Some("Dune"));
+            assert_eq!(requests[index].get("author").map(String::as_str), Some(author));
+        }
+        server.abort();
     }
 
     #[test]
