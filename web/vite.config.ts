@@ -9,8 +9,8 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// In development, API calls go to a running tinystream (default port 3000).
-const api = process.env.TINYSTREAM_API ?? 'http://127.0.0.1:3000'
+// In development, API calls go to a running Cobia (default port 3000).
+const api = process.env.COBIA_API ?? 'http://127.0.0.1:3000'
 
 const BOT = /\[bot\]|^(claude|copilot|blacksmith)\b|@anthropic\.com$/i
 

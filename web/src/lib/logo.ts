@@ -2,7 +2,7 @@
 // The tab's icon, drawn from the logo's shapes in the scheme's colours, and
 // the glass logo's lens.
 
-import { CUT, logoSvg } from '@tinystream/shared/logo'
+import { CUT, logoSvg } from '@cobia/shared/logo'
 import { useEffect, useSyncExternalStore } from 'react'
 import { cssColor, onThemeChange } from './theme'
 

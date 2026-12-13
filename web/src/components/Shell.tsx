@@ -27,7 +27,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { shortcut } from '@tinystream/shared/format'
+import { shortcut } from '@cobia/shared/format'
 import { graphql } from '../gql'
 import { type Library, type User, librariesQuery, request } from '../lib/api'
 import { disconnect } from '../lib/graphql'
@@ -335,7 +335,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-raised/60 px-2.5 py-3 [view-transition-name:chrome] md:flex">
           <div className="flex items-center gap-2.5 pb-3 pl-2.5">
             <Logo size={20} />
-            <span className="flex-1 text-[15px] font-semibold tracking-tight">tinystream</span>
+            <span className="flex-1 text-[15px] font-semibold tracking-tight">Cobia</span>
             {wide && <NotificationsMenu align="start" />}
           </div>
           <button onClick={() => setSearching(true)} className="mb-3 block w-full outline-none">
@@ -388,7 +388,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         {!focus && (
           <header className="sticky top-0 z-30 flex h-12 items-center gap-1 material-bar border-b border-line bg-canvas/85 px-3 backdrop-blur-xl [view-transition-name:chrome-top] md:hidden">
             <Link to="/" className="flex items-center gap-2 px-1.5 text-sm font-semibold">
-              <Logo size={20} /> tinystream
+              <Logo size={20} /> Cobia
             </Link>
             <div className="flex-1" />
             {!wide && <NotificationsMenu />}
