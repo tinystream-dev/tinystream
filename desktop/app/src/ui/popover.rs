@@ -366,6 +366,12 @@ impl<Message> Growth<'_, '_, Message> {
         layout: Layout,
     ) {
         let viewport = Rectangle::with_size(self.window);
+        if self.morph.is_none() {
+            if self.open {
+                content.draw(tree, renderer, theme, style, layout, self.cursor(cursor), &viewport);
+            }
+            return;
+        }
         self.draw_sheet(renderer, theme, cursor, viewport);
         let Some(shown) = self.shown() else { return };
         let Shown { clip, scale, pivot, shift } = shown;
