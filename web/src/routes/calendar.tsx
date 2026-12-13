@@ -28,21 +28,35 @@ import { Link } from '../components/Link'
 
 export const Route = createFileRoute('/calendar')({ component: CalendarPage })
 
-const DAY = 86400000
+export function addLocalDays(d: Date, n: number) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
+}
 
-function weekStart(d: Date) {
+export function weekStart(d: Date) {
   const s = startOfDay(d)
   // Weeks start on Monday.
   s.setDate(s.getDate() - ((s.getDay() + 6) % 7))
   return s
 }
 
+export function weekBounds(anchor: Date, offset: number) {
+  const start = addLocalDays(weekStart(anchor), offset * 7)
+  const end = addLocalDays(start, 7)
+  const days = Array.from({ length: 7 }, (_, i) => addLocalDays(start, i))
+  return { start, end, days }
+}
+
+export function entriesForDay<T extends { airAt: number }>(entries: readonly T[], day: Date) {
+  const start = day.getTime()
+  const end = addLocalDays(day, 1).getTime()
+  return entries.filter((e) => e.airAt * 1000 >= start && e.airAt * 1000 < end)
+}
+
 function CalendarPage() {
   useTitle('Calendar')
   const [offset, setOffset] = useState(0)
   const now = useNow(1000)
-  const start = useMemo(() => new Date(weekStart(new Date()).getTime() + offset * 7 * DAY), [offset])
-  const end = new Date(start.getTime() + 7 * DAY)
+  const { start, end, days } = useMemo(() => weekBounds(new Date(), offset), [offset])
   const { data } = useQuery({
     queryKey: ['calendar', start.getTime()],
     queryFn: () => calendar(start.getTime() / 1000, end.getTime() / 1000),
@@ -62,7 +76,6 @@ function CalendarPage() {
   })
   const next = soon?.find((e) => heroWorthy(e, now))
   const later = next ? (soon ?? []).filter((e) => e.airAt > next.airAt).slice(0, 3) : []
-  const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * DAY))
   const today = startOfDay(new Date(now)).getTime()
   const range = `${days[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${days[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
 
@@ -95,7 +108,7 @@ function CalendarPage() {
       <div className="grid gap-3 md:grid-cols-7">
         {days.map((d) => {
           const t = d.getTime()
-          const list = (data ?? []).filter((e) => e.airAt * 1000 >= t && e.airAt * 1000 < t + DAY)
+          const list = entriesForDay(data ?? [], d)
           const isToday = t === today
           const past = t < today
           return (
