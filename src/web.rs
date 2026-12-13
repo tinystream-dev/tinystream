@@ -3,7 +3,8 @@
 use axum::Router;
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use rust_embed::RustEmbed;
+use axum::routing::get;
+use rust_embed::{EmbeddedFile, RustEmbed};
 
 use crate::api::etag_matches;
 
@@ -15,33 +16,30 @@ const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const REVALIDATE: &str = "no-cache";
 
 pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    Router::new().fallback(|uri: Uri, headers: HeaderMap| async move { serve(&uri, &headers) })
+    Router::new().fallback_service(get(|uri: Uri, headers: HeaderMap| async move { serve(&uri, &headers) }))
 }
 
 fn serve(uri: &Uri, headers: &HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
 
-    if path.is_empty() || path == "index.html" {
-        return entry("index.html", REVALIDATE, headers);
+    if !path.is_empty() && path != "index.html" {
+        if let Some(file) = Assets::get(path) {
+            let cache = if path.starts_with("assets/") { IMMUTABLE } else { REVALIDATE };
+            return entry(path, file, cache, headers);
+        }
+
+        if path == "assets" || path.starts_with("assets/") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
     }
 
-    if Assets::get(path).is_some() {
-        let cache = if path.starts_with("assets/") { IMMUTABLE } else { REVALIDATE };
-        return entry(path, cache, headers);
-    }
-
-    if path.contains('.') {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-
-    entry("index.html", REVALIDATE, headers)
-}
-
-fn entry(path: &str, cache: &'static str, headers: &HeaderMap) -> Response {
-    let Some(file) = Assets::get(path) else {
+    let Some(index) = Assets::get("index.html") else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    entry("index.html", index, REVALIDATE, headers)
+}
 
+fn entry(path: &str, file: EmbeddedFile, cache: &'static str, headers: &HeaderMap) -> Response {
     let hash = file.metadata.sha256_hash();
     let etag = format!("\"{}\"", hex::encode(&hash[..8]));
 
