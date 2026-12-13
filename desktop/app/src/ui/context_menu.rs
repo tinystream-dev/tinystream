@@ -37,6 +37,31 @@ struct State {
     morph: Option<Morph>,
     active: usize,
 }
+
+impl State {
+    fn key(&mut self, key: &keyboard::Key, len: usize) -> (bool, Option<usize>) {
+        use keyboard::Key;
+        use keyboard::key::Named;
+        if len == 0 {
+            self.at = None;
+            return (true, None);
+        }
+        self.active = self.active.min(len - 1);
+        match key {
+            Key::Named(Named::ArrowDown) => self.active = (self.active + 1) % len,
+            Key::Named(Named::ArrowUp) => self.active = (self.active + len - 1) % len,
+            Key::Named(Named::Home) => self.active = 0,
+            Key::Named(Named::End) => self.active = len - 1,
+            Key::Named(Named::Enter | Named::Space) => {
+                self.at = None;
+                return (true, Some(self.active));
+            },
+            Key::Named(Named::Escape | Named::Tab) => self.at = None,
+            _ => return (false, None),
+        }
+        (true, None)
+    }
+}
 impl<Message> iced_core::widget::Meta for Context<'_, Message> {}
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Context<'_, Message> {
     fn tag(&self) -> tree::Tag {
@@ -150,12 +175,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Context<'_, Message> {
             return self.content.overlay(tree, child, renderer, viewport, translation, window);
         }
         let at = state.from + translation;
+        let active = state.active.min(self.items.len().saturating_sub(1));
         let choices = self.items.iter().enumerate().map(|(i, (label, message))| {
             menu_item(
                 None,
                 text(label.clone(), ty::S13, self.look.ink),
                 None,
-                i == state.active,
+                i == active,
                 Some(message.clone()),
                 &self.look,
             )
@@ -246,24 +272,14 @@ impl<Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, M
             return;
         }
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event {
-            use keyboard::Key;
-            use keyboard::key::Named;
-            match key {
-                Key::Named(Named::ArrowDown) => self.state.active = (self.state.active + 1) % self.items.len(),
-                Key::Named(Named::ArrowUp) => {
-                    self.state.active = (self.state.active + self.items.len() - 1) % self.items.len()
-                },
-                Key::Named(Named::Home) => self.state.active = 0,
-                Key::Named(Named::End) => self.state.active = self.items.len() - 1,
-                Key::Named(Named::Enter | Named::Space) => {
-                    shell.publish(self.items[self.state.active].1.clone());
-                    self.state.at = None;
-                },
-                Key::Named(Named::Escape | Named::Tab) => self.state.at = None,
-                _ => return,
+            let (handled, pick) = self.state.key(key, self.items.len());
+            if let Some(i) = pick {
+                shell.publish(self.items[i].1.clone());
             }
-            shell.capture_event();
-            shell.request_redraw();
+            if handled {
+                shell.capture_event();
+                shell.request_redraw();
+            }
             return;
         }
         if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) && !cursor.is_over(self.growth().area()) {
@@ -289,6 +305,9 @@ impl<Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for Menu<'_, M
 
 #[cfg(test)]
 mod tests {
+    use keyboard::Key;
+    use keyboard::key::Named;
+
     use super::*;
 
     #[test]
@@ -302,5 +321,41 @@ mod tests {
         widget.diff(&mut tree);
         assert_eq!(tree.children.len(), 2);
         assert_eq!(tree.children[0].children.len(), 1);
+    }
+
+    #[test]
+    fn keyboard_navigation_closes_when_items_empty() {
+        for key in [
+            Key::Named(Named::ArrowDown),
+            Key::Named(Named::ArrowUp),
+            Key::Named(Named::Home),
+            Key::Named(Named::End),
+            Key::Named(Named::Enter),
+            Key::Named(Named::Space),
+            Key::Named(Named::Escape),
+        ] {
+            let mut state = State { at: Some(Point::ORIGIN), active: 3, ..Default::default() };
+            assert_eq!(state.key(&key, 0), (true, None));
+            assert!(state.at.is_none());
+        }
+    }
+
+    #[test]
+    fn keyboard_navigation_clamps_active_when_items_shrink() {
+        let mut state = State { at: Some(Point::ORIGIN), active: 4, ..Default::default() };
+        assert_eq!(state.key(&Key::Named(Named::Enter), 2), (true, Some(1)));
+        assert!(state.at.is_none());
+
+        let mut state = State { at: Some(Point::ORIGIN), active: 4, ..Default::default() };
+        assert_eq!(state.key(&Key::Named(Named::ArrowDown), 2), (true, None));
+        assert_eq!(state.active, 0);
+
+        let mut state = State { at: Some(Point::ORIGIN), active: 4, ..Default::default() };
+        assert_eq!(state.key(&Key::Named(Named::ArrowUp), 2), (true, None));
+        assert_eq!(state.active, 0);
+
+        let mut state = State { at: Some(Point::ORIGIN), active: 4, ..Default::default() };
+        assert_eq!(state.key(&Key::Named(Named::Space), 1), (true, Some(0)));
+        assert!(state.at.is_none());
     }
 }
