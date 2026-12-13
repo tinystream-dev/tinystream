@@ -721,26 +721,12 @@ pub(super) async fn target(state: &AppState, user: &User, kind: MusicKind, id: i
 pub(super) async fn play_queue(state: &AppState, user: &User) -> ApiResult<PlayQueue> {
     let q = queue::load(&state.db, user.id).await?;
     let libs = crate::music::libraries(state, user);
-    let found = catalog::tracks(&state.db, &libs, &q.tracks).await?;
-    let by_id: HashMap<i64, Track> = found.into_iter().map(|t| (t.id, t)).collect();
-
-    let mut current = 0;
-    let mut kept = Vec::new();
-
-    for (i, id) in q.tracks.iter().enumerate() {
-        if let Some(t) = by_id.get(id) {
-            if i == q.current {
-                current = kept.len();
-            }
-
-            kept.push(t.clone());
-        }
-    }
+    let (tracks, current, position) = queue::visible_tracks(&state.db, &libs, &q).await?;
 
     Ok(PlayQueue {
-        tracks: track_views(state, Some(user.id), kept, &Base::api()).await?,
+        tracks: track_views(state, Some(user.id), tracks, &Base::api()).await?,
         current: current as i64,
-        position: q.position,
+        position,
         shuffled: q.shuffled,
         repeat: q.repeat,
         changed_by: q.changed_by,
