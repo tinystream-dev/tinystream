@@ -430,16 +430,21 @@ pub struct EpisodeView {
 }
 
 pub async fn episodes(state: &AppState, row: &Row) -> anyhow::Result<Vec<EpisodeView>> {
+    episode_views(&state.db, row.id, &row.path).await
+}
+
+async fn episode_views(db: &sqlx::SqlitePool, id: i64, path: &str) -> anyhow::Result<Vec<EpisodeView>> {
     Ok(sqlx::query_as(
         "SELECT e.season, e.episode, e.absolute, e.title, e.air_at, e.aired, e.state, e.attempts, e.searched_at,
                 e.next_search, e.download_id,
                 (SELECT m.id FROM media m JOIN items i ON i.id = m.item_id WHERE i.path = ?2 AND m.season = e.season
-                   AND e.episode BETWEEN m.episode AND COALESCE(m.episode_end, m.episode) LIMIT 1) AS media_id
+                   AND e.episode BETWEEN m.episode AND COALESCE(m.episode_end, m.episode)
+                 ORDER BY COALESCE(m.episode_end, m.episode) - m.episode, m.path LIMIT 1) AS media_id
          FROM episodes e WHERE e.series_id = ?1 ORDER BY e.season, e.episode",
     )
-    .bind(row.id)
-    .bind(&row.path)
-    .fetch_all(&state.db)
+    .bind(id)
+    .bind(path)
+    .fetch_all(db)
     .await?)
 }
 
