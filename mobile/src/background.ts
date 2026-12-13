@@ -34,18 +34,19 @@ export async function check(post = true) {
       .map(async (s) => {
         if (!backgroundChecks.get()) return
         try {
-          const inbox = (await connect(s.url, tokenOf(s.id)).request(InboxQuery)).notifications
-          const newest = Math.max(0, ...inbox.items.map((n) => n.id))
+          const { notifications } = await connect(s.url, tokenOf(s.id)).request(InboxQuery)
+          if (!backgroundChecks.get()) return
+          // The cursor covers every notice, even those silenced on this phone.
+          const newest = Math.max(0, ...notifications.items.map((n) => n.id))
+          const hours = quietHours.get()[s.id]
+          const checkedAt = new Date()
+          const inbox = hours ? { items: notifications.items.filter((n) => !muted(hours, n.createdAt, checkedAt)) } : notifications
           const since = last[s.id]
           last[s.id] = Math.max(since ?? 0, newest)
           // The first look only notes where things are: what came before isn't news.
           if (since === undefined) return
           const fresh = inbox.items.filter((n) => n.readAt == null && n.id > since).sort((a, b) => a.id - b.id)
-          if (!post || !backgroundChecks.get()) return
-          const hours = quietHours.get()[s.id]
-          const checkedAt = new Date()
-          const alerts = fresh.filter((n) => !muted(hours, n.createdAt, checkedAt))
-          if (alerts.length) postNotices(s.id, s.name, alerts.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link })))
+          if (post && fresh.length) postNotices(s.id, s.name, fresh.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link })))
         } catch (e) {
           console.warn(`background check of ${s.name}:`, e)
         }
