@@ -370,7 +370,7 @@ pub fn spawn(req: Transcode, hold: Hold) -> mpsc::Receiver<Chunk> {
     let (tx, rx) = mpsc::channel(8);
 
     std::thread::Builder::new()
-        .name("tinystream-audio".into())
+        .name("cobia-audio".into())
         .spawn(move || {
             let _hold = hold;
 

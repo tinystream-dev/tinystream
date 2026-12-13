@@ -4,7 +4,7 @@
 // mismatch banner and the update sheet.
 
 import { Canvas, LinearGradient, Rect, vec } from '@shopify/react-native-skia'
-import type { ComponentStyle } from '@tinystream/shared/theme'
+import type { ComponentStyle } from '@cobia/shared/theme'
 import Constants from 'expo-constants'
 import { type ReactNode, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The web player's thin WASM interface to the shared subtitle renderer.
 
-use tinystream_subtitle_renderer as renderer;
+use cobia_subtitle_renderer as renderer;
 use wasm_bindgen::Clamped;
 use wasm_bindgen::prelude::*;
 

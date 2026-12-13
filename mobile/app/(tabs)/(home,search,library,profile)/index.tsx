@@ -3,8 +3,8 @@
 // shelves of what to continue, what's coming, and what's new.
 
 import { useQuery } from '@tanstack/react-query'
-import { remaining } from '@tinystream/shared/format'
-import { airs, countdown, duration, episodeCode } from '@tinystream/shared/downloads'
+import { remaining } from '@cobia/shared/format'
+import { airs, countdown, duration, episodeCode } from '@cobia/shared/downloads'
 import { type Href, useRouter } from 'expo-router'
 import { Music2, Play, Radio, RotateCcw } from 'lucide-react-native'
 import { useState } from 'react'

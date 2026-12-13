@@ -893,9 +893,9 @@ mod render_tests {
     #[test]
     #[ignore = "requires Vulkan; renders the Clips page, a clip's dialog and the editor"]
     fn clips_render() {
-        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
+        let output = std::env::var_os("COBIA_TEST_ARTIFACT_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("tinystream-clips-qa"));
+            .unwrap_or_else(|| std::env::temp_dir().join("cobia-clips-qa"));
         std::fs::create_dir_all(&output).unwrap();
         let mut app = crate::app::App::new(Route::Clips, crate::window_state::WindowState::default());
         tokio::runtime::Runtime::new().unwrap().block_on(app.session.preview("home")).unwrap();

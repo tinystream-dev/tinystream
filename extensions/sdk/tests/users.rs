@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinysdk::library::Provider;
-use tinysdk::metadata::Title;
-use tinysdk::testing::TestHost;
-use tinysdk::users::{NewInvite, NewRequest, RequestState};
-use tinysdk::{Extension, HostError, Result, User, export};
+use cobia_sdk::library::Provider;
+use cobia_sdk::metadata::Title;
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::users::{NewInvite, NewRequest, RequestState};
+use cobia_sdk::{Extension, HostError, Result, User, export};
 
 struct Helper;
 
@@ -17,7 +17,7 @@ impl Extension for Helper {
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn acts_on_peoples_behalf() -> Result<()> {
     let host = TestHost::<Helper>::new();
     let frieren = Title {
@@ -40,7 +40,7 @@ async fn acts_on_peoples_behalf() -> Result<()> {
     assert_eq!((*who, request.title_id.as_str(), request.note.as_deref()), (ada, "154587", Some("please")));
 
     let invite = ada.invite(NewInvite::new("For Bea").uses(2).libraries(["Anime"])).await?;
-    assert!(invite.url.starts_with("https://tinystream.test/invite#"));
+    assert!(invite.url.starts_with("https://cobia.test/invite#"));
     assert_eq!(host.invites()[0].1.scope, Some(serde_json::json!({"libraries": ["Anime"]})));
 
     let error = ada.invite(NewInvite::new("Too many").uses(5000)).await.unwrap_err();
@@ -50,9 +50,9 @@ async fn acts_on_peoples_behalf() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn decides_requests_for_people_who_may() -> Result<()> {
-    use tinysdk::users::find_request;
+    use cobia_sdk::users::find_request;
 
     let host = TestHost::<Helper>::new();
     let (ada, bea, cid) = (host.add_user("ada", true), host.add_user("bea", false), host.add_user("cid", false));

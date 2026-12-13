@@ -17,7 +17,7 @@ libasound2t64 hwdata`. Use the NVIDIA driver packages appropriate to the machine
 From the extracted directory:
 
 ```sh
-RUST_LOG=tinystream_desktop=debug,wgpu=warn,naga=warn ./tinystream-desktop 2>player.log
+RUST_LOG=cobia_desktop=debug,wgpu=warn,naga=warn ./cobia-desktop 2>player.log
 ```
 
 Connect and sign in to the test server normally. Open a known **10-bit AV1** video

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! # tinystream desktop
+//! # Cobia desktop
 //!
-//! The native tinystream client: the web UI's desktop layout in iced, with video through libmpv and
+//! The native Cobia client: the web UI's desktop layout in iced, with video through libmpv and
 //! subtitles through rustyass.
 
 #![recursion_limit = "256"]

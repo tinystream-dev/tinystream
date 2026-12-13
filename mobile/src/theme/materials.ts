@@ -2,7 +2,7 @@
 // What each component style changes: material and motion only, never layout.
 // The values are web's (web/src/styles.css, `:root[data-style=…]`).
 
-import { CORNERS, type Tokens, parseColor } from '@tinystream/shared/theme'
+import { CORNERS, type Tokens, parseColor } from '@cobia/shared/theme'
 
 export type StyleName = 'layered' | 'flat' | 'glass'
 

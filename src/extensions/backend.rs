@@ -7,9 +7,9 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 
 use super::runtime::Backend;
-use super::runtime::bindings::tinystream::ext::library::{self, LibraryInfo, LibraryKind, Title};
-use super::runtime::bindings::tinystream::ext::types::Error;
-use super::runtime::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request, RequestState};
+use super::runtime::bindings::cobia::ext::library::{self, LibraryInfo, LibraryKind, Title};
+use super::runtime::bindings::cobia::ext::types::Error;
+use super::runtime::bindings::cobia::ext::users::{Invite, NewInvite, NewRequest, Request, RequestState};
 use crate::auth::permissions::Overrides;
 use crate::auth::{invites, load_user};
 use crate::config::{self, LibraryKind as Kind};
@@ -21,7 +21,7 @@ pub struct Server(pub std::sync::Weak<AppState>);
 
 impl Server {
     fn state(&self) -> Result<Arc<AppState>, Error> {
-        self.0.upgrade().ok_or_else(|| Error::Failed("tinystream is shutting down".into()))
+        self.0.upgrade().ok_or_else(|| Error::Failed("Cobia is shutting down".into()))
     }
 
     async fn user(&self, state: &AppState, id: i64) -> Result<crate::auth::User, Error> {
@@ -113,7 +113,7 @@ impl Backend for Server {
             #[cfg(not(feature = "torrent"))]
             {
                 let _ = (user, request);
-                Err(Error::Refused("this tinystream was built without requests (the `torrent` feature)".into()))
+                Err(Error::Refused("this Cobia was built without requests (the `torrent` feature)".into()))
             }
         })
     }
@@ -169,7 +169,7 @@ impl Backend for Server {
             #[cfg(not(feature = "torrent"))]
             {
                 let _ = (user, id, approve);
-                Err(Error::Refused("this tinystream was built without requests (the `torrent` feature)".into()))
+                Err(Error::Refused("this Cobia was built without requests (the `torrent` feature)".into()))
             }
         })
     }
@@ -206,6 +206,6 @@ fn scope(json: &str) -> Result<Overrides, Error> {
     if unknown.is_empty() {
         Ok(scope)
     } else {
-        Err(Error::Refused(format!("the scope has permissions tinystream doesn't know: {}", unknown.join(", "))))
+        Err(Error::Refused(format!("the scope has permissions Cobia doesn't know: {}", unknown.join(", "))))
     }
 }

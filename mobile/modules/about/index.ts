@@ -3,7 +3,7 @@
 
 import { requireNativeModule } from 'expo'
 
-const About = requireNativeModule<{ version(): string; licenses(): Promise<string | null> }>('TinystreamAbout')
+const About = requireNativeModule<{ version(): string; licenses(): Promise<string | null> }>('CobiaAbout')
 
 /** The version the Rust crates were built as; the same as the app's. */
 export const nativeVersion = () => About.version()

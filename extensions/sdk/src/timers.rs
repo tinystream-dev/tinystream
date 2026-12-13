@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Time. tinystream owns timers, so they keep going between calls; they stop when the extension
+//! Time. Cobia owns timers, so they keep going between calls; they stop when the extension
 //! stops. Each one is called by name, and [`Timers::fired`] hears it go off.
 
 use std::time::{Duration, SystemTime};

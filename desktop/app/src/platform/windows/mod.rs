@@ -209,7 +209,7 @@ const KINDS: [POWER_REQUEST_TYPE; 2] = [PowerRequestDisplayRequired, PowerReques
 
 impl Inhibit {
     fn new() -> Option<Self> {
-        let mut reason: Vec<u16> = "Playing media in tinystream".encode_utf16().chain([0]).collect();
+        let mut reason: Vec<u16> = "Playing media in cobia".encode_utf16().chain([0]).collect();
         let context = REASON_CONTEXT {
             Version: 0,
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,

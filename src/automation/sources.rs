@@ -65,7 +65,7 @@ impl Sources {
         });
 
         let http = reqwest::Client::builder()
-            .user_agent(concat!("tinystream/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("cobia/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(25))
             .redirect(policy)
             .build()

@@ -111,7 +111,7 @@ export function receive(qc: QueryClient, n: Notice) {
   if (!qc.getQueryData(KEY)) refresh(qc)
   listeners.forEach((l) => l(n))
   if (n.priority && document.hidden && notifyEnabled()) {
-    const os = new Notification(n.title, { body: n.body ?? undefined, icon: n.image ?? '/favicon.svg', tag: `tinystream-${n.id}` })
+    const os = new Notification(n.title, { body: n.body ?? undefined, icon: n.image ?? '/favicon.svg', tag: `cobia-${n.id}` })
     os.onclick = () => {
       window.focus()
       void request(MarkRead, { ids: [n.id] })

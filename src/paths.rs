@@ -39,7 +39,7 @@ impl Paths {
                 let base = dirs::config_local_dir()
                     .context("can't find a config directory: set $HOME (or $XDG_CONFIG_HOME), or pass --config")?;
 
-                (base.join("tinystream").join("config.toml"), Source::Default)
+                (base.join("cobia").join("config.toml"), Source::Default)
             },
         };
 
@@ -49,7 +49,7 @@ impl Paths {
                 let base = dirs::data_local_dir()
                     .context("can't find a data directory: set $HOME (or $XDG_DATA_HOME), or pass --data-dir")?;
 
-                (base.join("tinystream"), Source::Default)
+                (base.join("cobia"), Source::Default)
             },
         };
 
@@ -66,7 +66,7 @@ impl Paths {
     }
 
     pub fn database(&self) -> PathBuf {
-        self.data_dir.join("tinystream.db")
+        self.data_dir.join("cobia.db")
     }
 
     pub fn current_log(&self) -> PathBuf {

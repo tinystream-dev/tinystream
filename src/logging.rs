@@ -33,7 +33,7 @@ impl LogHandle {
 }
 
 fn build_filter(level: &str) -> Result<EnvFilter, tracing_subscriber::filter::ParseError> {
-    EnvFilter::try_new(format!("warn,tinystream={level}"))
+    EnvFilter::try_new(format!("warn,cobia={level}"))
 }
 
 #[derive(Clone)]

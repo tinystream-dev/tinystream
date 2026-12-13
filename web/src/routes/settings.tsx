@@ -648,7 +648,7 @@ function Server() {
   const expose = async (v: ServerConfig['tailscale']['expose']) => {
     if (v === 'PUBLIC' && draft.tailscale.expose !== 'PUBLIC') {
       const ok = await ask({
-        title: 'Open tinystream to the internet?',
+        title: 'Open Cobia to the internet?',
         body: draft.signIn.publicProfiles
           ? 'Funnel lets anyone reach the sign-in page, not just your tailnet, and it keeps showing everyone’s profile picture.'
           : 'Funnel lets anyone reach the sign-in page, not just your tailnet. While it’s on, the sign-in page asks for a username instead of showing everyone’s profile picture.',
@@ -726,7 +726,7 @@ function Server() {
               ? `Links point to ${data.publicUrl}.`
               : data.publicUrl
                 ? `Links point to ${data.publicUrl}, found through Tailscale.`
-                : 'Links point to whichever address each person opened tinystream at.'}
+                : 'Links point to whichever address each person opened Cobia at.'}
           </p>
         </div>
         <div className="mt-5 space-y-4 border-t border-line pt-4">
@@ -786,7 +786,7 @@ function Server() {
         </div>
         {onInternet && draft.signIn.style === 'PROFILES' && (
           <div className="mt-4">
-            <Row label="Keep profile pictures while open to the internet" hint={draft.signIn.publicProfiles ? undefined : 'It asks for a username while Funnel has tinystream open to the internet.'}>
+            <Row label="Keep profile pictures while open to the internet" hint={draft.signIn.publicProfiles ? undefined : 'It asks for a username while Funnel has Cobia open to the internet.'}>
               <Toggle label="Keep profile pictures" checked={draft.signIn.publicProfiles} onChange={(v) => void publicProfiles(v)} />
             </Row>
             {draft.signIn.publicProfiles && (
@@ -830,7 +830,7 @@ function Server() {
             <Field label="From">
               <Input
                 value={draft.smtp.from ?? ''}
-                placeholder="tinystream <me@example.com>"
+                placeholder="Cobia <me@example.com>"
                 onChange={(e) => set((c) => void (c.smtp.from = e.target.value.trim() || null))}
               />
             </Field>

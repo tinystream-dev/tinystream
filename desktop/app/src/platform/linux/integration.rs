@@ -10,12 +10,12 @@ use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 use crate::platform::integration::{Command, Integration, Media, Notification};
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
-const APP: &str = "dev.tinystream.app";
+const APP: &str = "org.getcobia.app";
 type Send = Arc<dyn Fn(Command) + std::marker::Send + Sync>;
 
 struct Application(Send);
 
-#[zbus::interface(name = "dev.tinystream.app")]
+#[zbus::interface(name = "org.getcobia.app")]
 impl Application {
     fn open(&self, arguments: Vec<String>) {
         (self.0)(Command::Open(arguments));
@@ -51,7 +51,7 @@ impl Root {
 
     #[zbus(property)]
     fn identity(&self) -> &str {
-        "tinystream"
+        "Cobia"
     }
 
     #[zbus(property)]
@@ -61,7 +61,7 @@ impl Root {
 
     #[zbus(property)]
     fn supported_uri_schemes(&self) -> Vec<&str> {
-        vec!["tinystream", "https", "http"]
+        vec!["cobia", "https", "http"]
     }
 
     #[zbus(property)]
@@ -261,7 +261,7 @@ impl Tray {
 
     #[zbus(property)]
     fn title(&self) -> &str {
-        "tinystream"
+        "Cobia"
     }
 
     #[zbus(property)]
@@ -327,7 +327,7 @@ impl Menu {
             },
             3 => "Previous",
             4 => "Next",
-            5 => "Show tinystream",
+            5 => "Show cobia",
             6 => "Quit",
             _ => "",
         };
@@ -428,10 +428,10 @@ async fn start_inner(arguments: Vec<String>, send: Send) -> zbus::Result<Option<
     let connection = zbus::Connection::session().await?;
     use zbus::fdo::{DBusProxy, RequestNameFlags, RequestNameReply};
     let bus = DBusProxy::new(&connection).await?;
-    connection.object_server().at("/dev/tinystream/app", Application(send.clone())).await?;
+    connection.object_server().at("/org/getcobia/app", Application(send.clone())).await?;
     let reply = bus.request_name(APP.try_into()?, RequestNameFlags::DoNotQueue.into()).await?;
     if reply == RequestNameReply::Exists {
-        let app = zbus::Proxy::new(&connection, APP, "/dev/tinystream/app", APP).await?;
+        let app = zbus::Proxy::new(&connection, APP, "/org/getcobia/app", APP).await?;
         app.call::<_, _, ()>("Open", &(arguments,)).await?;
         return Ok(None);
     }
@@ -439,7 +439,7 @@ async fn start_inner(arguments: Vec<String>, send: Send) -> zbus::Result<Option<
     let (notifications, inbox) = mpsc::unbounded_channel();
     connection.object_server().at(PATH, Root(send.clone())).await?;
     connection.object_server().at(PATH, Player { send: send.clone(), media: state.clone() }).await?;
-    connection.request_name("org.mpris.MediaPlayer2.tinystream").await?;
+    connection.request_name("org.mpris.MediaPlayer2.cobia").await?;
     connection.object_server().at("/StatusNotifierItem", Tray { send: send.clone(), media: state.clone() }).await?;
     connection
         .object_server()
@@ -588,7 +588,7 @@ async fn notifications_loop(
                     .call::<_, _, u32>(
                         "Notify",
                         &(
-                            "tinystream",
+                            "Cobia",
                             0u32,
                             APP,
                             n.title,
@@ -678,7 +678,7 @@ mod tests {
             integration
                 .media
                 .send(Media {
-                    track: "/dev/tinystream/track/1".into(),
+                    track: "/org/getcobia/track/1".into(),
                     title: "Episode".into(),
                     artist: "Series".into(),
                     length: 120.0,
@@ -692,14 +692,10 @@ mod tests {
                 })
                 .unwrap();
             let connection = zbus::Connection::session().await.unwrap();
-            let player = zbus::Proxy::new(
-                &connection,
-                "org.mpris.MediaPlayer2.tinystream",
-                PATH,
-                "org.mpris.MediaPlayer2.Player",
-            )
-            .await
-            .unwrap();
+            let player =
+                zbus::Proxy::new(&connection, "org.mpris.MediaPlayer2.cobia", PATH, "org.mpris.MediaPlayer2.Player")
+                    .await
+                    .unwrap();
             assert_eq!(player.get_property::<String>("PlaybackStatus").await.unwrap(), "Playing");
             assert_eq!(player.get_property::<i64>("Position").await.unwrap(), 15_000_000);
             let metadata: HashMap<String, OwnedValue> = player.get_property("Metadata").await.unwrap();
@@ -708,9 +704,9 @@ mod tests {
             player.call::<_, _, ()>("Seek", &(-5_000_000i64,)).await.unwrap();
             player.set_property("Rate", 1.5f64).await.unwrap();
             assert!(player.set_property("Rate", f64::NAN).await.is_err());
-            let track = ObjectPath::try_from("/dev/tinystream/track/1").unwrap();
+            let track = ObjectPath::try_from("/org/getcobia/track/1").unwrap();
             player.call::<_, _, ()>("SetPosition", &(track, 20_000_000i64)).await.unwrap();
-            assert!(start(vec!["tinystream://localhost/together/ABCD".into()], send).await.unwrap().is_none());
+            assert!(start(vec!["cobia://localhost/together/ABCD".into()], send).await.unwrap().is_none());
             let menu = zbus::Proxy::new(&connection, APP, "/Menu", "com.canonical.dbusmenu").await.unwrap();
             let (_, layout): (u32, Layout) =
                 menu.call("GetLayout", &(0i32, -1i32, Vec::<String>::new())).await.unwrap();
@@ -732,7 +728,7 @@ mod tests {
             assert!(matches!(commands[1], Command::Seek(-5.0)));
             assert!(matches!(commands[2], Command::Rate(1.5)));
             assert!(matches!(&commands[3], Command::Position(_, at) if *at == 20.0));
-            assert!(matches!(&commands[4], Command::Open(args) if args == &["tinystream://localhost/together/ABCD"]));
+            assert!(matches!(&commands[4], Command::Open(args) if args == &["cobia://localhost/together/ABCD"]));
             assert!(matches!(commands[5], Command::Show));
             integration
                 .notifications

@@ -2,7 +2,7 @@
 
 #![doc = include_str!("../README.md")]
 
-extern crate self as tinysdk;
+extern crate self as cobia_sdk;
 
 #[doc(hidden)]
 #[path = "private.rs"]
@@ -32,8 +32,8 @@ pub mod view;
 pub mod websocket;
 
 pub use anyhow::{Context, Error, Result, anyhow, bail, ensure};
+pub use cobia_sdk_macros::{Action, Choices, Settings, export, test};
 pub use serde_json::{Value, json};
-pub use tinysdk_macros::{Action, Choices, Settings, export, test};
 pub use url::Url;
 
 pub use crate::error::HostError;

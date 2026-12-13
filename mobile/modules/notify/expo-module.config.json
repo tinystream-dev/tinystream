@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["dev.tinystream.notify.NotifyModule"]
+    "modules": ["org.getcobia.notify.NotifyModule"]
   }
 }

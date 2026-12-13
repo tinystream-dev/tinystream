@@ -82,7 +82,7 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     };
 
     if !library.managed {
-        return fail(state, id, &format!("{} isn't a managed library, so tinystream won't write to it; turn on “Managed” in its settings, then import again", library.name)).await;
+        return fail(state, id, &format!("{} isn't a managed library, so Cobia won't write to it; turn on “Managed” in its settings, then import again", library.name)).await;
     }
 
     let files = state.automation.engine.files(&hash);

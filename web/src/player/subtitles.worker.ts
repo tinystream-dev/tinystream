@@ -3,7 +3,7 @@
 // image subtitles' pictures, into the canvas laid over it, redrawing only the
 // frames where something changed.
 
-import init, { Subtitles } from '#wasm/tinystream_subtitles.js'
+import init, { Subtitles } from '#wasm/cobia_subtitles.js'
 import { PictureRenderer, type PictureTrack } from './pictures'
 
 export type ToWorker =

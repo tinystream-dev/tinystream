@@ -1113,7 +1113,7 @@ impl Music {
             return Default::default();
         };
         crate::platform::integration::Media {
-            track: format!("/dev/tinystream/music/{}", current.track.id),
+            track: format!("/org/getcobia/music/{}", current.track.id),
             title: current.track.title.clone(),
             artist: current.track.artist.clone(),
             album: current.track.album.clone(),
@@ -1558,7 +1558,7 @@ mod tests {
     #[ignore = "requires Vulkan; clicks native player controls and verifies close/collapse behavior"]
     fn native_music_render() {
         use iced_core::{Event, Point, Size, mouse};
-        let dir = std::path::Path::new("/tmp/tinystream-music-ui-qa");
+        let dir = std::path::Path::new("/tmp/cobia-music-ui-qa");
         std::fs::create_dir_all(dir).unwrap();
         let mut app = crate::app::App::new(Route::Album(1), crate::window_state::WindowState::default());
         app.session.screen = crate::session::Screen::Ready;

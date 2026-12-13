@@ -4,7 +4,7 @@
 
   <application>
     <service
-      android:name="dev.tinystream.player.VideoSessionService"
+      android:name="org.getcobia.player.VideoSessionService"
       android:exported="true"
       android:foregroundServiceType="mediaPlayback">
       <intent-filter>

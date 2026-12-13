@@ -6,7 +6,7 @@ edition = "2024"
 description = "A static libdisplay-info, which mpv's DRM support needs"
 license = "AGPL-3.0-or-later"
 authors = ["Phrolova <me@phrolova.moe>"]
-repository = "https://github.com/phrolova/tinystream"
+repository = "https://github.com/getcobia/cobia"
 publish = false
 links = "display-info"
 

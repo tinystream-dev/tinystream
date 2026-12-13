@@ -124,7 +124,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     #[cfg(not(feature = "web-ui"))]
     let app = app.route(
         "/",
-        get(|| async { "tinystream is running. This build has no web UI (built without the `web-ui` feature)." }),
+        get(|| async { "Cobia is running. This build has no web UI (built without the `web-ui` feature)." }),
     );
 
     let compression = CompressionLayer::new().compress_when(SizeAbove::new(256).and(compressible));

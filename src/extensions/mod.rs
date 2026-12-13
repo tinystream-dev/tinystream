@@ -36,7 +36,7 @@ use self::ui::{Node, Reply};
 use crate::state::AppState;
 
 #[cfg(not(feature = "extensions"))]
-const OFF: &str = "this tinystream was built without extensions";
+const OFF: &str = "this Cobia was built without extensions";
 
 /// The biggest `.wasm` that can be installed.
 pub const MAX_SIZE: usize = 32 << 20;
