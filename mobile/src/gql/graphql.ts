@@ -442,6 +442,7 @@ export type RecipeInput = {
 };
 
 export type ReleaseInput = {
+  categories?: Array<string>;
   infoHash?: string | null | undefined;
   leechers?: number | null | undefined;
   link: string;
