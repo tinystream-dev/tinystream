@@ -14,6 +14,7 @@ const BUFFER_AHEAD = 60
 const KEEP_BEHIND = 30
 const END_SLACK = 5
 const READ_TIMEOUT = 15_000
+const QUOTA_RETRIES = 30
 /** Largest single appendBuffer call, well under any browser's quota. */
 const APPEND_SIZE = 1 << 20
 
@@ -379,6 +380,7 @@ export class StreamEngine {
    */
   private async append(chunk: Uint8Array, gen: number) {
     let offset = 0
+    let quotaRetries = 0
     while (offset < chunk.length) {
       while (this.bufferedAhead() > BUFFER_AHEAD && gen === this.generation) {
         await sleep(500)
@@ -390,9 +392,14 @@ export class StreamEngine {
         await this.exclusive((sb) => gen === this.generation && sb.appendBuffer(slice as BufferSource))
         if (gen !== this.generation) return
         offset += slice.length
+        quotaRetries = 0
         this.advanced()
       } catch (e) {
+        if (gen !== this.generation) return
         if ((e as DOMException).name !== 'QuotaExceededError') throw e
+        if (++quotaRetries > QUOTA_RETRIES) {
+          throw new Error('The browser’s playback buffer is full. Try again or choose a lower quality.')
+        }
         // Full: make room, and if that isn't enough, let playback catch up.
         await this.evict(true)
         await sleep(500)
