@@ -471,6 +471,7 @@ pub struct Release {
     pub leechers: Option<i64>,
     pub published: Option<i64>,
     pub page: Option<String>,
+    pub categories: Vec<String>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Verdict {

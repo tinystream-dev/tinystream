@@ -1172,7 +1172,7 @@ async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
             let data=api.request::<BrowseDeleteDownloaded>(variables).await?;
             if data.delete_downloaded.problems.is_empty(){Ok(())}else{Err(Error::message(data.delete_downloaded.problems.join("\n")))}
         },
-        Action::Grab(id, r) => mutation::<BrowseGrabRelease>(api, json!({"seriesId":id,"episodes":r.episodes.iter().map(|e|json!({"season":e.season,"episode":e.episode})).collect::<Vec<_>>(),"release":{"title":r.release.title,"source":r.release.source,"link":r.release.link,"infoHash":r.release.info_hash,"size":r.release.size,"seeders":r.release.seeders,"leechers":r.release.leechers,"published":r.release.published,"page":r.release.page}})).await,
+        Action::Grab(id, r) => mutation::<BrowseGrabRelease>(api, json!({"seriesId":id,"episodes":r.episodes.iter().map(|e|json!({"season":e.season,"episode":e.episode})).collect::<Vec<_>>(),"release":{"title":r.release.title,"source":r.release.source,"link":r.release.link,"infoHash":r.release.info_hash,"size":r.release.size,"seeders":r.release.seeders,"leechers":r.release.leechers,"published":r.release.published,"page":r.release.page,"categories":r.release.categories}})).await,
         Action::DownloadSubtitle { video, file_id, language, hearing_impaired, foreign_parts_only } => {
             mutation::<BrowseDownloadSubtitle>(
                 api,
