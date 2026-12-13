@@ -859,6 +859,55 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn empty_roots_finish_once_and_distinguish_preserved_catalogs() {
+        let root = Library::new(&[]);
+        std::fs::create_dir_all(&root.0).unwrap();
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = Events::new();
+        let mut rx = events.subscribe();
+
+        for (kind, insert, select) in [
+            (
+                LibraryKind::Video,
+                "INSERT INTO items (library, kind, path, folder_title, title, sort_title, added_at, updated_at)
+                 VALUES ('video', 'movie', 'movie.mkv', 'Movie', 'Movie', 'Movie', 1, 1)",
+                "SELECT title FROM items WHERE library = 'video'",
+            ),
+            (
+                LibraryKind::Books,
+                "INSERT INTO books (library, path, size, mtime, format, title, sort_title, length, added_at)
+                 VALUES ('books', 'book.txt', 1, 1, 'txt', 'Book', 'Book', 1, 1)",
+                "SELECT title FROM books WHERE library = 'books'",
+            ),
+            (
+                LibraryKind::Music,
+                "INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+                 VALUES ('music', 'track.mp3', 1, 1, 'album', 'Track', 'Artist', 'Album', 1, 'mp3', 'mp3', 1)",
+                "SELECT title FROM tracks WHERE library = 'music'",
+            ),
+        ] {
+            let name = kind.as_str();
+            for expected in [ScanOutcome::Applied, ScanOutcome::Preserved] {
+                if expected == ScanOutcome::Preserved {
+                    sqlx::query(insert).execute(&db).await.unwrap();
+                }
+                let outcome = scan_root(&db, &events, name, kind, &root.0, vec![]).await.unwrap();
+                assert_eq!(outcome, expected);
+                assert!(matches!(rx.try_recv(), Ok(Event::ScanStarted { library }) if library == name));
+                assert!(matches!(
+                    rx.try_recv(),
+                    Ok(Event::ScanFinished { library, items: 0, media: 0, skipped: 0, preserved })
+                        if library == name && preserved == (expected == ScanOutcome::Preserved)
+                ));
+                assert!(rx.try_recv().is_err());
+            }
+            let title: String = sqlx::query_scalar(select).fetch_one(&db).await.unwrap();
+            assert!(!title.is_empty());
+        }
+    }
+
     #[test]
     fn unreadable_regions_make_the_scan_non_authoritative() {
         let library = Library::new(&["Good/Season 01/Good S01E01.mkv"]);

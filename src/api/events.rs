@@ -280,6 +280,17 @@ mod tests {
     }
 
     #[test]
+    fn empty_scan_outcomes_reach_subscribers() {
+        for preserved in [false, true] {
+            let event = Event::ScanFinished { library: "Movies".into(), items: 0, media: 0, skipped: 0, preserved };
+            assert!(matches!(
+                translate(event, &viewer(false)),
+                Some(ServerEvent::ScanFinished(scan)) if scan.preserved == preserved
+            ));
+        }
+    }
+
+    #[test]
     fn library_events_only_reach_who_sees_the_library() {
         let events = |library: &str| {
             let library = library.to_string();
