@@ -87,7 +87,7 @@ pub struct Context {
     /// The approved hosts, with `setting:` ones replaced by what's in those settings.
     pub http_hosts: Arc<Vec<String>>,
     pub websocket_hosts: Vec<String>,
-    pub sockets: Mutex<HashMap<u64, net::Socket>>,
+    pub sockets: Mutex<HashMap<u64, Option<net::Socket>>>,
     next_socket: AtomicU64,
 }
 
@@ -144,7 +144,9 @@ impl Context {
 
     fn shutdown(&self) {
         for (_, socket) in self.sockets.lock().unwrap_or_else(|e| e.into_inner()).drain() {
-            socket.abort();
+            if let Some(socket) = socket {
+                socket.abort();
+            }
         }
     }
 }
