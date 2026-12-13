@@ -211,7 +211,7 @@ impl Title {
     }
 
     pub(super) async fn episodes(&self, state: &AppState) -> ApiResult<&[Episode]> {
-        Ok(self.videos.get_or_try_init(|| episodes(state, self.access.person(), self.row.id)).await?.as_slice())
+        Ok(self.videos.get_or_try_init(|| episodes(&state.db, self.access.person(), self.row.id)).await?.as_slice())
     }
 
     fn video(&self, ep: &Episode) -> Video {
@@ -516,14 +516,14 @@ const EPISODE_COLUMNS: &str = "m.id, m.item_id, m.path, m.season, m.episode, m.e
         p.position, p.finished, p.updated_at, m.added_at, m.still_override IS NOT NULL AS custom_still, m.artwork_version
     FROM media m LEFT JOIN progress p ON p.media_path = m.path AND p.user_id = ?";
 
-pub(super) async fn episodes(state: &AppState, user: &User, item_id: i64) -> ApiResult<Vec<Episode>> {
+pub(super) async fn episodes(db: &sqlx::SqlitePool, user: &User, item_id: i64) -> ApiResult<Vec<Episode>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {EPISODE_COLUMNS} WHERE m.item_id = ?
          ORDER BY CASE WHEN m.season = 0 THEN 1 ELSE 0 END, m.season, m.episode IS NULL, m.episode, m.path"
     )))
     .bind(user.id)
     .bind(item_id)
-    .fetch_all(&state.db)
+    .fetch_all(db)
     .await?)
 }
 
@@ -572,7 +572,7 @@ impl Video {
     }
 
     async fn neighbours(&self, state: &AppState) -> ApiResult<(Option<Video>, Option<Video>)> {
-        let mut eps = episodes(state, self.access.person(), self.ep.item_id).await?;
+        let mut eps = episodes(&state.db, self.access.person(), self.ep.item_id).await?;
 
         eps.retain(|e| {
             if self.ep.episode.is_none() {
@@ -787,26 +787,37 @@ pub struct PopularTitle {
     pub people: i64,
 }
 
-#[Object]
-impl Home {
-    async fn continue_watching(&self, ctx: &Context<'_>) -> ApiResult<Vec<ContinueEntry>> {
-        let state = ctx.state();
-        let user = self.access.person();
+async fn continue_watching(db: &sqlx::SqlitePool, access: &Arc<Access>) -> ApiResult<Vec<ContinueEntry>> {
+    let user = access.person();
+    let mut out = Vec::new();
+    let mut before: Option<(i64, i64)> = None;
 
-        let recent: Vec<i64> = sqlx::query_scalar(
-            "SELECT m.item_id FROM progress p JOIN media m ON m.path = p.media_path
-             WHERE p.user_id = ? GROUP BY m.item_id ORDER BY MAX(p.updated_at) DESC LIMIT 30",
+    loop {
+        let recent: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT i.id, i.library, MAX(p.updated_at) FROM progress p
+             JOIN media m ON m.path = p.media_path JOIN items i ON i.id = m.item_id
+             WHERE p.user_id = ?1 GROUP BY i.id
+             HAVING (?2 IS NULL OR (MAX(p.updated_at), i.id) < (?2, ?3))
+                AND EXISTS (SELECT 1 FROM media v LEFT JOIN progress seen ON seen.media_path = v.path AND seen.user_id = ?1
+                            WHERE v.item_id = i.id AND COALESCE(seen.finished, 0) = 0)
+             ORDER BY MAX(p.updated_at) DESC, i.id DESC LIMIT 30",
         )
         .bind(user.id)
-        .fetch_all(&state.db)
+        .bind(before.map(|(at, _)| at))
+        .bind(before.map(|(_, id)| id))
+        .fetch_all(db)
         .await?;
 
-        let mut out = Vec::new();
+        let Some((id, _, at)) = recent.last() else { break };
+        before = Some((*at, *id));
 
-        for item_id in recent {
-            let Some(title) = Title::load(state, &self.access, item_id).await? else { continue };
-            let eps = title.episodes(state).await?;
-            let Some((ep, resuming)) = next_up(eps) else { continue };
+        for (item_id, library, _) in recent {
+            if !access.sees(item_id, &library) {
+                continue;
+            }
+
+            let eps = episodes(db, user, item_id).await?;
+            let Some((ep, resuming)) = next_up(&eps) else { continue };
             let watched_at = eps.iter().filter_map(|e| e.updated_at).max();
 
             out.push(ContinueEntry {
@@ -816,15 +827,22 @@ impl Home {
                     && watched_at.is_some_and(|w| ep.added_at > w)
                     && ep.added_at > now() - 2 * FRESH_FOR,
                 watched_at,
-                video: title.video(ep),
+                video: Video { ep: ep.clone(), access: access.clone() },
             });
 
             if out.len() >= 16 {
-                break;
+                return Ok(out);
             }
         }
+    }
 
-        Ok(out)
+    Ok(out)
+}
+
+#[Object]
+impl Home {
+    async fn continue_watching(&self, ctx: &Context<'_>) -> ApiResult<Vec<ContinueEntry>> {
+        continue_watching(&ctx.state().db, &self.access).await
     }
 
     async fn recently_added(&self, ctx: &Context<'_>) -> ApiResult<Vec<Shelf>> {
@@ -1293,6 +1311,48 @@ mod tests {
 
         eps[1].position = Some(3.0);
         assert_eq!(next_up(&eps).map(|(e, resume)| (e.id, resume)), Some((2, false)));
+    }
+
+    #[tokio::test]
+    async fn continue_watching_pages_past_finished_and_restricted_titles() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0);
+             WITH RECURSIVE ids(id) AS (VALUES (1) UNION ALL SELECT id + 1 FROM ids WHERE id < 62)
+             INSERT INTO items (id, library, kind, path, folder_title, title, sort_title, added_at, updated_at)
+             SELECT id, CASE WHEN id BETWEEN 3 AND 32 THEN 'private' ELSE 'public' END,
+                    CASE WHEN id = 2 THEN 'show' ELSE 'movie' END, id, '', '', '', 0, 0 FROM ids;
+             INSERT INTO media (id, item_id, path, season, episode, size, mtime, added_at)
+             SELECT id, id, path, 1, CASE WHEN id = 2 THEN 1 END, 0, 0, 0 FROM items;
+             INSERT INTO progress (user_id, media_path, position, duration, finished, updated_at)
+             SELECT 1, path, 60, 120, id = 2 OR id > 32, 100 FROM media;
+             INSERT INTO media (item_id, path, season, episode, size, mtime, added_at)
+             VALUES (2, 'next', 1, 2, 0, 0, 0);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let access = Arc::new(Access::User(User {
+            id: 1,
+            handle: "a".into(),
+            username: "a".into(),
+            is_admin: false,
+            avatar: None,
+            permissions: crate::auth::permissions::Permissions {
+                all_libraries: false,
+                libraries: vec!["public".into()],
+                ..Default::default()
+            },
+        }));
+        let shelf = continue_watching(&db, &access).await.unwrap();
+        assert_eq!(shelf.len(), 2);
+        assert!(shelf[0].up_next);
+        assert_eq!(shelf[0].video.ep.path, "next");
+        assert!(!shelf[1].up_next);
+        assert_eq!(shelf[1].video.ep.item_id, 1);
+        assert_eq!(shelf[1].position, 60.0);
     }
 
     #[tokio::test]
