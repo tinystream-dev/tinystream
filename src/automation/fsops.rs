@@ -87,11 +87,7 @@ impl<'a> Batch<'a> {
             return Ok(());
         }
 
-        let same_file = dst.exists() && same_inode(src, dst);
-
-        if dst.exists() && !same_file {
-            bail!("{} already exists; not overwriting it", dst.display());
-        }
+        check_rename_destination(src, dst)?;
 
         if let Some(parent) = dst.parent() {
             self.mkdirs(parent).await?;
@@ -136,8 +132,33 @@ impl<'a> Batch<'a> {
     }
 }
 
-fn same_inode(a: &Path, b: &Path) -> bool {
-    same_file::is_same_file(a, b).unwrap_or(false)
+fn check_rename_destination(src: &Path, dst: &Path) -> anyhow::Result<()> {
+    match std::fs::symlink_metadata(dst) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        result => result.with_context(|| format!("can't inspect {}", dst.display()))?,
+    };
+
+    let parent =
+        |path: &Path| path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
+    let (src_parent, dst_parent) = (parent(src), parent(dst));
+    if same_file::is_same_file(src, dst).unwrap_or(false)
+        && same_file::is_same_file(&src_parent, &dst_parent).unwrap_or(false)
+    {
+        let mut source_entry = false;
+        for entry in std::fs::read_dir(dst_parent)? {
+            let name = entry?.file_name();
+            if Some(name.as_os_str()) == dst.file_name() {
+                bail!("{} already exists; not overwriting it", dst.display());
+            }
+            source_entry |= Some(name.as_os_str()) == src.file_name();
+        }
+
+        if source_entry {
+            return Ok(());
+        }
+    }
+
+    bail!("{} already exists; not overwriting it", dst.display())
 }
 
 async fn copy_into_place(src: &Path, dst: &Path) -> anyhow::Result<()> {
@@ -234,9 +255,7 @@ pub async fn undo(db: &SqlitePool, batch: &str) -> anyhow::Result<UndoReport> {
                 "rename" | "move" => {
                     let src = PathBuf::from(src.context("no source recorded")?);
 
-                    if src.exists() {
-                        bail!("{} exists again; leaving {} where it is", src.display(), dst.display());
-                    }
+                    check_rename_destination(&dst, &src)?;
 
                     if !dst.exists() {
                         bail!("{} is gone", dst.display());
@@ -462,6 +481,48 @@ mod tests {
         let report = undo(&db, "t1").await.unwrap();
         assert_eq!(report.undone, 2, "{:?}", report.problems);
         assert!(a.exists() && !dir.join("Season 01").exists());
+    }
+
+    #[tokio::test]
+    async fn rename_rejects_an_existing_hard_link_to_the_source() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("ts-fsops-hardlinks-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let src = dir.join("video.mkv");
+        let dst = dir.join("other.mkv");
+        std::fs::write(&src, b"video").unwrap();
+        std::fs::hard_link(&src, &dst).unwrap();
+        sqlx::query("INSERT INTO items (id, library, kind, path, folder_title, title, sort_title, added_at, updated_at) VALUES (1, 'test', 'movie', ?, 'Video', 'Video', 'Video', 0, 0)")
+            .bind(src.to_string_lossy().as_ref()).execute(&db).await.unwrap();
+
+        let result = Batch::new(&db, "hardlinks", "test").rename(&src, &dst).await;
+        assert!(src.exists() && dst.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(result.unwrap_err().to_string().contains("already exists"));
+        let path: String = sqlx::query_scalar("SELECT path FROM items WHERE id = 1").fetch_one(&db).await.unwrap();
+        assert_eq!(Path::new(&path), src);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM file_ops").fetch_one(&db).await.unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[tokio::test]
+    async fn rename_and_undo_change_the_case_of_the_directory_entry() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("ts-fsops-case-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let src = dir.join("video.mkv");
+        let dst = dir.join("VIDEO.mkv");
+        std::fs::write(&src, b"video").unwrap();
+
+        let name = || std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().file_name();
+        Batch::new(&db, "case", "test").rename(&src, &dst).await.unwrap();
+        assert_eq!(name(), dst.file_name().unwrap());
+        let report = undo(&db, "case").await.unwrap();
+        assert_eq!(report.undone, 1, "{:?}", report.problems);
+        assert_eq!(name(), src.file_name().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]
