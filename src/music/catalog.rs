@@ -538,14 +538,13 @@ pub async fn album_artists_index(db: &SqlitePool, libraries: &[String]) -> sqlx:
     q.build_query_as().fetch_all(db).await
 }
 
-fn words(query: &str) -> Vec<String> {
-    let q = query.trim().trim_matches('"').trim();
-    q.split_whitespace().map(|w| format!("%{}%", w.to_lowercase().replace(['%', '_'], ""))).collect()
+fn search_text(query: &str) -> &str {
+    query.trim().trim_matches('"').trim()
 }
 
-fn push_words(q: &mut QueryBuilder<Sqlite>, columns: &str, words: &[String]) {
-    for w in words {
-        q.push(format!(" AND lower({columns}) LIKE ")).push_bind(w.clone());
+fn push_words(q: &mut QueryBuilder<Sqlite>, columns: &str, query: &str) {
+    for word in query.split_whitespace() {
+        q.push(format!(" AND ({columns}) REGEXP ")).push_bind(format!("(?i){}", regex::escape(word)));
     }
 }
 
@@ -557,10 +556,10 @@ pub async fn search_artists(
     offset: i64,
     limit: i64,
 ) -> sqlx::Result<Vec<Artist>> {
-    let w = words(query);
+    let query = search_text(query);
     let mut q = QueryBuilder::new(format!("SELECT {ARTIST_COLUMNS} FROM artists r WHERE "));
     in_libraries(&mut q, "r.library", libraries);
-    push_words(&mut q, "r.name", &w);
+    push_words(&mut q, "r.name", query);
     q.push(" ORDER BY r.sort_name, r.id LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     q.build_query_as().fetch_all(db).await
 }
@@ -572,10 +571,10 @@ pub async fn search_albums(
     offset: i64,
     limit: i64,
 ) -> sqlx::Result<Vec<Album>> {
-    let w = words(query);
+    let query = search_text(query);
     let mut q = QueryBuilder::new(format!("SELECT {ALBUM_COLUMNS} FROM albums a WHERE "));
     in_libraries(&mut q, "a.library", libraries);
-    push_words(&mut q, "a.title || ' ' || a.artist", &w);
+    push_words(&mut q, "a.title || ' ' || a.artist", query);
     q.push(" ORDER BY a.sort_title, a.id LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     q.build_query_as().fetch_all(db).await
 }
@@ -587,15 +586,17 @@ pub async fn search_tracks(
     offset: i64,
     limit: i64,
 ) -> sqlx::Result<Vec<Track>> {
-    let w = words(query);
+    let query = search_text(query);
     let mut q = QueryBuilder::new(format!("SELECT {TRACK_COLUMNS} {TRACKS_FROM} WHERE "));
     in_libraries(&mut q, "t.library", libraries);
-    push_words(&mut q, "t.title || ' ' || t.artist || ' ' || t.album", &w);
+    push_words(&mut q, "t.title || ' ' || t.artist || ' ' || t.album", query);
 
-    if w.is_empty() {
+    if query.is_empty() {
         q.push(" ORDER BY t.id");
     } else {
-        q.push(" ORDER BY (lower(t.title) = ").push_bind(query.trim().to_lowercase()).push(") DESC, t.title");
+        q.push(" ORDER BY (t.title REGEXP ")
+            .push_bind(format!(r"(?i)\A{}\z", regex::escape(query)))
+            .push(") DESC, t.title");
     }
 
     q.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
