@@ -107,16 +107,21 @@ pub struct Playing {
     pub paused: bool,
 }
 
+struct PlaybackReport {
+    playing: Playing,
+    reported_at: i64,
+}
+
 /// What everyone's playing right now, across apps.
 #[derive(Default)]
-pub struct NowPlaying(Mutex<HashMap<i64, Playing>>);
+pub struct NowPlaying(Mutex<HashMap<i64, PlaybackReport>>);
 
 impl NowPlaying {
     pub fn set(&self, user_id: i64, playing: Option<Playing>) {
         let mut map = self.0.lock().unwrap();
 
         match playing {
-            Some(p) => map.insert(user_id, p),
+            Some(playing) => map.insert(user_id, PlaybackReport { playing, reported_at: now() }),
             None => map.remove(&user_id),
         };
     }
@@ -125,7 +130,11 @@ impl NowPlaying {
     pub fn all(&self) -> Vec<(i64, Playing)> {
         let mut map = self.0.lock().unwrap();
         let t = now();
-        map.retain(|_, p| t - p.since < (p.duration - p.position).max(0.0) as i64 + 600);
-        map.iter().map(|(u, p)| (*u, p.clone())).collect()
+        map.retain(|_, report| {
+            let p = &report.playing;
+            let remaining = (p.duration - p.position).max(0.0) as i64;
+            t.saturating_sub(report.reported_at) < remaining.saturating_add(600)
+        });
+        map.iter().map(|(u, report)| (*u, report.playing.clone())).collect()
     }
 }
