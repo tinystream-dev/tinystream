@@ -140,7 +140,7 @@ impl Primitive for Backdrop {
         let data = bytes(&mesh);
         if slot.vertices.size() < data.len() as u64 {
             slot.vertices = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream backdrop shape"),
+                label: Some("Cobia backdrop shape"),
                 size: (data.len() as u64).next_power_of_two(),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -167,7 +167,7 @@ impl Primitive for Backdrop {
                     group: &wgpu::BindGroup,
                     first: bool| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("tinystream backdrop"),
+                label: Some("Cobia backdrop"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     depth_slice: None,
@@ -192,7 +192,7 @@ impl Primitive for Backdrop {
         pass(encoder, a, &pipeline.blur, vertical, false);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("tinystream backdrop shape"),
+            label: Some("Cobia backdrop shape"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
@@ -212,7 +212,7 @@ impl Primitive for Backdrop {
     }
 }
 
-/// How far a squircle's corners reach along each side, as `tinystream_squircle` clamps them, and
+/// How far a squircle's corners reach along each side, as `cobia_squircle` clamps them, and
 /// the exponent of a rounded box (`|x|ⁿ + |y|ⁿ = rⁿ` corners) that follows their curve to within a
 /// third of a pixel, for the shader's distance to the edge.
 pub(super) fn corner(width: f32, height: f32, radius: f32, smoothing: f32) -> (f32, f32) {
@@ -228,8 +228,7 @@ pub(super) fn corner(width: f32, height: f32, radius: f32, smoothing: f32) -> (f
 /// A convex squircle as triangles (x, y, coverage), with a pixel-wide fringe fading out for
 /// antialiasing.
 fn mesh(shape: &Rectangle, radius: f32, smoothing: f32) -> Vec<f32> {
-    let points =
-        tinystream_squircle::polygon(shape.width as f64, shape.height as f64, radius as f64, smoothing as f64, 1.5);
+    let points = cobia_squircle::polygon(shape.width as f64, shape.height as f64, radius as f64, smoothing as f64, 1.5);
     let n = points.len();
     let mut out = Vec::with_capacity(n * 27);
     if n < 3 {
@@ -291,14 +290,14 @@ impl Slot {
     fn new(device: &wgpu::Device) -> Self {
         let params = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream backdrop params"),
+                label: Some("Cobia backdrop params"),
                 size: 64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         });
         let vertices = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("tinystream backdrop shape"),
+            label: Some("Cobia backdrop shape"),
             size: 4096,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -333,7 +332,7 @@ impl Slot {
         self.generation = frame.generation;
         let group = |params: &wgpu::Buffer, source: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tinystream backdrop"),
+                label: Some("Cobia backdrop"),
                 layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
@@ -352,7 +351,7 @@ impl Slot {
 fn scratch(device: &wgpu::Device, (width, height): (u32, u32)) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
-            label: Some("tinystream backdrop scratch"),
+            label: Some("Cobia backdrop scratch"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -378,7 +377,7 @@ pub struct Pipeline {
 impl primitive::Pipeline for Pipeline {
     fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("tinystream backdrop"),
+            label: Some("Cobia backdrop"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -417,17 +416,17 @@ impl primitive::Pipeline for Pipeline {
             ..Default::default()
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("tinystream backdrop"),
+            label: Some("Cobia backdrop"),
             source: wgpu::ShaderSource::Wgsl(include_str!("backdrop.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("tinystream backdrop"),
+            label: Some("Cobia backdrop"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let full = |fragment: &str, format: wgpu::TextureFormat| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("tinystream backdrop"),
+                label: Some("Cobia backdrop"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
@@ -453,7 +452,7 @@ impl primitive::Pipeline for Pipeline {
             })
         };
         let shape = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("tinystream backdrop shape"),
+            label: Some("Cobia backdrop shape"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -508,8 +507,7 @@ mod tests {
             [(320.0, 200.0, 25.0, 0.8), (224.0, 130.0, 17.5, 0.6), (100.0, 40.0, 20.0, 0.8), (80.0, 80.0, 0.0, 0.6)]
         {
             let (corner, n) = corner(width, height, radius, smoothing);
-            let outline =
-                tinystream_squircle::polygon(width as f64, height as f64, radius as f64, smoothing as f64, 0.5);
+            let outline = cobia_squircle::polygon(width as f64, height as f64, radius as f64, smoothing as f64, 0.5);
             for (x, y) in outline {
                 let q = (
                     (x as f32 - width / 2.0).abs() - width / 2.0 + corner,
@@ -534,7 +532,7 @@ mod tests {
             .filter(|t| t[2] == 1.0 && t[5] == 1.0 && t[8] == 1.0)
             .map(|t| ((t[3] - t[0]) * (t[7] - t[1]) - (t[6] - t[0]) * (t[4] - t[1])).abs() / 2.0)
             .sum();
-        let outline = tinystream_squircle::polygon(100.0, 60.0, 14.0, 0.6, 1.5);
+        let outline = cobia_squircle::polygon(100.0, 60.0, 14.0, 0.6, 1.5);
         let mut reference = 0.0;
         let mut perimeter = 0.0;
         for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {

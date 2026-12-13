@@ -34,7 +34,7 @@ const FORCED: &[(&str, &str)] = &[
     ("rebase-start-time", "no"),
     ("keep-open", "yes"),
     ("idle", "yes"),
-    ("audio-client-name", "tinystream"),
+    ("audio-client-name", "Cobia"),
     // About a minute ahead and half a minute behind, like the web's BUFFER_AHEAD/KEEP_BEHIND; the
     // byte limits leave room for that at a 4K remux's bitrate.
     ("cache", "yes"),
@@ -361,9 +361,9 @@ mod tests {
         use crate::platform::{Current, Desktop};
         use crate::player::{Message, Quality};
 
-        let origin = std::env::var("TINYSTREAM_TEST_SERVER").expect("set TINYSTREAM_TEST_SERVER").parse().unwrap();
-        let token = std::env::var("TINYSTREAM_TEST_TOKEN").ok().map(crate::api::Token);
-        let id = std::env::var("TINYSTREAM_TEST_VIDEO_ID").unwrap_or_else(|_| "1".into()).parse().unwrap();
+        let origin = std::env::var("COBIA_TEST_SERVER").expect("set COBIA_TEST_SERVER").parse().unwrap();
+        let token = std::env::var("COBIA_TEST_TOKEN").ok().map(crate::api::Token);
+        let id = std::env::var("COBIA_TEST_VIDEO_ID").unwrap_or_else(|_| "1".into()).parse().unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let api = Api::new(origin, token).unwrap();
         let data =

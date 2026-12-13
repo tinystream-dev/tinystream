@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Feeds a <video> from tinystream's live fMP4 stream through Media Source
+// Feeds a <video> from Cobia's live fMP4 stream through Media Source
 // Extensions.
 //
 // The server keeps the file's own timestamps, so a stream started at 10:00
@@ -56,7 +56,7 @@ export type DirectIssue = 'unsupported' | FailureKind
 /** What a decoder cares about, e.g. "AV1 10-bit". Failures are remembered by this, so they carry over to other episodes. */
 export const videoKind = (v: VideoInfo) => `${v.codec.toUpperCase()} ${v.bitDepth}-bit${v.hdr ? ' HDR' : ''}`
 
-const FAILURES = 'tinystream.directFailures'
+const FAILURES = 'cobia.directFailures'
 
 function failures(): Record<string, FailureKind> {
   try {

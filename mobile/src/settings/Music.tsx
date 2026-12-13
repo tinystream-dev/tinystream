@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { GainMode } from '@tinystream/shared/music'
+import type { GainMode } from '@cobia/shared/music'
 import { View } from 'react-native'
 import { Field, Input, Select, Toggle } from '../components/ui'
 import { useMusic } from '../music/context'
@@ -55,7 +55,7 @@ function ServerMusicSettings() {
   if (!draft) return null
   return (
     <>
-      <Card title="Music" description="How music plays everywhere: in tinystream and in every music app.">
+      <Card title="Music" description="How music plays everywhere: in Cobia and in every music app.">
         <View className="gap-5">
           <FormRow label="Even out volume" hint="Measures songs without ReplayGain in their tags, while nothing else is going on; one about to play is measured right away">
             <Toggle

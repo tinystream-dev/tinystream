@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type Shelf, percent } from '@tinystream/shared/books'
+import { type Shelf, percent } from '@cobia/shared/books'
 import { BookOpen } from 'lucide-react-native'
 import { memo, useEffect, useState } from 'react'
 import { PixelRatio, Text, View, type ViewStyle } from 'react-native'

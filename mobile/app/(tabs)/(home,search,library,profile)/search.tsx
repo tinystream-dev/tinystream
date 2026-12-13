@@ -4,7 +4,7 @@
 // typed, Discover (web/src/routes/discover.tsx): shows to add or request.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { mediaOptions, ofMediaType } from '@tinystream/shared/media'
+import { mediaOptions, ofMediaType } from '@cobia/shared/media'
 import { useScrollToTop } from 'expo-router/react-navigation'
 import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import {

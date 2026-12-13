@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! macOS' Now Playing and media keys, a menu bar item while music plays, notifications, and
-//! `tinystream://` links. macOS keeps a bundled app to one instance by itself and hands it links
+//! `cobia://` links. macOS keeps a bundled app to one instance by itself and hands it links
 //! as Apple events, so there's nothing to hand over between launches.
 
 use std::cell::RefCell;
@@ -53,7 +53,7 @@ define_class!(
     /// Receives the menu bar menu's choices and links macOS asks the app to open.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "TinystreamShell"]
+    #[name = "CobiaShell"]
     #[ivars = Sender]
     struct Shell;
 
@@ -94,7 +94,7 @@ impl Shell {
 define_class!(
     /// Shows notifications while the app is in front too, and opens what a clicked one links to.
     #[unsafe(super(NSObject))]
-    #[name = "TinystreamNotifications"]
+    #[name = "CobiaNotifications"]
     #[ivars = Sender]
     struct Notifications;
 
@@ -185,7 +185,7 @@ pub async fn start(_arguments: Vec<String>, send: Sender) -> Result<Option<Integ
         delegate
     });
     if notifications.is_none() {
-        tracing::info!("not running from tinystream.app, so there are no notifications");
+        tracing::info!("not running from cobia.app, so there are no notifications");
     }
 
     let commands = remote_commands(send.clone(), track.clone());
@@ -417,20 +417,19 @@ fn menu_bar(mtm: MainThreadMarker, media: &Media) {
             if let Some(button) = item.button(mtm) {
                 let symbol = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                     &NSString::from_str("play.circle"),
-                    Some(&NSString::from_str("tinystream")),
+                    Some(&NSString::from_str("Cobia")),
                 );
                 match symbol {
                     Some(image) => {
                         image.setTemplate(true);
                         button.setImage(Some(&image));
                     },
-                    None => button.setTitle(&NSString::from_str("tinystream")),
+                    None => button.setTitle(&NSString::from_str("Cobia")),
                 }
             }
             item
         });
-        let tip =
-            if media.title.is_empty() { "tinystream".to_owned() } else { format!("{} — tinystream", media.title) };
+        let tip = if media.title.is_empty() { "Cobia".to_owned() } else { format!("{} — Cobia", media.title) };
         if let Some(button) = item.button(mtm) {
             button.setToolTip(Some(&NSString::from_str(&tip)));
         }
@@ -458,7 +457,7 @@ fn menu_bar(mtm: MainThreadMarker, media: &Media) {
         entry("Previous", 2, media.previous);
         entry("Next", 3, media.next);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        entry("Show tinystream", 4, true);
+        entry("Show cobia", 4, true);
         entry("Quit", 5, true);
         item.setMenu(Some(&menu));
     });

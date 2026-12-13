@@ -13,7 +13,7 @@ import { InboxQuery } from './notifications'
 import { servers, tokenOf } from './servers'
 import { stored } from './storage'
 
-const TASK = 'tinystream.notifications'
+const TASK = 'cobia.notifications'
 
 /** Whether to check in the background; on unless turned off. */
 export const backgroundChecks = stored('notify.background', true)

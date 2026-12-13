@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { shortcut } from '@tinystream/shared/format'
+import { shortcut } from '@cobia/shared/format'
 import { Dialog } from './ui'
 
 const SHORTCUTS: { group: string; keys: [string, string][] }[] = [

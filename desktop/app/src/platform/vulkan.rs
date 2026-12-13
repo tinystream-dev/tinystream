@@ -299,7 +299,7 @@ impl<C: Context + 'static> Interop for Shared<C> {
 
         // wgpu owns the image and its memory from here, and frees them once the GPU is done.
         let descriptor = wgpu::TextureDescriptor {
-            label: Some("tinystream video"),
+            label: Some("Cobia video"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -386,7 +386,7 @@ mod tests {
         });
         let adapter = futures::executor::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, queue) = super::request_device(&adapter, &Default::default()).unwrap();
-        let clip = std::env::var("TINYSTREAM_TEST_VIDEO")
+        let clip = std::env::var("COBIA_TEST_VIDEO")
             .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../mpv/tests/data/testsrc.mp4").into());
         let open = || {
             let mpv = mpv::Mpv::new(&[("vo", "libmpv"), ("ao", "null"), ("hwdec", "auto-safe"), ("keep-open", "yes")])

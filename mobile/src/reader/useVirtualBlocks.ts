@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQueryClient } from '@tanstack/react-query'
-import { type BookDocument, createProgressSaver, locate } from '@tinystream/shared/books'
+import { type BookDocument, createProgressSaver, locate } from '@cobia/shared/books'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, type LayoutChangeEvent } from 'react-native'
 import type { ScrollView as GestureScrollView } from 'react-native-gesture-handler'

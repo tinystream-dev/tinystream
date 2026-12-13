@@ -807,7 +807,7 @@ mod tests {
 
     impl Library {
         fn new(files: &[&str]) -> Self {
-            let root = std::env::temp_dir().join(format!("tinystream-scan-{}", uuid::Uuid::new_v4()));
+            let root = std::env::temp_dir().join(format!("cobia-scan-{}", uuid::Uuid::new_v4()));
 
             for file in files {
                 let path = root.join(file);

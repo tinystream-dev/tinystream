@@ -86,7 +86,7 @@ impl Primitive for Fill {
                 mesh(size, self.radius * scale, self.smoothing, inset)
             });
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream fill shape"),
+                label: Some("Cobia fill shape"),
                 size: data.len() as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -99,13 +99,13 @@ impl Primitive for Fill {
         let index = pipeline.prepared.len();
         if pipeline.slots.len() <= index {
             let params = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream fill"),
+                label: Some("Cobia fill"),
                 size: 48,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tinystream fill"),
+                label: Some("Cobia fill"),
                 layout: &pipeline.layout,
                 entries: &[wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() }],
             });
@@ -190,7 +190,7 @@ fn mesh(size: Size, radius: f32, smoothing: f32, inset: f32) -> Vec<f32> {
 
 fn polygon(size: Size, radius: f32, smoothing: f32) -> Vec<(f32, f32)> {
     let mut points: Vec<(f32, f32)> =
-        tinystream_squircle::polygon(size.width as f64, size.height as f64, radius as f64, smoothing as f64, 1.5)
+        cobia_squircle::polygon(size.width as f64, size.height as f64, radius as f64, smoothing as f64, 1.5)
             .into_iter()
             .map(|(x, y)| (x as f32, y as f32))
             .collect();
@@ -274,7 +274,7 @@ pub struct Pipeline {
 impl primitive::Pipeline for Pipeline {
     fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("tinystream fill"),
+            label: Some("Cobia fill"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -287,16 +287,16 @@ impl primitive::Pipeline for Pipeline {
             }],
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("tinystream fill"),
+            label: Some("Cobia fill"),
             source: wgpu::ShaderSource::Wgsl(include_str!("fill.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("tinystream fill"),
+            label: Some("Cobia fill"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("tinystream fill"),
+            label: Some("Cobia fill"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,

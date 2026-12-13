@@ -18,7 +18,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { clock, language } from '@tinystream/shared/format'
+import { clock, language } from '@cobia/shared/format'
 import { Shortcuts } from '../components/Shortcuts'
 import { MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { toast, toastError } from '../components/feedback'

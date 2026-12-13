@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Camera, Pause, Play, RotateCcw, RotateCw, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
-import { clock } from '@tinystream/shared/format'
+import { clock } from '@cobia/shared/format'
 import { Link } from '../components/Link'
 import { Squircle } from '../components/Squircle'
 import { Spinner, useTip } from '../components/ui'

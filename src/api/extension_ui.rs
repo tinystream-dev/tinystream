@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What extensions show in tinystream's clients, as GraphQL types each client draws with its own
+//! What extensions show in Cobia's clients, as GraphQL types each client draws with its own
 //! components.
 
 use async_graphql::{Enum, Json, SimpleObject, Union};
@@ -262,7 +262,7 @@ pub struct ViewInput {
     value: Option<Json<Value>>,
 }
 
-/// tinystream's components extensions build their views from.
+/// Cobia's components extensions build their views from.
 #[derive(Union, Debug, Clone, PartialEq)]
 pub enum ViewComponent {
     Section(ViewSection),
@@ -344,7 +344,7 @@ pub enum ExtensionReplyKind {
     Refresh,
     /// Show `view` instead.
     Replace,
-    /// Open `to`: a tinystream path like `/requests`, or an absolute URL.
+    /// Open `to`: a Cobia path like `/requests`, or an absolute URL.
     Navigate,
     /// Show `message` for a moment.
     Toast,

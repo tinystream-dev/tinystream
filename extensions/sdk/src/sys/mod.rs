@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! What the SDK calls into: tinystream through the `tinystream:ext` imports in a component, and
+//! What the SDK calls into: Cobia through the `cobia:ext` imports in a component, and
 //! the [`TestHost`](crate::testing::TestHost) anywhere else.
 
 #[cfg(target_arch = "wasm32")]

@@ -26,12 +26,12 @@ fn main() {
         println!("cargo:rerun-if-changed={p}");
     }
 
-    println!("cargo:rerun-if-env-changed=TINYSTREAM_SKIP_WEB_BUILD");
+    println!("cargo:rerun-if-env-changed=COBIA_SKIP_WEB_BUILD");
 
-    if std::env::var_os("TINYSTREAM_SKIP_WEB_BUILD").is_some() {
+    if std::env::var_os("COBIA_SKIP_WEB_BUILD").is_some() {
         if !Path::new("web/dist/client/index.html").exists() {
             panic!(
-                "TINYSTREAM_SKIP_WEB_BUILD is set but web/dist/client is empty; build the UI first (cd web && bun run build)"
+                "COBIA_SKIP_WEB_BUILD is set but web/dist/client is empty; build the UI first (cd web && bun run build)"
             );
         }
 
@@ -50,7 +50,7 @@ fn main() {
 
     if !Path::new("node_modules").exists() {
         let only_web: &[&str] = if runner == "bun" {
-            &["install", "--filter", "tinystream-web", "--filter", "@tinystream/shared"]
+            &["install", "--filter", "cobia-web", "--filter", "@cobia/shared"]
         } else {
             &["install", "--workspace", "web"]
         };
@@ -69,7 +69,7 @@ fn version() {
         None => pkg,
     };
 
-    println!("cargo:rustc-env=TINYSTREAM_VERSION={version}");
+    println!("cargo:rustc-env=COBIA_VERSION={version}");
 
     let path = |p: &str| git(&["rev-parse", "--git-path", p]).filter(|p| Path::new(p).exists());
     let mut watched: Vec<String> = ["HEAD", "logs/HEAD"].into_iter().filter_map(path).collect();

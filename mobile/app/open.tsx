@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Where a notification leads (tinystream://open?server=…&link=…): onto its
+// Where a notification leads (cobia://open?server=…&link=…): onto its
 // server, then to what it's about.
 
 import { useLocalSearchParams, useRouter } from 'expo-router'

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type BookDocument, lengthOf } from '@tinystream/shared/books'
+import { type BookDocument, lengthOf } from '@cobia/shared/books'
 
 export type Window = { from: number; to: number }
 

@@ -2,7 +2,7 @@
 // The seek bar (web's Timeline): chapters as segments, what's buffered, and
 // while scrubbing, a frame from around there with the time above it.
 
-import { clock } from '@tinystream/shared/format'
+import { clock } from '@cobia/shared/format'
 import { useEffect, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'

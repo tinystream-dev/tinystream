@@ -110,7 +110,7 @@ fn logo(output: &std::path::Path) {
     println!("cargo:rerun-if-changed={logo}");
     let source = fs::read_to_string(logo).expect("shared logo");
     let mut code = String::new();
-    for name in ["PLATE", "GLYPH", "CUT"] {
+    for name in ["WORDMARK"] {
         let d = source
             .split(&format!("export const {name} = '"))
             .nth(1)
@@ -441,7 +441,7 @@ fn windows_icon(output: &Path) {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let svg = "resources/dev.tinystream.app.svg";
+    let svg = "resources/org.getcobia.app.svg";
     println!("cargo:rerun-if-changed={svg}");
     let data = fs::read(svg).expect("app icon");
     let tree = resvg::usvg::Tree::from_data(&data, &Default::default(), &Default::default()).expect("app icon");
@@ -472,18 +472,18 @@ fn windows_icon(output: &Path) {
     for png in &images {
         ico.extend(png);
     }
-    fs::write(output.join("tinystream.ico"), ico).expect("writing the icon");
-    fs::write(output.join("tinystream.rc"), "1 ICON \"tinystream.ico\"\n").expect("writing the resource script");
+    fs::write(output.join("cobia.ico"), ico).expect("writing the icon");
+    fs::write(output.join("cobia.rc"), "1 ICON \"cobia.ico\"\n").expect("writing the resource script");
 
     let (host, target) = (env::var("HOST").unwrap(), env::var("TARGET").unwrap());
     let windres = match target.split_once("-pc-windows-gnu") {
         Some((arch, "")) if host != target => format!("{arch}-w64-mingw32-windres"),
         _ => "windres".into(),
     };
-    let object = output.join("tinystream-icon.o");
+    let object = output.join("cobia-icon.o");
     let status = std::process::Command::new(&windres)
         .current_dir(output)
-        .args(["tinystream.rc", "-O", "coff", "-o"])
+        .args(["cobia.rc", "-O", "coff", "-o"])
         .arg(&object)
         .status()
         .unwrap_or_else(|e| panic!("can't run {windres}: {e}"));

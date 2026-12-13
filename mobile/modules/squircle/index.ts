@@ -15,4 +15,4 @@ export type SquircleViewProps = ViewProps & {
 }
 
 /** A view clipped (children and all) to a squircle of its own size, by the system's outline clipping. */
-export const SquircleView = requireNativeView<SquircleViewProps>('TinystreamSquircle')
+export const SquircleView = requireNativeView<SquircleViewProps>('CobiaSquircle')

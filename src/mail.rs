@@ -2,7 +2,7 @@
 
 use crate::config::Smtp;
 
-pub const NO_PUBLIC_URL: &str = "tinystream doesn't know the address people open it at; set it in Settings → Network";
+pub const NO_PUBLIC_URL: &str = "Cobia doesn't know the address people open it at; set it in Settings → Network";
 
 /// Whether this build can send email, and [smtp] says where through.
 pub fn available(smtp: &Smtp) -> bool {
@@ -55,5 +55,5 @@ pub async fn send(smtp: &Smtp, to: &str, subject: &str, body: String) -> anyhow:
 
 #[cfg(not(feature = "smtp"))]
 pub async fn send(_: &Smtp, _: &str, _: &str, _: String) -> anyhow::Result<()> {
-    anyhow::bail!("this tinystream was built without email; rebuild it with the `smtp` feature")
+    anyhow::bail!("this Cobia was built without email; rebuild it with the `smtp` feature")
 }

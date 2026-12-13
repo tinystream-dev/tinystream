@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQueryClient } from '@tanstack/react-query'
-import { type BookDocument, lengthOf, wordAt } from '@tinystream/shared/books'
+import { type BookDocument, lengthOf, wordAt } from '@cobia/shared/books'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Gesture } from 'react-native-gesture-handler'
 import { haptic } from '../../modules/haptics'

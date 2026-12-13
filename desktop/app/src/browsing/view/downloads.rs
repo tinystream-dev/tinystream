@@ -206,7 +206,7 @@ pub(super) fn downloads<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
                         confirm(
                             b,
                             "Delete downloaded season?",
-                            "Files downloaded by tinystream will be deleted. Files you added yourself stay.",
+                            "Files downloaded by Cobia will be deleted. Files you added yourself stay.",
                             Action::DeleteDownloaded(series, Some(season)),
                         ),
                     )],

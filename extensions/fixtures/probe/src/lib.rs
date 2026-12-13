@@ -3,7 +3,7 @@
 //! An extension for the server's tests. Its settings name a command to run when it starts, and
 //! timers named after commands run them when they fire. It writes what happened to its log, and
 //! plugs into every registry: the settings `events` and `notify` make those fail (`fail`,
-//! `fail-once`, `trap`), and `view` set to `broken` makes its view one tinystream refuses.
+//! `fail-once`, `trap`), and `view` set to `broken` makes its view one Cobia refuses.
 //!
 //! The tests run `../probe.wasm`, which `../build.sh` builds. After changing this, run it again.
 
@@ -13,13 +13,13 @@ wit_bindgen::generate!({
         package test:probe;
 
         world probe {
-            include tinystream:ext/extension@0.1.0;
-            export tinystream:ext/timer-handler@0.1.0;
-            export tinystream:ext/websocket-handler@0.1.0;
-            export tinystream:ext/settings@0.1.0;
-            export tinystream:ext/event-hook@0.1.0;
-            export tinystream:ext/notifier@0.1.0;
-            export tinystream:ext/user-settings@0.1.0;
+            include cobia:ext/extension@0.1.0;
+            export cobia:ext/timer-handler@0.1.0;
+            export cobia:ext/websocket-handler@0.1.0;
+            export cobia:ext/settings@0.1.0;
+            export cobia:ext/event-hook@0.1.0;
+            export cobia:ext/notifier@0.1.0;
+            export cobia:ext/user-settings@0.1.0;
         }
     ",
     world: "test:probe/probe",
@@ -28,11 +28,11 @@ wit_bindgen::generate!({
 
 use std::cell::RefCell;
 
-use exports::tinystream::ext::{
+use cobia::ext::types::Error;
+use cobia::ext::{accounts, forms, http, log, store, timers, ui, views, websocket};
+use exports::cobia::ext::{
     event_hook, lifecycle, notifier, settings as settings_page, timer_handler, user_settings, websocket_handler,
 };
-use tinystream::ext::types::Error;
-use tinystream::ext::{accounts, forms, http, log, store, timers, ui, views, websocket};
 
 struct Probe;
 

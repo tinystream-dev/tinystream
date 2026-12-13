@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type BookDocument, positionOf } from '@tinystream/shared/books'
+import { type BookDocument, positionOf } from '@cobia/shared/books'
 
 /** How many blocks are added at an end at a time, and the most kept at once. */
 export const STEP = 30

@@ -21,11 +21,11 @@ binary=$1
 licenses=$2
 version=$3
 out=$4
-id=dev.tinystream.app
+id=org.getcobia.app
 here=desktop/packaging
 resources=desktop/app/resources
-name=tinystream-desktop-$version-x86_64-linux
-appimage=tinystream-desktop-$version-x86_64.AppImage
+name=cobia-desktop-$version-x86_64-linux
+appimage=cobia-desktop-$version-x86_64.AppImage
 
 # Everything is dated to the commit, so packaging the same binary twice gives the same tarball.
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
@@ -51,7 +51,7 @@ stage=$out/$name
 rm -rf "$stage" "$out/AppDir"
 mkdir -p "$stage"
 
-install -m755 "$binary" "$stage/tinystream-desktop"
+install -m755 "$binary" "$stage/cobia-desktop"
 install -m755 "$here/install.sh" "$stage/install.sh"
 install -m644 "$resources/$id.desktop" LICENSE "$stage/"
 install -m644 "$here/README.md" "$stage/README.md"
@@ -69,8 +69,8 @@ appstreamcli validate --no-net --explain "$stage/$id.metainfo.xml"
 # The AppImage is the same files, installed the way install.sh does into its /usr.
 appdir=$out/AppDir
 DESTDIR=$appdir "$stage/install.sh" --prefix /usr > /dev/null
-sed -i 's|^Exec=.*|Exec=tinystream-desktop %U|' "$appdir/usr/share/applications/$id.desktop"
-ln -s usr/bin/tinystream-desktop "$appdir/AppRun"
+sed -i 's|^Exec=.*|Exec=cobia-desktop %U|' "$appdir/usr/share/applications/$id.desktop"
+ln -s usr/bin/cobia-desktop "$appdir/AppRun"
 ln -s usr/share/applications/$id.desktop "$appdir/$id.desktop"
 ln -s usr/share/icons/hicolor/scalable/apps/$id.svg "$appdir/$id.svg"
 ln -s $id.svg "$appdir/.DirIcon"

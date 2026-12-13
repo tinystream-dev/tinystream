@@ -3,8 +3,8 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use tinysdk::testing::TestHost;
-use tinysdk::{Extension, Result, Timers, export, timers};
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::{Extension, Result, Timers, export, timers};
 
 struct Clock {
     ticks: Cell<u32>,
@@ -29,16 +29,16 @@ impl Timers for Clock {
             "tick" => self.ticks.set(self.ticks.get() + 1),
             "once" => {
                 timers::sleep(Duration::from_secs(5)).await;
-                tinysdk::info!("once, at {:?}", timers::now());
+                cobia_sdk::info!("once, at {:?}", timers::now());
                 timers::cancel("tick");
             },
-            _ => tinysdk::bail!("no timer called {name}"),
+            _ => cobia_sdk::bail!("no timer called {name}"),
         }
         Ok(())
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn fires_timers_as_time_passes() -> Result<()> {
     let host = TestHost::<Clock>::new();
     host.start(()).await?;
@@ -58,7 +58,7 @@ async fn fires_timers_as_time_passes() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn starting_again_stops_timers() -> Result<()> {
     let host = TestHost::<Clock>::new();
     host.start(()).await?;
@@ -69,7 +69,7 @@ async fn starting_again_stops_timers() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn sleeps_in_virtual_time() {
     let host = TestHost::<Clock>::new();
     let before = host.now();

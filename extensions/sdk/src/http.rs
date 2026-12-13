@@ -19,7 +19,7 @@ use url::Url;
 
 use crate::Result;
 
-/// A request, as tinystream sends it.
+/// A request, as Cobia sends it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub method: String,

@@ -1,6 +1,6 @@
 Makes libass optional again (-Dlibass=disabled), against mpv v0.41.0.
 
-tinystream renders text subtitles with rustyass, so its libmpv is built without libass. mpv made
+Cobia renders text subtitles with rustyass, so its libmpv is built without libass. mpv made
 libass mandatory in 0b9ed9c2 (2020) and removed the OSD stub it used without it. With libass
 disabled:
 

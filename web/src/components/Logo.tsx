@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEffect, useId, useState } from 'react'
-import { CUT, GLYPH, PLATE } from '@tinystream/shared/logo'
+import { ASPECT, WORDMARK } from '@cobia/shared/logo'
 import { lensMap } from '../lib/logo'
 import { useStyle } from '../lib/theme'
 
 type Props = { size: number; className?: string }
 
-/** The logo in the scheme's colours, finished like the component style. */
+/** The wordmark `size` pixels tall in the scheme's colours, finished like the component style. */
 export function Logo({ size, className }: Props) {
   const style = useStyle()
   const id = 'logo' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
   if (style === 'glass') return <Glass size={size} id={id} className={className} />
   return (
-    <svg aria-hidden width={size} height={size} viewBox="0 0 1024 1024" className={`shrink-0 ${className ?? ''}`}>
+    <svg role="img" aria-label="Cobia" width={size * ASPECT} height={size} viewBox="0 0 1600 500" className={`shrink-0 ${className ?? ''}`}>
       {style === 'layered' && (
         <defs>
           <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
@@ -22,14 +22,13 @@ export function Logo({ size, className }: Props) {
           </linearGradient>
         </defs>
       )}
-      <path d={PLATE} fill={style === 'layered' ? `url(#${id})` : 'var(--color-ink)'} />
-      <path d={GLYPH} fill="var(--color-canvas)" />
+      <path d={WORDMARK} fill={style === 'layered' ? `url(#${id})` : 'var(--color-ink)'} />
     </svg>
   )
 }
 
 const svgMask = `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><path d="${CUT}"/></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 500"><path d="${WORDMARK}"/></svg>`,
 )}") 0 0 / 100% 100% no-repeat`
 
 /** A colour at some opacity. */
@@ -37,18 +36,19 @@ const mix = (color: string, percent: number) => `color-mix(in srgb, ${color} ${M
 const lightDark = (light: string, dark: string) => `light-dark(${light}, ${dark})`
 
 /**
- * Liquid Glass: "Ts" cut out of a clear pane. Where the browser can, its rim
+ * Liquid Glass: the wordmark as clear glass. Where the browser can, its rim
  * bends what's behind it like the edge of a lens; elsewhere what's behind is
  * only frosted. Edges catch a white line of light, brightest where they face
  * up and left and again where they face down and right, with a darker band
- * just inside where the glass thickens. Sizes are in the logo's units (1024
- * across), worked out from pixels so the edges stay crisp when it's small;
+ * just inside where the glass thickens. Sizes are in the logo's units (500
+ * tall), worked out from pixels so the edges stay crisp when it's small;
  * small and on a light scheme, the pane is tinted so it doesn't vanish.
  */
 function Glass({ size, id, className }: Props & { id: string }) {
   const [lens, setLens] = useState<string | null>(null)
+  const width = size * ASPECT
   useEffect(() => setLens(lensMap(size)), [size])
-  const px = 1024 / size
+  const px = 500 / size
   const hair = Math.max(7, 0.75 * px)
   const soft = Math.max(2, 0.25 * px)
   const small = size <= 40
@@ -69,7 +69,7 @@ function Glass({ size, id, className }: Props & { id: string }) {
     </>
   )
   return (
-    <span className={`relative inline-block shrink-0 ${className ?? ''}`} style={{ width: size, height: size }}>
+    <span className={`relative inline-block shrink-0 ${className ?? ''}`} style={{ width, height: size }}>
       {/* A mask would stop Chromium running the lens, so there it's a clip. */}
       <span
         className="absolute inset-0"
@@ -79,24 +79,24 @@ function Glass({ size, id, className }: Props & { id: string }) {
           ...(lens ? { clipPath: `url(#${id}-clip)` } : { mask: svgMask, WebkitMask: svgMask }),
         }}
       />
-      <svg aria-hidden width={size} height={size} viewBox="0 0 1024 1024" className="absolute inset-0 overflow-visible">
+      <svg role="img" aria-label="Cobia" width={width} height={size} viewBox="0 0 1600 500" className="absolute inset-0 overflow-visible">
         <defs>
-          <path id={`${id}-shape`} d={CUT} />
+          <path id={`${id}-shape`} d={WORDMARK} />
           <clipPath id={`${id}-clip`} clipPathUnits="objectBoundingBox">
-            <path transform={`scale(${1 / 1024})`} d={CUT} />
+            <path transform={`scale(${1 / 1600} ${1 / 500})`} d={WORDMARK} />
           </clipPath>
           {lens && (
             <filter
               id={`${id}-lens`}
               x="0"
               y="0"
-              width={size}
+              width={width}
               height={size}
               filterUnits="userSpaceOnUse"
               primitiveUnits="userSpaceOnUse"
               colorInterpolationFilters="sRGB"
             >
-              <feImage href={lens} x="0" y="0" width={size} height={size} preserveAspectRatio="none" result="map" />
+              <feImage href={lens} x="0" y="0" width={width} height={size} preserveAspectRatio="none" result="map" />
               <feDisplacementMap in="SourceGraphic" in2="map" scale={size * 0.07} xChannelSelector="R" yChannelSelector="G" />
             </filter>
           )}

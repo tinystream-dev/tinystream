@@ -4,8 +4,8 @@
 // title, a screenshot being taken, why a video can't play, and the player's
 // own sheet for its menus.
 
-import { clock } from '@tinystream/shared/format'
-import { airs, episodeCode } from '@tinystream/shared/downloads'
+import { clock } from '@cobia/shared/format'
+import { airs, episodeCode } from '@cobia/shared/downloads'
 import { ArrowLeft, Camera, Play } from 'lucide-react-native'
 import { type ReactNode, useEffect } from 'react'
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'

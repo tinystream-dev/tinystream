@@ -158,7 +158,7 @@ impl Primitive for IconPrimitive {
         let shape = pipeline.shapes.entry(key).or_insert_with(|| {
             let data = segments(self.icon, self.size, self.filled, 0.1 / scale);
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream icon outline"),
+                label: Some("Cobia icon outline"),
                 size: (data.len() * 4).max(32) as u64,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -170,7 +170,7 @@ impl Primitive for IconPrimitive {
         let index = pipeline.prepared.len();
         if pipeline.slots.len() <= index {
             let params = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream icon"),
+                label: Some("Cobia icon"),
                 size: 32,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -204,7 +204,7 @@ fn icon_group(
     shape: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("tinystream icon"),
+        label: Some("Cobia icon"),
         layout,
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
@@ -224,23 +224,23 @@ impl primitive::Pipeline for Pipeline {
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("tinystream icon"),
+            label: Some("Cobia icon"),
             entries: &[
                 buffer(0, wgpu::BufferBindingType::Uniform),
                 buffer(1, wgpu::BufferBindingType::Storage { read_only: true }),
             ],
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("tinystream icon"),
+            label: Some("Cobia icon"),
             source: wgpu::ShaderSource::Wgsl(include_str!("icon.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("tinystream icon"),
+            label: Some("Cobia icon"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("tinystream icon"),
+            label: Some("Cobia icon"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,

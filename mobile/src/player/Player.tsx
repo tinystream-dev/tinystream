@@ -76,7 +76,7 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
     flash({ kind: 'text', text: ROTATIONS[next].label }, 1200)
   }
   const enterPip = async () => {
-    if (!(await video.current?.enterPip())) flash({ kind: 'text', text: 'Picture-in-picture is turned off for tinystream' }, 2000)
+    if (!(await video.current?.enterPip())) flash({ kind: 'text', text: 'Picture-in-picture is turned off for cobia' }, 2000)
   }
 
   /** Screenshots what's on screen (with the subtitles showing), and plays on. */

@@ -2,7 +2,7 @@
 
 import { Maximize, Minimize, Pause, PictureInPicture2, Play } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clock } from '@tinystream/shared/format'
+import { clock } from '@cobia/shared/format'
 import { Spinner } from '../components/ui'
 import { music } from '../music/player'
 import { ChromeButton, HudView, Timeline, VolumeControl } from './controls'

@@ -86,7 +86,7 @@ pub fn webauthn_for(headers: &HeaderMap) -> ApiResult<Webauthn> {
     let (rp_id, origin) = origin(headers)?;
 
     WebauthnBuilder::new(&rp_id, &origin)
-        .and_then(|b| b.rp_name("tinystream").danger_set_user_presence_only_security_keys(true).build())
+        .and_then(|b| b.rp_name("Cobia").danger_set_user_presence_only_security_keys(true).build())
         .map_err(|e| ApiError::bad_request(format!("passkeys need a secure page (https, or http://localhost): {e}")))
 }
 
@@ -191,7 +191,7 @@ mod tests {
     use super::*;
 
     fn headers() -> HeaderMap {
-        HeaderMap::from_iter([(header::ORIGIN, "https://tiny.example".parse().unwrap())])
+        HeaderMap::from_iter([(header::ORIGIN, "https://cobia.example".parse().unwrap())])
     }
 
     fn allowed(rcr: &RequestChallengeResponse) -> serde_json::Value {
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(allowed(&a), allowed(&again));
         assert_ne!(allowed(&a), allowed(&other));
         assert_ne!(a.public_key.challenge, again.public_key.challenge);
-        assert_eq!(a.public_key.rp_id, "tiny.example");
+        assert_eq!(a.public_key.rp_id, "cobia.example");
         assert!(matches!(challenges.take(&first), Some(Pending::Decoy)));
     }
 

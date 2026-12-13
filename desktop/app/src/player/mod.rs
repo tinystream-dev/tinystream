@@ -442,7 +442,7 @@ impl Player {
     /// The active player exposed to desktop media controls.
     pub fn desktop_media(&self) -> crate::platform::integration::Media {
         let mut media = crate::platform::integration::Media {
-            track: format!("/dev/tinystream/track/{}_{}", self.serial, self.id),
+            track: format!("/org/getcobia/track/{}_{}", self.serial, self.id),
             length: self.duration(),
             position: self.time,
             playing: self.playback_active(),
@@ -1643,9 +1643,8 @@ pub(crate) mod tests {
         use iced_core::{Event, Point, Size, mouse};
 
         let dir = crate::test_support::Directory::new("player-render");
-        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| dir.0.clone());
+        let output =
+            std::env::var_os("COBIA_TEST_ARTIFACT_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| dir.0.clone());
         std::fs::create_dir_all(&output).unwrap();
         let mut app =
             crate::app::App::new(crate::route::Route::Watch(1, None), crate::window_state::WindowState::default());

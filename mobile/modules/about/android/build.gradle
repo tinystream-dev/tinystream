@@ -3,10 +3,10 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
-group = 'dev.tinystream.about'
+group = 'org.getcobia.about'
 
 android {
-  namespace 'dev.tinystream.about'
+  namespace 'org.getcobia.about'
   defaultConfig {
     versionCode 1
     versionName '1.0'
@@ -14,4 +14,4 @@ android {
 }
 
 apply from: '../../../gradle/rust.gradle'
-rust.crate('tinystream-about')
+rust.crate('cobia-about')

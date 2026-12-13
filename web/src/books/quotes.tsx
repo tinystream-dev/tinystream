@@ -7,7 +7,7 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Copy, Highlighter, Link2, Send, Trash2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { type BookDocument, QUOTE_LENGTH, chars, locate, percent, snapToWords, textOf } from '@tinystream/shared/books'
+import { type BookDocument, QUOTE_LENGTH, chars, locate, percent, snapToWords, textOf } from '@cobia/shared/books'
 import { Avatar } from '../components/Avatar'
 import { toast, toastError } from '../components/feedback'
 import { Button, IconButton, Input, Panel, Popover, Toggle } from '../components/ui'

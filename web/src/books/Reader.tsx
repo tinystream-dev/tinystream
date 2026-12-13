@@ -15,7 +15,7 @@ import {
   percent,
   pieces,
   styleOf,
-} from '@tinystream/shared/books'
+} from '@cobia/shared/books'
 import { Empty, Page } from '../components/Page'
 import { IconButton, Panel, Popover, Spinner } from '../components/ui'
 import { useClipsOn } from '../lib/hooks'

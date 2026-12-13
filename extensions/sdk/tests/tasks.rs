@@ -6,9 +6,9 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use tinysdk::testing::TestHost;
-use tinysdk::websocket::{self, Message, Socket};
-use tinysdk::{Extension, Result, Sockets, export};
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::websocket::{self, Message, Socket};
+use cobia_sdk::{Extension, Result, Sockets, export};
 
 /// Opens once `go` arrives.
 #[derive(Default)]
@@ -54,7 +54,7 @@ impl Sockets for Waiter {
         match message.as_text() {
             Some("wait") => {
                 let gate = self.gate.clone();
-                tinysdk::spawn(async move {
+                cobia_sdk::spawn(async move {
                     Opened(gate).await;
                     socket.send("opened").await.unwrap();
                 });
@@ -66,8 +66,8 @@ impl Sockets for Waiter {
                     waker.wake();
                 }
             },
-            Some("later") => tinysdk::spawn(async move {
-                tinysdk::timers::sleep(Duration::from_secs(60)).await;
+            Some("later") => cobia_sdk::spawn(async move {
+                cobia_sdk::timers::sleep(Duration::from_secs(60)).await;
                 socket.send("a minute later").await.unwrap();
             }),
             _ => {},
@@ -76,7 +76,7 @@ impl Sockets for Waiter {
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn tasks_outlive_the_call_that_spawned_them() -> Result<()> {
     let host = TestHost::<Waiter>::new();
     host.start(()).await?;
@@ -90,7 +90,7 @@ async fn tasks_outlive_the_call_that_spawned_them() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn tasks_sleep_on_the_virtual_clock() -> Result<()> {
     let host = TestHost::<Waiter>::new();
     host.start(()).await?;

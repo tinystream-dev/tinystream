@@ -2,7 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { type BookDocument, chapterAt, createProgressSaver, locate, percent, positionOf } from '@tinystream/shared/books'
+import { type BookDocument, chapterAt, createProgressSaver, locate, percent, positionOf } from '@cobia/shared/books'
 import { request } from '../lib/api'
 import { type BookDetail, SaveReading, patchReading } from './api'
 import { type Heights, type Window, heightsOf } from './heights'

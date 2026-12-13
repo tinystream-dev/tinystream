@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // FFmpeg (and the desktop's mpv) is linked against this instead of libva, so
-// tinystream starts on systems without it. Every call goes to the system's
+// Cobia starts on systems without it. Every call goes to the system's
 // libva, opened on first use; without one, VA-API fails and transcoding (or
 // decoding) falls back to software.
 
