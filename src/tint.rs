@@ -208,6 +208,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failed_requests_retry_after_a_delay() {
+        let mut requests = Requests::default();
+        let now = Instant::now();
+        assert!(requests.start("a", now));
+        assert!(!requests.start("a", now));
+        requests.finish("a", true, now);
+        assert!(!requests.start("a", now));
+        assert!(requests.start("b", now));
+        assert!(requests.start("a", now + RETRY_AFTER));
+    }
+
+    #[test]
+    fn incomplete_pixels_have_no_tint() {
+        assert_eq!(average(&[]), None);
+        assert_eq!(average(&[1, 2]), None);
+    }
+
+    #[test]
+    fn temporary_picture_is_removed_after_decode_failure() {
+        let path = std::env::temp_dir().join(format!("{}.img", uuid::Uuid::new_v4()));
+        std::fs::write(&path, []).unwrap();
+        let picture = Picture { path: path.clone(), temporary: true };
+        assert!(compute(&picture.path).is_err());
+        drop(picture);
+        assert!(!path.exists());
+    }
+
+    #[test]
     fn saturated_pixels_win_over_greys() {
         let mut px = vec![128; 3 * 100];
         px.extend([200, 40, 40].repeat(10));
