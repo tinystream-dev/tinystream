@@ -36,18 +36,21 @@ const CalendarQuery = graphql(`
   }
 `)
 
-const DAY = 86400000
 /** How many days the agenda shows at once. */
 const SPAN = 14
 const PINNED = 92
 const COLUMN = 40
 const DATE = 28
 
-function weekStart(d: Date) {
-  const s = startOfDay(d)
+function shiftDay(day: number, offset: number) {
+  const d = new Date(day)
+  d.setDate(d.getDate() + offset)
+  return startOfDay(d).getTime()
+}
+
+function weekStart(day: number) {
   // Weeks start on Monday.
-  s.setDate(s.getDate() - ((s.getDay() + 6) % 7))
-  return s
+  return shiftDay(day, -((new Date(day).getDay() + 6) % 7))
 }
 
 type Line = { kind: 'day'; day: number } | { kind: 'entry'; e: CalendarEntry; day: number } | { kind: 'none'; day: number }
@@ -60,8 +63,9 @@ export default function Calendar() {
   const [offset, setOffset] = useState(0)
   const now = useNow(1000)
   const list = useRef<FlatList<Line>>(null)
-  const start = useMemo(() => weekStart(new Date()).getTime() + offset * 7 * DAY, [offset])
-  const end = start + SPAN * DAY
+  const today = startOfDay(new Date(now)).getTime()
+  const start = shiftDay(weekStart(today), offset * 7)
+  const end = shiftDay(start, SPAN)
   const calendar = (from: number, to: number) => api.request(CalendarQuery, { from: Math.floor(from), to: Math.floor(to) }).then((r) => r.calendar)
   const { data, refetch } = useQuery({
     queryKey: ['calendar', start],
@@ -81,13 +85,13 @@ export default function Calendar() {
   })
   useArrived(!!data)
   const next = soon?.find((e) => heroWorthy(e, now))
-  const today = startOfDay(new Date(now)).getTime()
-  const days = Array.from({ length: SPAN }, (_, i) => start + i * DAY)
+  const days = useMemo(() => Array.from({ length: SPAN }, (_, i) => shiftDay(start, i)), [start])
 
   const lines = useMemo(() => {
     const out: Line[] = []
-    for (const day of days) {
-      const entries = (data ?? []).filter((e) => e.airAt * 1000 >= day && e.airAt * 1000 < day + DAY)
+    for (const [i, day] of days.entries()) {
+      const nextDay = days[i + 1] ?? end
+      const entries = (data ?? []).filter((e) => e.airAt * 1000 >= day && e.airAt * 1000 < nextDay)
       // Days before today with nothing on them are left out; today always shows.
       if (entries.length === 0 && day !== today) continue
       out.push({ kind: 'day', day })
@@ -95,7 +99,7 @@ export default function Calendar() {
       else out.push({ kind: 'none', day })
     }
     return out
-  }, [data, start, today])
+  }, [data, days, end, today])
 
   const [visible, setVisible] = useState<number | null>(null)
   const onViewable = useRef(({ viewableItems }: { viewableItems: ViewToken<Line>[] }) => {
@@ -103,8 +107,8 @@ export default function Calendar() {
     if (first?.item) setVisible(first.item.day)
   }).current
   const shownDay = visible && visible >= start && visible < end ? visible : (days.find((d) => d >= today) ?? start)
-  const week = weekStart(new Date(shownDay)).getTime()
-  const strip = Array.from({ length: 7 }, (_, i) => week + i * DAY)
+  const week = weekStart(shownDay)
+  const strip = Array.from({ length: 7 }, (_, i) => shiftDay(week, i))
   const busy = new Set((data ?? []).map((e) => startOfDay(new Date(e.airAt * 1000)).getTime()))
 
   const jump = useCallback(
@@ -131,7 +135,7 @@ export default function Calendar() {
       </View>
       <View className="mt-1 flex-row justify-between" style={{ paddingHorizontal: 8 - (COLUMN - DATE) / 2 }}>
         {strip.map((d) => {
-          const on = startOfDay(new Date(d)).getTime() === startOfDay(new Date(shownDay)).getTime()
+          const on = d === shownDay
           const isToday = d === today
           return (
             <Press
@@ -140,7 +144,7 @@ export default function Calendar() {
               tint="hover"
               feel={null}
               hitSlop={4}
-              onPress={() => (d >= start && d < end ? jump(d) : setOffset((o) => o + Math.round((d - start) / (7 * DAY))))}
+              onPress={() => jump(d)}
               contentStyle={{ width: COLUMN, alignItems: 'center', gap: 2, paddingVertical: 2 }}
             >
               <Text className={`font-sans text-2xs uppercase ${isToday ? 'text-ink' : 'text-ink-3'}`}>{new Date(d).toLocaleDateString(undefined, { weekday: 'narrow' })}</Text>
@@ -191,7 +195,7 @@ function LineView({ line, now, today }: { line: Line; now: number; today: number
     return (
       <View className="flex-row items-baseline gap-2 pb-2 pt-5">
         <Text className={`font-sans text-[15px] font-semibold ${line.day === today ? 'text-ink' : line.day < today ? 'text-ink-3' : 'text-ink-2'}`}>
-          {line.day === today ? 'Today' : line.day === today + DAY ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long' })}
+          {line.day === today ? 'Today' : line.day === shiftDay(today, 1) ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long' })}
         </Text>
         <Text className="font-sans text-xs text-ink-3">{d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
       </View>
