@@ -43,13 +43,38 @@ async fn account(
         .await?)
 }
 
-async fn keys_of(state: &AppState, user_id: i64) -> ApiResult<Vec<(i64, SecurityKey)>> {
-    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, credential FROM passkeys WHERE user_id = ?")
-        .bind(user_id)
-        .fetch_all(&state.db)
-        .await?;
+async fn keys_of(db: &sqlx::SqlitePool, user_id: i64) -> ApiResult<Vec<(i64, SecurityKey)>> {
+    let rows: Vec<(i64, String)> =
+        sqlx::query_as("SELECT id, credential FROM passkeys WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
 
     Ok(rows.into_iter().filter_map(|(id, c)| Some((id, serde_json::from_str(&c).ok()?))).collect())
+}
+
+async fn update_used_passkey(
+    db: &sqlx::SqlitePool,
+    user_id: i64,
+    cred_id: &[u8],
+    mut update: impl FnMut(&mut SecurityKey),
+) -> ApiResult<bool> {
+    for (id, mut key) in keys_of(db, user_id).await? {
+        if key.cred_id().as_ref() == cred_id {
+            update(&mut key);
+
+            let updated = sqlx::query("UPDATE passkeys SET credential = ?, last_used = ? WHERE id = ? AND user_id = ?")
+                .bind(serde_json::to_string(&key).unwrap_or_default())
+                .bind(now())
+                .bind(id)
+                .bind(user_id)
+                .execute(db)
+                .await?;
+
+            if updated.rows_affected() > 0 {
+                return Ok(true);
+            }
+        }
+    }
+
+    Ok(false)
 }
 
 /// Spends one of the caller's guesses at a password; see [`auth::throttle`].
@@ -287,7 +312,7 @@ impl AuthMutation {
         let user_id = account(state, username, profile).await?.map(|(id, _)| id);
 
         let keys = match user_id {
-            Some(id) => keys_of(state, id).await?,
+            Some(id) => keys_of(&state.db, id).await?,
             None => Vec::new(),
         };
 
@@ -311,21 +336,16 @@ impl AuthMutation {
         let state = ctx.state();
         let wa = passkeys::webauthn_for(&ctx.session().headers)?;
         let (user_id, result) = passkeys::finish_login(&state.passkeys, &wa, &challenge, &credential)?;
-        right(ctx);
 
-        for (id, mut key) in keys_of(state, user_id).await? {
-            if key.cred_id() == result.cred_id() {
-                key.update_credential(&result);
-
-                sqlx::query("UPDATE passkeys SET credential = ?, last_used = ? WHERE id = ?")
-                    .bind(serde_json::to_string(&key).unwrap_or_default())
-                    .bind(now())
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
-            }
+        if !update_used_passkey(&state.db, user_id, result.cred_id().as_ref(), |key| {
+            key.update_credential(&result);
+        })
+        .await?
+        {
+            return Err(ApiError::bad_request(passkeys::LOGIN_FAILED));
         }
 
+        right(ctx);
         sign_in(ctx, user_id).await
     }
 
@@ -360,7 +380,7 @@ impl AuthMutation {
     async fn start_passkey_registration(&self, ctx: &Context<'_>, name: Option<String>) -> ApiResult<PasskeyChallenge> {
         let (state, user) = (ctx.state(), ctx.user()?);
         let wa = passkeys::webauthn_for(&ctx.session().headers)?;
-        let existing = keys_of(state, user.id).await?.into_iter().map(|(_, k)| k).collect();
+        let existing = keys_of(&state.db, user.id).await?.into_iter().map(|(_, k)| k).collect();
         let handle = Uuid::parse_str(&user.handle).map_err(|e| ApiError::from(anyhow::anyhow!(e)))?;
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Passkey".into());
 
@@ -401,6 +421,36 @@ impl AuthMutation {
             .execute(&state.db)
             .await?;
 
+        state.passkeys.revoke_for_user(user.id);
         passkeys(state, user.id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn update_used_passkey_returns_false_when_credential_is_deleted() {
+        let dir = std::env::temp_dir().join(format!("cobia-passkey-770-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::db::open(&dir.join("cobia.db")).await.unwrap();
+
+        let user_id: i64 = sqlx::query_scalar(
+            "INSERT INTO users (handle, username, password_hash, is_admin, created_at) VALUES (?, ?, ?, 1, ?) RETURNING id",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind("alice")
+        .bind("hash")
+        .bind(now())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+        let matched = update_used_passkey(&db, user_id, b"missing-cred", |_| {}).await.unwrap();
+        assert!(!matched);
+
+        db.close().await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
