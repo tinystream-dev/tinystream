@@ -233,6 +233,54 @@ mod tests {
     }
 
     #[test]
+    fn still_past_end_uses_last_frame_at_display_aspect_ratio() {
+        let path = std::env::temp_dir().join(format!("cobia-thumb-{}.y4m", uuid::Uuid::new_v4()));
+        let mut video = b"YUV4MPEG2 W72 H48 F25:1 Ip A32:27 C420jpeg\n".to_vec();
+        for luma in [16, 235] {
+            video.extend_from_slice(b"FRAME\n");
+            video.extend([luma; 72 * 48]);
+            video.extend([128; 72 * 48 / 2]);
+        }
+        std::fs::write(&path, video).unwrap();
+        let jpeg = still(&path, 30.0, 64, |_| Ok(())).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let image = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((image.width(), image.height()), (64, 36));
+        assert!(image.to_rgb8().get_pixel(0, 0)[0] > 220);
+    }
+
+    #[test]
+    fn hdr_thumbnails_are_tone_mapped_before_jpeg_encoding() {
+        for transfer in [ffi::AVCOL_TRC_SMPTE2084, ffi::AVCOL_TRC_ARIB_STD_B67] {
+            let mut frame = Frame::new();
+            let f = frame.get_mut();
+            f.width = 32;
+            f.height = 32;
+            f.format = ffi::AV_PIX_FMT_YUV420P10LE;
+            f.color_primaries = ffi::AVCOL_PRI_BT2020;
+            f.color_trc = transfer;
+            f.colorspace = ffi::AVCOL_SPC_BT2020_NCL;
+            f.color_range = ffi::AVCOL_RANGE_MPEG;
+            ff::check(unsafe { ffi::av_frame_get_buffer(frame.0, 0) }, "frame buffer").unwrap();
+            let f = frame.get();
+            for plane in 0..3 {
+                unsafe {
+                    ptr::write_bytes(f.data[plane], 0, f.linesize[plane] as usize * if plane == 0 { 32 } else { 16 })
+                };
+            }
+            let out = scale(&mut frame, ff::q(1, 24), 16).unwrap();
+            assert_eq!(out.get().color_trc, ffi::AVCOL_TRC_BT709);
+            assert_eq!(out.get().color_primaries, ffi::AVCOL_PRI_BT709);
+            assert_eq!(out.get().format, ffi::AV_PIX_FMT_YUVJ420P);
+        }
+    }
+
+    #[test]
+    fn narrow_preview_has_at_least_two_rows() {
+        assert_eq!(scaled_height(4096, 32, 96), 2);
+    }
+
+    #[test]
     fn picture_scales_down_and_never_upscales() {
         let path = write_jpeg(1000, 1500);
         let scaled = picture(&path, 384).unwrap().expect("should scale 1000px image to 384px");
