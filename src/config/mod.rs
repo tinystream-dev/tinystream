@@ -124,23 +124,38 @@ impl Network {
 
 fn ip_range(text: &str) -> Option<(IpAddr, u32)> {
     let (ip, bits) = match text.trim().split_once('/') {
-        Some((ip, bits)) => (ip.parse::<IpAddr>().ok()?, Some(bits.parse().ok()?)),
+        Some((ip, bits)) => (ip.parse::<IpAddr>().ok()?, Some(bits.parse::<u32>().ok()?)),
         None => (text.trim().parse().ok()?, None),
     };
 
-    let max = if ip.is_ipv4() { 32 } else { 128 };
-    let bits = bits.unwrap_or(max);
-    (bits <= max).then_some((ip.to_canonical(), bits))
+    let canonical = ip.to_canonical();
+    match (ip, canonical) {
+        (IpAddr::V6(_), IpAddr::V4(_)) => {
+            let bits = match bits {
+                Some(b) if (96..=128).contains(&b) => b - 96,
+                Some(_) => return None,
+                None => 32,
+            };
+            Some((canonical, bits))
+        },
+        _ => {
+            let max = if canonical.is_ipv4() { 32 } else { 128 };
+            let bits = bits.unwrap_or(max);
+            (bits <= max).then_some((canonical, bits))
+        },
+    }
 }
 
 fn in_range(ip: IpAddr, net: IpAddr, bits: u32) -> bool {
     match (ip, net) {
         (IpAddr::V4(ip), IpAddr::V4(net)) => {
-            let mask = u32::MAX.checked_shl(32 - bits).unwrap_or(0);
+            let Some(shift) = 32u32.checked_sub(bits) else { return false };
+            let mask = u32::MAX.checked_shl(shift).unwrap_or(0);
             u32::from(ip) & mask == u32::from(net) & mask
         },
         (IpAddr::V6(ip), IpAddr::V6(net)) => {
-            let mask = u128::MAX.checked_shl(128 - bits).unwrap_or(0);
+            let Some(shift) = 128u32.checked_sub(bits) else { return false };
+            let mask = u128::MAX.checked_shl(shift).unwrap_or(0);
             u128::from(ip) & mask == u128::from(net) & mask
         },
         _ => false,
@@ -922,6 +937,44 @@ pub fn parse_clock(s: &str) -> Option<u32> {
     let (h, m) = s.trim().split_once(':')?;
     let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
     (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipv4_mapped_trusted_proxy_matches_only_its_v4_range() {
+        let single = Network { trusted_proxies: vec!["::ffff:172.16.0.1".into()], ..Default::default() };
+        assert!(single.trusts_proxy("172.16.0.1".parse().unwrap()));
+        assert!(single.trusts_proxy("::ffff:172.16.0.1".parse().unwrap()));
+        assert!(!single.trusts_proxy("172.16.0.2".parse().unwrap()));
+        assert!(!single.trusts_proxy("203.0.113.5".parse().unwrap()));
+
+        let cidr = Network { trusted_proxies: vec!["::ffff:172.16.0.0/108".into()], ..Default::default() };
+        assert!(cidr.trusts_proxy("172.16.0.1".parse().unwrap()));
+        assert!(cidr.trusts_proxy("172.31.255.254".parse().unwrap()));
+        assert!(!cidr.trusts_proxy("172.32.0.1".parse().unwrap()));
+        assert!(!cidr.trusts_proxy("10.0.0.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn ipv4_mapped_prefix_below_96_or_above_128_is_rejected() {
+        assert_eq!(ip_range("::ffff:172.16.0.0/95"), None);
+        assert_eq!(ip_range("::ffff:172.16.0.0/64"), None);
+        assert_eq!(ip_range("::ffff:172.16.0.0/129"), None);
+        assert_eq!(ip_range("::ffff:172.16.0.0/96"), Some(("172.16.0.0".parse().unwrap(), 0)));
+        assert_eq!(ip_range("::ffff:172.16.0.1/128"), Some(("172.16.0.1".parse().unwrap(), 32)));
+    }
+
+    #[test]
+    fn in_range_rejects_oversized_prefix_without_underflow() {
+        let ip: IpAddr = "172.16.0.1".parse().unwrap();
+        assert!(!in_range(ip, ip, 33));
+        assert!(!in_range(ip, ip, 128));
+        let v6: IpAddr = "fc00::1".parse().unwrap();
+        assert!(!in_range(v6, v6, 129));
+    }
 }
 
 pub const TEMPLATE: &str = r#"# tinystream
