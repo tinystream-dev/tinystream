@@ -43,8 +43,8 @@ export const ReadingNowQuery = graphql(`
 `)
 
 export const SaveReading = graphql(`
-  mutation SaveReading($id: Int!, $position: Int!) {
-    saveReading(id: $id, position: $position) {
+  mutation SaveReading($id: Int!, $position: Int!, $at: Int!) {
+    saveReading(id: $id, position: $position, at: $at) {
       id
       reading {
         position
