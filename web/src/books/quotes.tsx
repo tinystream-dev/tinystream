@@ -14,11 +14,12 @@ import { Button, IconButton, Input, Panel, Popover, Toggle } from '../components
 import { graphql } from '../gql'
 import type { QuoteMarkFragment } from '../gql/graphql'
 import { type Person, request } from '../lib/api'
-import { copyLink } from '../lib/clips'
+import { clipUrl } from '../lib/clips'
 import { relative } from '../lib/downloads'
 import { useCanClip, useClipsOn, useOrigin } from '../lib/hooks'
 import { SendTo, allowanceQuery } from '../player/ClipEditor'
 import { Link } from '../components/Link'
+import { copyQuote } from './copy'
 
 export type Quote = QuoteMarkFragment
 
@@ -279,9 +280,7 @@ export function SelectionBar({ book, doc, picked, onDone }: { book: number; doc:
     }
   }
   const copy = async () => {
-    await navigator.clipboard.writeText(textOf(doc, picked.start, picked.end))
-    toast({ title: 'Copied', tone: 'ok' })
-    onDone()
+    if (await copyQuote(textOf(doc, picked.start, picked.end))) onDone()
   }
   return (
     <Floating rect={picked.rect} under>
@@ -385,14 +384,14 @@ function QuoteActions({ quote: q, onClose }: { quote: Quote; onClose: () => void
           <Toggle label="Anyone with the link" checked={q.public} onChange={(v) => void act(() => request(UpdateQuote, { id: q.id, input: { public: v } }))} />
           <span className="min-w-0 flex-1 text-[13px]">Anyone with the link</span>
           {q.public && q.link && q.linkLive && (
-            <IconButton label="Copy link" onClick={() => void copyLink(q.link!, origin).then((url) => toast({ title: 'Link copied', body: url, tone: 'ok' }))}>
+            <IconButton label="Copy link" onClick={() => void copyQuote(clipUrl(q.link!, origin), 'link')}>
               <Link2 className="size-4" />
             </IconButton>
           )}
         </div>
       )}
       <div className="flex items-center gap-1 border-t border-line pt-2.5">
-        <Button size="sm" onClick={() => void navigator.clipboard.writeText(text).then(() => toast({ title: 'Copied', tone: 'ok' }))}>
+        <Button size="sm" onClick={() => void copyQuote(text)}>
           <Copy className="size-3.5" /> Copy
         </Button>
         <Link to="/clips" search={{ tab: q.mine ? 'mine' : 'received', clip: q.id }} className="rounded-lg px-2.5 py-1 text-[13px] text-ink-2 hover:bg-hover hover:text-ink">
