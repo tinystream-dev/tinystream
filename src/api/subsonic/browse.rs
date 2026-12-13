@@ -806,3 +806,37 @@ pub async fn now_playing(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
 
     Ok(Reply::one("nowPlaying", json!({ "entry": entries })))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn browse_native_music_folders() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let root = Path::new(if cfg!(windows) { r"C:\My Music" } else { "/My Music" });
+        for path in ["loose.mp3", "Band/song.mp3", "Band/Live/one.mp3", "Band/Live/two.mp3", "Bands/other.mp3"] {
+            let path = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+            sqlx::query(
+                "INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+                 VALUES ('Music', ?, 1, 0, '', '', '', '', 1, 'mp3', 'mp3', 0)",
+            )
+            .bind(path.display().to_string())
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+
+        let (dirs, tracks) = children(&db, "Music", root, Path::new("")).await.unwrap();
+        assert_eq!(dirs, [("Band".into(), "Band".into()), ("Bands".into(), "Bands".into())]);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(Path::new(&tracks[0].path), root.join("loose.mp3"));
+
+        let band = Path::new("Band");
+        let (dirs, tracks) = children(&db, "Music", root, band).await.unwrap();
+        assert_eq!(dirs, [("Live".into(), band.join("Live"))]);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(Path::new(&tracks[0].path), root.join(band).join("song.mp3"));
+    }
+}
