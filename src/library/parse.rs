@@ -10,11 +10,12 @@ static SEASON: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static EPISODE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:^|[^a-z0-9])s(?P<s>\d{1,3})[ ._]?e(?P<e>\d{1,4})(?:-?e(?P<e2>\d{1,4}))?(?:[^0-9]|$)").unwrap()
+    Regex::new(r"(?i)(?:^|[^a-z0-9])(?:s(?P<s>\d{1,3})[ ._-]?e|(?P<x>\d{1,3})x)(?P<e>\d{1,4})(?:(?:e|\s*-\s*e?)(?P<e2>\d{1,4}))?(?:[^0-9p]|$)").unwrap()
 });
 
-static TITLE_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?P<t>.+?)\s*\((?P<y>(?:19|20)\d{2})\)\s*$").unwrap());
+static TITLE_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?P<t>.+?)\s*(?:\((?P<y>(?:18|19|20)\d{2})\)|\[(?P<b>(?:18|19|20)\d{2})\])(?:\s*(?:\{[^{}]+\}|\[[^\[\]]+\]))*\s*$").unwrap()
+});
 
 static SAMPLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[^a-z])sample(?:[^a-z]|$)").unwrap());
 
@@ -45,7 +46,7 @@ pub struct EpisodeNumber {
 
 pub fn episode_number(file_stem: &str) -> Option<EpisodeNumber> {
     let caps = EPISODE.captures(file_stem)?;
-    let season = caps["s"].parse().ok()?;
+    let season = caps.name("s").or_else(|| caps.name("x"))?.as_str().parse().ok()?;
     let episode = caps["e"].parse().ok()?;
     let episode_end = caps.name("e2").and_then(|m| m.as_str().parse().ok()).filter(|&e2| e2 > episode);
     Some(EpisodeNumber { season, episode, episode_end })
@@ -53,7 +54,9 @@ pub fn episode_number(file_stem: &str) -> Option<EpisodeNumber> {
 
 pub fn title_and_year(folder_name: &str) -> (String, Option<i64>) {
     match TITLE_YEAR.captures(folder_name) {
-        Some(c) => (c["t"].trim().to_string(), c["y"].parse().ok()),
+        Some(c) => {
+            (c["t"].trim().to_string(), c.name("y").or_else(|| c.name("b")).and_then(|year| year.as_str().parse().ok()))
+        },
         None => (folder_name.trim().to_string(), None),
     }
 }
