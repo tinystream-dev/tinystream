@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -193,14 +194,24 @@ fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
         let p = pkt.get();
 
         if let Some(t) = tracks.get_mut(&(p.stream_index as usize)) {
-            let start = if p.pts == ffi::AV_NOPTS_VALUE { p.dts } else { p.pts };
-            let start = start as f64 * ff::q2d(t.time_base);
-            let end = start + p.duration as f64 * ff::q2d(t.time_base);
-            let data = String::from_utf8_lossy(pkt.data()).into_owned();
-            order += 1;
+            let ts = if p.pts != ffi::AV_NOPTS_VALUE { p.pts } else { p.dts };
 
-            if let Some(ev) = dialogue(t.codec, &data, start, end, order) {
-                t.events.push(ev);
+            if ts != ffi::AV_NOPTS_VALUE && p.duration > 0 {
+                let data = if t.codec == ffi::AV_CODEC_ID_MOV_TEXT {
+                    decode_mov_text(pkt.data())
+                } else {
+                    Some(String::from_utf8_lossy(pkt.data()))
+                };
+
+                if let Some(data) = data {
+                    let start = ts as f64 * ff::q2d(t.time_base);
+                    let end = start + p.duration as f64 * ff::q2d(t.time_base);
+                    order += 1;
+
+                    if let Some(ev) = dialogue(t.codec, &data, start, end, order) {
+                        t.events.push(ev);
+                    }
+                }
             }
         } else if let Some(extraction) = pictures.get_mut(&(p.stream_index as usize)) {
             extraction.push(&pkt)?;
@@ -253,6 +264,21 @@ fn ass_header(extradata: &str) -> String {
 
     h.push('\n');
     h
+}
+
+fn decode_mov_text(data: &[u8]) -> Option<Cow<'_, str>> {
+    if data.len() < 2 {
+        return None;
+    }
+
+    let len = u16::from_be_bytes([data[0], data[1]]) as usize;
+
+    if len == 0 {
+        return None;
+    }
+
+    let text = data.get(2..2 + len)?;
+    Some(String::from_utf8_lossy(text))
 }
 
 fn dialogue(codec: ffi::AVCodecID, data: &str, start: f64, end: f64, order: i64) -> Option<(i64, String)> {
@@ -461,5 +487,27 @@ mod tests {
         let (order, line) = dialogue(ffi::AV_CODEC_ID_ASS, "12,0,Default,,0,0,0,,Hi, you", 1.0, 2.0, 0).unwrap();
         assert_eq!(order, 12);
         assert_eq!(line, "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi, you");
+    }
+
+    #[test]
+    fn mov_text_packet_decoding() {
+        assert_eq!(decode_mov_text(b"\x00\x05Hello").as_deref(), Some("Hello"));
+
+        let mut with_styl = b"\x00\x05Hello".to_vec();
+        with_styl.extend_from_slice(b"\x00\x00\x00\x16styl\x00\x01\x00\x00\x00\x05\x00\x01\x01\x10\xff\xff\xff\xff");
+        assert_eq!(decode_mov_text(&with_styl).as_deref(), Some("Hello"));
+
+        assert_eq!(decode_mov_text(b"\x00\x00"), None);
+        assert_eq!(decode_mov_text(b"\x00\x00\x00\x00\x00\x08styl"), None);
+
+        assert_eq!(decode_mov_text(b""), None);
+        assert_eq!(decode_mov_text(b"\x00"), None);
+        assert_eq!(decode_mov_text(b"\x00\x0aShort"), None);
+
+        let utf8 = "こんにちは";
+        let mut utf8_pkt = (utf8.len() as u16).to_be_bytes().to_vec();
+        utf8_pkt.extend_from_slice(utf8.as_bytes());
+        utf8_pkt.extend_from_slice(b"\x00\x00\x00\x08styl");
+        assert_eq!(decode_mov_text(&utf8_pkt).as_deref(), Some(utf8));
     }
 }
