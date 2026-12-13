@@ -9,15 +9,15 @@ export const NDK = '30.0.16248370'
 const [major, minor, patch] = version.split('.').map(Number)
 
 const config: ExpoConfig = {
-  name: 'tinystream',
-  slug: 'tinystream',
-  scheme: 'tinystream',
+  name: 'Cobia',
+  slug: 'cobia',
+  scheme: 'cobia',
   version,
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   android: {
-    package: 'dev.tinystream.app',
+    package: 'org.getcobia.app',
     versionCode: major * 1_000_000 + minor * 1_000 + patch,
     adaptiveIcon: {
       backgroundColor: '#191919',

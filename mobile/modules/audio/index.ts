@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { requireNativeModule } from 'expo'
-import type { Item } from '@tinystream/shared/music'
+import type { Item } from '@cobia/shared/music'
 export type NativeItem = Item & { headers: Record<string, string> }
 export type Metadata = {
   queue: {
@@ -35,4 +35,4 @@ export const Audio = requireNativeModule<{
   stopTheme(): void
   rate(): number
   addListener(event: string, listener: (event: any) => void): { remove(): void }
-}>('TinystreamAudio')
+}>('CobiaAudio')

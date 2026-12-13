@@ -4,8 +4,8 @@
 // drawn from the views and forms the server sends.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { SecretState } from '@tinystream/shared/schema'
-import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@tinystream/shared/views'
+import type { SecretState } from '@cobia/shared/schema'
+import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@cobia/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
@@ -481,7 +481,7 @@ export function NotificationChannels() {
   const { data } = useQuery({ queryKey: ['notification-channels'], queryFn: async () => (await api.request(ChannelsQuery)).notificationChannels })
   if (!data?.length) return null
   return (
-    <Card title="Notification channels" description="Get your notifications somewhere else too, besides tinystream.">
+    <Card title="Notification channels" description="Get your notifications somewhere else too, besides cobia.">
       <View className="gap-5">
         {data.map((c) => (
           <Channel key={c.extension} channel={c} />

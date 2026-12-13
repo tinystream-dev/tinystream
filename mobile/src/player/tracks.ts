@@ -2,7 +2,7 @@
 // Picking and naming tracks, and the chapters worth skipping, as web's
 // Player.tsx does.
 
-import { language } from '@tinystream/shared/format'
+import { language } from '@cobia/shared/format'
 import type { Playback } from './plan'
 
 export const SKIPPABLE = /^(op|opening|intro|ed|ending|credits|preview|next episode|recap)\b/i

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { GLYPH, PLATE } from '@tinystream/shared/logo'
+import { GLYPH, PLATE } from '@cobia/shared/logo'
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg'
 import { useTheme } from '../theme/ThemeProvider'
 

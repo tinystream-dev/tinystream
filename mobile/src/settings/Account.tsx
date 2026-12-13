@@ -185,7 +185,7 @@ function Passkeys() {
   const { data: keys } = useQuery({ queryKey: ['passkeys'], queryFn: async () => (await api.request(PasskeysQuery)).viewer?.passkeys ?? [] })
   const remove = useMutation({ mutationFn: (id: number) => api.request(DeletePasskey, { id }), onSuccess: () => void qc.invalidateQueries({ queryKey: ['passkeys'] }), onError: toastError })
   return (
-    <Card title="Passkeys" description="Adding a passkey from the app comes with passkey sign-in; add them in tinystream in a browser for now.">
+    <Card title="Passkeys" description="Adding a passkey from the app comes with passkey sign-in; add them in Cobia in a browser for now.">
       <View className="-mx-2 gap-0.5">
         {keys?.length === 0 && <Text className="font-sans px-2 text-sm text-ink-3">No passkeys yet.</Text>}
         {keys?.map((k) => (
