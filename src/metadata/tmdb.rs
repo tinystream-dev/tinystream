@@ -43,6 +43,7 @@ struct Genre {
 struct Show {
     #[serde(alias = "title")]
     name: String,
+    #[serde(alias = "original_name")]
     original_title: Option<String>,
     #[serde(alias = "release_date")]
     first_air_date: Option<String>,
@@ -349,6 +350,17 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_titles_are_read_for_shows_and_movies() {
+        for value in [
+            serde_json::json!({ "name": "Show", "original_name": "Original" }),
+            serde_json::json!({ "title": "Movie", "original_title": "Original" }),
+        ] {
+            let show: Show = serde_json::from_value(value).unwrap();
+            assert_eq!(show.original_title.as_deref(), Some("Original"));
+        }
+    }
 
     #[test]
     fn candidates_keep_the_search_kind() {
