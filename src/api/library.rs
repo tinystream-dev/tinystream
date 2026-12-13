@@ -1072,9 +1072,7 @@ impl LibraryMutation {
         let (state, access) = (ctx.state(), ctx.access()?);
         let video = Video::load(state, &access, video_id).await?.ok_or_else(|| ApiError::not_found("video"))?;
 
-        if !(position.is_finite() && duration.is_finite() && duration > 0.0) {
-            return Err(ApiError::bad_request("bad position"));
-        }
+        let position = playback_position(position, duration)?;
 
         record_progress(&state.db, access.person().id, &video.ep.path, position, duration, at).await?;
 
@@ -1174,6 +1172,13 @@ impl LibraryMutation {
 
         Title::load(state, &access, id).await?.ok_or_else(|| ApiError::not_found("title"))
     }
+}
+
+fn playback_position(position: f64, duration: f64) -> ApiResult<f64> {
+    if !position.is_finite() || position < 0.0 || !duration.is_finite() || duration <= 0.0 {
+        return Err(ApiError::bad_request("bad position"));
+    }
+    Ok(position.min(duration))
 }
 
 /// Saves where someone got to in `path`, as of `at` (unix seconds, now if missing): an older
