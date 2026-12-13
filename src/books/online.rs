@@ -3,12 +3,13 @@
 //! What books don't say about themselves, looked up once each: Apple Books
 //! first (blurbs and large covers, no key needed), then Open Library.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::sync::Notify;
+use tokio::time::Instant;
 
 use super::catalog::{self, BookRow};
 use super::markup::plain;
@@ -307,17 +308,33 @@ async fn save(state: &AppState, id: i64, found: Option<Found>) -> sqlx::Result<(
     Ok(())
 }
 
+const RETRY_DELAY: Duration = Duration::from_secs(900);
+
+async fn next_id(
+    db: &sqlx::SqlitePool,
+    retries: &mut HashMap<i64, Instant>,
+    now: Instant,
+) -> sqlx::Result<Option<i64>> {
+    retries.retain(|_, until| *until > now);
+    let excluded = serde_json::json!(retries.keys().copied().collect::<Vec<_>>()).to_string();
+
+    sqlx::query_scalar(
+        "SELECT id FROM books WHERE fetched_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))
+         ORDER BY added_at DESC, id LIMIT 1",
+    )
+    .bind(excluded)
+    .fetch_optional(db)
+    .await
+}
+
 pub fn spawn(state: Arc<AppState>) {
     tokio::spawn(async move {
         let mut changed: HashSet<String> = HashSet::new();
+        let mut retries = HashMap::new();
         let mut since = 0;
 
         loop {
-            let next: Option<i64> =
-                sqlx::query_scalar("SELECT id FROM books WHERE fetched_at IS NULL ORDER BY added_at DESC, id LIMIT 1")
-                    .fetch_optional(&state.db)
-                    .await
-                    .unwrap_or(None);
+            let next = next_id(&state.db, &mut retries, Instant::now()).await.unwrap_or(None);
 
             let book = match next {
                 Some(id) => catalog::book(&state.db, id).await.ok().flatten(),
@@ -329,9 +346,11 @@ pub fn spawn(state: Arc<AppState>) {
                     state.events.send(Event::LibraryChanged { library });
                 }
 
+                let until =
+                    retries.values().copied().min().unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
                 tokio::select! {
                     _ = state.books.online.wake.notified() => {}
-                    _ = tokio::time::sleep(Duration::from_secs(3600)) => {}
+                    _ = tokio::time::sleep_until(until) => {}
                 }
 
                 continue;
@@ -359,19 +378,15 @@ pub fn spawn(state: Arc<AppState>) {
                             state.events.send(Event::LibraryChanged { library });
                         }
                     }
-
-                    // Apple's search takes about twenty a minute.
-                    tokio::time::sleep(Duration::from_secs(3)).await;
                 },
                 Err(e) => {
                     tracing::warn!("looking up {:?} online: {e:#}; trying again later", book.title);
-
-                    tokio::select! {
-                        _ = state.books.online.wake.notified() => {}
-                        _ = tokio::time::sleep(Duration::from_secs(900)) => {}
-                    }
+                    retries.insert(book.id, Instant::now() + RETRY_DELAY);
                 },
             }
+
+            // Apple's search takes about twenty a minute.
+            tokio::time::sleep(Duration::from_secs(3)).await;
         }
     });
 }
@@ -379,6 +394,27 @@ pub fn spawn(state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn skips_backed_off_books_until_they_can_retry() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::query("CREATE TABLE books (id INTEGER PRIMARY KEY, added_at INTEGER, fetched_at INTEGER)")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO books VALUES (1, 2, NULL), (2, 1, NULL)").execute(&db).await.unwrap();
+
+        let now = Instant::now();
+        let mut retries = HashMap::new();
+        assert_eq!(next_id(&db, &mut retries, now).await.unwrap(), Some(1));
+
+        retries.insert(1, now + RETRY_DELAY);
+        assert_eq!(next_id(&db, &mut retries, now).await.unwrap(), Some(2));
+        sqlx::query("UPDATE books SET fetched_at = 3 WHERE id = 2").execute(&db).await.unwrap();
+
+        assert_eq!(next_id(&db, &mut retries, now).await.unwrap(), None);
+        assert_eq!(next_id(&db, &mut retries, now + RETRY_DELAY).await.unwrap(), Some(1));
+    }
 
     fn s(t: &str, a: &[&str], ft: &str, fa: &[&str]) -> Option<u32> {
         let a: Vec<String> = a.iter().map(|x| x.to_string()).collect();
