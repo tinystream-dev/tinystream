@@ -25,6 +25,7 @@ import { IconButton, Panel, Popover, Segmented, Spinner } from '../components/ui
 import { request } from '../lib/api'
 import { useClipsOn } from '../lib/hooks'
 import { type BookDetail, SaveReading, contentQuery, patchReading } from './api'
+import { Find } from './Find'
 import { setFocus, useFocus } from './focus'
 import { type Mark, QuoteCard, QuoteList, SelectionBar, marksByBlock, useQuotes, useSelectionIn } from './quotes'
 import { Link } from '../components/Link'
@@ -350,7 +351,7 @@ function Typography({ text }: { text: ReturnType<typeof useTypography> }) {
       )}
     >
       {() => (
-        <Panel className="max-h-[65dvh] w-64 max-w-[calc(100vw-4rem)] space-y-3 overflow-y-auto p-3 text-sm">
+        <Panel className="max-h-[65dvh] w-64 max-w-[calc(100vw-6.5rem)] space-y-3 overflow-y-auto p-3 text-sm">
           <div className="flex items-center justify-between">
             Font size
             <div className="flex items-center">
@@ -687,6 +688,7 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
             {doc && clipsOn && <QuoteList doc={doc} marks={marks} onJump={goTo} />}
             {doc && <Contents doc={doc} position={position} onJump={jump} />}
             <Typography text={text} />
+            {doc && <Find doc={doc} onJump={goTo} />}
             <IconButton label="Focus (F)" onClick={() => setFocus(true)}>
               <Focus className="size-4.5" />
             </IconButton>
@@ -717,6 +719,11 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
         >
           <Focus className="size-4.5" />
         </button>
+      )}
+      {focus && doc && (
+        <div className={`fixed top-4 right-16 z-50 rounded-full bg-float/80 transition-opacity focus-within:opacity-100 ${idle ? 'pointer-events-none opacity-0 focus-within:pointer-events-auto' : ''}`}>
+          <Find doc={doc} onJump={goTo} />
+        </div>
       )}
       {picked && doc && !card && <SelectionBar book={book.id} doc={doc} picked={picked} onDone={unpick} />}
       {card && (
