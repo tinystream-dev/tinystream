@@ -37,6 +37,7 @@ import { useCanClip, useMe } from '../lib/hooks'
 import { ClipEditor } from './ClipEditor'
 import { FAILED, type Failure, type Frames, StreamEngine, directVideo, forgetFailure, plan, rememberFailure, videoKind } from './engine'
 import { type RoomContext, RoomButton, RoomNotices, TapToJoin, controlledBy, useRoomSnapshot } from './Room'
+import { loadSubtitle } from './loadSubtitle'
 import { SubtitleRenderer } from './subtitles'
 import {
   type AudioChoice,
@@ -256,6 +257,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   // undefined until the initial tracks are picked, so the stream is built once.
   const [audioIndex, setAudioIndex] = useState<number | null | undefined>(undefined)
   const [subtitle, setSubtitle] = useState<string | null>(null)
+  const [selection, selectSubtitle] = useState<{ id: string | null; rememberFor?: number }>({ id: null })
   // In a room: whether we picked our own tracks rather than the room's, and
   // whether picking changes them for everyone or just us.
   const [ownAudio, setOwnAudio] = useState(false)
@@ -308,7 +310,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   useEffect(() => {
     if (!pb || room) return
     setAudioIndex(defaultAudio(pb))
-    setSubtitle(defaultSubtitle(pb))
+    selectSubtitle({ id: defaultSubtitle(pb) })
   }, [pb, room])
 
   useEffect(() => {
@@ -335,8 +337,12 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   useEffect(() => {
     if (!hasShared) return
     if (!ownAudio) setAudioIndex(sharedAudio ?? null)
-    if (!ownSubtitle) setSubtitle(sharedSubtitle ?? null)
-  }, [hasShared, sharedAudio, sharedSubtitle, ownAudio, ownSubtitle])
+  }, [hasShared, sharedAudio, ownAudio])
+  useEffect(() => {
+    if (!hasShared || ownSubtitle) return
+    const id = sharedSubtitle ?? null
+    selectSubtitle((previous) => previous.id === id ? previous : { id })
+  }, [hasShared, sharedSubtitle, ownSubtitle])
 
   /** Changes the room's tracks for everyone. */
   const shareTracks = (change: { audio?: number | null; subtitle?: string | null }) => {
@@ -370,15 +376,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     }
   }
   const chooseSubtitle = (id: string | null) => {
-    setSubtitle(id)
-    pref.set('subtitles', id ? 'on' : 'off')
-    const track = id ? pb?.media.subtitles.find((s) => s.id === id) : null
-    if (track?.language) pref.set('subtitleLanguage', track.language)
-    if (pb) {
-      const choice = track ? JSON.stringify(subtitleChoice(track)) : 'off'
-      pref.set(`subtitles.${pb.title.id}`, choice)
-      if (track) pref.set('subtitleTrack', choice)
-    }
+    selectSubtitle({ id, rememberFor: pb?.title.id })
     if (room) {
       setOwnSubtitle(scope === 'me')
       if (scope === 'everyone') shareTracks({ subtitle: id })
@@ -437,12 +435,27 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     const fonts = pb.media.fonts.map((f) => `${base}/fonts/${f.index}`)
     const r = new SubtitleRenderer(video, base, fonts)
     subs.current = r
-    return () => r.destroy()
+    setSubtitle(null)
+    return () => {
+      subs.current = null
+      r.destroy()
+    }
   }, [pb, apiBase])
 
   useEffect(() => {
-    void subs.current?.show(subtitle).catch((e) => console.warn('subtitles', e))
-  }, [subtitle, pb])
+    if (!subs.current || !pb) return
+    const { id, rememberFor } = selection
+    return loadSubtitle(subs.current, id, () => {
+      setSubtitle(id)
+      if (rememberFor !== pb.title.id) return
+      pref.set('subtitles', id ? 'on' : 'off')
+      const track = pb.media.subtitles.find((s) => s.id === id)
+      if (track?.language) pref.set('subtitleLanguage', track.language)
+      const choice = track ? JSON.stringify(subtitleChoice(track)) : 'off'
+      pref.set(`subtitles.${pb.title.id}`, choice)
+      if (track) pref.set('subtitleTrack', choice)
+    })
+  }, [selection, pb, apiBase])
 
   // Save progress regularly, when pausing, and when leaving.
   const save = useCallback(() => {
@@ -710,7 +723,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       else if (k === 'c' && pb) {
         handled()
         const usable = pb.media.subtitles.filter(showable)
-        const i = usable.findIndex((s) => s.id === subtitle)
+        const i = usable.findIndex((s) => s.id === selection.id)
         chooseSubtitle(i + 1 < usable.length ? usable[i + 1].id : null)
       } else if (k === 'escape' && !document.fullscreenElement) back()
       else if (/^[0-9]$/.test(k) && duration) (handled(), seek((duration * Number(k)) / 10))
@@ -719,7 +732,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     return () => window.removeEventListener('keydown', onKey)
     // chooseSubtitle is rebuilt every render; what it reads is listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [help, clipping, canClip, takeScreenshot, togglePlay, seek, seekBy, flash, changeRate, togglePip, toggleFullscreen, goTo, back, pb, skippable, subtitle, duration, poke, scope, shared?.audio, shared?.subtitle])
+  }, [help, clipping, canClip, takeScreenshot, togglePlay, seek, seekBy, flash, changeRate, togglePip, toggleFullscreen, goTo, back, pb, skippable, selection, duration, poke, scope, shared?.audio, shared?.subtitle])
 
   // In a room, the room sets the pace (and bends it a little to keep us in step).
   const shownRate = room ? (rs?.clock.rate ?? 1) : rate
