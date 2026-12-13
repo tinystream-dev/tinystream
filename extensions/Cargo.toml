@@ -1,5 +1,5 @@
 [workspace]
-members = ["fixtures/*", "sdk", "sdk/macros", "sdk/examples/*", "cargo-tinystream"]
+members = ["fixtures/*", "protocol", "sdk", "sdk/macros", "sdk/examples/*", "cargo-tinystream"]
 resolver = "3"
 
 [workspace.package]

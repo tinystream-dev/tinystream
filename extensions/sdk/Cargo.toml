@@ -29,3 +29,7 @@ url = { version = "2", features = ["serde"] }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Tasks keep going after the call that spawned them, and a call can wake another's tasks.
 wit-bindgen = { version = "0.63", features = ["async-spawn", "inter-task-wakeup"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The test host keeps to tinystream's own limits and host rules.
+tinystream-ext-protocol = { version = "=0.1.0", path = "../protocol" }

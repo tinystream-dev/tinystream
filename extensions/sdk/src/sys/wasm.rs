@@ -11,6 +11,12 @@ use crate::users::{Account, Invite, NewInvite, NewRequest, RequestState, Request
 use crate::websocket::Message;
 use crate::{HostError, Library};
 
+mirror!(Level => wit::log::Level { Debug, Info, Warn, Error });
+mirror!(wit::library::Provider => Provider { Anilist, Tmdb });
+mirror!(wit::library::ItemKind => ItemKind { Show, Movie });
+mirror!(wit::library::LibraryKind => LibraryKind { Video, Music, Books });
+mirror!(wit::users::RequestState => RequestState { Pending, Approved, Declined });
+
 fn error(e: wit::types::Error) -> HostError {
     use wit::types::Error;
 
@@ -23,13 +29,7 @@ fn error(e: wit::types::Error) -> HostError {
 }
 
 pub fn log(level: Level, message: &str) {
-    let level = match level {
-        Level::Debug => wit::log::Level::Debug,
-        Level::Info => wit::log::Level::Info,
-        Level::Warn => wit::log::Level::Warn,
-        Level::Error => wit::log::Level::Error,
-    };
-    wit::log::write(level, message);
+    wit::log::write(level.into(), message);
 }
 
 pub fn spawn(task: std::pin::Pin<Box<dyn Future<Output = ()>>>) {
@@ -118,26 +118,16 @@ pub async fn ws_close(socket: u64, code: u16, reason: &str) -> Result<(), HostEr
     wit::websocket::close(socket, code, reason.into()).await.map_err(error)
 }
 
-fn provider(provider: wit::library::Provider) -> Provider {
-    match provider {
-        wit::library::Provider::Anilist => Provider::Anilist,
-        wit::library::Provider::Tmdb => Provider::Tmdb,
-    }
-}
-
 fn from_item(item: wit::library::Item) -> Item {
     Item {
         id: item.id,
         library: Library::new(item.library),
-        kind: match item.kind {
-            wit::library::ItemKind::Show => ItemKind::Show,
-            wit::library::ItemKind::Movie => ItemKind::Movie,
-        },
+        kind: item.kind.into(),
         title: item.title,
         year: item.year,
         overview: item.overview,
         poster: item.poster,
-        provider: item.provider.map(provider),
+        provider: item.provider.map(Into::into),
         provider_id: item.provider_id,
     }
 }
@@ -146,15 +136,7 @@ pub async fn libraries() -> Result<Vec<LibraryInfo>, HostError> {
     let libraries = wit::library::libraries().await.map_err(error)?;
     Ok(libraries
         .into_iter()
-        .map(|l| LibraryInfo {
-            name: Library::new(l.name),
-            kind: match l.kind {
-                wit::library::LibraryKind::Video => LibraryKind::Video,
-                wit::library::LibraryKind::Music => LibraryKind::Music,
-                wit::library::LibraryKind::Books => LibraryKind::Books,
-            },
-            provider: l.provider.map(provider),
-        })
+        .map(|l| LibraryInfo { name: Library::new(l.name), kind: l.kind.into(), provider: l.provider.map(Into::into) })
         .collect())
 }
 
@@ -172,7 +154,7 @@ pub async fn find_titles(library: &str, query: &str) -> Result<Vec<Title>, HostE
     Ok(titles
         .into_iter()
         .map(|t| Title {
-            provider: provider(t.provider),
+            provider: t.provider.into(),
             id: t.id,
             name: t.name,
             year: t.year,
@@ -197,22 +179,11 @@ pub async fn request_title(user: i64, r: NewRequest) -> Result<Requested, HostEr
         overview: r.overview,
         note: r.note,
     };
-    let made = wit::users::request_title(user, request).await.map_err(error)?;
-    let state = match made.state {
-        wit::users::RequestState::Pending => RequestState::Pending,
-        wit::users::RequestState::Approved => RequestState::Approved,
-        wit::users::RequestState::Declined => RequestState::Declined,
-    };
-    Ok(Requested { id: made.id, state })
+    Ok(requested(wit::users::request_title(user, request).await.map_err(error)?))
 }
 
 fn requested(r: wit::users::Request) -> Requested {
-    let state = match r.state {
-        wit::users::RequestState::Pending => RequestState::Pending,
-        wit::users::RequestState::Approved => RequestState::Approved,
-        wit::users::RequestState::Declined => RequestState::Declined,
-    };
-    Requested { id: r.id, state }
+    Requested { id: r.id, state: r.state.into() }
 }
 
 pub async fn get_request(id: i64) -> Result<Option<Requested>, HostError> {

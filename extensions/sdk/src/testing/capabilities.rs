@@ -3,6 +3,7 @@
 //! What the extension may use, from its manifest, checked as tinystream checks it.
 
 use serde_json::{Map, Value};
+use tinystream_ext_protocol::manifest::host_matches;
 use url::Url;
 
 use crate::HostError;
@@ -57,14 +58,6 @@ fn hosts(manifest: &Value, capability: &str, settings: &Map<String, Value>) -> V
             None => Some(p.to_string()),
         })
         .collect()
-}
-
-fn host_matches(pattern: &str, host: &str) -> bool {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    match pattern.strip_prefix("*.") {
-        Some(domain) => host.strip_suffix(&domain.to_ascii_lowercase()).is_some_and(|rest| rest.ends_with('.')),
-        None => host == pattern.to_ascii_lowercase(),
-    }
 }
 
 /// Reads `url`, and errors unless its scheme is one of `schemes` and its host is listed under

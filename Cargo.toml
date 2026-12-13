@@ -107,6 +107,7 @@ sqlx = { version = "0.9", default-features = false, features = [
     "json",
 ] }
 thiserror = "2"
+tinystream-ext-protocol = { path = "extensions/protocol" }
 time = { version = "0.3", features = [
     "serde",
     "formatting",

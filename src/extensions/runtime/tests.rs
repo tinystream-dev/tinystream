@@ -70,29 +70,7 @@ impl Backend for Fake {
 
 /// Adds a manifest to the end of a component, where a custom section can go.
 fn with_manifest(wasm: &[u8], manifest: &Value) -> Vec<u8> {
-    fn leb(mut n: usize, out: &mut Vec<u8>) {
-        loop {
-            let byte = (n & 0x7F) as u8;
-            n >>= 7;
-            if n == 0 {
-                out.push(byte);
-                return;
-            }
-            out.push(byte | 0x80);
-        }
-    }
-
-    let data = manifest.to_string();
-    let mut section = Vec::new();
-    leb(manifest::SECTION.len(), &mut section);
-    section.extend_from_slice(manifest::SECTION.as_bytes());
-    section.extend_from_slice(data.as_bytes());
-
-    let mut out = wasm.to_vec();
-    out.push(0);
-    leb(section.len(), &mut out);
-    out.extend_from_slice(&section);
-    out
+    tinystream_ext_protocol::signature::append_section(wasm, manifest::SECTION, manifest.to_string().as_bytes())
 }
 
 fn manifest(id: &str, capabilities: Value) -> Value {
@@ -876,7 +854,11 @@ async fn pins_authors_not_maintainers() {
 #[tokio::test]
 async fn refuses_extensions_changed_after_signing() {
     let Some(t) = Test::new().await else { return };
-    let tampered = signing::custom_section(&signed(&manifest("test.probe", everything()), &[1]), "extra", b"!");
+    let tampered = tinystream_ext_protocol::signature::append_section(
+        &signed(&manifest("test.probe", everything()), &[1]),
+        "extra",
+        b"!",
+    );
 
     let e = t.runtime.inspect(&tampered).await.unwrap_err();
     assert!(e.to_string().contains("changed after it was signed"), "{e}");

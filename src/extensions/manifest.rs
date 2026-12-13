@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+pub use tinystream_ext_protocol::manifest::host_matches;
+use tinystream_ext_protocol::manifest::valid_host;
 
 use super::hooks;
 
@@ -72,7 +74,7 @@ impl Batch {
             return Err(format!("its {kind} batch should give durations like `5m` or `30s`"));
         };
 
-        if at_most.is_zero() || quiet > at_most || at_most > Duration::from_secs(24 * 3600) {
+        if at_most.is_zero() || quiet > at_most || at_most > tinystream_ext_protocol::limits::LONGEST_BATCH {
             return Err(format!("its {kind} batch should be quiet for no longer than it waits at most, up to 24h"));
         }
 
@@ -192,15 +194,7 @@ impl Manifest {
     }
 
     fn check(&self) -> Result<(), String> {
-        let id_ok = (3..=64).contains(&self.id.len())
-            && self.id.split('.').count() >= 2
-            && self.id.split('.').all(|part| {
-                !part.is_empty()
-                    && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-                    && !part.starts_with('-')
-            });
-
-        if !id_ok {
+        if !tinystream_ext_protocol::manifest::valid_id(&self.id) {
             return Err(format!(
                 "its ID {:?} should look like a reversed domain, like `dev.example.ntfy`, in lowercase",
                 self.id
@@ -362,32 +356,6 @@ fn place(host: &str) -> String {
         format!("any host under {domain}")
     } else {
         host.to_string()
-    }
-}
-
-fn valid_host(host: &str) -> bool {
-    if let Some(setting) = host.strip_prefix("setting:") {
-        return !setting.is_empty() && setting.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    }
-
-    let name = host.strip_prefix("*.").unwrap_or(host);
-    !name.is_empty()
-        && name.len() <= 253
-        && name.split('.').all(|label| {
-            !label.is_empty()
-                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                && !label.starts_with('-')
-        })
-}
-
-/// Whether `pattern`, written as in the manifest but with any `setting:` already replaced, covers
-/// `host`.
-pub fn host_matches(pattern: &str, host: &str) -> bool {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-
-    match pattern.strip_prefix("*.") {
-        Some(domain) => host.strip_suffix(&domain.to_ascii_lowercase()).is_some_and(|rest| rest.ends_with('.')),
-        None => host == pattern.to_ascii_lowercase(),
     }
 }
 

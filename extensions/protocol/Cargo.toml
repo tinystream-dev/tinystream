@@ -1,0 +1,10 @@
+[package]
+name = "tinystream-ext-protocol"
+description = "What tinystream and its extensions agree on: manifest rules, limits and the signature format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository = "https://github.com/tinystream-dev/tinystream"
+keywords = ["tinystream", "extension"]
+
+[dependencies]
