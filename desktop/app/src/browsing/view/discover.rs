@@ -6,7 +6,7 @@ use super::*;
 
 pub(super) fn discover<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
     let can = b.can();
-    let name = if can.manage_shows { "Add shows" } else { "Request shows" };
+    let name = if can.manage_shows { "Add media" } else { "Request media" };
     if !can.manage_shows && !can.request {
         return column![heading(name, look), layout::empty("You don't have permission to request shows", None, look)]
             .boxed();

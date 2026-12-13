@@ -130,7 +130,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("N", "Notifications"),
             ("G then H", "Home"),
             ("G then C", "Calendar"),
-            ("G then A", "Add shows"),
+            ("G then A", "Add media"),
             ("G then R", "Requests"),
             ("G then D", "Downloads"),
             ("G then W", "Wanted"),
