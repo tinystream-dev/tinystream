@@ -34,20 +34,17 @@ import { fetchClip } from '../lib/clips'
 import type { SeriesGlimpse } from '../components/SeriesPanel'
 import { airs, episodeCode } from '../lib/downloads'
 import { useCanClip, useMe } from '../lib/hooks'
+import { defaultAudio, defaultSubtitle, pref } from './preferences'
 import { ClipEditor } from './ClipEditor'
 import { FAILED, type Failure, type Frames, StreamEngine, directVideo, forgetFailure, plan, rememberFailure, videoKind } from './engine'
 import { type RoomContext, RoomButton, RoomNotices, TapToJoin, controlledBy, useRoomSnapshot } from './Room'
 import { SubtitleRenderer } from './subtitles'
 import {
-  type AudioChoice,
-  type SubtitleChoice,
   audioChoice,
   canControl,
   pickShared,
   roomAudio,
   roomSubtitle,
-  sameAudio,
-  sameSubtitle,
   showable,
   subtitleChoice,
 } from './sync'
@@ -66,52 +63,12 @@ function skipLabel(title: string) {
   return 'Skip preview'
 }
 
-export const pref = {
-  get: (k: string) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(`cobia.${k}`)),
-  set: (k: string, v: string) => localStorage.setItem(`cobia.${k}`, v),
-}
-
-function readChoice<T>(k: string): T | 'off' | null {
-  const v = pref.get(k)
-  if (!v) return null
-  if (v === 'off') return v
-  try {
-    return JSON.parse(v) as T
-  } catch {
-    return null
-  }
-}
-
-/** The audio picked last for this show, or anywhere when it's new. */
-function defaultAudio(pb: Playback): number | null {
-  const choice = readChoice<AudioChoice>(`audio.${pb.title.id}`) ?? readChoice<AudioChoice>('audioTrack')
-  const lang = pref.get('audioLanguage')
-  const a =
-    (choice && choice !== 'off' && sameAudio(pb.media.audio, choice)) ||
-    (lang && pb.media.audio.find((t) => t.language === lang)) ||
-    pb.media.audio.find((t) => t.default)
-  return a?.index ?? null
-}
+export { pref } from './preferences'
 
 /** The quality picked last for this show, so a conversion that works carries on to the next episode. */
 function defaultQuality(pb: Playback): Quality {
   const q = Number(pref.get(`quality.${pb.title.id}`))
   return q === 1080 || q === 720 || q === 480 ? q : 'auto'
-}
-
-/** The subtitles picked last for this show, or anywhere when it's new. */
-function defaultSubtitle(pb: Playback): string | null {
-  const usable = pb.media.subtitles.filter(showable)
-  const choice = readChoice<SubtitleChoice>(`subtitles.${pb.title.id}`) ?? readChoice<SubtitleChoice>('subtitleTrack')
-  if (!usable.length || choice === 'off' || (!choice && pref.get('subtitles') === 'off')) return null
-  const lang = pref.get('subtitleLanguage')
-  return (
-    (choice && sameSubtitle(usable, choice)) ||
-    (lang && usable.find((s) => s.language === lang && !s.forced)?.id) ||
-    usable.find((s) => s.default)?.id ||
-    usable.find((s) => !s.forced)?.id ||
-    usable[0].id
-  )
 }
 
 function trackName(t: { title: string | null; language: string | null; codec: string }, fallback: string) {
