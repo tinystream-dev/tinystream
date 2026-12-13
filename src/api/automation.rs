@@ -1583,9 +1583,20 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
-            let (hash, _) = download_hash(state, id).await?;
-            state.automation.engine.pause(&hash.unwrap_or_default());
-            sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ?").bind(id).execute(&state.db).await?;
+            let (hash, current) = download_hash(state, id).await?;
+
+            if !matches!(current.as_str(), "downloading" | "seeding") {
+                continue;
+            }
+
+            if let Some(h) = hash {
+                state.automation.engine.pause(&h);
+            }
+
+            sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ? AND state IN ('downloading', 'seeding')")
+                .bind(id)
+                .execute(&state.db)
+                .await?;
         }
 
         state.events.send(Event::DownloadsChanged);
@@ -1597,8 +1608,15 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
-            let (hash, _) = download_hash(state, id).await?;
-            state.automation.engine.resume(&hash.unwrap_or_default());
+            let (hash, current) = download_hash(state, id).await?;
+
+            if current != "paused" {
+                continue;
+            }
+
+            if let Some(h) = hash {
+                state.automation.engine.resume(&h);
+            }
 
             let finished: Option<i64> = sqlx::query_scalar("SELECT finished_at FROM downloads WHERE id = ?")
                 .bind(id)
@@ -1606,7 +1624,11 @@ impl AutomationMutation {
                 .await?;
 
             let next = if finished.is_some() { "seeding" } else { "downloading" };
-            sqlx::query("UPDATE downloads SET state = ? WHERE id = ?").bind(next).bind(id).execute(&state.db).await?;
+            sqlx::query("UPDATE downloads SET state = ? WHERE id = ? AND state = 'paused'")
+                .bind(next)
+                .bind(id)
+                .execute(&state.db)
+                .await?;
         }
 
         state.events.send(Event::DownloadsChanged);
