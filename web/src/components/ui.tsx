@@ -654,7 +654,8 @@ export function Dialog({
     return () => void dialogs.splice(dialogs.indexOf(id), 1)
   }, [id])
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && dialogs.at(-1) === id && onClose()
+    const onKey = (e: KeyboardEvent) =>
+      e.key === 'Escape' && !e.defaultPrevented && dialogs.at(-1) === id && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [id, onClose])
