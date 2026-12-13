@@ -421,3 +421,17 @@ pub async fn start_scan(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     }
     Ok(Reply::one("scanStatus", json!({ "scanning": true, "count": 0 })))
 }
+
+#[cfg(test)]
+mod scrobble_tests {
+    use super::*;
+
+    #[test]
+    fn invalid_time_only_affects_its_own_scrobble() {
+        let times = ["1700000000000", "invalid", "1700000002000"];
+        assert_eq!(scrobble_time(&times, 0), Some(1700000000));
+        assert_eq!(scrobble_time(&times, 1), None);
+        assert_eq!(scrobble_time(&times, 2), Some(1700000002));
+        assert_eq!(scrobble_time(&times, 3), None);
+    }
+}
