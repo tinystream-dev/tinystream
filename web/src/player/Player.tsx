@@ -11,6 +11,8 @@ import {
   RotateCw,
   Maximize,
   Minimize,
+  Minus,
+  Plus,
   Pause,
   Play,
   Scissors,
@@ -26,7 +28,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef
 import { clock, language } from '@cobia/shared/format'
 import { Shortcuts } from '../components/Shell'
 import { Squircle } from '../components/Squircle'
-import { MenuItem, Panel, Popover, Segmented, Spinner, useTip } from '../components/ui'
+import { IconButton, MenuItem, Panel, Popover, Segmented, Spinner, useTip } from '../components/ui'
 import { toast, toastError } from '../components/feedback'
 import { graphql } from '../gql'
 import { type Chapter, type Clip, type Playback, request } from '../lib/api'
@@ -255,6 +257,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   const [idle, setIdle] = useState(false)
   // undefined until the initial tracks are picked, so the stream is built once.
   const [audioIndex, setAudioIndex] = useState<number | null | undefined>(undefined)
+  const [delay, setDelay] = useState(0)
   const [subtitle, setSubtitle] = useState<string | null>(null)
   // In a room: whether we picked our own tracks rather than the room's, and
   // whether picking changes them for everyone or just us.
@@ -439,6 +442,12 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     subs.current = r
     return () => r.destroy()
   }, [pb, apiBase])
+
+  useEffect(() => setDelay(0), [mediaId])
+
+  useEffect(() => {
+    subs.current?.setOffset(delay)
+  }, [delay, pb, apiBase])
 
   useEffect(() => {
     void subs.current?.show(subtitle).catch((e) => console.warn('subtitles', e))
@@ -1032,6 +1041,21 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
                       ) : (
                         <p className="text-xs text-ink-3">Just for you</p>
                       )}
+                    </div>
+                  )}
+                  {subtitle && (
+                    <div className="flex flex-wrap items-center gap-1 px-2 py-1 text-sm">
+                      <span className="mr-auto text-ink-2">Subtitle delay</span>
+                      <IconButton label="Show 100 ms earlier" onClick={() => setDelay((d) => d - 100)}>
+                        <Minus className="size-4" />
+                      </IconButton>
+                      <output className="min-w-16 text-center tabular-nums">{delay > 0 ? '+' : ''}{delay} ms</output>
+                      <IconButton label="Show 100 ms later" onClick={() => setDelay((d) => d + 100)}>
+                        <Plus className="size-4" />
+                      </IconButton>
+                      <button className="p-2 text-xs text-ink-2 hover:text-ink disabled:opacity-50" disabled={!delay} onClick={() => setDelay(0)}>
+                        Reset
+                      </button>
                     </div>
                   )}
                   <div className="flex gap-1">

@@ -12,6 +12,7 @@ export class SubtitleRenderer {
   private worker: Worker | null = null
   private replies: { resolve: () => void; reject: (error: Error) => void }[] = []
   private ready: Promise<void> = Promise.resolve()
+  private offset = 0
   private started = false
   /** What's showing, for a worker that starts over. */
   private content: Content | null = null
@@ -147,8 +148,13 @@ export class SubtitleRenderer {
     })
   }
 
+  setOffset(ms: number) {
+    this.offset = ms
+    void this.draw(this.video.currentTime)
+  }
+
   private ms(time = this.video.currentTime) {
-    return Math.round(time * 1000)
+    return Math.round(time * 1000) - this.offset
   }
 
   private frame = (_: number, metadata: VideoFrameCallbackMetadata) => {
