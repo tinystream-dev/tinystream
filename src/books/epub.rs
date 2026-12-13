@@ -285,7 +285,10 @@ impl Epub {
         self.meta.authors = if authors.is_empty() { roles.into_iter().map(|(n, _)| n).collect() } else { authors };
 
         if self.meta.series.is_none()
-            && let Some((id, name)) = collections.first()
+            && let Some((id, name)) = collections
+                .iter()
+                .find(|(id, _)| refined(id, "collection-type").as_deref() == Some("series"))
+                .or_else(|| collections.iter().find(|(id, _)| refined(id, "collection-type").is_none()))
         {
             self.meta.series = Some(name.clone());
             self.meta.series_index = refined(id, "group-position").and_then(|p| p.trim().parse().ok());
