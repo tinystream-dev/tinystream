@@ -281,17 +281,22 @@ async fn fresh(
     library: &str,
     candidates: Vec<Candidate>,
     shown: &mut HashSet<String>,
-    limit: usize,
+    minimum: usize,
 ) -> ApiResult<Vec<Found>> {
-    let candidates: Vec<Candidate> =
-        candidates.into_iter().filter(|c| !shown.contains(&c.id)).take(limit * 2).collect();
+    let candidates = candidates.into_iter().filter(|c| !shown.contains(&c.id)).take(ROW * 2).collect();
+    let found = annotate(state, provider, library, candidates).await?;
+    Ok(select_shelf(found, shown, minimum))
+}
 
-    let mut found: Vec<Found> =
-        annotate(state, provider, library, candidates).await?.into_iter().filter(|f| !f.here()).collect();
+fn select_shelf(found: Vec<Found>, shown: &mut HashSet<String>, minimum: usize) -> Vec<Found> {
+    let results: Vec<_> = found.into_iter().filter(|f| !f.here()).take(ROW).collect();
 
-    found.truncate(limit);
-    shown.extend(found.iter().map(|f| f.candidate.id.clone()));
-    Ok(found)
+    if results.len() < minimum {
+        return Vec::new();
+    }
+
+    shown.extend(results.iter().map(|f| f.candidate.id.clone()));
+    results
 }
 
 const ROW: usize = 20;
@@ -338,7 +343,7 @@ async fn for_you(state: &AppState, user: &User, library: Option<String>) -> ApiR
         let because: HashMap<String, String> = blended.iter().map(|(c, b)| (c.id.clone(), b.clone())).collect();
 
         let mut found =
-            fresh(state, provider, &library, blended.into_iter().map(|(c, _)| c).collect(), &mut shown, ROW).await?;
+            fresh(state, provider, &library, blended.into_iter().map(|(c, _)| c).collect(), &mut shown, 1).await?;
 
         for f in &mut found {
             f.because = because.get(&f.candidate.id).cloned();
@@ -350,9 +355,9 @@ async fn for_you(state: &AppState, user: &User, library: Option<String>) -> ApiR
 
         for seed in mine.iter().take(2) {
             let list = recs.get(&seed.id).cloned().unwrap_or_default();
-            let found = fresh(state, provider, &library, list, &mut shown, ROW).await?;
+            let found = fresh(state, provider, &library, list, &mut shown, 4).await?;
 
-            if found.len() >= 4 {
+            if !found.is_empty() {
                 shelves.push(ForYouShelf {
                     key: format!("seed-{}", seed.id),
                     name: format!("Because you watched {}", seed.title),
@@ -364,7 +369,7 @@ async fn for_you(state: &AppState, user: &User, library: Option<String>) -> ApiR
 
     if !others.is_empty() {
         let list = blend(&others, &recs).into_iter().map(|(c, _)| c).collect();
-        let found = fresh(state, provider, &library, list, &mut shown, ROW).await?;
+        let found = fresh(state, provider, &library, list, &mut shown, 1).await?;
 
         if !found.is_empty() {
             shelves.push(ForYouShelf {
