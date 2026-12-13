@@ -600,22 +600,18 @@ impl Browsing {
                 self.busy = false;
                 match result {
                     Ok(()) => {
-                        let mut stay_open = false;
-                        let grabbed = match self.pending_action.take() {
+                        let action = self.pending_action.take();
+                        match &action {
                             Some(Action::Grab(_, r)) => {
                                 self.grabbed.insert(r.release.link.clone());
                                 self.manual_release = None;
-                                stay_open = true;
-                                true
                             },
                             Some(Action::DownloadSubtitle { file_id, .. }) => {
-                                self.downloaded_subs.insert(file_id);
-                                stay_open = true;
-                                false
+                                self.downloaded_subs.insert(*file_id);
                             },
-                            _ => false,
-                        };
-                        if stay_open {
+                            _ => {},
+                        }
+                        if matches!(action, Some(Action::Grab(..) | Action::DownloadSubtitle { .. })) {
                             if self.previous_dialog.is_some() {
                                 self.dialog = self.previous_dialog.take();
                             }
@@ -627,10 +623,10 @@ impl Browsing {
                         self.notice = self.pending_notice.take();
                         self.notice_at = Some(Instant::now());
                         self.error = None;
-                        let downloaded_sub = !grabbed && stay_open;
-                        self.invalidate(|k| {
-                            (!grabbed || !matches!(k, Key::Releases(..)))
-                                && (!downloaded_sub || !matches!(k, Key::Subtitles(..)))
+                        self.invalidate(|k| match action {
+                            Some(Action::Grab(..)) => !matches!(k, Key::Releases(..)),
+                            Some(Action::DownloadSubtitle { .. }) => !matches!(k, Key::Subtitles(..)),
+                            _ => true,
                         });
                     },
                     Err(error) => {
