@@ -906,8 +906,8 @@ mod literal_search_tests {
 
     #[tokio::test]
     async fn search_preserves_literal_wildcards_and_blank_browsing() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql(include_str!("../../migrations/0011_music.sql")).execute(&db).await.unwrap();
+        let path = std::env::temp_dir().join(format!("cobia-search-{}.db", uuid::Uuid::new_v4()));
+        let db = crate::db::open(&path).await.unwrap();
         sqlx::raw_sql(
             "INSERT INTO artists (library, key, name, sort_name, added_at)
              VALUES ('m', 'a_b', 'A_B', 'a_b', 0), ('m', 'ab', 'AB', 'ab', 0);
@@ -933,5 +933,8 @@ mod literal_search_tests {
         assert!(search_tracks(&db, &libs, "Two _", 0, 10).await.unwrap().is_empty());
         let page = search_tracks(&db, &libs, "   ", 1, 1).await.unwrap();
         assert_eq!(page[0].title, "Two");
+
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
     }
 }
