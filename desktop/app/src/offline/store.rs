@@ -405,6 +405,49 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_open_reloads_saved_downloads_and_reports_before_changing() {
+        let dir = crate::test_support::Directory::new("index-retry");
+        let file = dir.0.join("index.json");
+        let saved = dir.0.join("saved.json");
+        let pending = json!({"operationName": "SaveProgress", "variables": {"videoId": 4, "position": 60}});
+        let first = Store::open(dir.0.clone());
+        assert!(first.load_error().is_none());
+        first.change(|index| {
+            index.add(Key::Video(4), true);
+            index.reports.push(pending.clone());
+        });
+        std::fs::rename(&file, &saved).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let store = Store::open(dir.0.clone());
+        assert!(store.load_error().is_some());
+        store.change::<()>(|_| panic!("must not mutate an unreadable index"));
+        assert!(!dir.0.join("index.json.tmp").exists());
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(&saved, &file).unwrap();
+        store.change(|index| index.add(Key::Video(8), true));
+        assert!(store.load_error().is_none());
+        let index = Store::open(dir.0.clone()).read(Clone::clone);
+        assert!(index.items.contains_key(&Key::Video(4)));
+        assert!(index.items.contains_key(&Key::Video(8)));
+        assert_eq!(index.reports, vec![pending]);
+    }
+
+    #[test]
+    fn malformed_index_stays_intact_until_repaired() {
+        let dir = crate::test_support::Directory::new("index-repair");
+        let file = dir.0.join("index.json");
+        std::fs::write(&file, b"{").unwrap();
+        let store = Store::open(dir.0.clone());
+        store.change(|index| index.add(Key::Video(8), true));
+        assert_eq!(std::fs::read(&file).unwrap(), b"{");
+        assert!(store.load_error().is_some());
+        std::fs::write(&file, br#"{"reports":[{"operationName":"MusicPlayed"}]}"#).unwrap();
+        store.retry();
+        assert!(store.load_error().is_none());
+        assert_eq!(store.read(|index| index.reports.len()), 1);
+    }
+
+    #[test]
     fn answers_and_files_survive_reopening() {
         let root = std::env::temp_dir().join(format!("cobia-offline-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
