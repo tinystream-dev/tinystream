@@ -58,7 +58,7 @@ struct Shared {
 struct State {
     /// The ring's textures, all of `size`.
     textures: Vec<wgpu::Texture>,
-    overlays: Vec<Option<Arc<tinystream_subtitle_renderer::Frame>>>,
+    overlays: Vec<Option<Arc<cobia_subtitle_renderer::Frame>>>,
     document: Option<Arc<Document>>,
     subtitle_revision: u64,
     size: (u32, u32),

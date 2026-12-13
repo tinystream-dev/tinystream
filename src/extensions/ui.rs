@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The views extensions show in tinystream's clients, built only from tinystream's components.
+//! The views extensions show in Cobia's clients, built only from Cobia's components.
 
 use std::collections::HashSet;
 

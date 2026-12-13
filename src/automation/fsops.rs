@@ -36,7 +36,7 @@ pub struct Batch<'a> {
 
 fn part_path(dst: &Path) -> PathBuf {
     let name = dst.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    dst.with_file_name(format!(".{name}.tinystream-part"))
+    dst.with_file_name(format!(".{name}.cobia-part"))
 }
 
 impl<'a> Batch<'a> {

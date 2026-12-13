@@ -36,7 +36,7 @@ pub fn snapshot(
     .context("no GPU adapter")?;
     let (device, queue) = futures::executor::block_on(
         adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("tinystream snapshot"),
+            label: Some("Cobia snapshot"),
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits { max_non_sampler_bindings: 2048, ..wgpu::Limits::default() }
                 .using_resolution(adapter.limits()),
@@ -63,7 +63,7 @@ pub fn snapshot(
         Viewport::with_physical_size(size, renderer::Scale { window: scale, application: app.ui_scale() });
     let extent = wgpu::Extent3d { width: size.width, height: size.height, depth_or_array_layers: 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("tinystream snapshot"),
+        label: Some("Cobia snapshot"),
         size: extent,
         mip_level_count: 1,
         sample_count: 1,
@@ -173,13 +173,12 @@ pub fn snapshot(
 
     let row = (size.width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("tinystream snapshot"),
+        label: Some("Cobia snapshot"),
         size: (row * size.height) as u64,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tinystream snapshot") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia snapshot") });
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
         wgpu::TexelCopyBufferInfo {

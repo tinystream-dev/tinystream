@@ -96,7 +96,7 @@ function run(action: Action, ids: number[]): Promise<unknown> {
 }
 import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
-import { mediaLabels, mediaOptions, ofMediaType } from '@tinystream/shared/media'
+import { mediaLabels, mediaOptions, ofMediaType } from '@cobia/shared/media'
 import { useTitle } from '../lib/title'
 import { POSTER_WIDTH, sizedImage } from '../components/Img'
 import { Link } from '../components/Link'

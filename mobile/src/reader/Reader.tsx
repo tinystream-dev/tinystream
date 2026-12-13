@@ -29,7 +29,7 @@ import {
   styleOf,
   textOf,
   wordAt,
-} from '@tinystream/shared/books'
+} from '@cobia/shared/books'
 import { useRouter } from 'expo-router'
 import { ArrowLeft, Highlighter, List, Minus, Plus } from 'lucide-react-native'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'

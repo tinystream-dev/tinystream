@@ -195,7 +195,7 @@ async fn fallback(x11: bool) -> zbus::Result<()> {
             "org.freedesktop.ScreenSaver",
         )
         .await?;
-        LeaseKind::X11(proxy.call("Inhibit", &("tinystream", "Video playback")).await?)
+        LeaseKind::X11(proxy.call("Inhibit", &("Cobia", "Video playback")).await?)
     } else {
         let proxy = zbus::Proxy::new(
             &connection,

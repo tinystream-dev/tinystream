@@ -4,7 +4,7 @@
 interface lifecycle {
     /// Called with the extension's settings, as a JSON object, when it starts.
     ///
-    /// tinystream starts the extension again, with a fresh instance, when its settings change and
+    /// Cobia starts the extension again, with a fresh instance, when its settings change and
     /// after it crashes. An error stops it until its settings change.
     start: async func(settings: string) -> result<_, string>;
 }
@@ -18,7 +18,7 @@ interface settings {
     schema: async func() -> list<field>;
 }
 
-/// Things that happen in tinystream. An extension gets the kinds its manifest subscribes to.
+/// Things that happen in Cobia. An extension gets the kinds its manifest subscribes to.
 ///
 /// They wait in a queue that outlives restarts, so none are lost while the extension isn't running.
 interface event-hook {
@@ -79,7 +79,7 @@ interface event-hook {
     handle: async func(events: list<event>) -> result<_, string>;
 }
 
-/// A channel for people's notifications, next to tinystream's own inbox. Each person turns it on
+/// A channel for people's notifications, next to Cobia's own inbox. Each person turns it on
 /// in their notification settings, fills in its recipient form, and picks what it gets.
 interface notifier {
     use types.{user-id};
@@ -107,7 +107,7 @@ interface notifier {
         body: option<string>,
         /// A picture's URL.
         image: option<string>,
-        /// Where it leads: an absolute URL when tinystream knows its address, a path otherwise.
+        /// Where it leads: an absolute URL when Cobia knows its address, a path otherwise.
         link: option<string>,
         priority: bool,
         /// Unix seconds.
@@ -151,7 +151,7 @@ interface websocket-handler {
     closed: async func(socket: socket, code: u16, reason: string) -> result<_, string>;
 }
 
-/// Everything tinystream offers. A component only imports what it uses, and only what its
+/// Everything Cobia offers. A component only imports what it uses, and only what its
 /// manifest asks for.
 world host {
     import log;

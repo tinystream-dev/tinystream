@@ -4,7 +4,7 @@
 // app takes them on as soon as they're saved.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SEEDS, type SeedName, TOKENS, type TokenName, type Tokens, type Warning, contrastWarnings, derive, parseColor, toRecord } from '@tinystream/shared/theme'
+import { SEEDS, type SeedName, TOKENS, type TokenName, type Tokens, type Warning, contrastWarnings, derive, parseColor, toRecord } from '@cobia/shared/theme'
 import * as Clipboard from 'expo-clipboard'
 import { CircleAlert, Copy, GitFork, Pencil, Pin, PinOff, Plus, Send, Trash2, Upload } from 'lucide-react-native'
 import { useEffect, useState } from 'react'

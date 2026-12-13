@@ -4,7 +4,7 @@
 // stacked as one.
 
 import { useQuery } from '@tanstack/react-query'
-import { type Shelf, shelve } from '@tinystream/shared/books'
+import { type Shelf, shelve } from '@cobia/shared/books'
 import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { type BookCard, booksQuery } from '../books'
 import { useApi } from '../session'

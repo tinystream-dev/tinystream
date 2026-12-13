@@ -142,7 +142,7 @@ fn settings(config: &Config) -> lt::Settings {
         active_downloads: if d.max_active > 0 { d.max_active } else { -1 },
         active_seeds: -1,
         active_limit: -1,
-        user_agent: format!("tinystream/{}", env!("CARGO_PKG_VERSION")),
+        user_agent: format!("cobia/{}", env!("CARGO_PKG_VERSION")),
     }
 }
 

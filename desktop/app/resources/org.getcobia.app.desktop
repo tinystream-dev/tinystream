@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cobia
+Comment=Watch and listen together
+Exec=cobia-desktop %U
+Icon=org.getcobia.app
+Terminal=false
+Categories=AudioVideo;Player;
+MimeType=x-scheme-handler/cobia;
+StartupWMClass=org.getcobia.app
+DBusActivatable=false

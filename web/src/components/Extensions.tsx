@@ -2,8 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import type { SecretState } from '@tinystream/shared/schema'
-import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@tinystream/shared/views'
+import type { SecretState } from '@cobia/shared/schema'
+import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@cobia/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import { graphql } from '../gql'
@@ -89,7 +89,7 @@ export function useContributions() {
   return useQuery({ queryKey: ['extension-contributions'], queryFn: async () => (await request(ContributionsQuery)).extensionContributions })
 }
 
-/** A form field an extension describes, drawn with tinystream's own inputs. */
+/** A form field an extension describes, drawn with Cobia's own inputs. */
 export function FormInput({ field, value, onChange, secret }: { field: ExtensionFieldFragment; value: unknown; onChange: (v: unknown) => void; secret?: SecretState }) {
   const hint = field.help ?? undefined
   switch (field.kind) {
@@ -477,7 +477,7 @@ export function NotificationChannels() {
   const { data } = useQuery({ queryKey: ['notification-channels'], queryFn: async () => (await request(ChannelsQuery)).notificationChannels })
   if (!data?.length) return null
   return (
-    <Card title="Notification channels" description="Get your notifications somewhere else too, besides tinystream.">
+    <Card title="Notification channels" description="Get your notifications somewhere else too, besides cobia.">
       <div className="space-y-5">
         {data.map((c) => (
           <Channel key={c.extension} channel={c} />

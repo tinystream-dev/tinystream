@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { minor, mismatched, newer } from './lib/version'
 import { stored } from './storage'
 
-const RELEASES = 'https://api.github.com/repos/tinystream-dev/tinystream/releases/latest'
+const RELEASES = 'https://api.github.com/repos/getcobia/cobia/releases/latest'
 const DAY = 24 * 3600 * 1000
 
 /** Versions the debug screen pretends to be, to try the banner and the update sheet. */
@@ -47,7 +47,7 @@ type GitHubRelease = { tag_name: string; html_url: string; assets?: { name: stri
 async function latest(): Promise<Release | null> {
   const fake = fakeVersions.get().latest
   if (fake)
-    return { version: fake.replace(/^v/, ''), notes: 'https://github.com/tinystream-dev/tinystream/releases', download: 'https://github.com/tinystream-dev/tinystream/releases' }
+    return { version: fake.replace(/^v/, ''), notes: 'https://github.com/getcobia/cobia/releases', download: 'https://github.com/getcobia/cobia/releases' }
   const res = await fetch(RELEASES, { headers: { accept: 'application/vnd.github+json' }, credentials: 'omit' })
   // No release yet.
   if (res.status === 404) return null

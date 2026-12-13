@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The web UI's routes, so a web URL or `tinystream://` link (#92) opens the same screen.
+//! The web UI's routes, so a web URL or `cobia://` link (#92) opens the same screen.
 
 use std::fmt;
 
@@ -115,7 +115,7 @@ impl fmt::Display for Route {
 
 /// A custom-scheme link uses the saved server's transport; web URLs keep their own scheme.
 pub fn same_server(link: &url::Url, origin: &url::Url) -> bool {
-    if link.scheme() == "tinystream" {
+    if link.scheme() == "cobia" {
         link.host_str() == origin.host_str()
             && link.port().or(origin.port_or_known_default()) == origin.port_or_known_default()
     } else {

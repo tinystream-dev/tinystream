@@ -4,7 +4,7 @@
 // are read with synchronous range requests, which only workers may make, and
 // which keep the Rust side simple.
 
-import init, { Item as Native, Sequencer } from '#wasm/tinystream_decoder.js'
+import init, { Item as Native, Sequencer } from '#wasm/cobia_decoder.js'
 import { FLUSH_AT, GENERATION, READ, WRITTEN, views } from './ring'
 
 export type Item = {

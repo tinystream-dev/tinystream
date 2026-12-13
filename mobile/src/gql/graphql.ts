@@ -141,7 +141,7 @@ export type Expose =
   | 'MANUAL'
   /** Serve and Funnel put it on the internet too. */
   | 'PUBLIC'
-  /** Serve puts tinystream behind HTTPS on the tailnet. */
+  /** Serve puts Cobia behind HTTPS on the tailnet. */
   | 'TAILNET';
 
 export type ExtensionCallKind =
@@ -157,7 +157,7 @@ export type ExtensionLogLevel =
   | 'WARN';
 
 export type ExtensionReplyKind =
-  /** Open `to`: a tinystream path like `/requests`, or an absolute URL. */
+  /** Open `to`: a Cobia path like `/requests`, or an absolute URL. */
   | 'NAVIGATE'
   /** Ask for the view again. */
   | 'REFRESH'
@@ -530,7 +530,7 @@ export type ServerAppearanceInput = {
 };
 
 export type SignInConfigInput = {
-  /** Keeps showing profile pictures while Funnel has tinystream open to the internet. */
+  /** Keeps showing profile pictures while Funnel has Cobia open to the internet. */
   publicProfiles: boolean;
   style: SignInStyle;
 };

@@ -27,7 +27,7 @@ ignore-dev-dependencies = true
 private = { ignore = true }
 
 
-# rustyass, tinystream's subtitle renderer, is under the LGPL, which is the GPL plus permissions: its
+# rustyass, Cobia's subtitle renderer, is under the LGPL, which is the GPL plus permissions: its
 # text has to go with the GPL's, so both are listed as if it were under both.
 [rustyass]
 accepted = ["LGPL-3.0-or-later", "GPL-3.0-or-later"]

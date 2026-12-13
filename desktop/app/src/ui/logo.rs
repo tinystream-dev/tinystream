@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The logo in the scheme's colours, finished like the component style (`Logo.tsx`).
+//! The wordmark in the scheme's colours, finished like the component style (`Logo.tsx`).
 
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{Tree, tree};
@@ -15,6 +15,10 @@ use super::theme::{Look, Style, mix};
 
 include!(concat!(env!("OUT_DIR"), "/logo.rs"));
 
+/// How wide the wordmark's 1600 by 500 box is for its height.
+const ASPECT: f32 = 1600.0 / 500.0;
+
+/// The wordmark `size` pixels tall.
 pub fn logo<'a, Message: 'a>(size: f32, look: &Look) -> Element<'a, Message> {
     Logo { size, look: *look }.boxed()
 }
@@ -36,11 +40,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Logo {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(self.size), Length::Fixed(self.size))
+        Size::new(Length::Fixed(self.size * ASPECT), Length::Fixed(self.size))
     }
 
     fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) {
-        tree.size = layout::atomic(limits, self.size, self.size);
+        tree.size = layout::atomic(limits, self.size * ASPECT, self.size);
     }
 
     fn draw(
@@ -55,7 +59,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Logo {
     ) {
         let bounds = layout.bounds();
         let look = &self.look;
-        let scale = self.size / 1024.0;
+        let scale = self.size / 500.0;
         let mut key = vec![self.size, look.style as u8 as f32];
         for c in [look.ink, look.canvas, look.shade, look.glow] {
             key.extend([c.r, c.g, c.b, c.a]);
@@ -68,8 +72,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Logo {
             };
             match look.style {
                 Style::Glass => {
-                    // A clear pane with "Ts" cut out of it, its rim catching the light.
-                    let cut = path(CUT, scale);
+                    // Clear glass in the wordmark's shape, its rim catching the light.
+                    let cut = path(WORDMARK, scale);
                     let glass = |amount: f32| look.glow.scale_alpha(amount);
                     let body = iced_wgpu::graphics::gradient::Linear::new(
                         Point::ORIGIN,
@@ -87,17 +91,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Logo {
                     frame.stroke(&cut, Stroke::default().with_width((self.size / 48.0).max(0.75)).with_color(rim));
                 },
                 style => {
-                    let plate = path(PLATE, scale);
+                    let wordmark = path(WORDMARK, scale);
                     if style == Style::Layered {
                         let fill = gradient(look.ink, mix(look.ink, look.shade, 0.86));
                         frame.fill(
-                            &plate,
+                            &wordmark,
                             canvas::Fill { style: canvas::Style::Gradient(fill.into()), ..canvas::Fill::default() },
                         );
                     } else {
-                        frame.fill(&plate, look.ink);
+                        frame.fill(&wordmark, look.ink);
                     }
-                    frame.fill(&path(GLYPH, scale), look.canvas);
                 },
             }
         });

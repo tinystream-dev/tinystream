@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Outgoing HTTP and WebSocket connections, owned by tinystream and limited to approved hosts.
+//! Outgoing HTTP and WebSocket connections, owned by Cobia and limited to approved hosts.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,9 +15,9 @@ use tokio_tungstenite::tungstenite::{self, Message as Frame};
 use url::Url;
 
 use super::Call;
-use super::bindings::tinystream::ext::http;
-use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::websocket::Message;
+use super::bindings::cobia::ext::http;
+use super::bindings::cobia::ext::types::Error;
+use super::bindings::cobia::ext::websocket::Message;
 use super::host::{Context, allowed};
 
 const LARGEST_RESPONSE: usize = 16 << 20;
@@ -34,7 +34,7 @@ pub fn client(hosts: Arc<Vec<String>>) -> anyhow::Result<reqwest::Client> {
     });
 
     Ok(reqwest::Client::builder()
-        .user_agent(concat!("tinystream/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("cobia/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(30))
         .redirect(policy)
         .build()?)

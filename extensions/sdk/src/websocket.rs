@@ -3,7 +3,7 @@
 //! Outgoing WebSocket connections, to the hosts the extension lists under `websocket` in its
 //! `Cargo.toml`.
 //!
-//! tinystream owns each connection: what arrives on it goes to [`Sockets::received`], one message
+//! Cobia owns each connection: what arrives on it goes to [`Sockets::received`], one message
 //! at a time and in order, and [`Sockets::closed`] comes once at the end.
 
 use crate::http::IntoUrl;

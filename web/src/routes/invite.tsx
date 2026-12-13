@@ -89,7 +89,7 @@ function InvitePage() {
   if (token === null || (token && isPending)) return null
 
   return (
-    <Frame title={data ? 'Join tinystream' : 'This invite doesn’t work anymore'} subtitle={data ? subtitle(data.libraries) : 'Ask whoever sent it for a new one.'}>
+    <Frame title={data ? 'Join cobia' : 'This invite doesn’t work anymore'} subtitle={data ? subtitle(data.libraries) : 'Ask whoever sent it for a new one.'}>
       {data && (
         <Panel radius={20} className="p-5">
           <form onSubmit={submit} className="space-y-4">

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use super::bindings::tinystream::ext as wit;
+use super::bindings::cobia::ext as wit;
 use crate::accounts::Identity;
 use crate::form::{Choice, Each, Field, Kind, Range};
 use crate::http::{Request, Response};

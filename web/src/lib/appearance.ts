@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { type Tokens, toRecord } from '@tinystream/shared/theme'
+import { type Tokens, toRecord } from '@cobia/shared/theme'
 import { graphql } from '../gql'
 import type { SchemeFieldsFragment } from '../gql/graphql'
 import { request } from './api'

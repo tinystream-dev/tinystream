@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-subtitles"
+name = "cobia-subtitles"
 description = "The video player's subtitles: rustyass drawing into Android bitmaps, through JNI"
 version.workspace = true
 edition.workspace = true

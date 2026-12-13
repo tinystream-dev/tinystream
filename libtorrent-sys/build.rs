@@ -30,7 +30,7 @@ fn main() {
         shim.include(dir);
     }
 
-    shim.compile("tinystream-libtorrent-shim");
+    shim.compile("cobia-libtorrent-shim");
 
     println!("cargo:rustc-link-search=native={}", dep("LIB"));
     println!("cargo:rustc-link-lib=static=torrent-rasterbar");

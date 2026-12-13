@@ -555,7 +555,7 @@ pub enum SignInStyle {
 pub struct SignIn {
     pub style: SignInStyle,
 
-    /// Keeps showing profile pictures while Funnel has tinystream open to the internet.
+    /// Keeps showing profile pictures while Funnel has Cobia open to the internet.
     pub public_profiles: bool,
 }
 
@@ -613,7 +613,7 @@ pub enum Expose {
     #[default]
     Manual,
 
-    /// Serve puts tinystream behind HTTPS on the tailnet.
+    /// Serve puts Cobia behind HTTPS on the tailnet.
     Tailnet,
 
     /// Serve and Funnel put it on the internet too.
@@ -858,7 +858,7 @@ impl Config {
         }
 
         if self.smtp.relay_host().is_some() && !self.smtp.from.as_deref().is_some_and(|f| f.contains('@')) {
-            return Err("[smtp] needs a `from` address, like \"tinystream <tinystream@example.com>\"".into());
+            return Err("[smtp] needs a `from` address, like \"Cobia <cobia@example.com>\"".into());
         }
 
         if self.tailscale.expose != Expose::Manual && !self.tailscale.detect {
@@ -880,7 +880,7 @@ impl Config {
             && !url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host().is_some())
         {
             return Err(format!(
-                "`[network] public-url = {url:?}` isn't the address people open tinystream at, like https://tv.example.com"
+                "`[network] public-url = {url:?}` isn't the address people open Cobia at, like https://tv.example.com"
             ));
         }
 
@@ -895,7 +895,7 @@ impl Config {
     }
 
     /// Profile pictures would show everyone's username to the whole internet, unless that's what
-    /// they want. `funnel` is whether Tailscale says Funnel is on, set up by tinystream or not.
+    /// they want. `funnel` is whether Tailscale says Funnel is on, set up by Cobia or not.
     pub fn sign_in_style(&self, funnel: bool) -> SignInStyle {
         let public = funnel || self.tailscale.expose == Expose::Public;
 
@@ -957,7 +957,7 @@ mod tests {
     }
 }
 
-pub const TEMPLATE: &str = r#"# tinystream
+pub const TEMPLATE: &str = r#"# Cobia
 #
 # Edits to this file are picked up instantly; there's no need to restart.
 # Everything is optional except your libraries. `~` means $HOME, and relative
@@ -969,20 +969,20 @@ port = 3000
 # public-url = "https://tv.example.com"   # where links in invites and emails point
 # trusted-proxies = ["172.16.0.0/12"]      # reverse proxies not on this machine, like in Docker
 #
-# On a tailnet, tinystream finds its own address through tailscaled, so links
+# On a tailnet, Cobia finds its own address through tailscaled, so links
 # work without public-url. Turn that off with [tailscale] detect = false, or
 # point it at a socket that isn't in the usual place (like in Docker):
 #
 # [tailscale]
 # socket = "/var/run/tailscale/tailscaled.sock"
 #
-# tinystream can also set up Tailscale Serve for you, for HTTPS on the tailnet
+# Cobia can also set up Tailscale Serve for you, for HTTPS on the tailnet
 # ("tailnet"), or Serve and Funnel to open it to the internet ("public"):
 #
 # expose = "tailnet"
 # https-port = 443   # Funnel only takes 443, 8443 or 10000
 
-# Add one [[library]] per folder. tinystream figures out on its own whether a
+# Add one [[library]] per folder. Cobia figures out on its own whether a
 # folder holds a show (it has season folders) or a movie (a video right inside).
 #
 #   Show Name/Season 01/Anything S01E01.mkv
@@ -994,7 +994,7 @@ port = 3000
 # name = "Anime"
 # path = "~/Videos/Anime"
 # metadata-provider = "anilist"
-# managed = true   # let tinystream put downloads here and rename files you approve
+# managed = true   # let Cobia put downloads here and rename files you approve
 #
 # Music libraries are read from the files' tags, however the folders are laid out:
 #
@@ -1011,7 +1011,7 @@ port = 3000
 # path = "~/Books"
 # kind = "books"
 
-# Downloads (Settings → Downloads and Sources in the UI). tinystream ships
+# Downloads (Settings → Downloads and Sources in the UI). Cobia ships
 # with no sources; add the ones you use:
 #
 # [[source]]
@@ -1021,16 +1021,16 @@ port = 3000
 # api-key = "…"
 #
 # [downloads]
-# path = "~/Downloads/tinystream"
+# path = "~/Downloads/cobia"
 # bind-interface = "wg0"   # pause every torrent whenever your VPN is down
 
 # Email, for sending invite links and password resets (only in builds with the
-# `smtp` feature). tinystream sends through your mail provider's SMTP server:
+# `smtp` feature). Cobia sends through your mail provider's SMTP server:
 #
 # [smtp]
 # host = "smtp.example.com"
 # security = "starttls"   # or "tls" (port 465), or "none"
 # username = "me@example.com"
 # password = "…"
-# from = "tinystream <me@example.com>"
+# from = "Cobia <me@example.com>"
 "#;

@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-decoder-core"
+name = "cobia-decoder-core"
 description = "The music players' decoder: files to PCM, one track straight into the next"
 version.workspace = true
 edition.workspace = true

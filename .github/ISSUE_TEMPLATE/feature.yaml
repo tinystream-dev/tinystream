@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for the suggestion!
-        Not sure yet if it's a good idea? Start a thread in [Discussions](https://github.com/tinystream-dev/tinystream/discussions) instead.
+        Not sure yet if it's a good idea? Start a thread in [Discussions](https://github.com/getcobia/cobia/discussions) instead.
   - type: dropdown
     id: area
     attributes:
