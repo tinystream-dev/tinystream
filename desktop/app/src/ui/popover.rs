@@ -75,6 +75,7 @@ struct Popover<'a, Message> {
 #[derive(Default)]
 struct State {
     morph: Option<Morph>,
+    suppress_tip: bool,
 }
 
 impl<Message> iced_core::widget::Meta for Popover<'_, Message> {}
@@ -117,7 +118,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         shell: &mut iced_core::Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if self.open && tree.state.downcast_ref::<State>().morph.is_none() && Morph::enabled(&self.look) {
+        let state = tree.state.downcast_mut::<State>();
+        // The trigger's tooltip timer keeps running behind the panel. Wait for a fresh hover.
+        state.suppress_tip = self.open || (state.suppress_tip && cursor.is_over(layout.bounds()));
+        if self.open && state.morph.is_none() && Morph::enabled(&self.look) {
             shell.request_redraw();
         }
         let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("popover trigger");
@@ -182,6 +186,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         if !self.open && state.morph.is_none() {
             // Forgotten while closed, so it's built afresh the next time it opens.
             tree.children[1] = Tree::empty();
+            if state.suppress_tip {
+                return vec![];
+            }
             let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("popover trigger");
             return self.trigger.overlay(tree, child, renderer, viewport, translation, window);
         }
