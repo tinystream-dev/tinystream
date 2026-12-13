@@ -827,6 +827,29 @@ fn watch_libraries(
 mod tests {
     use super::*;
 
+    #[test]
+    fn scan_status_follows_visible_requests_until_the_last_one_drops() {
+        let (scanner, mut rx) = Scanner::new();
+        let music = ["Music".to_string()];
+        scanner.request("Shows");
+        assert!(!scanner.scanning(&music));
+        scanner.request("Music");
+        assert!(scanner.scanning(&music));
+
+        let _shows = rx.try_recv().unwrap();
+        let running = rx.try_recv().unwrap();
+        assert!(scanner.scanning(&music));
+        scanner.clone().request("Music");
+        drop(running);
+        assert!(scanner.scanning(&music));
+        drop(rx.try_recv().unwrap());
+        assert!(!scanner.scanning(&music));
+
+        drop(rx);
+        scanner.request("Music");
+        assert!(!scanner.scanning(&music));
+    }
+
     struct Library(PathBuf);
 
     impl Library {
