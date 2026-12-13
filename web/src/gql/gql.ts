@@ -128,7 +128,7 @@ type Documents = {
     "\n  query Appearance {\n    appearance {\n      mode\n      style\n      mediaTint\n      light {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n      dark {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n    }\n  }\n": typeof types.AppearanceDocument,
     "\n  query Clip($id: Int!) {\n    clip(id: $id) {\n      ...ClipFields\n    }\n  }\n": typeof types.ClipDocument,
     "\n  query RenderingClips {\n    clips(scope: RENDERING) {\n      ...ClipFields\n    }\n  }\n": typeof types.RenderingClipsDocument,
-    "\n  query Status {\n    server {\n      setupRequired\n      clips\n      downloads\n      sources\n      smtp\n      email\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n": typeof types.StatusDocument,
+    "\n  query Status {\n    server {\n      setupRequired\n      clips\n      subtitles\n      downloads\n      sources\n      smtp\n      email\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n": typeof types.StatusDocument,
     "\n  query People {\n    users {\n      ...Person\n    }\n  }\n": typeof types.PeopleDocument,
     "\n  fragment InboxFields on Inbox {\n    items {\n      ...NotificationFields\n    }\n    unread\n  }\n": typeof types.InboxFieldsFragmentDoc,
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": typeof types.InboxDocument,
@@ -231,6 +231,8 @@ type Documents = {
     "\n  mutation RefreshTitle($id: Int!) {\n    refreshTitle(id: $id) {\n      id\n    }\n  }\n": typeof types.RefreshTitleDocument,
     "\n  mutation StartTitleRoom($input: NewRoom!) {\n    startRoom(input: $input) {\n      code\n    }\n  }\n": typeof types.StartTitleRoomDocument,
     "\n  mutation MatchTitle($id: Int!, $provider: Provider!, $providerId: String!) {\n    matchTitle(id: $id, provider: $provider, providerId: $providerId) {\n      id\n    }\n  }\n": typeof types.MatchTitleDocument,
+    "\n  query SearchSubtitles($videoId: Int!, $languages: [String!], $query: String) {\n    searchSubtitles(videoId: $videoId, languages: $languages, query: $query) {\n      fileId\n      fileName\n      language\n      release\n      fps\n      downloadCount\n      hearingImpaired\n      foreignPartsOnly\n      aiTranslated\n      machineTranslated\n      fromTrusted\n      moviehashMatch\n      uploader\n    }\n  }\n": typeof types.SearchSubtitlesDocument,
+    "\n  mutation DownloadSubtitle($input: DownloadSubtitleInput!) {\n    downloadSubtitle(input: $input) {\n      filename\n      remaining\n      resetTime\n    }\n  }\n": typeof types.DownloadSubtitleDocument,
     "\n  query Wanted {\n    wanted {\n      seriesId\n      title {\n        id\n        poster\n        backdrop\n      }\n      show\n      season\n      episode\n      name\n      airAt\n      aired\n      state\n      attempts\n      searchedAt\n      nextSearch\n    }\n  }\n": typeof types.WantedDocument,
 };
 const documents: Documents = {
@@ -347,7 +349,7 @@ const documents: Documents = {
     "\n  query Appearance {\n    appearance {\n      mode\n      style\n      mediaTint\n      light {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n      dark {\n        id\n        palette {\n          tokens {\n            name\n            value\n          }\n        }\n      }\n    }\n  }\n": types.AppearanceDocument,
     "\n  query Clip($id: Int!) {\n    clip(id: $id) {\n      ...ClipFields\n    }\n  }\n": types.ClipDocument,
     "\n  query RenderingClips {\n    clips(scope: RENDERING) {\n      ...ClipFields\n    }\n  }\n": types.RenderingClipsDocument,
-    "\n  query Status {\n    server {\n      setupRequired\n      clips\n      downloads\n      sources\n      smtp\n      email\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n": types.StatusDocument,
+    "\n  query Status {\n    server {\n      setupRequired\n      clips\n      subtitles\n      downloads\n      sources\n      smtp\n      email\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n": types.StatusDocument,
     "\n  query People {\n    users {\n      ...Person\n    }\n  }\n": types.PeopleDocument,
     "\n  fragment InboxFields on Inbox {\n    items {\n      ...NotificationFields\n    }\n    unread\n  }\n": types.InboxFieldsFragmentDoc,
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": types.InboxDocument,
@@ -450,6 +452,8 @@ const documents: Documents = {
     "\n  mutation RefreshTitle($id: Int!) {\n    refreshTitle(id: $id) {\n      id\n    }\n  }\n": types.RefreshTitleDocument,
     "\n  mutation StartTitleRoom($input: NewRoom!) {\n    startRoom(input: $input) {\n      code\n    }\n  }\n": types.StartTitleRoomDocument,
     "\n  mutation MatchTitle($id: Int!, $provider: Provider!, $providerId: String!) {\n    matchTitle(id: $id, provider: $provider, providerId: $providerId) {\n      id\n    }\n  }\n": types.MatchTitleDocument,
+    "\n  query SearchSubtitles($videoId: Int!, $languages: [String!], $query: String) {\n    searchSubtitles(videoId: $videoId, languages: $languages, query: $query) {\n      fileId\n      fileName\n      language\n      release\n      fps\n      downloadCount\n      hearingImpaired\n      foreignPartsOnly\n      aiTranslated\n      machineTranslated\n      fromTrusted\n      moviehashMatch\n      uploader\n    }\n  }\n": types.SearchSubtitlesDocument,
+    "\n  mutation DownloadSubtitle($input: DownloadSubtitleInput!) {\n    downloadSubtitle(input: $input) {\n      filename\n      remaining\n      resetTime\n    }\n  }\n": types.DownloadSubtitleDocument,
     "\n  query Wanted {\n    wanted {\n      seriesId\n      title {\n        id\n        poster\n        backdrop\n      }\n      show\n      season\n      episode\n      name\n      airAt\n      aired\n      state\n      attempts\n      searchedAt\n      nextSearch\n    }\n  }\n": types.WantedDocument,
 };
 
@@ -908,7 +912,7 @@ export function graphql(source: "\n  query RenderingClips {\n    clips(scope: RE
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Status {\n    server {\n      setupRequired\n      clips\n      downloads\n      sources\n      smtp\n      email\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n"): typeof import('./graphql').StatusDocument;
+export function graphql(source: "\n  query Status {\n    server {\n      setupRequired\n      clips\n      subtitles\n      downloads\n      sources\n      smtp\n      email\n      publicUrl\n    }\n    viewer {\n      ...Viewer\n    }\n  }\n"): typeof import('./graphql').StatusDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -1317,6 +1321,14 @@ export function graphql(source: "\n  mutation StartTitleRoom($input: NewRoom!) {
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation MatchTitle($id: Int!, $provider: Provider!, $providerId: String!) {\n    matchTitle(id: $id, provider: $provider, providerId: $providerId) {\n      id\n    }\n  }\n"): typeof import('./graphql').MatchTitleDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SearchSubtitles($videoId: Int!, $languages: [String!], $query: String) {\n    searchSubtitles(videoId: $videoId, languages: $languages, query: $query) {\n      fileId\n      fileName\n      language\n      release\n      fps\n      downloadCount\n      hearingImpaired\n      foreignPartsOnly\n      aiTranslated\n      machineTranslated\n      fromTrusted\n      moviehashMatch\n      uploader\n    }\n  }\n"): typeof import('./graphql').SearchSubtitlesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DownloadSubtitle($input: DownloadSubtitleInput!) {\n    downloadSubtitle(input: $input) {\n      filename\n      remaining\n      resetTime\n    }\n  }\n"): typeof import('./graphql').DownloadSubtitleDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

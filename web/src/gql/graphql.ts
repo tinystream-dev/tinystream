@@ -112,6 +112,14 @@ export type DownloadState =
   | 'REMOVED'
   | 'SEEDING';
 
+export type DownloadSubtitleInput = {
+  fileId: number;
+  foreignPartsOnly?: boolean;
+  hearingImpaired?: boolean;
+  language: string;
+  videoId: number;
+};
+
 export type DownloadsConfigInput = {
   bindInterface?: string | null | undefined;
   dht: boolean;
@@ -1544,7 +1552,7 @@ export type RenderingClipsQuery = { clips: Array<{ id: number, kind: ClipKind, s
 export type StatusQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type StatusQuery = { server: { setupRequired: boolean, clips: boolean, downloads: boolean, sources: number, smtp: boolean, email: boolean, publicUrl: string | null }, viewer: { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } } | null };
+export type StatusQuery = { server: { setupRequired: boolean, clips: boolean, subtitles: boolean, downloads: boolean, sources: number, smtp: boolean, email: boolean, publicUrl: string | null }, viewer: { isAdmin: boolean, id: number, username: string, avatar: string | null, permissions: { allLibraries: boolean, libraries: Array<string>, request: boolean, autoApprove: boolean, requestLimit: number, manageRequests: boolean, manageShows: boolean, downloads: boolean, editMetadata: boolean, watchTogether: boolean, shareLinks: boolean, clip: boolean, clipMaxLength: number, clipLimit: number, clipStorage: number, clipLinks: boolean, offlineDownloads: boolean, invite: boolean, inviteLimit: number, manageExtensions: boolean } } | null };
 
 export type PeopleQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -2272,6 +2280,22 @@ export type MatchTitleMutationVariables = Exact<{
 
 
 export type MatchTitleMutation = { matchTitle: { id: number } };
+
+export type SearchSubtitlesQueryVariables = Exact<{
+  videoId: number;
+  languages?: Array<string> | string | null | undefined;
+  query?: string | null | undefined;
+}>;
+
+
+export type SearchSubtitlesQuery = { searchSubtitles: Array<{ fileId: number, fileName: string, language: string, release: string | null, fps: number | null, downloadCount: number, hearingImpaired: boolean, foreignPartsOnly: boolean, aiTranslated: boolean, machineTranslated: boolean, fromTrusted: boolean, moviehashMatch: boolean, uploader: string | null }> };
+
+export type DownloadSubtitleMutationVariables = Exact<{
+  input: DownloadSubtitleInput;
+}>;
+
+
+export type DownloadSubtitleMutation = { downloadSubtitle: { filename: string, remaining: number | null, resetTime: string | null } };
 
 export type WantedQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -5958,6 +5982,7 @@ export const StatusDocument = new TypedDocumentString(`
   server {
     setupRequired
     clips
+    subtitles
     downloads
     sources
     smtp
@@ -8580,6 +8605,34 @@ export const MatchTitleDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<MatchTitleMutation, MatchTitleMutationVariables>;
+export const SearchSubtitlesDocument = new TypedDocumentString(`
+    query SearchSubtitles($videoId: Int!, $languages: [String!], $query: String) {
+  searchSubtitles(videoId: $videoId, languages: $languages, query: $query) {
+    fileId
+    fileName
+    language
+    release
+    fps
+    downloadCount
+    hearingImpaired
+    foreignPartsOnly
+    aiTranslated
+    machineTranslated
+    fromTrusted
+    moviehashMatch
+    uploader
+  }
+}
+    `) as unknown as TypedDocumentString<SearchSubtitlesQuery, SearchSubtitlesQueryVariables>;
+export const DownloadSubtitleDocument = new TypedDocumentString(`
+    mutation DownloadSubtitle($input: DownloadSubtitleInput!) {
+  downloadSubtitle(input: $input) {
+    filename
+    remaining
+    resetTime
+  }
+}
+    `) as unknown as TypedDocumentString<DownloadSubtitleMutation, DownloadSubtitleMutationVariables>;
 export const WantedDocument = new TypedDocumentString(`
     query Wanted {
   wanted {
