@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-decoder-android"
+name = "cobia-decoder-android"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,4 +11,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 uniffi = "0.32"
 thiserror = "2"
-tinystream-decoder-core = { path = "../../../decoder/core", features = ["opus"] }
+cobia-decoder-core = { path = "../../../decoder/core", features = ["opus"] }

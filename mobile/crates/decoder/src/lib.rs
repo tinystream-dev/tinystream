@@ -2,8 +2,8 @@
 use std::io;
 use std::sync::{Arc, Mutex};
 
-use tinystream_decoder_core::RangeSource as CoreSource;
-use tinystream_decoder_core::sequence::{Event as CoreEvent, Item as CoreItem, Sequencer as CoreSequencer};
+use cobia_decoder_core::RangeSource as CoreSource;
+use cobia_decoder_core::sequence::{Event as CoreEvent, Item as CoreItem, Sequencer as CoreSequencer};
 uniffi::setup_scaffolding!();
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]

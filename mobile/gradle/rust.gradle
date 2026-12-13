@@ -6,9 +6,9 @@
 // bindings (uniffi). In the module's build.gradle:
 //
 //   apply from: '../../../gradle/rust.gradle'
-//   rust.crate('tinystream-about')
+//   rust.crate('cobia-about')
 //
-// or `rust.jni('tinystream-subtitles')` for a crate with JNI functions of its
+// or `rust.jni('cobia-subtitles')` for a crate with JNI functions of its
 // own, without bindings.
 
 def workspace = buildscript.sourceFile.parentFile.parentFile

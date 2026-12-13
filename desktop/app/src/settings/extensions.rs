@@ -575,9 +575,9 @@ impl Extensions {
         look: &Look,
     ) -> Option<Element<'a, AppMessage>> {
         let list = data["notificationChannels"].as_array().filter(|l| !l.is_empty())?;
-        let mut body = Column::new().spacing(16).push(
-            text("Get your notifications somewhere else too, besides tinystream.", type_::SM, look.ink_3).boxed(),
-        );
+        let mut body = Column::new()
+            .spacing(16)
+            .push(text("Get your notifications somewhere else too, besides cobia.", type_::SM, look.ink_3).boxed());
         for c in list {
             let id = scalar(&c["extension"]);
             let Some(channel) = self.channels.get(&id) else { continue };
@@ -1041,9 +1041,9 @@ mod render_tests {
     #[test]
     #[ignore = "requires Vulkan; renders extensions' sections, channels and a settings page"]
     fn extensions_render() {
-        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
+        let output = std::env::var_os("COBIA_TEST_ARTIFACT_DIR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("tinystream-settings-qa"));
+            .unwrap_or_else(|| std::env::temp_dir().join("cobia-settings-qa"));
         std::fs::create_dir_all(&output).unwrap();
         let mut app = crate::app::App::new(crate::route::Route::Settings, crate::window_state::WindowState::default());
         crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));

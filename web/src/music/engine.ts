@@ -82,7 +82,7 @@ export class Engine {
       try {
         await ctx.audioWorklet.addModule(workletUrl)
         const sab = makeRing(ctx.sampleRate)
-        node = new AudioWorkletNode(ctx, 'tinystream-music', { numberOfInputs: 0, outputChannelCount: [2] })
+        node = new AudioWorkletNode(ctx, 'cobia-music', { numberOfInputs: 0, outputChannelCount: [2] })
         node.connect(ctx.destination)
         node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.played(e.data)
         node.port.postMessage({ sab } satisfies ToWorklet)

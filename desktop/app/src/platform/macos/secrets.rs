@@ -9,7 +9,7 @@ use security_framework::passwords::{delete_generic_password, get_generic_passwor
 use crate::api::Token;
 use crate::secrets::{Secrets, Stored};
 
-const SERVICE: &str = "tinystream";
+const SERVICE: &str = "cobia";
 /// `errSecItemNotFound`.
 const NOT_FOUND: i32 = -25300;
 

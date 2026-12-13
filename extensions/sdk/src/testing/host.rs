@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The fake tinystream that [`TestHost`](super::TestHost) runs extensions against. The SDK calls
-//! into it as it calls into tinystream in a component.
+//! The fake Cobia that [`TestHost`](super::TestHost) runs extensions against. The SDK calls
+//! into it as it calls into Cobia in a component.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -27,7 +27,7 @@ use crate::websocket::{Message, Socket};
 /// When a test's clock starts: 2026-01-01, midnight UTC.
 const START: Duration = Duration::from_secs(1_767_225_600);
 
-/// What a test's tinystream holds.
+/// What a test's Cobia holds.
 pub(crate) struct State {
     /// The virtual time, since the Unix epoch.
     pub now: Duration,
@@ -135,7 +135,7 @@ impl State {
             manifest: serde_json::from_str(manifest).unwrap_or_default(),
             sleepers: Vec::new(),
             settings: Map::new(),
-            public_url: Some("https://tinystream.test".into()),
+            public_url: Some("https://cobia.test".into()),
             version: "0.0.0".into(),
             logs: Vec::new(),
             mocks: Vec::new(),
@@ -219,7 +219,7 @@ fn current() -> Option<Rc<RefCell<State>>> {
 }
 
 pub(crate) fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    let state = current().expect("outside tinystream, extensions call into it only from a TestHost's test");
+    let state = current().expect("outside Cobia, extensions call into it only from a TestHost's test");
     f(&mut state.borrow_mut())
 }
 
@@ -464,7 +464,7 @@ pub async fn create_invite(user: i64, invite: NewInvite) -> Result<Invite, HostE
         let expires_at = (s.now + Duration::from_secs(u64::from(invite.hours) * 3600)).as_secs() as i64;
         s.invites.push((User::from_id(user), invite));
         let id = s.invites.len() as i64;
-        Ok(Invite { id, url: format!("https://tinystream.test/invite#test-{id}"), expires_at })
+        Ok(Invite { id, url: format!("https://cobia.test/invite#test-{id}"), expires_at })
     })
 }
 
@@ -479,7 +479,7 @@ pub async fn link_url(identity: Identity) -> Result<String, HostError> {
             return Err(HostError::Refused("identities need an ID and a name, each up to 256 bytes".into()));
         }
         let Some(base) = &s.public_url else {
-            return Err(HostError::Refused("tinystream doesn't know the address people open it at".into()));
+            return Err(HostError::Refused("Cobia doesn't know the address people open it at".into()));
         };
         s.handed_out += 1;
         let url = format!("{}/link#test-{}", base.trim_end_matches('/'), s.handed_out);

@@ -1,10 +1,10 @@
 [package]
-name = "tinysdk-macros"
-description = "The macros of the tinystream extension SDK"
+name = "cobia-sdk-macros"
+description = "The macros of the Cobia extension SDK"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/tinystream-dev/tinystream"
+repository = "https://github.com/getcobia/cobia"
 
 [lib]
 proc-macro = true

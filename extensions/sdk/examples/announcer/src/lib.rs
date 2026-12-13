@@ -3,7 +3,7 @@
 //! Hears about events: posts what was added to the libraries, and what people asked for, to a chat
 //! webhook. Episodes of a show added together are announced together.
 
-use tinysdk::prelude::*;
+use cobia_sdk::prelude::*;
 
 #[derive(Settings)]
 struct Config {
@@ -65,7 +65,7 @@ impl Events for Announcer {
 mod tests {
     use std::time::Duration;
 
-    use tinysdk::testing::TestHost;
+    use cobia_sdk::testing::TestHost;
 
     use super::*;
 
@@ -88,10 +88,10 @@ mod tests {
     }
 
     fn posted(host: &TestHost<Announcer>) -> Vec<String> {
-        host.requests().iter().map(|r| r.json::<tinysdk::Value>().unwrap()["text"].as_str().unwrap().into()).collect()
+        host.requests().iter().map(|r| r.json::<cobia_sdk::Value>().unwrap()["text"].as_str().unwrap().into()).collect()
     }
 
-    #[tinysdk::test]
+    #[cobia_sdk::test]
     async fn announces_episodes_added_together_once() -> Result<()> {
         let host = started(true).await;
         host.emit(imported("Frieren", 2)).await?;
@@ -104,7 +104,7 @@ mod tests {
         Ok(())
     }
 
-    #[tinysdk::test]
+    #[cobia_sdk::test]
     async fn announces_requests_unless_told_not_to() -> Result<()> {
         let request = Event::RequestCreated(Request {
             id: 1,
@@ -127,7 +127,7 @@ mod tests {
         Ok(())
     }
 
-    #[tinysdk::test]
+    #[cobia_sdk::test]
     async fn tries_again_when_the_chat_is_down() -> Result<()> {
         let host = started(true).await;
         host.on("POST", HOOK).status(503);

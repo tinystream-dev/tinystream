@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinysdk::library::{self, ItemKind, LibraryKind, Provider};
-use tinysdk::metadata::{self, Title};
-use tinysdk::testing::TestHost;
-use tinysdk::{Extension, Result, export};
+use cobia_sdk::library::{self, ItemKind, LibraryKind, Provider};
+use cobia_sdk::metadata::{self, Title};
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::{Extension, Result, export};
 
 struct Reader;
 
@@ -20,7 +20,7 @@ fn title(id: &str, name: &str) -> Title {
     Title { provider: Provider::Anilist, id: id.into(), name: name.into(), year: None, overview: None, poster: None }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn reads_libraries_and_items() -> Result<()> {
     let host = TestHost::<Reader>::new();
     host.add_library("Anime", LibraryKind::Video, Some(Provider::Anilist));
@@ -37,7 +37,7 @@ async fn reads_libraries_and_items() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn finds_titles_providers_know() -> Result<()> {
     let host = TestHost::<Reader>::new();
     host.add_title("Anime", title("154587", "Frieren"));

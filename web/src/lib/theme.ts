@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Colour schemes and component styles in the browser: putting the server's
-// look on the page (the tokens themselves are in @tinystream/shared/theme).
+// look on the page (the tokens themselves are in @cobia/shared/theme).
 
 import { useSyncExternalStore } from 'react'
-import { CORNERS, type ComponentStyle, type SchemeMode, TOKENS, type TokenName, type Tokens, isDark } from '@tinystream/shared/theme'
+import { CORNERS, type ComponentStyle, type SchemeMode, TOKENS, type TokenName, type Tokens, isDark } from '@cobia/shared/theme'
 
 /** What's kept between visits, so the page is painted right before the app loads. */
 export type Painted = {
@@ -14,7 +14,7 @@ export type Painted = {
   metas: [string, string | null][]
 }
 
-const KEY = 'tinystream:theme'
+const KEY = 'cobia:theme'
 
 /**
  * Puts a theme on the page. Runs on its own before the app (see `bootstrap`),

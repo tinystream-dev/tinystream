@@ -251,6 +251,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobia-about"
+version = "0.42.1"
+dependencies = [
+ "uniffi",
+]
+
+[[package]]
+name = "cobia-decoder-android"
+version = "0.42.1"
+dependencies = [
+ "cobia-decoder-core",
+ "thiserror 2.0.21",
+ "uniffi",
+]
+
+[[package]]
+name = "cobia-decoder-core"
+version = "0.42.1"
+dependencies = [
+ "rubato",
+ "symphonia",
+ "symphonia-adapter-libopus",
+]
+
+[[package]]
+name = "cobia-subtitles"
+version = "0.42.1"
+dependencies = [
+ "jni",
+ "rustyass",
+]
+
+[[package]]
 name = "combine"
 version = "4.6.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1062,39 +1095,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
-]
-
-[[package]]
-name = "tinystream-about"
-version = "0.42.1"
-dependencies = [
- "uniffi",
-]
-
-[[package]]
-name = "tinystream-decoder-android"
-version = "0.42.1"
-dependencies = [
- "thiserror 2.0.21",
- "tinystream-decoder-core",
- "uniffi",
-]
-
-[[package]]
-name = "tinystream-decoder-core"
-version = "0.42.1"
-dependencies = [
- "rubato",
- "symphonia",
- "symphonia-adapter-libopus",
-]
-
-[[package]]
-name = "tinystream-subtitles"
-version = "0.42.1"
-dependencies = [
- "jni",
- "rustyass",
 ]
 
 [[package]]

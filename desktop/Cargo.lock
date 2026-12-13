@@ -418,6 +418,92 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobia-decoder-core"
+version = "0.42.1"
+dependencies = [
+ "rubato",
+ "symphonia",
+]
+
+[[package]]
+name = "cobia-desktop"
+version = "0.42.1"
+dependencies = [
+ "aes",
+ "anyhow",
+ "ash",
+ "base64 0.22.1",
+ "block2",
+ "cobia-decoder-core",
+ "cobia-squircle",
+ "cobia-subtitle-renderer",
+ "cobia-theme",
+ "core-foundation",
+ "core-foundation-sys",
+ "cpal",
+ "dirs",
+ "dispatch2",
+ "futures",
+ "getrandom 0.3.4",
+ "graphql-parser",
+ "graphql_client",
+ "graphql_client_codegen",
+ "iced_core",
+ "iced_wgpu",
+ "iced_widget",
+ "iced_winit",
+ "image",
+ "libc",
+ "mpv",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "objc2-io-surface",
+ "objc2-media-player",
+ "objc2-metal",
+ "objc2-user-notifications",
+ "reqwest",
+ "resvg",
+ "rfd",
+ "ring",
+ "security-framework",
+ "semver",
+ "serde",
+ "serde_json",
+ "syn 1.0.109",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "wayland-client",
+ "wayland-protocols",
+ "wgpu",
+ "windows",
+ "zbus",
+]
+
+[[package]]
+name = "cobia-squircle"
+version = "0.42.1"
+
+[[package]]
+name = "cobia-subtitle-renderer"
+version = "0.42.1"
+dependencies = [
+ "rustyass",
+]
+
+[[package]]
+name = "cobia-theme"
+version = "0.42.1"
+dependencies = [
+ "base64 0.22.1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "codespan-reporting"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4124,92 +4210,6 @@ checksum = "b1e27c91459209c2986af3dcf603a5a74a4368754ce37414f59acc971167f643"
 dependencies = [
  "displaydoc",
  "zerovec",
-]
-
-[[package]]
-name = "tinystream-decoder-core"
-version = "0.42.1"
-dependencies = [
- "rubato",
- "symphonia",
-]
-
-[[package]]
-name = "tinystream-desktop"
-version = "0.42.1"
-dependencies = [
- "aes",
- "anyhow",
- "ash",
- "base64 0.22.1",
- "block2",
- "core-foundation",
- "core-foundation-sys",
- "cpal",
- "dirs",
- "dispatch2",
- "futures",
- "getrandom 0.3.4",
- "graphql-parser",
- "graphql_client",
- "graphql_client_codegen",
- "iced_core",
- "iced_wgpu",
- "iced_widget",
- "iced_winit",
- "image",
- "libc",
- "mpv",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-foundation",
- "objc2-io-surface",
- "objc2-media-player",
- "objc2-metal",
- "objc2-user-notifications",
- "reqwest",
- "resvg",
- "rfd",
- "ring",
- "security-framework",
- "semver",
- "serde",
- "serde_json",
- "syn 1.0.109",
- "tinystream-decoder-core",
- "tinystream-squircle",
- "tinystream-subtitle-renderer",
- "tinystream-theme",
- "tokio",
- "tokio-tungstenite",
- "tracing",
- "tracing-subscriber",
- "url",
- "wayland-client",
- "wayland-protocols",
- "wgpu",
- "windows",
- "zbus",
-]
-
-[[package]]
-name = "tinystream-squircle"
-version = "0.42.1"
-
-[[package]]
-name = "tinystream-subtitle-renderer"
-version = "0.42.1"
-dependencies = [
- "rustyass",
-]
-
-[[package]]
-name = "tinystream-theme"
-version = "0.42.1"
-dependencies = [
- "base64 0.22.1",
- "thiserror 2.0.21",
 ]
 
 [[package]]

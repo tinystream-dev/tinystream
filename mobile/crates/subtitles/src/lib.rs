@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The video player's subtitles (dev.tinystream.player.Ass): rustyass renders
+//! The video player's subtitles (org.getcobia.player.Ass): rustyass renders
 //! a script at a time, and what it draws is blended into an Android bitmap
 //! covering just the part of the frame that has anything on it.
 
@@ -153,7 +153,7 @@ fn subtitles<'a>(handle: jlong) -> &'a mut Subtitles {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_tinystream_player_Ass_open<'l>(
+pub extern "system" fn Java_org_getcobia_player_Ass_open<'l>(
     mut env: JNIEnv<'l>,
     _: JObject<'l>,
     script: JByteArray<'l>,
@@ -182,7 +182,7 @@ pub extern "system" fn Java_dev_tinystream_player_Ass_open<'l>(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_tinystream_player_Ass_close(_: JNIEnv, _: JObject, handle: jlong) {
+pub extern "system" fn Java_org_getcobia_player_Ass_close(_: JNIEnv, _: JObject, handle: jlong) {
     if handle != 0 {
         drop(unsafe { Box::from_raw(handle as *mut Subtitles) });
     }
@@ -190,7 +190,7 @@ pub extern "system" fn Java_dev_tinystream_player_Ass_close(_: JNIEnv, _: JObjec
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "system" fn Java_dev_tinystream_player_Ass_resize(
+pub extern "system" fn Java_org_getcobia_player_Ass_resize(
     _: JNIEnv,
     _: JObject,
     handle: jlong,
@@ -209,7 +209,7 @@ pub extern "system" fn Java_dev_tinystream_player_Ass_resize(
 /// `[x, y, width, height]` of what shows at `ms`, or null when nothing changed since the last
 /// render.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_tinystream_player_Ass_render<'l>(
+pub extern "system" fn Java_org_getcobia_player_Ass_render<'l>(
     env: JNIEnv<'l>,
     _: JObject<'l>,
     handle: jlong,
@@ -261,7 +261,7 @@ unsafe extern "C" {
 /// Paints the last render into `bitmap` (ARGB_8888, the size of its area).
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_tinystream_player_Ass_paint<'l>(
+pub extern "system" fn Java_org_getcobia_player_Ass_paint<'l>(
     env: JNIEnv<'l>,
     _: JObject<'l>,
     handle: jlong,

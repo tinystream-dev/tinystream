@@ -637,7 +637,7 @@ mod tests {
     #[ignore = "requires a Vulkan adapter; native reader visual verification"]
     fn render_book_details_reader_and_focus() {
         use iced_core::Size;
-        let dir = std::path::Path::new("/tmp/tinystream-reader-qa");
+        let dir = std::path::Path::new("/tmp/cobia-reader-qa");
         std::fs::create_dir_all(dir).unwrap();
         let mut app = crate::app::App::new(Route::Read(1), crate::window_state::WindowState::default());
         app.session.screen = crate::session::Screen::Ready;

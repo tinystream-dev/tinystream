@@ -2,9 +2,9 @@ plugins {
   id 'com.android.library'
   id 'expo-module-gradle-plugin'
 }
-group = 'dev.tinystream.audio'
+group = 'org.getcobia.audio'
 android {
-  namespace 'dev.tinystream.audio'
+  namespace 'org.getcobia.audio'
   defaultConfig { versionCode 1; versionName '1.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
 }
 dependencies {
@@ -18,4 +18,4 @@ dependencies {
   testImplementation 'junit:junit:4.13.2'
 }
 apply from: '../../../gradle/rust.gradle'
-rust.crate('tinystream-decoder-android')
+rust.crate('cobia-decoder-android')

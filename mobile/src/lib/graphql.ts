@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Talking to one tinystream server's GraphQL API, as web/src/lib/graphql.ts
+// Talking to one Cobia server's GraphQL API, as web/src/lib/graphql.ts
 // does, but from afar: queries and mutations over HTTP (with file uploads)
 // and subscriptions over a WebSocket, signed in with a bearer token.
 

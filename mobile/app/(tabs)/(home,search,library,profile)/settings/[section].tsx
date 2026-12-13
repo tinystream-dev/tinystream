@@ -26,7 +26,7 @@ const SCREENS: Record<SectionId, () => { body: ReactNode; footer?: ReactNode }> 
   appearance: () => ({ body: <Appearance /> }),
   libraries: () => ({ body: <Libraries /> }),
   music: () => ({ body: <MusicSettings /> }),
-  clips: () => ({ body: <Soon icon={Scissors} title="Clip settings come with clips" body="Set them in tinystream in a browser for now." /> }),
+  clips: () => ({ body: <Soon icon={Scissors} title="Clip settings come with clips" body="Set them in Cobia in a browser for now." /> }),
   skipped: () => ({ body: <Skipped /> }),
   downloads: Torrents,
   sources: () => ({ body: <Sources /> }),

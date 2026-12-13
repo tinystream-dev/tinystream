@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path'
 const root = resolve(import.meta.dir, '../..')
 const target = join(root, 'target/wasm')
 const out = join(target, 'pkg')
-const crates = ['tinystream_decoder', 'tinystream_subtitles']
+const crates = ['cobia_decoder', 'cobia_subtitles']
 
 // Whatever cargo set for an outer build (rustflags for the host, a linker) mustn't reach this one.
 const env = { ...process.env }

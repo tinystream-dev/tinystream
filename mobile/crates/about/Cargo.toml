@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-about"
+name = "cobia-about"
 description = "The Android app's smallest Rust crate: what it was built from, through uniffi"
 version.workspace = true
 edition.workspace = true

@@ -10,8 +10,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-tinysdk = { path = "../.." }
+cobia-sdk = { path = "../.." }
 
-[package.metadata.tinystream]
-id = "dev.tinystream.examples.announcer"
+[package.metadata.cobia]
+id = "org.getcobia.examples.announcer"
 http = ["setting:webhook"]

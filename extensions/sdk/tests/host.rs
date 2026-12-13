@@ -2,9 +2,9 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use tinysdk::log::Level;
-use tinysdk::testing::TestHost;
-use tinysdk::{Extension, Result, Settings, export};
+use cobia_sdk::log::Level;
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::{Extension, Result, Settings, export};
 
 #[derive(Settings)]
 struct Config {
@@ -20,13 +20,13 @@ impl Extension for Greeter {
     type Settings = Config;
 
     async fn start(config: Config) -> Result<Self> {
-        tinysdk::ensure!(!config.greeting.is_empty(), "say something");
-        tinysdk::info!("{} from {}", config.greeting, tinysdk::server::version());
+        cobia_sdk::ensure!(!config.greeting.is_empty(), "say something");
+        cobia_sdk::info!("{} from {}", config.greeting, cobia_sdk::server::version());
         Ok(Self { greeting: config.greeting })
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn starts_with_settings() -> Result<()> {
     let host = TestHost::<Greeter>::new();
     host.set_version("1.2.3");
@@ -35,14 +35,14 @@ async fn starts_with_settings() -> Result<()> {
     assert_eq!(host.extension().greeting, "hi");
     assert_eq!(host.logs(), [(Level::Info, "hi from 1.2.3".to_string())]);
     assert!(host.logged("hi from") && !host.logged("bye"));
-    assert_eq!(tinysdk::server::public_url().unwrap().as_str(), "https://tinystream.test/");
+    assert_eq!(cobia_sdk::server::public_url().unwrap().as_str(), "https://cobia.test/");
 
     host.start_with(serde_json::json!({"greeting": "hello"})).await?;
     assert_eq!(host.extension().greeting, "hello");
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn says_why_it_did_not_start() {
     let host = TestHost::<Greeter>::new();
     let error = host.start(Config { greeting: String::new() }).await.unwrap_err();
@@ -52,14 +52,14 @@ async fn says_why_it_did_not_start() {
     assert_eq!(error.to_string(), "Greeting is needed");
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn describes_its_settings() {
     let host = TestHost::<Greeter>::new();
     let form = host.settings_form().await;
     assert_eq!((form[0].name.as_str(), form[0].required), ("greeting", true));
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn keeps_virtual_time() {
     let host = TestHost::<Greeter>::new();
     let start = host.now();
@@ -94,9 +94,9 @@ impl Extension for Picker {
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn options_see_the_running_extension() -> Result<()> {
-    use tinysdk::form::{Choice, Kind};
+    use cobia_sdk::form::{Choice, Kind};
 
     let host = TestHost::<Picker>::new();
     assert!(Picker::running().is_none());

@@ -348,7 +348,7 @@ fn registration(options: &Value, origin: &Url) -> Result<(MakeCredential, Vec<u8
         client_data: client_data.clone(),
         client_data_hash: hash(&client_data),
         rp_id: relying_party(options["rp"]["id"].as_str(), origin)?,
-        rp_name: options["rp"]["name"].as_str().unwrap_or("tinystream").to_owned(),
+        rp_name: options["rp"]["name"].as_str().unwrap_or("Cobia").to_owned(),
         user_id: bytes(&user["id"])?,
         user_name: text(&user["name"])?,
         user_display_name: user["displayName"].as_str().map_or_else(|| text(&user["name"]), |s| Ok(s.to_owned()))?,
@@ -423,7 +423,7 @@ mod tests {
     #[test]
     fn reads_the_servers_registration_options() {
         let options = json!({"publicKey": {
-            "rp": {"name": "tinystream", "id": "tv.example.com"},
+            "rp": {"name": "Cobia", "id": "tv.example.com"},
             "user": {"id": "AAEC", "name": "david", "displayName": "david"},
             "challenge": "q83v",
             "pubKeyCredParams": [{"type": "public-key", "alg": -7}, {"type": "public-key", "alg": -257}],

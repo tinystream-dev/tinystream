@@ -6,8 +6,8 @@
 # For VA-API transcoding on hosts with /dev/dri, see docker-compose.vaapi.yaml.
 
 services:
-  tinystream:
-    image: ghcr.io/tinystream-dev/tinystream:latest
+  cobia:
+    image: ghcr.io/getcobia/cobia:latest
     # Build and run from source: `docker compose up -d --build --pull never`.
     build: .
     restart: unless-stopped
@@ -23,7 +23,7 @@ services:
       - /path/to/media:/media
       # Tailscale: see network_mode below.
       # - /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock
-    # Tailscale: tinystream finds tailscaled through its socket (above) and the tailnet through the
+    # Tailscale: Cobia finds tailscaled through its socket (above) and the tailnet through the
     # host's network, so remove `ports` with this. For `[tailscale] expose`, the host user with the
     # UID above has to be tailscaled's operator (`sudo tailscale set --operator=<user>`).
     # network_mode: host

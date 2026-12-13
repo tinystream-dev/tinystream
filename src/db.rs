@@ -32,9 +32,9 @@ mod tests {
     async fn any_directory_name_works() {
         // Windows doesn't allow `?` in file names.
         let name = if cfg!(windows) { "media#1%20" } else { "media?test#1%20" };
-        let dir = std::env::temp_dir().join(format!("tinystream-db-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cobia-db-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("tinystream.db");
+        let file = dir.join("cobia.db");
         open(&file).await.unwrap().close().await;
         assert!(file.is_file());
         std::fs::remove_dir_all(dir).unwrap();
