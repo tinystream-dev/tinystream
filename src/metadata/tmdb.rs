@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use serde::Deserialize;
 
+use super::paced::Pacer;
 use super::{
     Candidate, Details, EpisodeDetails, ItemKind, MediaCategory, ScheduledEpisode, SeasonDetails, SeasonSchedule,
     ShowSchedule,
@@ -16,6 +18,7 @@ const IMG: &str = "https://image.tmdb.org/t/p";
 
 pub struct Client {
     http: reqwest::Client,
+    pacer: Pacer,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +46,7 @@ struct Genre {
 struct Show {
     #[serde(alias = "title")]
     name: String,
+    #[serde(alias = "original_name")]
     original_title: Option<String>,
     #[serde(alias = "release_date")]
     first_air_date: Option<String>,
@@ -138,7 +142,7 @@ fn candidate(r: SearchResult, kind: ItemKind) -> Candidate {
 
 impl Client {
     pub fn new(http: reqwest::Client) -> Self {
-        Self { http }
+        Self { http, pacer: Pacer::new(Duration::from_millis(30)) }
     }
 
     async fn get<T: for<'de> Deserialize<'de>>(
@@ -151,11 +155,15 @@ impl Client {
             bail!("TMDB needs an API key: set `tmdb-api-key` under [metadata] in config.toml (or in Settings)");
         };
 
-        let mut req =
-            self.http.get(format!("{API}{path}")).query(query).query(&[("language", config.language.as_str())]);
-
-        req = if key.len() > 40 { req.bearer_auth(key) } else { req.query(&[("api_key", key)]) };
-        let res = req.send().await.context("can't reach TMDB")?;
+        let res = self
+            .pacer
+            .send(|| {
+                let req =
+                    self.http.get(format!("{API}{path}")).query(query).query(&[("language", config.language.as_str())]);
+                if key.len() > 40 { req.bearer_auth(key) } else { req.query(&[("api_key", key)]) }
+            })
+            .await
+            .context("can't reach TMDB")?;
 
         if res.status() == reqwest::StatusCode::UNAUTHORIZED {
             bail!("TMDB rejected the API key in config.toml");
@@ -208,26 +216,27 @@ impl Client {
             ItemKind::Movie => "/movie",
         };
 
-        let pages = futures::future::join_all(ids.iter().map(|id| async move {
-            let page: anyhow::Result<SearchPage> = self.get(config, &format!("{base}/{id}/recommendations"), &[]).await;
-            (id, page)
-        }))
-        .await;
-
         let mut out = HashMap::new();
+        for chunk in ids.chunks(4) {
+            let pages = futures::future::join_all(chunk.iter().map(|id| async move {
+                let page: anyhow::Result<SearchPage> =
+                    self.get(config, &format!("{base}/{id}/recommendations"), &[]).await;
+                (id, page)
+            }))
+            .await;
 
-        for (id, page) in pages {
-            match page {
-                Ok(page) => {
-                    out.insert(id.clone(), page.results.into_iter().map(|r| candidate(r, kind)).collect());
-                },
-                Err(e) if config.tmdb_api_key.as_deref().is_none_or(str::is_empty) => {
-                    return Err(e);
-                },
-                Err(e) => tracing::debug!("TMDB recommendations for {id}: {e:#}"),
+            for (id, page) in pages {
+                match page {
+                    Ok(page) => {
+                        out.insert(id.clone(), page.results.into_iter().map(|r| candidate(r, kind)).collect());
+                    },
+                    Err(e) if config.tmdb_api_key.as_deref().is_none_or(str::is_empty) => {
+                        return Err(e);
+                    },
+                    Err(e) => tracing::debug!("TMDB recommendations for {id}: {e:#}"),
+                }
             }
         }
-
         Ok(out)
     }
 
@@ -349,6 +358,17 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_titles_are_read_for_shows_and_movies() {
+        for value in [
+            serde_json::json!({ "name": "Show", "original_name": "Original" }),
+            serde_json::json!({ "title": "Movie", "original_title": "Original" }),
+        ] {
+            let show: Show = serde_json::from_value(value).unwrap();
+            assert_eq!(show.original_title.as_deref(), Some("Original"));
+        }
+    }
 
     #[test]
     fn candidates_keep_the_search_kind() {

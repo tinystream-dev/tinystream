@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use anyhow::bail;
 use serde::Deserialize;
 
+use super::paced::Pacer;
 use super::tmdb::ExternalIds;
 
 const API: &str = "https://api.tvmaze.com";
 
 pub struct Client {
     http: reqwest::Client,
+    pacer: Pacer,
 }
 
 #[derive(Deserialize)]
@@ -43,11 +46,17 @@ pub struct Image {
 
 impl Client {
     pub fn new(http: reqwest::Client) -> Self {
-        Self { http }
+        Self { http, pacer: Pacer::new(Duration::from_millis(500)) }
     }
 
     async fn episodes(&self, show: i64) -> anyhow::Result<Vec<Episode>> {
-        Ok(self.http.get(format!("{API}/shows/{show}/episodes")).send().await?.error_for_status()?.json().await?)
+        Ok(self
+            .pacer
+            .send(|| self.http.get(format!("{API}/shows/{show}/episodes")))
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
     }
 
     pub async fn air_times(&self, ids: &ExternalIds) -> anyhow::Result<HashMap<(i64, i64), i64>> {
@@ -59,7 +68,7 @@ impl Client {
             bail!("no TVDB or IMDb id to look the show up by");
         };
 
-        let res = self.http.get(lookup).send().await?;
+        let res = self.pacer.send(|| self.http.get(&lookup)).await?;
 
         if res.status() == reqwest::StatusCode::NOT_FOUND {
             bail!("not on TVmaze");
@@ -84,10 +93,8 @@ impl Client {
     pub async fn episodes_by_title(&self, titles: &[String], year: i64) -> anyhow::Result<Option<Vec<Episode>>> {
         for title in titles {
             let results: Vec<SearchResult> = self
-                .http
-                .get(format!("{API}/search/shows"))
-                .query(&[("q", title)])
-                .send()
+                .pacer
+                .send(|| self.http.get(format!("{API}/search/shows")).query(&[("q", title)]))
                 .await?
                 .error_for_status()?
                 .json()
