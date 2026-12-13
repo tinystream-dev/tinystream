@@ -16,6 +16,7 @@ RUN set -eu; \
     fi; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
+        ca-certificates \
         libstdc++6 libgcc-s1 libssl3t64 zlib1g libbz2-1.0 liblzma5 \
         libva2 libva-drm2 $drivers; \
     rm -rf /var/lib/apt/lists/*; \
