@@ -58,3 +58,36 @@ fn migrate_entries(dir: &Path, names: &[&str]) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Directory;
+
+    #[test]
+    fn upgrade_preserves_server_ids_downloads_and_existing_settings() {
+        let root = Directory::new("upgrade");
+        let old = root.0.join("tinystream");
+        let new = root.0.join(APP);
+        fs::create_dir_all(old.join("offline/hash/files")).unwrap();
+        fs::create_dir(&new).unwrap();
+        fs::write(old.join("servers.json"), br#"{"active":42,"servers":[{"id":42,"name":"Home","url":"https://example.org/"}],"offline_downloads":true}"#).unwrap();
+        fs::write(old.join("offline/hash/index.json"), "{}").unwrap();
+        fs::write(old.join("offline/hash/files/movie"), "media").unwrap();
+        fs::write(old.join("window.json"), "old").unwrap();
+        fs::write(new.join("window.json"), "current").unwrap();
+        fs::write(old.join("config.toml"), "server").unwrap();
+
+        for _ in 0..2 {
+            migrate_entries(&new, &["servers.json", "offline", "window.json"]).unwrap();
+            let config: crate::servers::Config =
+                serde_json::from_slice(&fs::read(new.join("servers.json")).unwrap()).unwrap();
+            assert_eq!(config.active().unwrap().id, 42);
+            assert!(config.offline_downloads);
+            assert!(new.join("offline/hash/index.json").exists());
+            assert_eq!(fs::read(new.join("offline/hash/files/movie")).unwrap(), b"media");
+            assert_eq!(fs::read(new.join("window.json")).unwrap(), b"current");
+            assert!(old.join("config.toml").exists());
+        }
+    }
+}

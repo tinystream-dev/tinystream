@@ -260,8 +260,16 @@ mod tests {
         run(async {
             let store = LinuxSecrets::default();
             let id = u64::MAX;
-            let fallback = store.set(id, Some(Token("first-test-credential".into()))).await.unwrap();
-            assert_eq!(fallback, std::env::var("COBIA_TEST_FILE_SECRETS").is_ok());
+            let fallback = std::env::var("COBIA_TEST_FILE_SECRETS").is_ok();
+            let token = Token("first-test-credential".into());
+            if fallback {
+                let old = crate::paths::state_dir().unwrap().with_file_name("tinystream").join("tokens");
+                write_at(&old, id, Some(token)).unwrap();
+            } else {
+                Service::open().await.unwrap().save(LEGACY, id, token).await.unwrap();
+            }
+            crate::paths::migrate().unwrap();
+            assert_eq!(store.get(id).await.unwrap().fallback, fallback);
             let restarted = LinuxSecrets::default();
             assert_eq!(restarted.get(id).await.unwrap().token.unwrap().0, "first-test-credential");
             restarted.set(id, Some(Token("replacement-test-credential".into()))).await.unwrap();
