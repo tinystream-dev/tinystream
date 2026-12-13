@@ -174,18 +174,27 @@ pub async fn recently_added(db: &SqlitePool, library: &str, limit: i64) -> sqlx:
 }
 
 /// Books someone is part of the way through, the latest first.
-pub async fn reading_now(db: &SqlitePool, user_id: i64, limit: i64) -> sqlx::Result<Vec<BookRow>> {
+pub async fn reading_now(
+    db: &SqlitePool,
+    user_id: i64,
+    libraries: &[String],
+    limit: i64,
+) -> sqlx::Result<Vec<BookRow>> {
+    if libraries.is_empty() {
+        return Ok(Vec::new());
+    }
     let columns = COLUMNS.split(", ").map(|c| format!("b.{}", c.trim())).collect::<Vec<_>>().join(", ");
-
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let mut query = sqlx::QueryBuilder::new(format!(
         "SELECT {columns} FROM reading r JOIN books b ON b.path = r.book_path
-         WHERE r.user_id = ? AND r.finished = 0 AND r.position > 0
-         ORDER BY r.updated_at DESC LIMIT ?"
-    )))
-    .bind(user_id)
-    .bind(limit)
-    .fetch_all(db)
-    .await
+         WHERE r.finished = 0 AND r.position > 0 AND r.user_id = "
+    ));
+    query.push_bind(user_id).push(" AND b.library IN (");
+    let mut names = query.separated(", ");
+    for library in libraries {
+        names.push_bind(library);
+    }
+    query.push(") ORDER BY r.updated_at DESC, b.id DESC LIMIT ").push_bind(limit);
+    query.build_query_as().fetch_all(db).await
 }
 
 pub async fn reading(db: &SqlitePool, user_id: i64, paths: &[&str]) -> sqlx::Result<HashMap<String, Reading>> {
@@ -254,5 +263,40 @@ mod tests {
         assert_eq!(r.progress(), 0.5);
         assert_eq!(r.position_in(2000), 1000);
         assert_eq!(Reading { finished: true, ..r }.progress(), 1.0);
+    }
+
+    #[tokio::test]
+    async fn filters_hidden_books_before_limiting() {
+        let (db, _) = crate::secrets::tests::setup().await;
+        sqlx::query(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'reader', 'reader', '', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        for (at, library) in [(1, "visible"), (2, "hidden"), (3, "hidden")] {
+            let path = format!("{at}.epub");
+            sqlx::query(
+                "INSERT INTO books (library, path, size, mtime, format, title, sort_title, length, added_at)
+                VALUES (?, ?, 1, 1, 'epub', 'Book', 'book', 10, 0)",
+            )
+            .bind(library)
+            .bind(&path)
+            .execute(&db)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO reading (user_id, book_path, position, length, updated_at) VALUES (1, ?, 1, 10, ?)",
+            )
+            .bind(path)
+            .bind(at)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let books = super::reading_now(&db, 1, &["visible".into()], 1).await.unwrap();
+        assert_eq!(books.len(), 1);
+        assert_eq!(books[0].path, "1.epub");
+        assert!(super::reading_now(&db, 1, &[], 1).await.unwrap().is_empty());
     }
 }
