@@ -3,47 +3,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use super::scanner::{FoundFile, walk_files};
 use crate::books::{Book, Format};
 use crate::db::now;
 use crate::events::Event;
 use crate::state::AppState;
 
-struct Found {
-    path: PathBuf,
-    size: i64,
-    mtime: i64,
-}
-
-fn walk(root: &Path, download_dirs: &[PathBuf], out: &mut Vec<Found>) -> std::io::Result<()> {
-    let mut entries = std::fs::read_dir(root)?.collect::<std::io::Result<Vec<_>>>()?;
-    entries.sort_by_key(|e| e.file_name());
-
-    for entry in entries {
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-
-        let path = entry.path();
-        let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            std::fs::metadata(&path)?;
-        }
-
-        if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
-
-            if !download_dirs.iter().any(|d| d == &canonical) {
-                walk(&path, download_dirs, out)?;
-            }
-        } else if Format::of(&path).is_some() {
-            let (size, mtime) = super::scanner::file_info(&path);
-            out.push(Found { path, size, mtime });
-        }
-    }
-    Ok(())
-}
-
-fn read_all(files: Vec<Found>) -> Vec<(Found, anyhow::Result<Book>)> {
+fn read_all(files: Vec<FoundFile>) -> Vec<(FoundFile, anyhow::Result<Book>)> {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let chunk = files.len().div_ceil(threads).max(1);
     let mut files = files;
@@ -84,12 +50,8 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
     let found = {
         let root = root.to_path_buf();
 
-        tokio::task::spawn_blocking(move || {
-            let mut out = Vec::new();
-            walk(&root, &download_dirs, &mut out)?;
-            Ok::<_, std::io::Error>(out)
-        })
-        .await??
+        tokio::task::spawn_blocking(move || walk_files(&root, &download_dirs, |path| Format::of(path).is_some()))
+            .await??
     };
 
     let db = &state.db;
@@ -111,7 +73,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
     let unchanged: HashMap<&str, (i64, i64)> = known.iter().map(|(_, p, s, m)| (p.as_str(), (*s, *m))).collect();
     let present: HashSet<String> = found.iter().map(|f| f.path.to_string_lossy().to_string()).collect();
 
-    let (same, changed): (Vec<Found>, Vec<Found>) =
+    let (same, changed): (Vec<FoundFile>, Vec<FoundFile>) =
         found.into_iter().partition(|f| unchanged.get(f.path.to_string_lossy().as_ref()) == Some(&(f.size, f.mtime)));
 
     let read = tokio::task::spawn_blocking(move || read_all(changed)).await?;
