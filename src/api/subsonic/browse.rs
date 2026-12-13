@@ -420,7 +420,7 @@ pub async fn indexes(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
 
     for lib in &libs {
         let Some(root) = roots.get(lib) else { continue };
-        let (dirs, tracks) = children(state, lib, root, Path::new("")).await?;
+        let (dirs, tracks) = children(&state.db, lib, root, Path::new("")).await?;
 
         for (name, rel) in dirs {
             let sort = crate::library::music::artist_sort(&name);
@@ -446,39 +446,41 @@ pub async fn indexes(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
 
 /// What's directly inside a folder of a library: folders with music somewhere in them, and tracks.
 async fn children(
-    state: &AppState,
+    db: &sqlx::SqlitePool,
     library: &str,
     root: &Path,
     rel: &Path,
 ) -> Result<(Vec<(String, PathBuf)>, Vec<Track>)> {
     let dir = root.join(rel);
-    let prefix = format!("{}/", dir.display().to_string().trim_end_matches('/'));
+    let prefix = dir.join("").display().to_string();
 
     let paths: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, path FROM tracks WHERE library = ? AND substr(path, 1, length(?2)) = ?2 ORDER BY path",
     )
     .bind(library)
     .bind(&prefix)
-    .fetch_all(&state.db)
+    .fetch_all(db)
     .await?;
 
     let mut dirs: Vec<(String, PathBuf)> = Vec::new();
     let mut here = Vec::new();
 
     for (id, p) in paths {
-        let rest = &p[prefix.len()..];
+        let Ok(rest) = Path::new(&p).strip_prefix(&dir) else { continue };
+        let mut components = rest.components();
+        let Some(std::path::Component::Normal(first)) = components.next() else { continue };
 
-        match rest.split_once('/') {
-            Some((first, _)) => {
-                if dirs.last().is_none_or(|(n, _)| n != first) {
-                    dirs.push((first.to_string(), rel.join(first)));
-                }
-            },
-            None => here.push(id),
+        if components.next().is_none() {
+            here.push(id);
+        } else {
+            let name = first.to_string_lossy();
+            if dirs.last().is_none_or(|(n, _)| n != &name) {
+                dirs.push((name.into_owned(), rel.join(first)));
+            }
         }
     }
 
-    let tracks = catalog::tracks(&state.db, &[library.to_string()], &here).await?;
+    let tracks = catalog::tracks(db, &[library.to_string()], &here).await?;
     Ok((dirs, tracks))
 }
 
@@ -493,7 +495,7 @@ pub async fn music_directory(state: &Arc<AppState>, call: &Call) -> Result<Reply
             }
 
             let root = roots(state).remove(&lib).ok_or_else(|| Failure::not_found("folder"))?;
-            let (dirs, tracks) = children(state, &lib, &root, &rel).await?;
+            let (dirs, tracks) = children(&state.db, &lib, &root, &rel).await?;
             let me = folder_id(&lib, &rel);
             let mut child: Vec<Value> = Vec::new();
 
