@@ -360,6 +360,25 @@ fn seeding_done(rules: &Seeding, s: &lt::Status) -> Option<String> {
     None
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeedingOutcome {
+    Skip,
+    Pause,
+    Remove { delete_files: bool },
+}
+
+fn seeding_outcome(import_state: &str, import_mode: Option<&str>, then: SeedAction) -> SeedingOutcome {
+    if matches!(import_state, "pending" | "partial") {
+        return SeedingOutcome::Skip;
+    }
+
+    if then == SeedAction::Remove && import_state == "done" {
+        SeedingOutcome::Remove { delete_files: import_mode != Some("move") }
+    } else {
+        SeedingOutcome::Pause
+    }
+}
+
 async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     let config = state.config.current();
 
@@ -376,28 +395,30 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
             continue;
         }
 
-        if import_state == "pending" {
+        if matches!(import_state.as_str(), "pending" | "partial") {
             continue;
         }
 
         let rules = rules(seeding.as_deref(), &config);
         let Some(why) = seeding_done(&rules, &status) else { continue };
 
-        let imported = import_state == "done" && import_mode.as_deref() != Some("move");
+        match seeding_outcome(&import_state, import_mode.as_deref(), rules.then) {
+            SeedingOutcome::Skip => continue,
+            SeedingOutcome::Remove { delete_files } => {
+                tracing::info!("done seeding {} ({why}); removing it", status.name);
+                engine.remove(&hash, delete_files);
 
-        if rules.then == SeedAction::Remove && (imported || import_mode.as_deref() == Some("move")) {
-            tracing::info!("done seeding {} ({why}); removing it", status.name);
-            engine.remove(&hash, imported);
-
-            sqlx::query("UPDATE downloads SET state = 'done', removed_at = ? WHERE id = ?")
-                .bind(now())
-                .bind(id)
-                .execute(&state.db)
-                .await?;
-        } else {
-            tracing::info!("done seeding {} ({why}); pausing it", status.name);
-            engine.pause(&hash);
-            sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ?").bind(id).execute(&state.db).await?;
+                sqlx::query("UPDATE downloads SET state = 'done', removed_at = ? WHERE id = ?")
+                    .bind(now())
+                    .bind(id)
+                    .execute(&state.db)
+                    .await?;
+            },
+            SeedingOutcome::Pause => {
+                tracing::info!("done seeding {} ({why}); pausing it", status.name);
+                engine.pause(&hash);
+                sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ?").bind(id).execute(&state.db).await?;
+            },
         }
 
         state.events.send(Event::DownloadsChanged);
@@ -579,4 +600,37 @@ pub async fn flush(state: &AppState) {
 
 pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(path).with_context(|| format!("can't create the download folder {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeding_outcome_keeps_pending_and_partial_imports_alive() {
+        assert_eq!(seeding_outcome("pending", None, SeedAction::Remove), SeedingOutcome::Skip);
+        assert_eq!(seeding_outcome("partial", Some("move"), SeedAction::Remove), SeedingOutcome::Skip);
+        assert_eq!(seeding_outcome("partial", Some("hardlink"), SeedAction::Remove), SeedingOutcome::Skip);
+        assert_eq!(seeding_outcome("partial", Some("move"), SeedAction::Pause), SeedingOutcome::Skip);
+    }
+
+    #[test]
+    fn seeding_outcome_only_removes_completed_imports() {
+        assert_eq!(
+            seeding_outcome("done", Some("move"), SeedAction::Remove),
+            SeedingOutcome::Remove { delete_files: false }
+        );
+        assert_eq!(
+            seeding_outcome("done", Some("hardlink"), SeedAction::Remove),
+            SeedingOutcome::Remove { delete_files: true }
+        );
+        assert_eq!(
+            seeding_outcome("done", Some("copy"), SeedAction::Remove),
+            SeedingOutcome::Remove { delete_files: true }
+        );
+        assert_eq!(seeding_outcome("done", None, SeedAction::Remove), SeedingOutcome::Remove { delete_files: true });
+        assert_eq!(seeding_outcome("done", Some("move"), SeedAction::Pause), SeedingOutcome::Pause);
+        assert_eq!(seeding_outcome("failed", None, SeedAction::Remove), SeedingOutcome::Pause);
+        assert_eq!(seeding_outcome("failed", Some("move"), SeedAction::Remove), SeedingOutcome::Pause);
+    }
 }
