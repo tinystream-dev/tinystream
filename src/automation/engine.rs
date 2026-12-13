@@ -170,6 +170,14 @@ pub fn download_dirs(state: &AppState, config: &Config) -> Vec<PathBuf> {
     dirs
 }
 
+fn complete(status: &lt::Status, files: &[lt::FileEntry]) -> bool {
+    matches!(status.state, 4 | 5)
+        && status.has_metadata
+        && status.error.is_empty()
+        && !files.is_empty()
+        && files.iter().all(|f| f.done == f.size)
+}
+
 impl Engine {
     pub fn start(config: &Config) -> anyhow::Result<Self> {
         let s = settings(config);
@@ -218,6 +226,14 @@ impl Engine {
 
     pub fn files(&self, hash: &str) -> Vec<lt::FileEntry> {
         self.session.files(hash)
+    }
+
+    pub(super) fn completed_files(&self, hash: &str) -> Option<Vec<lt::FileEntry>> {
+        let files = self.files(hash);
+        // The polling cache can still show seeding immediately after a forced recheck.
+        let statuses = self.session.statuses();
+        let status = statuses.iter().find(|s| s.hash == hash)?;
+        complete(status, &files).then_some(files)
     }
 
     pub fn status(&self, hash: &str) -> Option<lt::Status> {

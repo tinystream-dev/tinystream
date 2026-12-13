@@ -54,6 +54,13 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     .fetch_one(&state.db)
     .await?;
 
+    let files = state.automation.engine.completed_files(&hash).context("the download isn't fully verified yet")?;
+
+    sqlx::query("UPDATE downloads SET import_state = 'pending', import_error = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+
     if series_id.is_none() && movie_id.is_none() {
         sqlx::query(
             "UPDATE downloads SET import_state = 'skipped', import_error = 'not for a show in a library' WHERE id = ?",
@@ -83,12 +90,6 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
 
     if !library.managed {
         return fail(state, id, &format!("{} isn't a managed library, so Cobia won't write to it; turn on “Managed” in its settings, then import again", library.name)).await;
-    }
-
-    let files = state.automation.engine.files(&hash);
-
-    if files.is_empty() {
-        return fail(state, id, "the torrent engine doesn't know this download's files").await;
     }
 
     let save_path = Path::new(&save_path);
