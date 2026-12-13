@@ -41,7 +41,7 @@ import { Logo } from './Logo'
 import { NotificationsMenu, PriorityPill, setInboxOpen } from './Notifications'
 import { Squircle } from './Squircle'
 import { Ticker } from './Ticker'
-import { MusicPill } from '../music/Pill'
+import { MusicPill, useView } from '../music/Pill'
 import { useFocus } from '../books/focus'
 import { albumTracks } from '../music/components'
 import { music, usePlayer } from '../music/player'
@@ -281,7 +281,9 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
   const navigate = useNavigate()
   const transfers = useTransfers(user.permissions.downloads)
   const wide = useWide()
+  const features = useFeatures()
   const clipsOn = useClipsOn()
+  const nowPlaying = useView().open === 'full'
   // Room at the bottom for the music player, so it never covers the end of a page.
   const focus = useFocus()
   const pill = usePlayer((p) => p.queue.length > 0 && !p.dismissed && !p.suspended) && !focus
@@ -295,16 +297,37 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
   }, [queryClient])
 
   useEffect(() => {
+    const can = user.permissions
+    const routes: Partial<Record<string, string>> = {
+      h: '/',
+      s: '/settings',
+      ...(clipsOn ? { x: '/clips' } : {}),
+      ...(features ? { c: '/calendar' } : {}),
+      ...(features && (can.request || can.manageShows) ? { a: '/discover' } : {}),
+      ...(features && can.downloads ? { d: '/downloads' } : {}),
+      ...(features && can.manageShows ? { w: '/wanted' } : {}),
+      ...(features && (can.request || can.manageRequests) ? { r: '/requests' } : {}),
+    }
     let leader = 0
     const onKey = (e: KeyboardEvent) => {
       const typing =
-        e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setSearching((s) => !s)
         return
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (searching || more || nowPlaying || document.querySelector('[role="dialog"]')) {
+        if (shortcuts && e.key === '?') {
+          e.preventDefault()
+          setShortcuts(false)
+        }
+        return
+      }
       if (e.key === '/') {
         e.preventDefault()
         setSearching(true)
@@ -318,7 +341,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         leader = Date.now()
       } else if (Date.now() - leader < 1200) {
         leader = 0
-        const to = { h: '/', c: '/calendar', d: '/downloads', w: '/wanted', s: '/settings', a: '/discover', r: '/requests', x: '/clips' }[e.key]
+        const to = routes[e.key]
         if (to) {
           e.preventDefault()
           void navigate({ to })
@@ -327,7 +350,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate])
+  }, [navigate, features, clipsOn, user.permissions, searching, shortcuts, more, nowPlaying])
 
   return (
     <div className="flex min-h-dvh">

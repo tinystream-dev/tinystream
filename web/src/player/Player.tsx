@@ -672,7 +672,12 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (help || clipping || e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return
+      const typing =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      if (help || clipping || typing || e.metaKey || e.ctrlKey || e.altKey) return
       const v = videoRef.current
       if (!v) return
       const k = e.key.toLowerCase()
@@ -705,7 +710,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       else if (k === 'x' && canClip) (handled(), startClip())
       else if (e.key === 'S' && canClip) (handled(), void takeScreenshot())
       else if (k === 'f') (handled(), toggleFullscreen())
-      else if (k === 'n' && pb?.next) (handled(), goTo(pb.next.id))
+      else if (k === 'n' && pb?.next && controls) (handled(), goTo(pb.next.id))
       else if (e.key === 's' && skippable) (handled(), seek(skippable.end))
       else if (k === 'c' && pb) {
         handled()
@@ -719,7 +724,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     return () => window.removeEventListener('keydown', onKey)
     // chooseSubtitle is rebuilt every render; what it reads is listed here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [help, clipping, canClip, takeScreenshot, togglePlay, seek, seekBy, flash, changeRate, togglePip, toggleFullscreen, goTo, back, pb, skippable, subtitle, duration, poke, scope, shared?.audio, shared?.subtitle])
+  }, [help, clipping, canClip, controls, takeScreenshot, togglePlay, seek, seekBy, flash, changeRate, togglePip, toggleFullscreen, goTo, back, pb, skippable, subtitle, duration, poke, scope, shared?.audio, shared?.subtitle])
 
   // In a room, the room sets the pace (and bends it a little to keep us in step).
   const shownRate = room ? (rs?.clock.rate ?? 1) : rate
@@ -749,13 +754,13 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     set('seekbackward', (d) => seekBy(-(d.seekOffset ?? 10)))
     set('seekforward', (d) => seekBy(d.seekOffset ?? 10))
     set('seekto', (d) => d.seekTime != null && seek(d.seekTime))
-    set('nexttrack', pb.next ? () => goTo(pb.next!.id) : null)
-    set('previoustrack', pb.previous ? () => goTo(pb.previous!.id) : null)
+    set('nexttrack', pb.next && controls ? () => goTo(pb.next!.id) : null)
+    set('previoustrack', pb.previous && controls ? () => goTo(pb.previous!.id) : null)
     return () => {
       for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'nexttrack', 'previoustrack'] as const) set(a, null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pb, seek, seekBy, goTo, setPlayback])
+  }, [pb, controls, seek, seekBy, goTo, setPlayback])
   useEffect(() => {
     if (!duration || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return
     try {
@@ -775,6 +780,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   // Touch: tap shows or hides the controls; double-tap a side to skip.
   const lastTap = useRef<{ t: number; x: number } | null>(null)
   const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(tapTimer.current), [])
   const onTouchTap = (x: number, width: number) => {
     const now = Date.now()
     const prev = lastTap.current
