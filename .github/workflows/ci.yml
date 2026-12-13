@@ -68,11 +68,13 @@ jobs:
               - '{package.json,bun.lock,bunfig.toml}'
               - '.github/workflows/ci.yml'
             mobile:
+              - 'decoder/core/**'
               - '{mobile,packages}/**'
               - '{package.json,bun.lock,bunfig.toml}'
               - '.github/actions/android/**'
               - '.github/workflows/ci.yml'
             desktop:
+              - 'decoder/core/**'
               - 'desktop/**'
               - 'native/**'
               - '.github/actions/native-deps/**'
