@@ -102,6 +102,7 @@ sha2 = "0.10"
 sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
     "sqlite",
+    "regexp",
     "migrate",
     "macros",
     "json",

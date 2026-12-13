@@ -538,14 +538,13 @@ pub async fn album_artists_index(db: &SqlitePool, libraries: &[String]) -> sqlx:
     q.build_query_as().fetch_all(db).await
 }
 
-fn words(query: &str) -> Vec<String> {
-    let q = query.trim().trim_matches('"').trim();
-    q.split_whitespace().map(|w| format!("%{}%", w.to_lowercase().replace(['%', '_'], ""))).collect()
+fn search_text(query: &str) -> &str {
+    query.trim().trim_matches('"').trim()
 }
 
-fn push_words(q: &mut QueryBuilder<Sqlite>, columns: &str, words: &[String]) {
-    for w in words {
-        q.push(format!(" AND lower({columns}) LIKE ")).push_bind(w.clone());
+fn push_words(q: &mut QueryBuilder<Sqlite>, columns: &str, query: &str) {
+    for word in query.split_whitespace() {
+        q.push(format!(" AND ({columns}) REGEXP ")).push_bind(format!("(?i){}", regex::escape(word)));
     }
 }
 
@@ -557,10 +556,10 @@ pub async fn search_artists(
     offset: i64,
     limit: i64,
 ) -> sqlx::Result<Vec<Artist>> {
-    let w = words(query);
+    let query = search_text(query);
     let mut q = QueryBuilder::new(format!("SELECT {ARTIST_COLUMNS} FROM artists r WHERE "));
     in_libraries(&mut q, "r.library", libraries);
-    push_words(&mut q, "r.name", &w);
+    push_words(&mut q, "r.name", query);
     q.push(" ORDER BY r.sort_name, r.id LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     q.build_query_as().fetch_all(db).await
 }
@@ -572,10 +571,10 @@ pub async fn search_albums(
     offset: i64,
     limit: i64,
 ) -> sqlx::Result<Vec<Album>> {
-    let w = words(query);
+    let query = search_text(query);
     let mut q = QueryBuilder::new(format!("SELECT {ALBUM_COLUMNS} FROM albums a WHERE "));
     in_libraries(&mut q, "a.library", libraries);
-    push_words(&mut q, "a.title || ' ' || a.artist", &w);
+    push_words(&mut q, "a.title || ' ' || a.artist", query);
     q.push(" ORDER BY a.sort_title, a.id LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     q.build_query_as().fetch_all(db).await
 }
@@ -587,15 +586,17 @@ pub async fn search_tracks(
     offset: i64,
     limit: i64,
 ) -> sqlx::Result<Vec<Track>> {
-    let w = words(query);
+    let query = search_text(query);
     let mut q = QueryBuilder::new(format!("SELECT {TRACK_COLUMNS} {TRACKS_FROM} WHERE "));
     in_libraries(&mut q, "t.library", libraries);
-    push_words(&mut q, "t.title || ' ' || t.artist || ' ' || t.album", &w);
+    push_words(&mut q, "t.title || ' ' || t.artist || ' ' || t.album", query);
 
-    if w.is_empty() {
+    if query.is_empty() {
         q.push(" ORDER BY t.id");
     } else {
-        q.push(" ORDER BY (lower(t.title) = ").push_bind(query.trim().to_lowercase()).push(") DESC, t.title");
+        q.push(" ORDER BY (t.title REGEXP ")
+            .push_bind(format!(r"(?i)\A{}\z", regex::escape(query)))
+            .push(") DESC, t.title");
     }
 
     q.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
@@ -898,4 +899,39 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     set_playlist_paths(&mut tx, id, paths).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn search_matches_unicode_case_and_ranks_exact_titles_first() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(sqlx::sqlite::SqliteConnectOptions::new().in_memory(true).with_regexp())
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0011_music.sql")).execute(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO artists (library, key, name, sort_name, added_at) VALUES ('m', 'édith', 'Édith', 'édith', 0);
+             INSERT INTO albums (library, key, title, sort_title, artist, dir, added_at)
+             VALUES ('m', 'a', 'Álom', 'álom', 'Édith', '/', 0);
+             INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES ('m', '1', 0, 0, 'a', 'A prelude', 'Édith', 'Álom', 1, 'mp3', 'mp3', 0),
+                    ('m', '2', 0, 0, 'a', 'Álom', 'Édith', 'Álom', 1, 'mp3', 'mp3', 0);",
+        ).execute(&db).await.unwrap();
+
+        let libs = ["m".to_owned()];
+        for query in ["Édith", "éDITH"] {
+            let artists = search_artists(&db, &libs, query, 0, 10).await.unwrap();
+            assert_eq!(artists.len(), 1);
+            assert_eq!(artists[0].name, "Édith");
+        }
+        let albums = search_albums(&db, &libs, "éDITH álOM", 0, 10).await.unwrap();
+        assert_eq!(albums[0].title, "Álom");
+        let tracks = search_tracks(&db, &libs, "álOM", 0, 1).await.unwrap();
+        assert_eq!(tracks[0].title, "Álom");
+        assert!(search_tracks(&db, &libs, "Ál.m", 0, 10).await.unwrap().is_empty());
+    }
 }
