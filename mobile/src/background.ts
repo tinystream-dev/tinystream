@@ -37,7 +37,10 @@ export async function check(post = true) {
           last[s.id] = Math.max(since ?? 0, newest)
           // The first look only notes where things are: what came before isn't news.
           if (since === undefined) return
-          const fresh = inbox.items.filter((n) => n.readAt == null && n.id > since).sort((a, b) => a.id - b.id)
+          const now = Date.now() / 1000
+          const fresh = inbox.items
+            .filter((n) => n.readAt == null && n.id > since && (n.expiresAt == null || n.expiresAt > now))
+            .sort((a, b) => a.id - b.id)
           if (post && fresh.length) postNotices(s.id, s.name, fresh.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link })))
         } catch (e) {
           console.warn(`background check of ${s.name}:`, e)
