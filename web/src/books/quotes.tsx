@@ -202,11 +202,22 @@ function Floating({ rect, under = false, onClose, children }: { rect: DOMRect; u
   const ref = useRef<HTMLDivElement>(null)
   const [below, setBelow] = useState(under)
   const [width, setWidth] = useState(0)
+  // Pinned to the page where it was asked for, so it scrolls with the text.
+  const origin = useMemo(
+    () => ({
+      left: rect.left + scrollX,
+      top: rect.top + scrollY,
+      bottom: rect.bottom + scrollY,
+      width: rect.width,
+      scrollX,
+    }),
+    [rect],
+  )
   useLayoutEffect(() => {
     const h = ref.current?.offsetHeight ?? 0
     setWidth(ref.current?.offsetWidth ?? 0)
     setBelow(under ? rect.bottom + h + 10 <= innerHeight - 12 || rect.top - h - 10 < 64 : rect.top - h - 10 < 64)
-  })
+  }, [rect, under])
   useEffect(() => {
     if (!onClose) return
     const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && onClose()
@@ -222,14 +233,13 @@ function Floating({ rect, under = false, onClose, children }: { rect: DOMRect; u
       document.removeEventListener('keydown', onKey, true)
     }
   }, [onClose])
-  // Pinned to the page where it was asked for, so it scrolls with the text.
   const at = useMemo(
     () => ({
-      x: Math.max(12 + width / 2, Math.min(innerWidth - 12 - width / 2, rect.left + rect.width / 2)) + scrollX,
-      top: rect.top - 10 + scrollY,
-      bottom: rect.bottom + 10 + scrollY,
+      x: Math.max(origin.scrollX + 12 + width / 2, Math.min(origin.scrollX + innerWidth - 12 - width / 2, origin.left + origin.width / 2)),
+      top: origin.top - 10,
+      bottom: origin.bottom + 10,
     }),
-    [rect, width],
+    [origin, width],
   )
   return createPortal(
     <div
