@@ -261,6 +261,27 @@ mod tests {
     use super::*;
     use crate::media::ff::{FilterGraph, Frame};
 
+    #[cfg(not(any(target_vendor = "apple", windows)))]
+    #[test]
+    fn auto_tries_nvenc_after_vaapi_failure_but_explicit_vaapi_does_not() {
+        let hw = Hw::new();
+        let mut config =
+            Transcode { hardware: Hardware::Auto, vaapi_device: "/dev/null".into(), cuda_device: u32::MAX };
+        hw.configure(&config);
+        let caps = hw.capabilities();
+        assert!(caps.vaapi.is_none());
+        assert!(caps.vaapi_error.is_some());
+        assert!(caps.nvenc_error.is_some());
+        assert!(hw.device().is_none());
+
+        config.hardware = Hardware::Vaapi;
+        hw.configure(&config);
+        let caps = hw.capabilities();
+        assert!(caps.vaapi_error.is_some());
+        assert!(caps.nvenc_error.is_none());
+        assert!(hw.device().is_none());
+    }
+
     #[test]
     fn unavailable_cuda_falls_back_without_affecting_software() {
         let hw = Hw::new();
