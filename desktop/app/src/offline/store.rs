@@ -5,9 +5,9 @@
 //! server's answers about it, so the app can ask again without a connection.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::{fmt, io};
 
 use ring::digest;
 use serde::{Deserialize, Serialize};
@@ -201,27 +201,56 @@ pub fn answer_key(operation: &str, variables: &Value) -> String {
 /// One server's downloads, in `root`.
 pub struct Store {
     root: PathBuf,
-    index: Mutex<Index>,
+    index: Mutex<io::Result<Index>>,
 }
 
 impl Store {
     pub fn open(root: PathBuf) -> Self {
-        let index = std::fs::read(root.join("index.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).inspect_err(|e| tracing::warn!("offline index: {e}")).ok())
-            .unwrap_or_default();
+        let index = Self::load(&root);
         Self { root, index: Mutex::new(index) }
     }
 
-    pub fn read<T>(&self, read: impl FnOnce(&Index) -> T) -> T {
-        read(&self.index.lock().unwrap_or_else(|e| e.into_inner()))
+    fn load(root: &Path) -> io::Result<Index> {
+        match std::fs::read(root.join("index.json")) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Index::default()),
+            Err(error) => Err(error),
+        }
     }
 
-    /// Changes the index and saves it.
-    pub fn change<T>(&self, change: impl FnOnce(&mut Index) -> T) -> T {
+    pub fn read<T: Default>(&self, read: impl FnOnce(&Index) -> T) -> T {
+        let index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        index.as_ref().map(read).unwrap_or_default()
+    }
+
+    pub fn load_error(&self) -> Option<String> {
+        let index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        let error = index.as_ref().err()?;
+        Some(format!("{}: {error}", self.root.join("index.json").display()))
+    }
+
+    pub fn retry(&self) {
         let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
-        let out = change(&mut index);
-        if let Err(error) = self.write(&index) {
+        if index.is_err() {
+            *index = Self::load(&self.root);
+        }
+    }
+
+    /// Never change a placeholder index when the previous downloads couldn't be read.
+    pub fn change<T: Default>(&self, change: impl FnOnce(&mut Index) -> T) -> T {
+        let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        if index.is_err() {
+            *index = Self::load(&self.root);
+        }
+        let index = match index.as_mut() {
+            Ok(index) => index,
+            Err(error) => {
+                tracing::warn!("can't load the offline index: {error}");
+                return T::default();
+            },
+        };
+        let out = change(index);
+        if let Err(error) = self.write(index) {
             tracing::warn!("can't save the offline index: {error}");
         }
         out
