@@ -162,9 +162,6 @@ struct State {
 pub(super) struct Morph {
     /// Current menu rectangle, springing between the trigger and the open menu.
     rect: [Spring; 4],
-    /// Whether the menu items are drawn (latched off while closing so they don't flicker on
-    /// bounce).
-    pub(super) items: bool,
     then: Option<Instant>,
 }
 
@@ -176,7 +173,6 @@ impl Morph {
     pub(super) fn from(anchor: Rectangle) -> Self {
         Self {
             rect: [Spring::new(anchor.x), Spring::new(anchor.y), Spring::new(anchor.width), Spring::new(anchor.height)],
-            items: true,
             then: None,
         }
     }
@@ -209,17 +205,20 @@ impl Morph {
         }
     }
 
+    /// Keep the moving rows inside the menu's footprint so they slide behind the trigger.
+    pub(super) fn shown(&self, anchor: Rectangle, full: Rectangle, window: Size) -> Option<Shown> {
+        let rect = self.bounds();
+        let clip = rect.intersection(&full)?.intersection(&Rectangle::with_size(window))?;
+        let scale = 0.94 + 0.06 * self.opened(anchor, full);
+        Some(Shown { clip, scale, pivot: rect.center(), shift: Vector::new(rect.x - full.x, rect.y - full.y) })
+    }
+
     pub(super) fn step(&mut self, now: Instant, open: bool, anchor: Rectangle, full: Rectangle) -> bool {
         let dt = self.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
         self.then = Some(now);
         self.target(if open { full } else { anchor });
         for spring in &mut self.rect {
             spring.step(dt, 0.26, 1.0);
-        }
-        if open {
-            self.items = true;
-        } else if self.opened(anchor, full) < 0.3 {
-            self.items = false;
         }
         let mut moving = false;
         for spring in &mut self.rect {
@@ -381,11 +380,6 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
     ) {
         let state = tree.state.downcast_ref::<State>();
         let glass = self.look.style == Style::Glass;
-        // While a Glass menu is morphing, the overlay draws both the trigger and the menu as one
-        // melted piece of glass so they bridge and pinch off cleanly.
-        if state.morph.is_some() && Morph::enabled(&self.look) {
-            return;
-        }
         let shape = Outline {
             bounds: layout.bounds(),
             radius: if glass { layout.bounds().height / 2.0 } else { self.look.radius(9.0) },
@@ -419,6 +413,10 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
             ..Paint::NONE
         };
         draw_under(renderer, shape, &paint, &self.look, viewport, cursor);
+        // Keep the field under the fading glass. The overlay draws its label on top.
+        if state.morph.is_some() && Morph::enabled(&self.look) {
+            return;
+        }
         let (child, tree) = layout.iter(&tree.children).next().expect("field");
         renderer.with_layer(*viewport, |renderer| {
             self.content.draw(
@@ -604,12 +602,7 @@ impl Shown {
 impl<T, Message> Menu<'_, '_, T, Message> {
     /// Where the items are drawn while the glass morphs, if they are.
     fn shown(&self) -> Option<Shown> {
-        let morph = self.state.morph.as_ref().filter(|morph| self.morphing && morph.items)?;
-        self.look.material()?;
-        let (full, rect) = (self.layout.bounds(), morph.bounds());
-        let clip = rect.intersection(&Rectangle::with_size(self.window))?;
-        let scale = 0.94 + 0.06 * morph.opened(self.anchor, full);
-        Some(Shown { clip, scale, pivot: rect.center(), shift: Vector::new(rect.x - full.x, rect.y - full.y) })
+        self.state.morph.as_ref()?.shown(self.anchor, self.layout.bounds(), self.window)
     }
 
     /// What the menu takes presses in: the glass as it's drawn while it morphs.
@@ -651,10 +644,13 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
             let shift = |r: Rectangle| Rectangle { x: r.x - area.x, y: r.y - area.y, ..r };
             let trigger_blob = Blob::new(shift(self.anchor), self.anchor_radius);
             let menu_blob = Blob::new(shift(rect), radius).smoothing(self.look.corners().1);
-            let mut glass: liquid::Material = material.into();
-            glass.merge = 20.0;
             let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
-            liquid::draw(renderer, viewport, area, Liquid::new([trigger_blob, menu_blob], glass, pointer));
+            liquid::draw(
+                renderer,
+                viewport,
+                area,
+                Liquid::new([trigger_blob, menu_blob], material.into(), pointer).morph(opened),
+            );
             if let Some(clip) = self.anchor.intersection(&viewport) {
                 renderer.with_layer(clip, |renderer| {
                     self.trigger.draw(
@@ -788,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn glass_menu_morphs_open_and_latches_items_shut() {
+    fn glass_menu_rows_slide_behind_the_trigger() {
         let anchor = Rectangle::new(Point::new(100.0, 100.0), Size::new(36.0, 36.0));
         let full = Rectangle::new(Point::new(100.0, 144.0), Size::new(224.0, 156.0));
         let mut morph = Morph::from(anchor);
@@ -800,7 +796,8 @@ mod tests {
                 break;
             }
         }
-        assert!(morph.items);
+        let window = Size::new(800.0, 600.0);
+        assert_eq!(morph.shown(anchor, full, window).unwrap().clip, full);
         assert!((morph.bounds().height - full.height).abs() < 1.0);
 
         let mut hidden = false;
@@ -808,8 +805,12 @@ mod tests {
         for frame in 1..=240 {
             let t = close_start + Duration::from_secs_f64(frame as f64 / 120.0);
             let moving = morph.step(t, false, anchor, full);
-            hidden |= !morph.items;
-            assert!(!hidden || !morph.items, "items came back on frame {frame}");
+            if let Some(shown) = morph.shown(anchor, full, window) {
+                assert!(!hidden, "items came back on frame {frame}");
+                assert!(shown.clip.intersection(&anchor).is_none());
+            } else {
+                hidden = true;
+            }
             if !moving {
                 break;
             }

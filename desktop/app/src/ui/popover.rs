@@ -134,6 +134,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if tree.state.downcast_ref::<State>().morph.is_some() && Morph::enabled(&self.look) {
+            return;
+        }
         let (child, tree) = layout.iter(&tree.children).next().expect("popover trigger");
         self.trigger.draw(tree, renderer, theme, style, child, cursor, viewport);
     }
@@ -286,18 +289,7 @@ impl<Message> Growth<'_, '_, Message> {
         let Some(morph) = self.morph else {
             return Some(Shown { clip: self.full, scale: 1.0, pivot: self.full.center(), shift: Vector::ZERO });
         };
-        if !morph.items {
-            return None;
-        }
-        let rect = morph.bounds();
-        let clip = rect.intersection(&Rectangle::with_size(self.window))?;
-        let scale = 0.94 + 0.06 * morph.opened(self.anchor, self.full);
-        Some(Shown {
-            clip,
-            scale,
-            pivot: rect.center(),
-            shift: Vector::new(rect.x - self.full.x, rect.y - self.full.y),
-        })
+        morph.shown(self.anchor, self.full, self.window)
     }
 
     /// What the panel covers as it's drawn.
@@ -329,15 +321,14 @@ impl<Message> Growth<'_, '_, Message> {
             let area = self.anchor.union(&rect).expand(Liquid::SHADOW);
             let shift = |r: Rectangle| Rectangle { x: r.x - area.x, y: r.y - area.y, ..r };
             let sheet = Blob::new(shift(rect), radius).smoothing(self.look.corners().1);
-            let mut glass: liquid::Material = material.into();
-            glass.merge = 20.0;
+            let glass = material.into();
             let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
             let Some((trigger, tree, layout)) = self.trigger else {
-                liquid::draw(renderer, viewport, area, Liquid::new([sheet], glass, pointer));
+                liquid::draw(renderer, viewport, area, Liquid::new([sheet], glass, pointer).morph(opened));
                 return;
             };
             let button = Blob::new(shift(self.anchor), anchor_radius);
-            liquid::draw(renderer, viewport, area, Liquid::new([button, sheet], glass, pointer));
+            liquid::draw(renderer, viewport, area, Liquid::new([button, sheet], glass, pointer).morph(opened));
             // The button stays on top of the glass it melts into.
             if let Some(clip) = self.anchor.intersection(&viewport) {
                 renderer.with_layer(clip, |renderer| {
@@ -501,6 +492,6 @@ mod tests {
             n += 1;
         }
         assert!((morph.bounds().width - anchor.width).abs() < 1.0);
-        assert!(!morph.items);
+        assert!(morph.shown(anchor, full, Size::new(800.0, 600.0)).is_none());
     }
 }
