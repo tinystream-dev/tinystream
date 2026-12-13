@@ -48,7 +48,7 @@ pub fn parse(text: &str) -> (bool, Vec<Line>) {
     let mut timed: Vec<Line> = Vec::new();
     let mut plain = Vec::new();
 
-    for raw in text.lines() {
+    for raw in text.strip_prefix('\u{feff}').unwrap_or(text).lines() {
         let mut rest = raw.trim();
         let mut starts = Vec::new();
 
