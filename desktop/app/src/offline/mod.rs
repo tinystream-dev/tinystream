@@ -360,9 +360,10 @@ impl Downloads {
                 return;
             },
             Message::Finished(serial, key, result) => {
-                if self.active.as_ref().is_some_and(|active| active.serial == serial) {
-                    self.active = None;
+                if !self.active.as_ref().is_some_and(|active| active.serial == serial && active.key == key) {
+                    return;
                 }
+                self.active = None;
                 store.change(|index| {
                     let Some(item) = index.items.get_mut(&key) else { return };
                     match result {
