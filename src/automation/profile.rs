@@ -187,6 +187,7 @@ mod tests {
             leechers: None,
             published: None,
             page: None,
+            categories: Vec::new(),
         }
     }
 
