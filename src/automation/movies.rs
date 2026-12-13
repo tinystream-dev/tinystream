@@ -271,7 +271,7 @@ pub async fn search_due(state: &Arc<AppState>) -> anyhow::Result<()> {
     }
     let libraries: Vec<_> = config.libraries.iter().filter(|l| l.managed).map(|l| &l.name).collect();
     let due: Vec<Movie> = sqlx::query_as(
-        "SELECT m.id, m.library, m.path, m.title, m.poster, m.provider, m.year, m.aliases FROM movies m
+        "SELECT m.id, m.library, m.path, m.title, m.poster, m.provider, m.provider_id, m.year, m.aliases FROM movies m
          WHERE m.next_search <= ?1 AND m.library IN (SELECT value FROM json_each(?2))
            AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.movie_id = m.id AND d.state NOT IN ('failed', 'removed'))
            AND NOT EXISTS (
