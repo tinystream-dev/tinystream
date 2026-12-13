@@ -1,7 +1,5 @@
 <div align="center">
 
-# Cobia
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/logos/cobia-compact-white.svg">
   <img src="assets/logos/cobia-compact-black.svg" alt="Cobia" width="320">
