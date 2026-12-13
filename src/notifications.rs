@@ -113,6 +113,13 @@ pub async fn send(state: &AppState, users: &[i64], n: New) {
 }
 
 async fn send_one(state: &AppState, user_id: i64, n: &New) -> sqlx::Result<()> {
+    let notification = save(&state.db, user_id, n).await?;
+    state.events.send(Event::Notified { user_id, notification });
+    Ok(())
+}
+
+async fn save(db: &sqlx::SqlitePool, user_id: i64, n: &New) -> sqlx::Result<Notification> {
+    let mut tx = db.begin().await?;
     let t = now();
 
     if n.replace && n.link.is_some() {
@@ -120,7 +127,7 @@ async fn send_one(state: &AppState, user_id: i64, n: &New) -> sqlx::Result<()> {
             .bind(user_id)
             .bind(n.kind)
             .bind(&n.link)
-            .execute(&state.db)
+            .execute(&mut *tx)
             .await?;
     }
 
@@ -138,21 +145,21 @@ async fn send_one(state: &AppState, user_id: i64, n: &New) -> sqlx::Result<()> {
     .bind(n.actor_id)
     .bind(t)
     .bind(n.expires_at)
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
 
     sqlx::query("DELETE FROM notifications WHERE user_id = ? AND id NOT IN (SELECT id FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ?)")
         .bind(user_id)
         .bind(user_id)
         .bind(KEEP)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
 
     let row: Row =
-        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE n.id = ?"))).bind(id).fetch_one(&state.db).await?;
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE n.id = ?"))).bind(id).fetch_one(&mut *tx).await?;
 
-    state.events.send(Event::Notified { user_id, notification: from_row(row) });
-    Ok(())
+    tx.commit().await?;
+    Ok(from_row(row))
 }
 
 pub async fn withdraw(state: &AppState, link: &str) {
