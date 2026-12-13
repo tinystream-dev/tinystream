@@ -431,6 +431,26 @@ export function Input({ className = '', ...rest }: ComponentPropsWithoutRef<'inp
   )
 }
 
+export function CsvInput({ value, onChange, placeholder }: {
+  value: readonly (string | number)[]
+  onChange: (items: string[]) => void
+  placeholder?: string
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <Input
+      placeholder={placeholder}
+      value={draft ?? value.join(', ')}
+      onChange={(e) => {
+        const text = e.target.value
+        setDraft(text)
+        onChange(text.split(',').map((item) => item.trim()).filter(Boolean))
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  )
+}
+
 /**
  * A dropdown in place of the browser's own. The list floats in the body
  * (so masked boxes don't clip it) under the field, or over it when there's
