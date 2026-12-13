@@ -311,8 +311,11 @@ function Scrubber({ time, duration: total, seek }: { time: number; duration: num
       }
       scheduleOnRN(update, e.x)
     })
-    .onEnd((e) => {
-      scheduleOnRN(seek, Math.max(0, Math.min(total, (e.x / width) * total)))
+    .onEnd((e, success) => {
+      if (success) scheduleOnRN(seek, Math.max(0, Math.min(total, (e.x / width) * total)))
+    })
+    .onFinalize(() => {
+      step.value = -1
       scheduleOnRN(setDraft, null)
     })
   const at = draft ?? time
@@ -393,8 +396,14 @@ function QueueRow({ entry, index, count }: { entry: Entry<MusicTrack>; index: nu
     { tokens } = useTheme(),
     drag = useSharedValue(0),
     slot = useSharedValue(index)
+  useEffect(() => {
+    slot.value = index
+  }, [index, slot])
   const gesture = Gesture.Pan()
     .activateAfterLongPress(250)
+    .onStart(() => {
+      slot.value = index
+    })
     .onUpdate((e) => {
       drag.value = e.translationY
       const next = Math.max(0, Math.min(count - 1, index + Math.round(e.translationY / 64)))
@@ -403,8 +412,10 @@ function QueueRow({ entry, index, count }: { entry: Entry<MusicTrack>; index: nu
         scheduleOnRN(haptic, 'tick')
       }
     })
-    .onEnd(() => {
-      scheduleOnRN(music.move, index, slot.value)
+    .onEnd((_, success) => {
+      if (success && slot.value !== index) scheduleOnRN(music.move, index, slot.value)
+    })
+    .onFinalize(() => {
       drag.value = withSpring(0)
     })
   const style = useAnimatedStyle(() => ({
