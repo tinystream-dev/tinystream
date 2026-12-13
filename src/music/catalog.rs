@@ -540,12 +540,12 @@ pub async fn album_artists_index(db: &SqlitePool, libraries: &[String]) -> sqlx:
 
 fn words(query: &str) -> Vec<String> {
     let q = query.trim().trim_matches('"').trim();
-    q.split_whitespace().map(|w| format!("%{}%", w.to_lowercase().replace(['%', '_'], ""))).collect()
+    q.split_whitespace().map(str::to_lowercase).collect()
 }
 
 fn push_words(q: &mut QueryBuilder<Sqlite>, columns: &str, words: &[String]) {
     for w in words {
-        q.push(format!(" AND lower({columns}) LIKE ")).push_bind(w.clone());
+        q.push(format!(" AND instr(lower({columns}), ")).push_bind(w.clone()).push(") > 0");
     }
 }
 
