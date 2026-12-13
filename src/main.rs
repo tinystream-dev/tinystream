@@ -269,7 +269,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
 
     loop {
         let network = rx.borrow_and_update().network.clone();
-        let listener = match TcpListener::bind((network.host.as_str(), network.port)).await {
+        let listener = match TcpListener::bind((bind_host(&network.host), network.port)).await {
             Ok(l) => l,
             Err(e) => {
                 let addr = format_host_port(&network.host, network.port);
@@ -377,6 +377,13 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+fn bind_host(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .filter(|s| s.parse::<std::net::Ipv6Addr>().is_ok())
+        .unwrap_or(host)
+}
+
 fn format_host_port(host: &str, port: u16) -> String {
     if host.contains(':') && !(host.starts_with('[') && host.ends_with(']')) {
         format!("[{host}]:{port}")
@@ -416,7 +423,10 @@ mod tests {
 
     #[tokio::test]
     async fn binds_ipv6_loopback_tuple() {
-        match TcpListener::bind(("::1", 0)).await {
+        assert_eq!(bind_host("[::1]"), "::1");
+        assert_eq!(bind_host("::1"), "::1");
+        assert_eq!(bind_host("example.com"), "example.com");
+        match TcpListener::bind((bind_host("[::1]"), 0)).await {
             Ok(listener) => {
                 let addr = listener.local_addr().unwrap();
                 assert!(addr.is_ipv6());
