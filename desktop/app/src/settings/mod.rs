@@ -181,6 +181,26 @@ impl Editor {
         self.variables.pointer(&self.path).unwrap_or(&Value::Null)
     }
 
+    fn reindex_drafts(&mut self, list: &str, map: impl Fn(usize) -> Option<usize>) {
+        let prefix = format!("{list}/");
+        for drafts in [&mut self.text, &mut self.invalid] {
+            for (path, value) in std::mem::take(drafts) {
+                let Some(rest) = path.strip_prefix(&prefix) else {
+                    drafts.insert(path, value);
+                    continue;
+                };
+                let end = rest.find('/').unwrap_or(rest.len());
+                let Ok(index) = rest[..end].parse() else {
+                    drafts.insert(path, value);
+                    continue;
+                };
+                if let Some(new) = map(index) {
+                    drafts.insert(format!("{prefix}{new}{}", &rest[end..]), value);
+                }
+            }
+        }
+    }
+
     fn change(&mut self, path: &str, value: Value) {
         if let Some(slot) = self.variables.pointer_mut(path) {
             *slot = value;
@@ -591,8 +611,11 @@ impl Settings {
                     && index < list.len()
                 {
                     list.remove(index);
-                    editor.text.clear();
-                    editor.invalid.clear();
+                    editor.reindex_drafts(&path, |i| match i.cmp(&index) {
+                        std::cmp::Ordering::Less => Some(i),
+                        std::cmp::Ordering::Equal => None,
+                        std::cmp::Ordering::Greater => Some(i - 1),
+                    });
                 }
             },
             Message::Move(path, index, delta) => {
@@ -604,9 +627,17 @@ impl Settings {
                 {
                     let target = index as i32 + delta;
                     if target >= 0 && (target as usize) < list.len() && index < list.len() {
-                        list.swap(index, target as usize);
-                        editor.text.clear();
-                        editor.invalid.clear();
+                        let target = target as usize;
+                        list.swap(index, target);
+                        editor.reindex_drafts(&path, |i| {
+                            Some(if i == index {
+                                target
+                            } else if i == target {
+                                index
+                            } else {
+                                i
+                            })
+                        });
                     }
                 }
             },
