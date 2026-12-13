@@ -682,3 +682,40 @@ pub async fn patch(state: &Arc<AppState>, id: i64, p: Patch) -> anyhow::Result<(
     state.events.send(Event::SeriesChanged { series_id: id });
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn episodes_prefer_the_narrowest_coverage_regardless_of_insertion_order() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO items (id, library, kind, path, folder_title, title, sort_title, added_at, updated_at)
+                       VALUES (1, 'TV', 'show', '/show', '', '', '', 0, 0);
+                       INSERT INTO series (id, library, path, title, added_at) VALUES (1, 'TV', '/show', '', 0);
+                       INSERT INTO episodes (series_id, season, episode) VALUES (1,1,1),(1,1,2),(1,1,3),(1,1,4);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        for (pair, single) in [(1, 2), (2, 1)] {
+            sqlx::query("DELETE FROM media").execute(&db).await.unwrap();
+            sqlx::query(
+                "INSERT INTO media (id, item_id, path, season, episode, episode_end, size, mtime, added_at) VALUES
+                         (?,1,'pair',1,1,2,0,0,0),(?,1,'single',1,2,NULL,0,0,0),(3,1,'other',1,3,4,0,0,0)",
+            )
+            .bind(pair)
+            .bind(single)
+            .execute(&db)
+            .await
+            .unwrap();
+            let episodes = episode_views(&db, 1, "/show").await.unwrap();
+            assert_eq!(
+                episodes.iter().map(|e| e.media_id).collect::<Vec<_>>(),
+                [Some(pair), Some(single), Some(3), Some(3)]
+            );
+        }
+    }
+}
