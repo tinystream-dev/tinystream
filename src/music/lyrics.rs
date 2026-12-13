@@ -238,6 +238,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn synced_lyrics_keep_the_first_line_after_a_bom() {
+        for prefix in ["", "\u{feff}"] {
+            for suffix in ["", "\n[00:04.00]Second"] {
+                let (synced, lines) = parse(&format!("{prefix}[00:01.00]First{suffix}"));
+                assert!(synced);
+                assert_eq!(lines.len(), if suffix.is_empty() { 1 } else { 2 });
+                assert_eq!((lines[0].start, lines[0].text.as_str()), (Some(1000), "First"));
+            }
+        }
+    }
+
+    #[test]
     fn lrc() {
         let (synced, lines) = parse("[ar:Someone]\n[00:12.50]First\n[00:05.00][00:20.00]Chorus\n[offset:+500]\n");
         assert!(synced);
