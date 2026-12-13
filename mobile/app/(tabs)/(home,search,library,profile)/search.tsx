@@ -315,7 +315,7 @@ function Results({ q, onDiscover }: { q: string; onDiscover: () => void }) {
       image: a.cover ? `${a.cover}?size=96` : null,
       square: true,
       icon: Mic2,
-      go: music,
+      go: () => go(`music/artist/${a.id}`),
     })),
     ...(data?.music.albums ?? []).map((a) => ({
       key: `al${a.id}`,
@@ -325,7 +325,7 @@ function Results({ q, onDiscover }: { q: string; onDiscover: () => void }) {
       image: a.cover ? `${a.cover}?size=96` : null,
       square: true,
       icon: Disc3,
-      go: music,
+      go: () => go(`music/album/${a.id}`),
     })),
     ...(data?.music.tracks ?? []).map((t) => ({
       key: `tr${t.id}`,
