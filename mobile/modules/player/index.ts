@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The video player: ExoPlayer on tinystream's stream (see Stream.kt), seeking
+// The video player: ExoPlayer on Cobia's stream (see Stream.kt), seeking
 // with `?start=` where it hasn't buffered, rustyass subtitles over it, plus what
 // a full-screen player needs of the window: brightness, volume, system bars
 // and orientation.
@@ -68,7 +68,7 @@ export type VideoViewProps = ViewProps & {
   onRemote?: Event<{ action: 'previous' | 'next' }>
 }
 
-export const VideoView = requireNativeView<VideoViewProps>('TinystreamPlayer')
+export const VideoView = requireNativeView<VideoViewProps>('CobiaPlayer')
 
 /** A track as `canDecode` needs it: its RFC 6381 codec string, and its size or channels. */
 export type Track = { codecs: string; width?: number | null; height?: number | null; fps?: number | null; channels?: number | null }
@@ -81,7 +81,7 @@ const Player = requireNativeModule<{
   setBrightness(level: number | null): Promise<void>
   setImmersive(on: boolean): Promise<void>
   setOrientation(orientation: Orientation): Promise<void>
-}>('TinystreamPlayer')
+}>('CobiaPlayer')
 
 /**
  * Whether the device plays the track as it is: hardware decoders preferred,

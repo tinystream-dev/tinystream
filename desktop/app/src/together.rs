@@ -107,10 +107,10 @@ impl Drop for Together {
 }
 
 /// The server and room code in a link to a room: `https://<server>/together/<code>`, or
-/// `tinystream://<host[:port]>/together/<code>`.
+/// `cobia://<host[:port]>/together/<code>`.
 pub fn link(link: &str) -> Option<(Url, String)> {
     let url = Url::parse(link).ok()?;
-    if !matches!(url.scheme(), "http" | "https" | "tinystream") || url.host_str().is_none() {
+    if !matches!(url.scheme(), "http" | "https" | "cobia") || url.host_str().is_none() {
         return None;
     }
     let parts: Vec<&str> = url.path_segments()?.filter(|part| !part.is_empty()).collect();
@@ -190,8 +190,8 @@ mod tests {
     fn reads_room_links() {
         let (server, code) = link("https://media.example.ts.net/together/ab12").unwrap();
         assert_eq!((server.as_str(), code.as_str()), ("https://media.example.ts.net/", "ab12"));
-        let (server, code) = link("tinystream://192.168.1.4:8080/together/xyz").unwrap();
-        assert_eq!((server.as_str(), code.as_str()), ("tinystream://192.168.1.4:8080/", "xyz"));
+        let (server, code) = link("cobia://192.168.1.4:8080/together/xyz").unwrap();
+        assert_eq!((server.as_str(), code.as_str()), ("cobia://192.168.1.4:8080/", "xyz"));
         assert!(link("https://media.example.ts.net/watch/12").is_none());
         assert!(link("/together/ab12").is_none());
     }

@@ -3,7 +3,7 @@
 // for everyone, and for people who manage shows, the controls and settings.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { airs, countdown, episodeCode, monitorLabels } from '@tinystream/shared/downloads'
+import { airs, countdown, episodeCode, monitorLabels } from '@cobia/shared/downloads'
 import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2 } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'

@@ -71,7 +71,7 @@ impl Logs {
             message.push('…');
         }
 
-        tracing::debug!(target: "tinystream::extension", "{extension}: {message}");
+        tracing::debug!(target: "cobia::extension", "{extension}: {message}");
         let _ = self.tx.send((extension.to_string(), level, message));
     }
 }

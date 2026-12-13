@@ -12,7 +12,7 @@
 #include <libtorrent/session.hpp>
 #include <libtorrent/torrent_handle.hpp>
 
-namespace tinystream {
+namespace cobia {
 
 struct Settings;
 struct AddParams;
@@ -48,4 +48,4 @@ private:
 std::unique_ptr<Session> new_session(const Settings &settings);
 rust::String version();
 
-} // namespace tinystream
+} // namespace cobia

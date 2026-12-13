@@ -43,13 +43,13 @@ pub struct Status {
     pub dns_name: Option<String>,
     pub ips: Vec<String>,
 
-    /// Tailscale Serve puts tinystream behind HTTPS.
+    /// Tailscale Serve puts Cobia behind HTTPS.
     pub https: bool,
 
     /// Funnel opens that to the internet.
     pub funnel: bool,
 
-    /// Where the tailnet reaches tinystream, when it can.
+    /// Where the tailnet reaches Cobia, when it can.
     pub url: Option<String>,
     pub warning: Option<String>,
 
@@ -57,7 +57,7 @@ pub struct Status {
     pub serve_error: Option<String>,
 }
 
-/// The Serve entry tinystream put in place, so it can take it away again.
+/// The Serve entry Cobia put in place, so it can take it away again.
 #[derive(Debug, Clone, PartialEq)]
 struct Entry {
     host_port: String,
@@ -104,7 +104,7 @@ impl Tailscale {
         status
     }
 
-    /// Takes tinystream's Serve entry away, for shutting down; it's put back on the way up.
+    /// Takes Cobia's Serve entry away, for shutting down; it's put back on the way up.
     pub async fn withdraw(&self) {
         let _busy = self.busy.lock().await;
         self.remove_entry().await;
@@ -114,8 +114,8 @@ impl Tailscale {
         let Some((socket, entry)) = self.entry.lock().unwrap().take() else { return };
 
         match remove(&socket, &entry).await {
-            Ok(()) => tracing::info!("took tinystream off Tailscale Serve"),
-            Err(e) => tracing::warn!("can't take tinystream off Tailscale Serve: {e}"),
+            Ok(()) => tracing::info!("took Cobia off Tailscale Serve"),
+            Err(e) => tracing::warn!("can't take Cobia off Tailscale Serve: {e}"),
         }
     }
 
@@ -147,9 +147,8 @@ impl Tailscale {
             }
         }
 
-        let unserved = |what: &str| {
-            (expose != Expose::Manual).then(|| format!("{what}, so tinystream can't set up Tailscale Serve."))
-        };
+        let unserved =
+            |what: &str| (expose != Expose::Manual).then(|| format!("{what}, so Cobia can't set up Tailscale Serve."));
 
         let Some((socket, local)) = found else {
             if configured.is_none() && !has_interface() {
@@ -158,14 +157,12 @@ impl Tailscale {
 
             let warning = match failure {
                 Some((socket, e)) => format!(
-                    "This machine looks like it's on a tailnet, but tinystream can't reach tailscaled at {} ({}). \
+                    "This machine looks like it's on a tailnet, but Cobia can't reach tailscaled at {} ({}). \
                      In Docker, mount /var/run/tailscale into the container.",
                     socket.display(),
                     e.root_cause()
                 ),
-                None => {
-                    "This machine looks like it's on a tailnet, but tinystream can't find tailscaled's socket.".into()
-                },
+                None => "This machine looks like it's on a tailnet, but Cobia can't find tailscaled's socket.".into(),
             };
 
             return Status {
@@ -232,8 +229,8 @@ impl Tailscale {
             (None, Ok(())) => (None, "Tailscale is connected, but this machine has no tailnet address yet.".into()),
             (Some(host), Ok(())) => (
                 Some(format!("http://{host}:{}", config.network.port)),
-                "The tailnet reaches tinystream over plain HTTP, where browsers turn off passkeys and music playback. \
-                 Let tinystream set up Tailscale Serve to put it behind HTTPS."
+                "The tailnet reaches Cobia over plain HTTP, where browsers turn off passkeys and music playback. \
+                 Let Cobia set up Tailscale Serve to put it behind HTTPS."
                     .into(),
             ),
         };
@@ -241,7 +238,7 @@ impl Tailscale {
         Status { state: State::Running, dns_name, ips, url, warning: Some(warning), serve_error, ..Status::default() }
     }
 
-    /// Makes Serve (and Funnel, for `public`) send `https-port` on this machine to tinystream.
+    /// Makes Serve (and Funnel, for `public`) send `https-port` on this machine to Cobia.
     async fn apply(
         &self,
         socket: &Path,
@@ -295,9 +292,9 @@ impl Tailscale {
 
             match public {
                 true => {
-                    tracing::info!("Tailscale Serve sends {url} to tinystream, and Funnel opens it to the internet")
+                    tracing::info!("Tailscale Serve sends {url} to Cobia, and Funnel opens it to the internet")
                 },
-                false => tracing::info!("Tailscale Serve sends {url} to tinystream"),
+                false => tracing::info!("Tailscale Serve sends {url} to cobia"),
             }
         }
 
@@ -384,7 +381,7 @@ fn https_url(host_port: &str) -> String {
     }
 }
 
-/// Where Serve should send requests to reach tinystream.
+/// Where Serve should send requests to reach Cobia.
 fn proxy_target(network: &Network) -> String {
     let host = match network.host.trim().parse::<IpAddr>() {
         Ok(ip) if ip.is_unspecified() => "127.0.0.1".to_string(),
@@ -396,7 +393,7 @@ fn proxy_target(network: &Network) -> String {
     format!("http://{host}:{}", network.port)
 }
 
-/// Whether a Serve handler's proxy target is this tinystream.
+/// Whether a Serve handler's proxy target is this Cobia.
 fn is_ours(proxy: &str, network: &Network, ips: &[IpAddr]) -> bool {
     let proxy = proxy.trim();
 
@@ -418,7 +415,7 @@ fn is_ours(proxy: &str, network: &Network, ips: &[IpAddr]) -> bool {
     url.scheme() == "http" && local && url.port_or_known_default() == Some(network.port)
 }
 
-/// The HTTPS address Tailscale Serve proxies to tinystream at, if it does, and whether Funnel opens
+/// The HTTPS address Tailscale Serve proxies to Cobia at, if it does, and whether Funnel opens
 /// it.
 fn served_at(serve: &Value, network: &Network, ips: &[IpAddr]) -> Option<(String, bool)> {
     for (host_port, web) in serve.get("Web").and_then(Value::as_object).into_iter().flatten() {
@@ -448,7 +445,7 @@ fn object<'a>(parent: &'a mut Value, key: &str) -> &'a mut Map<String, Value> {
     child.as_object_mut().unwrap()
 }
 
-/// Puts `entry` into Serve's config, unless something that isn't tinystream already has its place.
+/// Puts `entry` into Serve's config, unless something that isn't Cobia already has its place.
 fn set(serve: &mut Value, entry: &Entry, funnel: bool, ours: impl Fn(&str) -> bool) -> Result<(), String> {
     let port = entry.port.to_string();
     let url = https_url(&entry.host_port);
@@ -492,7 +489,7 @@ fn set(serve: &mut Value, entry: &Entry, funnel: bool, ours: impl Fn(&str) -> bo
     Ok(())
 }
 
-/// Takes `entry` out of Serve's config, if it's still there as tinystream left it.
+/// Takes `entry` out of Serve's config, if it's still there as Cobia left it.
 fn unset(serve: &mut Value, entry: &Entry) {
     let path = format!("/Web/{}/Handlers/~1/Proxy", entry.host_port);
 
@@ -542,14 +539,14 @@ fn has_interface() -> bool {
 }
 
 fn reachable(network: &Network, ips: &[IpAddr]) -> Result<(), String> {
-    let loopback = "tinystream only listens on localhost, so the rest of the tailnet can't reach it. \
-                    Set [network] host to 0.0.0.0, or let tinystream set up Tailscale Serve.";
+    let loopback = "Cobia only listens on localhost, so the rest of the tailnet can't reach it. \
+                    Set [network] host to 0.0.0.0, or let Cobia set up Tailscale Serve.";
 
     match network.host.trim().parse::<IpAddr>() {
         Ok(ip) if ip.is_unspecified() || ips.contains(&ip) => Ok(()),
         Ok(ip) if ip.is_loopback() => Err(loopback.into()),
         Ok(ip) => Err(format!(
-            "tinystream only listens on {ip}, which isn't this machine's tailnet address, so the tailnet can't reach it."
+            "Cobia only listens on {ip}, which isn't this machine's tailnet address, so the tailnet can't reach it."
         )),
         Err(_) if network.host.trim() == "localhost" => Err(loopback.into()),
         Err(_) => Ok(()),
@@ -598,19 +595,19 @@ async fn write_serve(socket: &Path, serve: &Value, etag: &str) -> Result<(), Str
     match response.status() {
         s if s.is_success() => Ok(()),
         reqwest::StatusCode::FORBIDDEN => {
-            let user = user_name().unwrap_or_else(|| "<the user tinystream runs as>".into());
+            let user = user_name().unwrap_or_else(|| "<the user Cobia runs as>".into());
             Err(format!(
-                "tinystream isn't allowed to change Tailscale's settings. Run `sudo tailscale set --operator={user}` once."
+                "Cobia isn't allowed to change Tailscale's settings. Run `sudo tailscale set --operator={user}` once."
             ))
         },
         reqwest::StatusCode::PRECONDITION_FAILED => {
-            Err("Tailscale Serve's config changed while tinystream was editing it; it'll try again shortly".into())
+            Err("Tailscale Serve's config changed while Cobia was editing it; it'll try again shortly".into())
         },
         s => Err(format!("tailscaled said {s}: {}", response.text().await.unwrap_or_default().trim())),
     }
 }
 
-/// Who tinystream runs as, for `tailscale set --operator`; services often don't get a $USER.
+/// Who Cobia runs as, for `tailscale set --operator`; services often don't get a $USER.
 #[cfg(unix)]
 fn user_name() -> Option<String> {
     use std::os::unix::fs::MetadataExt;

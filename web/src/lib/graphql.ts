@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Talking to tinystream's GraphQL API: queries and mutations over HTTP
+// Talking to Cobia's GraphQL API: queries and mutations over HTTP
 // (with file uploads), subscriptions over a WebSocket.
 
 import { type Client, createClient } from 'graphql-ws'

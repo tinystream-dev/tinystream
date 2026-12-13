@@ -153,7 +153,7 @@ impl super::IdleInhibit for Inhibit {
         match (active, self.0) {
             (true, None) => {
                 let kind = CFString::from_static_string("PreventUserIdleDisplaySleep");
-                let name = CFString::from_static_string("Playing media in tinystream");
+                let name = CFString::from_static_string("Playing media in cobia");
                 let mut id = 0;
                 let result = unsafe {
                     IOPMAssertionCreateWithName(

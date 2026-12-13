@@ -4,7 +4,7 @@
 // what the admin adds.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { bytes, relative } from '@tinystream/shared/downloads'
+import { bytes, relative } from '@cobia/shared/downloads'
 import { ArrowRight, Check, ChevronRight, CircleAlert, Plus, RefreshCw, Rss, Trash2, Undo2, Zap } from 'lucide-react-native'
 import { type ReactNode, useMemo, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'

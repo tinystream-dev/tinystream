@@ -52,7 +52,7 @@ reviews:
   path_instructions:
     - path: "src/**"
       instructions: >-
-        The tinystream server. RSS and Torznab sources must never be hardcoded;
+        The Cobia server. RSS and Torznab sources must never be hardcoded;
         they come from the user's configuration.
     - path: "migrations/**"
       instructions: >-

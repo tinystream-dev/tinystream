@@ -10,8 +10,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-tinysdk = { path = "../.." }
+cobia-sdk = { path = "../.." }
 
-[package.metadata.tinystream]
-id = "dev.tinystream.examples.nickname"
+[package.metadata.cobia]
+id = "org.getcobia.examples.nickname"
 store = true

@@ -149,7 +149,7 @@ const RECOMMENDED_FOR: Duration = Duration::from_secs(12 * 3600);
 
 #[cfg(not(feature = "metadata"))]
 fn unavailable<T>() -> anyhow::Result<T> {
-    anyhow::bail!("this build of tinystream has no metadata providers (built without the `metadata` feature)")
+    anyhow::bail!("this build of Cobia has no metadata providers (built without the `metadata` feature)")
 }
 
 #[cfg(not(feature = "metadata"))]

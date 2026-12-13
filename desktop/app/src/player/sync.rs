@@ -878,9 +878,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "plays TINYSTREAM_TEST_VIDEO (a minute or longer) through mpv without output"]
+    #[ignore = "plays COBIA_TEST_VIDEO (a minute or longer) through mpv without output"]
     fn steers_mpv_onto_the_room_clock() {
-        let video = std::env::var("TINYSTREAM_TEST_VIDEO").expect("set TINYSTREAM_TEST_VIDEO");
+        let video = std::env::var("COBIA_TEST_VIDEO").expect("set COBIA_TEST_VIDEO");
         let mpv = Mpv::new(&[("vo", "null"), ("ao", "null"), ("idle", "yes"), ("keep-open", "yes")]).unwrap();
         mpv.command(&["loadfile", &video, "replace", "-1", "pause=yes"]).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -941,14 +941,13 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs a test server (TINYSTREAM_TEST_SERVER, TINYSTREAM_TEST_TOKEN, TINYSTREAM_TEST_VIDEO_ID)"]
+    #[ignore = "needs a test server (COBIA_TEST_SERVER, COBIA_TEST_TOKEN, COBIA_TEST_VIDEO_ID)"]
     fn hosts_and_guests_share_a_room_on_the_server() {
         use crate::player::engine::{Engine, Source};
 
-        let origin: url::Url =
-            std::env::var("TINYSTREAM_TEST_SERVER").expect("set TINYSTREAM_TEST_SERVER").parse().unwrap();
-        let token = crate::api::Token(std::env::var("TINYSTREAM_TEST_TOKEN").expect("set TINYSTREAM_TEST_TOKEN"));
-        let id: i64 = std::env::var("TINYSTREAM_TEST_VIDEO_ID").unwrap_or_else(|_| "1".into()).parse().unwrap();
+        let origin: url::Url = std::env::var("COBIA_TEST_SERVER").expect("set COBIA_TEST_SERVER").parse().unwrap();
+        let token = crate::api::Token(std::env::var("COBIA_TEST_TOKEN").expect("set COBIA_TEST_TOKEN"));
+        let id: i64 = std::env::var("COBIA_TEST_VIDEO_ID").unwrap_or_else(|_| "1".into()).parse().unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let host_api = Api::new(origin.clone(), Some(token)).unwrap();
         let guest_api = Api::new(origin, None).unwrap();

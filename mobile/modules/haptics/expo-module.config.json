@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["dev.tinystream.haptics.HapticsModule"]
+    "modules": ["org.getcobia.haptics.HapticsModule"]
   }
 }

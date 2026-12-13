@@ -98,14 +98,14 @@ impl Api {
         let http = Client::builder()
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("tinystream-desktop/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("cobia-desktop/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|_| Error::message("Couldn't start the network client."))?;
         let streams = Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("tinystream-desktop/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("cobia-desktop/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|_| Error::message("Couldn't start the network client."))?;
         Ok(Self { origin, token, http, streams })
@@ -347,7 +347,7 @@ impl Api {
         bytes: Vec<u8>,
     ) -> reqwest::RequestBuilder {
         let boundary = format!(
-            "tinystream{}",
+            "cobia{}",
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
         );
         let name = name.replace(['"', '\r', '\n'], "_");
@@ -555,14 +555,14 @@ pub fn addresses(input: &str) -> Result<Vec<Url>, Error> {
 }
 
 pub async fn probe(input: &str) -> Result<(Api, connection::ResponseData), Error> {
-    let mut last = Error::message("This address isn't a tinystream server.");
+    let mut last = Error::message("This address isn't a Cobia server.");
     for origin in addresses(input)? {
         let api = Api::new(origin, None)?;
         match api.connection().await {
             Ok(data) if semver::Version::parse(data.server.version.trim_start_matches('v')).is_ok() => {
                 return Ok((api, data));
             },
-            Ok(_) => last = Error::message("This address isn't a tinystream server."),
+            Ok(_) => last = Error::message("This address isn't a Cobia server."),
             Err(error) => last = error,
         }
     }

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-const APP: &str = "tinystream";
+const APP: &str = "cobia";
 
 /// Files edited by hand, like `mpv.conf`.
 pub fn config_dir() -> Option<PathBuf> {

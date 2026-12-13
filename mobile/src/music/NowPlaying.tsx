@@ -20,8 +20,8 @@ import { useTheme } from '../theme/ThemeProvider'
 import { Artwork, StarButton, TrackRow } from './components'
 import { type MusicTrack, duration, LyricsQuery, quality } from './api'
 import { useMusic } from './context'
-import { gainOf } from '@tinystream/shared/music'
-import type { Entry } from '@tinystream/shared/music'
+import { gainOf } from '@cobia/shared/music'
+import type { Entry } from '@cobia/shared/music'
 
 const glide = Easing.bezier(0.2, 0.8, 0.2, 1)
 

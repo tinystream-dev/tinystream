@@ -96,7 +96,7 @@ mod tests {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
 
         let p = std::env::temp_dir().join(format!(
-            "tinystream-art-{}-{}",
+            "cobia-art-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

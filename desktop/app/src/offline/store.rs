@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn answers_and_files_survive_reopening() {
-        let root = std::env::temp_dir().join(format!("tinystream-offline-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("cobia-offline-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let store = Store::open(root.clone());
         let key = answer_key("Playback", &json!({"id": 4}));

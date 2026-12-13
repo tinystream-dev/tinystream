@@ -10,7 +10,7 @@ const Notify = requireNativeModule<{
   enabled(): boolean
   post(server: string, serverName: string, notices: LocalNotice[]): void
   openSettings(): void
-}>('TinystreamNotify')
+}>('CobiaNotify')
 
 /** Whether Android lets the app post notifications at all. */
 export const notificationsEnabled = () => Notify.enabled()

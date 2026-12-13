@@ -3,9 +3,9 @@
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
+use cobia_sdk::form::{Choice, Each, Kind, Range};
+use cobia_sdk::{Choices, Library, Secret, Settings, Url};
 use serde_json::{Map, Value, json};
-use tinysdk::form::{Choice, Each, Kind, Range};
-use tinysdk::{Choices, Library, Secret, Settings, Url};
 
 /// Polls a future that doesn't wait on anything.
 fn ready<T>(future: impl Future<Output = T>) -> T {
@@ -30,7 +30,7 @@ enum Mode {
 struct Config {
     /// The server notifications go to.
     ///
-    /// It has to be reachable from tinystream.
+    /// It has to be reachable from Cobia.
     #[setting(default = "https://ntfy.sh")]
     server: Url,
     /// Only needed for a protected server.
@@ -39,12 +39,12 @@ struct Config {
     retries: u8,
     loud: bool,
     mode: Mode,
-    per_library: tinysdk::Map<Library, bool>,
+    per_library: cobia_sdk::Map<Library, bool>,
     #[setting(options = voices, label = "Speaker")]
     voice: Option<String>,
 }
 
-async fn voices() -> tinysdk::Result<Vec<(&'static str, &'static str)>> {
+async fn voices() -> cobia_sdk::Result<Vec<(&'static str, &'static str)>> {
     Ok(vec![("a", "Alice"), ("b", "Bob")])
 }
 
@@ -56,10 +56,7 @@ fn describes_each_field() {
 
     let server = &fields[0];
     assert_eq!(server.label, "Server");
-    assert_eq!(
-        server.help.as_deref(),
-        Some("The server notifications go to.\nIt has to be reachable from tinystream.")
-    );
+    assert_eq!(server.help.as_deref(), Some("The server notifications go to.\nIt has to be reachable from cobia."));
     assert_eq!((&server.kind, &server.default, server.required), (&Kind::Url, &Some(json!("https://ntfy.sh")), false));
 
     assert_eq!((fields[1].label.as_str(), &fields[1].kind, fields[1].required), ("API token", &Kind::Secret, false));

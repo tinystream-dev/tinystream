@@ -75,7 +75,7 @@ export type AppPassword = {
   name: Scalars['String']['output'];
 };
 
-/** How tinystream looks for whoever's asking. */
+/** How Cobia looks for whoever's asking. */
 export type Appearance = {
   dark: ColorScheme;
   /** The scheme for the system's light mode; the only one in single mode. */
@@ -471,13 +471,13 @@ export type ContrastWarning = {
   ratio: Scalars['Float']['output'];
 };
 
-/** A page or section an extension adds to tinystream. */
+/** A page or section an extension adds to Cobia. */
 export type Contribution = {
   extension: Scalars['String']['output'];
   extensionName: Scalars['String']['output'];
 };
 
-/** What extensions add to tinystream for you. */
+/** What extensions add to Cobia for you. */
 export type Contributions = {
   /** Extensions' settings pages, for people who manage extensions. */
   settingsPages: Array<Contribution>;
@@ -663,7 +663,7 @@ export type Expose =
   | 'MANUAL'
   /** Serve and Funnel put it on the internet too. */
   | 'PUBLIC'
-  /** Serve puts tinystream behind HTTPS on the tailnet. */
+  /** Serve puts Cobia behind HTTPS on the tailnet. */
   | 'TAILNET';
 
 export type ExtensionCallKind =
@@ -716,7 +716,7 @@ export type ExtensionReply = {
 };
 
 export type ExtensionReplyKind =
-  /** Open `to`: a tinystream path like `/requests`, or an absolute URL. */
+  /** Open `to`: a Cobia path like `/requests`, or an absolute URL. */
   | 'NAVIGATE'
   /** Ask for the view again. */
   | 'REFRESH'
@@ -740,7 +740,7 @@ export type ExtensionSettings = {
 export type ExtensionSigning = {
   /** The author key it's signed with, in base64. */
   author?: Maybe<Scalars['String']['output']>;
-  /** The tinystream maintainers who reviewed it and signed it. */
+  /** The Cobia maintainers who reviewed it and signed it. */
   maintainers: Array<Scalars['String']['output']>;
   /** The author key its updates have to be signed with. */
   pinned?: Maybe<Scalars['String']['output']>;
@@ -1205,7 +1205,7 @@ export type Mutation = {
   /** Measures a track's loudness now, if that's still to be done, for whoever's about to hear it. */
   measureLoudness: Track;
   /**
-   * What's playing in tinystream's own player right now (the web's, or `client`, the app's), so
+   * What's playing in Cobia's own player right now (the web's, or `client`, the app's), so
    * other apps see it; no track means it stopped.
    */
   nowPlaying: Scalars['Boolean']['output'];
@@ -1262,7 +1262,7 @@ export type Mutation = {
    * none, or changes what it gets. `recipient` is its form filled in, as a JSON object.
    */
   saveNotificationChannel: NotificationChannel;
-  /** Saves the queue of tinystream's own player: the web's, or `client`, the app's. */
+  /** Saves the queue of Cobia's own player: the web's, or `client`, the app's. */
   savePlayQueue: PlayQueue;
   /**
    * Where someone got to, now or `at` (unix seconds) for an app catching up on what was watched
@@ -2321,7 +2321,7 @@ export type Query = {
   albums: Array<Album>;
   allSeries: Array<Series>;
   appPasswords: Array<AppPassword>;
-  /** How tinystream should look right now. Works signed out too, with the server's defaults. */
+  /** How Cobia should look right now. Works signed out too, with the server's defaults. */
   appearance: Appearance;
   appearanceSettings: AppearanceSettings;
   artist?: Maybe<Artist>;
@@ -2373,7 +2373,7 @@ export type Query = {
   musicSearch: MusicSearch;
   /** The books added last to each book library. */
   newBooks: Array<BookShelf>;
-  /** The extensions you can get notifications through, besides tinystream's own inbox. */
+  /** The extensions you can get notifications through, besides Cobia's own inbox. */
   notificationChannels: Array<NotificationChannel>;
   notifications: Inbox;
   /** Whose password a reset link is for, while it still works. */
@@ -3038,13 +3038,13 @@ export type Shelf = {
 };
 
 export type SignInConfig = {
-  /** Keeps showing profile pictures while Funnel has tinystream open to the internet. */
+  /** Keeps showing profile pictures while Funnel has Cobia open to the internet. */
   publicProfiles: Scalars['Boolean']['output'];
   style: SignInStyle;
 };
 
 export type SignInConfigInput = {
-  /** Keeps showing profile pictures while Funnel has tinystream open to the internet. */
+  /** Keeps showing profile pictures while Funnel has Cobia open to the internet. */
   publicProfiles: Scalars['Boolean']['input'];
   style: SignInStyle;
 };
@@ -3174,13 +3174,13 @@ export type TailscaleStatus = {
   dnsName?: Maybe<Scalars['String']['output']>;
   /** Funnel opens that to the internet. */
   funnel: Scalars['Boolean']['output'];
-  /** Tailscale Serve puts tinystream behind HTTPS. */
+  /** Tailscale Serve puts Cobia behind HTTPS. */
   https: Scalars['Boolean']['output'];
   ips: Array<Scalars['String']['output']>;
   /** Why `[tailscale] expose` couldn't be set up. */
   serveError?: Maybe<Scalars['String']['output']>;
   state: TailscaleState;
-  /** Where the tailnet reaches tinystream, when it can. */
+  /** Where the tailnet reaches Cobia, when it can. */
   url?: Maybe<Scalars['String']['output']>;
   warning?: Maybe<Scalars['String']['output']>;
 };
@@ -3427,7 +3427,7 @@ export type ViewButtonStyle =
   | 'NORMAL'
   | 'PRIMARY';
 
-/** tinystream's components extensions build their views from. */
+/** Cobia's components extensions build their views from. */
 export type ViewComponent = ViewButton | ViewInput | ViewList | ViewNotice | ViewRow | ViewSection | ViewText;
 
 /** A form field. Every input's value goes back with the action of the button pressed. */

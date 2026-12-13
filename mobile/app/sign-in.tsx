@@ -152,7 +152,7 @@ function SignInTo({ origin, again }: { origin: Origin; again: boolean }) {
   const setup = server.setupRequired
   if (setup || byName || !profiles.length)
     return (
-      <Frame title={setup ? 'Welcome to tinystream' : 'Sign in'} subtitle={setup ? 'Create the admin account.' : host(origin)} back>
+      <Frame title={setup ? 'Welcome to cobia' : 'Sign in'} subtitle={setup ? 'Create the admin account.' : host(origin)} back>
         <UsernameForm api={api} origin={origin} setup={setup} onDone={done} onBack={profiles.length ? () => setByName(false) : undefined} />
         {others}
       </Frame>

@@ -154,7 +154,7 @@ pub struct VideoFrame {
     pub texture: wgpu::Texture,
     /// Counts up with each frame mpv renders.
     pub id: u64,
-    pub subtitles: Option<Arc<tinystream_subtitle_renderer::Frame>>,
+    pub subtitles: Option<Arc<cobia_subtitle_renderer::Frame>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -197,7 +197,7 @@ fn pip_attributes() -> iced_winit::winit::window::WindowAttributes {
     use iced_winit::winit::dpi::LogicalSize;
     use iced_winit::winit::window::{Window, WindowLevel};
     Window::default_attributes()
-        .with_title("Picture in picture — tinystream")
+        .with_title("Picture in picture — Cobia")
         .with_inner_size(LogicalSize::new(480.0, 270.0))
         .with_min_inner_size(LogicalSize::new(240.0, 135.0))
         .with_decorations(false)

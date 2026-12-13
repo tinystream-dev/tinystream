@@ -4,7 +4,7 @@
 // show's sources for a release, and deleting what was downloaded.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { bytes, episodeCode, monitorLabels, relative, stateLabels } from '@tinystream/shared/downloads'
+import { bytes, episodeCode, monitorLabels, relative, stateLabels } from '@cobia/shared/downloads'
 import { ArrowDownToLine, Check, CircleAlert, ExternalLink, Layers, RefreshCw, Search, Sprout, Trash2, Users } from 'lucide-react-native'
 import { useState } from 'react'
 import { Linking, ScrollView, Text, View } from 'react-native'
@@ -67,7 +67,7 @@ export type DeleteTarget = { seriesId: number; show: string; season?: number | n
 
 const seasonName = (n: number) => (n === 0 ? 'specials' : `season ${n}`)
 
-/** Deletes what tinystream downloaded of a show, or one season of it, once it's been asked. */
+/** Deletes what Cobia downloaded of a show, or one season of it, once it's been asked. */
 export function useDeleteDownloaded() {
   const api = useApi()
   const qc = useQueryClient()
@@ -85,8 +85,8 @@ export function useDeleteDownloaded() {
       title: t.season == null ? `Delete ${t.show}?` : `Delete ${seasonName(t.season)} of ${t.show}?`,
       body:
         t.season == null
-          ? 'Every episode tinystream downloaded of it is deleted from your downloads, finished or not, and from your library. Files you added yourself stay. Its episodes are skipped and it stops downloading automatically.'
-          : "Every episode tinystream downloaded of it is deleted from your downloads, finished or not, and from your library. Files you added yourself stay. Its episodes are skipped, so they won't be downloaded again.",
+          ? 'Every episode Cobia downloaded of it is deleted from your downloads, finished or not, and from your library. Files you added yourself stay. Its episodes are skipped and it stops downloading automatically.'
+          : "Every episode Cobia downloaded of it is deleted from your downloads, finished or not, and from your library. Files you added yourself stay. Its episodes are skipped, so they won't be downloaded again.",
       confirm: 'Delete',
       danger: true,
     })

@@ -20,7 +20,7 @@ pub struct Directory(pub PathBuf);
 impl Directory {
     pub fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "tinystream-{name}-{}-{}",
+            "cobia-{name}-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));

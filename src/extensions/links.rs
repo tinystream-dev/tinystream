@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Linking tinystream accounts to identities somewhere else, like Discord users. An extension asks
+//! Linking Cobia accounts to identities somewhere else, like Discord users. An extension asks
 //! for a code; whoever opens its link while signed in confirms it.
 
 use rand::RngCore;

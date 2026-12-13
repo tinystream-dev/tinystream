@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn old_copies_go_then_the_least_lately_played() {
-        let dir = std::env::temp_dir().join(format!("tinystream-copies-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cobia-copies-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
 
         let newest = copy(&dir, "a.flac", 40, 0);
