@@ -430,7 +430,7 @@ impl Widget<Message, Theme, Renderer> for Article<'_> {
                             .hit_span(Point::new(local.x - row.x, local.y - row.y))
                             .and_then(|i| row.pieces.get(i));
                         if let Some(to) = piece.and_then(|p| p.to) {
-                            shell.publish(Message::Jump(doc.blocks.get(to).map_or(0, |b| b.at)));
+                            shell.publish(Message::Follow(to));
                         } else if let Some(href) = piece.and_then(|p| p.href.clone()) {
                             shell.publish(Message::Link(href));
                         } else if let Some(quote) = self

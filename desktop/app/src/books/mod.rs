@@ -83,6 +83,8 @@ pub enum Message {
     Viewport(f32),
     LaidOut,
     Jump(usize),
+    Follow(usize),
+    CloseSupplement,
     Step(f32),
     TextSize(i32),
     Focus,
@@ -125,6 +127,7 @@ pub struct Books {
     pub viewport: f32,
     pub focused: bool,
     pub contents: bool,
+    pub supplement: Option<usize>,
     pub show_quotes: bool,
     pub selection: Option<Range>,
     pub menu: Option<usize>,
@@ -163,6 +166,7 @@ impl Default for Books {
             viewport: 700.0,
             focused: false,
             contents: false,
+            supplement: None,
             show_quotes: false,
             selection: None,
             menu: None,
@@ -392,7 +396,32 @@ impl Books {
                     self.scroll(y - self.anchor(), effects);
                 }
             },
+            Message::Follow(block) => {
+                let Some(doc) = self.document.clone() else { return None };
+                if let Some(target) = doc.blocks.get(block) {
+                    return self.update(Message::Jump(target.at), effects);
+                }
+                if let Some(passage) = doc.supplement(block) {
+                    self.supplement = Some(block);
+                    self.contents = false;
+                    self.show_quotes = false;
+                    effects.push(Effect::Operate(Box::new(operation::scrollable::scroll_to(
+                        "book-supplement".into(),
+                        AbsoluteOffset { x: None, y: Some(0.0) },
+                        Animation::Instant,
+                    ))));
+                    if let Some(detail) = self.detail.clone() {
+                        for (i, b) in passage.iter().enumerate() {
+                            if let Some(src) = &b.src {
+                                self.fetch_image((block + i).to_string(), model::file_url(&detail.files, src), effects);
+                            }
+                        }
+                    }
+                }
+            },
+            Message::CloseSupplement => self.supplement = None,
             Message::Jump(position) => {
+                self.supplement = None;
                 if let Some(doc) = &self.document {
                     self.position = position.min(doc.length);
                     self.selection = None;
@@ -418,10 +447,12 @@ impl Books {
             },
             Message::Poke => self.pointer = Instant::now(),
             Message::Contents => {
+                self.supplement = None;
                 self.contents = !self.contents;
                 self.show_quotes = false;
             },
             Message::Quotes => {
+                self.supplement = None;
                 self.show_quotes = !self.show_quotes;
                 self.contents = false;
             },
@@ -575,6 +606,7 @@ impl Books {
         }
         match key.as_ref() {
             Key::Character("f" | "F") => Some(Message::Focus),
+            Key::Named(key::Named::Escape) if self.supplement.is_some() => Some(Message::CloseSupplement),
             Key::Named(key::Named::Escape) if self.selection.is_some() || self.opened_quote.is_some() => {
                 Some(Message::ClearSelection)
             },
@@ -611,6 +643,23 @@ mod tests {
         }
         Arc::new(serde_json::from_value(serde_json::json!({"length": at, "chapters": [{"title":"A quiet morning","block":0,"at":0,"depth":0}],"blocks":blocks})).unwrap())
     }
+    #[test]
+    fn following_a_note_preserves_progress_until_the_return_link() {
+        let doc = serde_json::from_value(serde_json::json!({
+            "length": 4, "chapters": [], "blocks": [{"k":"p","at":0}],
+            "supplements": [[{"k":"p","at":4,"s":[{"t":"back","to":0}]}]]
+        }))
+        .unwrap();
+        let mut books = Books { position: 2, document: Some(Arc::new(doc)), ..Books::default() };
+        let mut effects = Vec::new();
+        books.update(Message::Follow(1), &mut effects);
+        assert_eq!(books.position, 2);
+        assert_eq!(books.supplement, Some(1));
+        books.update(Message::Follow(0), &mut effects);
+        assert_eq!(books.position, 0);
+        assert_eq!(books.supplement, None);
+    }
+
     #[test]
     fn stale_book_responses_cannot_replace_the_current_document() {
         let mut books = Books { id: Some(2), ..Books::default() };

@@ -183,7 +183,39 @@ pub fn view<'a>(books: &'a Books, reading: bool, look: &Look) -> Element<'a, Mes
         .width(Fill)
         .on_scroll(|s| Message::Scrolled(s.viewport.absolute_offset().y, s.viewport.bounds.height));
     let mut body = Row::new().push(reader.boxed()).height(Fill);
-    if books.contents {
+    if let Some(start) = books.supplement
+        && let Some(passage) = books.document.as_ref().and_then(|doc| doc.supplement(start))
+    {
+        let mut list = Column::new().spacing(12).padding(16);
+        for (i, block) in passage.iter().enumerate() {
+            if let Some(handle) = books.images.get(&(start + i).to_string()) {
+                list = list.push(image(handle.clone()).width(Fill).boxed());
+            }
+            let spans = block
+                .s
+                .iter()
+                .map(|s| {
+                    let link = s.to.map(Message::Follow).or_else(|| s.href.clone().map(Message::Link));
+                    let span = iced_widget::span(&*s.t).color(look.ink).underline(link.is_some()).link_maybe(link);
+                    if block.k == "h" || s.f & model::BOLD != 0 { span.font(ty::SEMIBOLD) } else { span }
+                })
+                .collect::<Vec<_>>();
+            list = list.push(
+                iced_widget::rich_text::<Message, _, _>(spans)
+                    .size(books.size())
+                    .on_link_click(|message| message)
+                    .boxed(),
+            );
+        }
+        body = body.push(
+            column![
+                button("Back to book", look).on_press(Message::CloseSupplement).boxed(),
+                scrollable(list).id("book-supplement").height(Fill).boxed()
+            ]
+            .width(340)
+            .boxed(),
+        );
+    } else if books.contents {
         let mut list = column![text("Contents", ty::LG, look.ink).font(ty::SEMIBOLD)].spacing(8).padding(20);
         if let Some(doc) = &books.document {
             for chapter in &doc.chapters {
