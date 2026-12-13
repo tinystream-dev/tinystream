@@ -186,7 +186,7 @@ function ClipsPage() {
           )}
         </Swap>
       )}
-      {open !== undefined && <ClipDialog id={open} onClose={() => go({ clip: undefined })} />}
+      {open !== undefined && <ClipDialog key={open} id={open} onClose={() => go({ clip: undefined })} />}
     </Page>
   )
 }
