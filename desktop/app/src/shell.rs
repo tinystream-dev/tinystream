@@ -336,7 +336,11 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
         ] {
             if crate::browsing::allowed(&app.browsing, &to) {
                 nav = nav.push(nav_link(
-                    if to == Route::Discover && !app.browsing.can().manage_shows { "Request media" } else { label },
+                    if to == Route::Discover && !app.browsing.can().manage_shows && !app.browsing.can().downloads {
+                        "Request media"
+                    } else {
+                        label
+                    },
                     glyph,
                     to,
                     route,
