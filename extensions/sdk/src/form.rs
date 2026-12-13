@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! What forms are made of. tinystream draws them on every client with its own components.
+//! What forms are made of. Cobia draws them on every client with its own components.
 //!
 //! Settings forms come from [`#[derive(Settings)]`](derive@crate::Settings); these types are for
 //! inputs in views, and for looking at forms in tests.

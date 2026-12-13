@@ -83,7 +83,7 @@ fn check_target() -> Result<(), String> {
 }
 
 /// Builds the extension in this directory, and copies it to
-/// `target/tinystream/<id>-<version>.wasm`.
+/// `target/cobia/<id>-<version>.wasm`.
 pub fn build(release: bool) -> Result<Built, String> {
     check_target()?;
     let (manifest_path, name, target) = package()?;
@@ -117,20 +117,20 @@ pub fn build(release: bool) -> Result<Built, String> {
     let manifest = manifest(&bytes)?;
     let id = manifest["id"].as_str().unwrap_or(&name);
     let version = manifest["version"].as_str().unwrap_or("0");
-    let out = target.join("tinystream").join(format!("{id}-{version}.wasm"));
+    let out = target.join("cobia").join(format!("{id}-{version}.wasm"));
     std::fs::create_dir_all(out.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     std::fs::write(&out, &bytes).map_err(|e| format!("can't write {}: {e}", out.display()))?;
 
     Ok(Built { path: out, manifest })
 }
 
-/// The manifest in a `.wasm`, joined from the parts in its `tinystream:manifest` sections.
+/// The manifest in a `.wasm`, joined from the parts in its `cobia:manifest` sections.
 pub fn manifest(wasm: &[u8]) -> Result<Value, String> {
     let mut parts = Vec::new();
     for payload in wasmparser::Parser::new(0).parse_all(wasm) {
         if let wasmparser::Payload::CustomSection(section) =
             payload.map_err(|e| format!("it isn't WebAssembly: {e}"))?
-            && section.name() == "tinystream:manifest"
+            && section.name() == "cobia:manifest"
         {
             parts.extend_from_slice(section.data());
         }
@@ -181,14 +181,14 @@ pub fn describe(manifest: &Value) -> Vec<String> {
 /// The newest `.wasm` `build` made for the extension in this directory.
 pub fn last_built() -> Result<PathBuf, String> {
     let (_, _, target) = package()?;
-    let dir = target.join("tinystream");
+    let dir = target.join("cobia");
     let newest = std::fs::read_dir(&dir)
-        .map_err(|_| "nothing was built yet; run `cargo tinystream build` first".to_string())?
+        .map_err(|_| "nothing was built yet; run `cargo cobia build` first".to_string())?
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "wasm"))
         .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
-    newest.ok_or_else(|| format!("there's no .wasm in {}; run `cargo tinystream build` first", dir.display()))
+    newest.ok_or_else(|| format!("there's no .wasm in {}; run `cargo cobia build` first", dir.display()))
 }
 
 /// When the extension's sources last changed, and how many there are.

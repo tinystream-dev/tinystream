@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Signing extensions, as tinystream checks them: each signature sits in a top-level
-//! `tinystream:signature` custom section holding a version byte (1), an algorithm byte (1, for
-//! Ed25519), the 32-byte public key, and the 64-byte signature of `tinystream extension\0`
+//! Signing extensions, as Cobia checks them: each signature sits in a top-level
+//! `cobia:signature` custom section holding a version byte (1), an algorithm byte (1, for
+//! Ed25519), the 32-byte public key, and the 64-byte signature of `cobia extension\0`
 //! followed by the SHA-256 of the file without its signature sections.
 
 use std::ops::Range;
@@ -13,8 +13,8 @@ use base64::engine::general_purpose::STANDARD;
 use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 
-const SECTION: &str = "tinystream:signature";
-const CONTEXT: &[u8] = b"tinystream extension\0";
+const SECTION: &str = "cobia:signature";
+const CONTEXT: &[u8] = b"cobia extension\0";
 
 fn default_key() -> Result<PathBuf, String> {
     Ok(crate::config_dir()?.join("signing.key"))
@@ -37,7 +37,7 @@ pub fn key(args: &[String]) -> Result<(), String> {
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| "can't make a key")?;
     crate::write_private(&path, pkcs8.as_ref())?;
     let pair = load(&path)?;
-    println!("Made a key at {}. Keep it safe: tinystream servers pin it on first install.", path.display());
+    println!("Made a key at {}. Keep it safe: Cobia servers pin it on first install.", path.display());
     println!("Its public half, which admins see:");
     println!("{}", STANDARD.encode(pair.public_key().as_ref()));
     Ok(())
@@ -45,7 +45,7 @@ pub fn key(args: &[String]) -> Result<(), String> {
 
 fn load(path: &std::path::Path) -> Result<Ed25519KeyPair, String> {
     let bytes = std::fs::read(path)
-        .map_err(|e| format!("can't read the key at {}: {e}; make one with `cargo tinystream key`", path.display()))?;
+        .map_err(|e| format!("can't read the key at {}: {e}; make one with `cargo cobia key`", path.display()))?;
     Ed25519KeyPair::from_pkcs8(&bytes).map_err(|_| format!("{} isn't an Ed25519 key", path.display()))
 }
 

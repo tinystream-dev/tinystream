@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinysdk::accounts::{self, Identity};
-use tinysdk::form::Field;
-use tinysdk::testing::TestHost;
-use tinysdk::view::{self, Node, Reply, View};
-use tinysdk::{Action, Extension, Result, User, UserSettings, Values, export, store};
+use cobia_sdk::accounts::{self, Identity};
+use cobia_sdk::form::Field;
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::view::{self, Node, Reply, View};
+use cobia_sdk::{Action, Extension, Result, User, UserSettings, Values, export, store};
 
 #[derive(Debug, Clone, PartialEq, Action)]
 enum Act {
@@ -60,7 +60,7 @@ impl UserSettings for Bot {
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn shows_a_section_and_handles_its_buttons() -> Result<()> {
     let host = TestHost::<Bot>::new();
     host.start(()).await?;

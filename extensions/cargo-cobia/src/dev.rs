@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Trying an extension on a tinystream server: building it, installing it unsigned, showing its
+//! Trying an extension on a Cobia server: building it, installing it unsigned, showing its
 //! log, and doing it again whenever its files change.
 
 use std::io::{BufRead, Write};
@@ -29,7 +29,7 @@ impl Server {
         let status = response.status();
         let text = response.into_body().read_to_string().map_err(|e| e.to_string())?;
         let value: Value = serde_json::from_str(&text)
-            .map_err(|_| format!("{} answered {status}, which isn't tinystream's API", self.url))?;
+            .map_err(|_| format!("{} answered {status}, which isn't Cobia's API", self.url))?;
 
         if let Some(errors) = value["errors"].as_array().filter(|e| !e.is_empty()) {
             let messages: Vec<&str> = errors.iter().filter_map(|e| e["message"].as_str()).collect();
@@ -45,7 +45,7 @@ impl Server {
 
     /// Runs `query` with `file` as its `$file` variable, as a GraphQL multipart request.
     fn upload(&self, query: &str, name: &str, file: &[u8]) -> Result<Value, String> {
-        let boundary = "tinystream-upload-c6f1b2a9";
+        let boundary = "cobia-upload-c6f1b2a9";
         let operations = json!({ "query": query, "variables": { "file": null } }).to_string();
         let mut body = Vec::new();
         for (field, value) in [("operations", operations.as_str()), ("map", r#"{"0": ["variables.file"]}"#)] {
@@ -75,7 +75,7 @@ pub fn login(args: &[String]) -> Result<(), String> {
         return Err("`login` takes the server and a username, like `login http://localhost:8080 admin`".into());
     };
 
-    let password = match std::env::var("TINYSTREAM_PASSWORD") {
+    let password = match std::env::var("COBIA_PASSWORD") {
         Ok(password) => password,
         Err(_) => {
             print!("Password for {username} (it shows as you type): ");
@@ -95,7 +95,7 @@ pub fn login(args: &[String]) -> Result<(), String> {
 
     let saved = saved()?;
     crate::write_private(&saved, json!({ "server": url, "token": token }).to_string().as_bytes())?;
-    println!("Signed in to {url} as {username}. `cargo tinystream dev` installs extensions there now.");
+    println!("Signed in to {url} as {username}. `cargo cobia dev` installs extensions there now.");
     Ok(())
 }
 
@@ -109,10 +109,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let url = crate::option(&given, "server").or(stored["server"].as_str()).map(String::from);
     let token = crate::option(&given, "token")
         .map(String::from)
-        .or_else(|| std::env::var("TINYSTREAM_TOKEN").ok())
+        .or_else(|| std::env::var("COBIA_TOKEN").ok())
         .or(stored["token"].as_str().map(String::from));
     let (Some(url), Some(token)) = (url, token) else {
-        return Err("sign in to a server first, with `cargo tinystream login <server> <username>`".into());
+        return Err("sign in to a server first, with `cargo cobia login <server> <username>`".into());
     };
     let server = Server { url, token };
     let dir = std::env::current_dir().map_err(|e| e.to_string())?;

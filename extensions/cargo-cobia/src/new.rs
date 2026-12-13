@@ -85,7 +85,7 @@ description = "{description}"
 crate-type = ["cdylib"]
 
 [dependencies]
-tinysdk = {dependency}
+cobia_sdk = {dependency}
 
 [profile.release]
 opt-level = "s"
@@ -94,7 +94,7 @@ codegen-units = 1
 strip = true
 
 # Who the extension is and what it may use. The admin approves it when they install it.
-[package.metadata.tinystream]
+[package.metadata.cobia]
 id = "{id}"
 {capabilities}"#,
         description = template.description,
@@ -112,7 +112,7 @@ id = "{id}"
 
     println!("Made {id} in {}, from the {} template.", path.display(), template.name);
     println!("  cargo test               runs its tests");
-    println!("  cargo tinystream build   builds it into one .wasm");
-    println!("  cargo tinystream dev     tries it on a server, after `cargo tinystream login`");
+    println!("  cargo cobia build   builds it into one .wasm");
+    println!("  cargo cobia dev     tries it on a server, after `cargo cobia login`");
     Ok(())
 }

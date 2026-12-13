@@ -5,9 +5,9 @@ use std::rc::Rc;
 use crate::{Result, Settings};
 
 /// An extension. Every extension implements it, marked with [`#[export]`](crate::export), and
-/// plugs into tinystream's registries by implementing their traits for the same type.
+/// plugs into Cobia's registries by implementing their traits for the same type.
 ///
-/// tinystream calls [`start`](Extension::start) with the saved settings when the extension starts,
+/// Cobia calls [`start`](Extension::start) with the saved settings when the extension starts,
 /// and again, on a fresh instance, whenever they change: rather than updating its state, an
 /// extension starts over. An error stops it until its settings change, and shows on its page.
 #[allow(async_fn_in_trait)]

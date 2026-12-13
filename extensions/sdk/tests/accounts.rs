@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use tinysdk::accounts::{self, Identity};
-use tinysdk::testing::TestHost;
-use tinysdk::{Extension, Result, export};
+use cobia_sdk::accounts::{self, Identity};
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::{Extension, Result, export};
 
 struct Linker;
 
@@ -15,14 +15,14 @@ impl Extension for Linker {
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn links_identities() -> Result<()> {
     let host = TestHost::<Linker>::new();
     let ada = host.add_user("ada", false);
     let bea = host.add_user("bea", false);
 
     let url = accounts::link_url(Identity::new("42", "ada#0042")).await?;
-    assert_eq!(url, "https://tinystream.test/link#test-1");
+    assert_eq!(url, "https://cobia.test/link#test-1");
     assert_eq!(accounts::user_of("42").await?, None);
 
     assert!(host.open_link(&url, ada));
@@ -37,8 +37,8 @@ async fn links_identities() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
-async fn needs_to_know_where_tinystream_is() {
+#[cobia_sdk::test]
+async fn needs_to_know_where_cobia_is() {
     let host = TestHost::<Linker>::new();
     host.set_public_url(None);
     assert!(accounts::link_url(Identity::new("42", "ada")).await.is_err());
@@ -47,7 +47,7 @@ async fn needs_to_know_where_tinystream_is() {
     assert_eq!(accounts::link_url(Identity::new("42", "ada")).await.unwrap(), "https://media.example/link#test-1");
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn links_work_for_ten_minutes() -> Result<()> {
     let host = TestHost::<Linker>::new();
     let ada = host.add_user("ada", false);

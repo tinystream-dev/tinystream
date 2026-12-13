@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-/// Settings forms. tinystream draws them on every client with its own components.
+/// Settings forms. Cobia draws them on every client with its own components.
 ///
 /// A form's values are a JSON object with a key per field: a string for `text`, `url`, `select`
 /// and `secret`, a number for `number`, a boolean for `toggle`, and an object from library names to
@@ -53,7 +53,7 @@ interface forms {
     }
 }
 
-/// Views: what an extension shows in tinystream's clients, built only from tinystream's own
+/// Views: what an extension shows in Cobia's clients, built only from Cobia's own
 /// components.
 interface ui {
     use forms.{field};
@@ -128,7 +128,7 @@ interface ui {
         refresh,
         /// This view is shown instead.
         replace(view),
-        /// Opens a tinystream path like `/requests`, or an absolute URL.
+        /// Opens a Cobia path like `/requests`, or an absolute URL.
         navigate(string),
         /// A short message that goes away by itself.
         toast(string),

@@ -38,8 +38,8 @@ fn world(ty: &Type, world: &str, adapter: &str) -> TokenStream {
     quote! {
         #[cfg(target_arch = "wasm32")]
         const _: () = {
-            type #alias = ::tinysdk::sys::exports::#adapter<#ty>;
-            ::tinysdk::sys::bindings::#module::#export!(#alias with_types_in ::tinysdk::sys::bindings::#module);
+            type #alias = ::cobia_sdk::sys::exports::#adapter<#ty>;
+            ::cobia_sdk::sys::bindings::#module::#export!(#alias with_types_in ::cobia_sdk::sys::bindings::#module);
         };
     }
 }
@@ -63,14 +63,14 @@ fn extension(item: ItemImpl) -> Result<TokenStream> {
     Ok(quote! {
         #item
 
-        impl ::tinysdk::__private::Exported for #ty {
+        impl ::cobia_sdk::__private::Exported for #ty {
             const MANIFEST: &'static str = #json;
 
-            fn handlers() -> ::tinysdk::__private::Handlers<Self> {
+            fn handlers() -> ::cobia_sdk::__private::Handlers<Self> {
                 #[allow(unused_imports)]
-                use ::tinysdk::__private::probe::*;
-                let probe = ::tinysdk::__private::Probe::<Self>::new();
-                ::tinysdk::__private::Handlers {
+                use ::cobia_sdk::__private::probe::*;
+                let probe = ::cobia_sdk::__private::Probe::<Self>::new();
+                ::cobia_sdk::__private::Handlers {
                     fired: (&&probe).fired(),
                     closed: (&&probe).closed(),
                     handle: (&&probe).handle(),
@@ -95,7 +95,7 @@ fn registry(item: ItemImpl, marker: &str, module: &str, adapter: &str) -> Result
     Ok(quote! {
         #item
 
-        impl ::tinysdk::__private::#marker for #ty {}
+        impl ::cobia_sdk::__private::#marker for #ty {}
         #world
     })
 }
@@ -215,9 +215,9 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
             Some(w) => {
                 let (by, quiet, at_most) = (&w.by, w.quiet.1, w.at_most.1);
                 subscriptions.push(quote! {
-                    ::tinysdk::__private::Subscription {
+                    ::cobia_sdk::__private::Subscription {
                         kind: #kind,
-                        batch: ::std::option::Option::Some(::tinysdk::__private::Window {
+                        batch: ::std::option::Option::Some(::cobia_sdk::__private::Window {
                             by: #by,
                             quiet: ::std::time::Duration::from_millis(#quiet),
                             at_most: ::std::time::Duration::from_millis(#at_most),
@@ -228,14 +228,14 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
                     "type": kind,
                     "batch": {"by": w.by, "quiet": w.quiet.0, "at_most": w.at_most.0},
                 }));
-                let renamed = format_ident!("__tinystream_batched_{name}");
+                let renamed = format_ident!("__cobia_batched_{name}");
                 method.sig.ident = renamed.clone();
                 method.attrs.push(syn::parse_quote!(#[doc(hidden)]));
                 batched.push((variant, renamed, method));
             },
             None => {
                 subscriptions.push(quote! {
-                    ::tinysdk::__private::Subscription { kind: #kind, batch: ::std::option::Option::None }
+                    ::cobia_sdk::__private::Subscription { kind: #kind, batch: ::std::option::Option::None }
                 });
                 manifest.push(serde_json::json!({ "type": kind }));
                 let method_name = &method.sig.ident;
@@ -251,10 +251,10 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
     let mut flush = Vec::new();
     let mut inherent = Vec::new();
     for (variant, method_name, method) in &batched {
-        if method_name.to_string().starts_with("__tinystream_batched_") {
-            let pile = format_ident!("{}", method_name.to_string().trim_start_matches("__tinystream_batched_"));
+        if method_name.to_string().starts_with("__cobia_batched_") {
+            let pile = format_ident!("{}", method_name.to_string().trim_start_matches("__cobia_batched_"));
             collect.push(quote!(let mut #pile = ::std::vec::Vec::new();));
-            arms.push(quote!(::tinysdk::events::Event::#variant(event) => #pile.push(event),));
+            arms.push(quote!(::cobia_sdk::events::Event::#variant(event) => #pile.push(event),));
             flush.push(quote! {
                 if !#pile.is_empty() {
                     self.#method_name(#pile).await?;
@@ -263,7 +263,7 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
             inherent.push(method);
         } else {
             arms.push(quote! {
-                ::tinysdk::events::Event::#variant(event) => <Self as ::tinysdk::Events>::#method_name(self, event).await?,
+                ::cobia_sdk::events::Event::#variant(event) => <Self as ::cobia_sdk::Events>::#method_name(self, event).await?,
             });
         }
     }
@@ -279,13 +279,13 @@ fn events(mut item: ItemImpl) -> Result<TokenStream> {
             #(#inherent)*
         }
 
-        impl ::tinysdk::__private::ExportedEvents for #ty {
-            const EVENTS: &'static [::tinysdk::__private::Subscription] = &[#(#subscriptions),*];
+        impl ::cobia_sdk::__private::ExportedEvents for #ty {
+            const EVENTS: &'static [::cobia_sdk::__private::Subscription] = &[#(#subscriptions),*];
 
             async fn handle(
                 &self,
-                events: ::std::vec::Vec<::tinysdk::events::Event>,
-            ) -> ::tinysdk::Result<()> {
+                events: ::std::vec::Vec<::cobia_sdk::events::Event>,
+            ) -> ::cobia_sdk::Result<()> {
                 #(#collect)*
                 for event in events {
                     #[allow(unreachable_patterns)]

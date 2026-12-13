@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! tinystream accounts, and what an extension does on their behalf, with their permissions and
+//! Cobia accounts, and what an extension does on their behalf, with their permissions and
 //! limits. Each operation needs its name under `users` in the extension's `Cargo.toml`, like
 //! `users = ["request", "invite", "decide"]`.
 
@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::Result;
 use crate::metadata::Title;
 
-/// A tinystream account.
+/// A Cobia account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct User(i64);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! `cargo tinystream`: makes, builds, tries and signs tinystream extensions.
+//! `cargo cobia`: makes, builds, tries and signs Cobia extensions.
 
 mod build;
 mod dev;
@@ -11,9 +11,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const HELP: &str = "\
-Make, build, try and sign tinystream extensions.
+Make, build, try and sign Cobia extensions.
 
-Usage: cargo tinystream <command>
+Usage: cargo cobia <command>
 
 Commands:
   new <path> [--template <t>] [--id <id>] [--sdk <path>]
@@ -26,8 +26,8 @@ Commands:
   sign [<file.wasm>] [--key <file>]
         Adds a signature to a .wasm, the one `build` made by default.
   login <server> <username>
-        Signs in to a tinystream server for `dev`. The password is read from
-        TINYSTREAM_PASSWORD, or asked for.
+        Signs in to a Cobia server for `dev`. The password is read from
+        COBIA_PASSWORD, or asked for.
   dev [--server <url>] [--token <token>]
         Builds the extension, installs it unsigned on the server, shows its log, and
         builds and installs it again whenever its files change.
@@ -35,8 +35,8 @@ Commands:
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    // `cargo tinystream …` runs `cargo-tinystream tinystream …`.
-    if args.first().is_some_and(|a| a == "tinystream") {
+    // `cargo cobia …` runs `cargo-cobia Cobia …`.
+    if args.first().is_some_and(|a| a == "cobia") {
         args.remove(0);
     }
 
@@ -51,7 +51,7 @@ fn main() -> ExitCode {
             print!("{HELP}");
             Ok(())
         },
-        Some(other) => Err(format!("there's no command called {other}; see `cargo tinystream help`")),
+        Some(other) => Err(format!("there's no command called {other}; see `cargo cobia help`")),
     };
 
     match result {
@@ -92,13 +92,13 @@ pub(crate) fn option<'a>(given: &'a [(String, String)], name: &str) -> Option<&'
     given.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
 }
 
-/// Where `cargo tinystream` keeps its key and sign-ins.
+/// Where `cargo cobia` keeps its key and sign-ins.
 pub(crate) fn config_dir() -> Result<PathBuf, String> {
     let base = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME isn't set")?).join(".config"),
     };
-    Ok(base.join("tinystream"))
+    Ok(base.join("cobia"))
 }
 
 /// Writes a file only its owner can read.
