@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <sstream>
 
 #include <libtorrent/alert_types.hpp>
@@ -29,6 +30,11 @@ std::string key(const lt::info_hash_t &ih) {
   else
     ss << ih.v2;
   return ss.str();
+}
+
+constexpr int rate_limit(std::int64_t bytes_per_second) {
+  return static_cast<int>(std::clamp<std::int64_t>(
+      bytes_per_second, 0, std::numeric_limits<int>::max()));
 }
 
 lt::settings_pack pack(const Settings &s) {
@@ -59,8 +65,8 @@ lt::settings_pack pack(const Settings &s) {
   p.set_bool(sp::proxy_peer_connections, true);
   p.set_bool(sp::proxy_tracker_connections, true);
 
-  p.set_int(sp::download_rate_limit, static_cast<int>(s.download_rate_limit));
-  p.set_int(sp::upload_rate_limit, static_cast<int>(s.upload_rate_limit));
+  p.set_int(sp::download_rate_limit, rate_limit(s.download_rate_limit));
+  p.set_int(sp::upload_rate_limit, rate_limit(s.upload_rate_limit));
   p.set_bool(sp::enable_upnp, s.enable_upnp);
   p.set_bool(sp::enable_natpmp, s.enable_natpmp);
   p.set_bool(sp::enable_dht, s.enable_dht);
