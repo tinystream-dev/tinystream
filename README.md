@@ -3,8 +3,8 @@
 # Cobia
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logos/logo-inverted.svg">
-  <img src="assets/logos/logo.svg" alt="Cobia logo" width="128">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logos/cobia-compact-white.svg">
+  <img src="assets/logos/cobia-compact-black.svg" alt="Cobia" width="320">
 </picture>
 
 A small self-hosted media server for your shows, movies, music and books.
@@ -55,4 +55,4 @@ Open <http://localhost:3000> and create the admin account. If you'd rather skip 
 
 ## License
 
-Released under the [AGPL-3.0-or-later](./LICENSE) open-source license. Subtitles are drawn by [rustyass](https://github.com/getcobia/rustyass), our pure-Rust take on libass, under the LGPL.
+Released under the [AGPL-3.0-or-later](./LICENSE) open-source license. Subtitles are drawn by [rustyass](https://github.com/getcobia/rustyass), our pure-Rust take on libass, under the LGPL. The logos are by [hctr](mailto:hctr@hctr.xyz), under [CC BY-NC-ND 4.0](assets/logos/LICENSE.md).

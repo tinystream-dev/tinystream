@@ -2,7 +2,7 @@
 
 //! # Cobia
 //!
-//! <img src="https://raw.githubusercontent.com/getcobia/cobia/main/assets/logos/logo.svg" alt="Cobia logo" width="128">
+//! <img src="https://raw.githubusercontent.com/getcobia/cobia/main/assets/logos/cobia-compact-white.svg" alt="Cobia" width="320">
 //!
 //! A small self-hosted media server for your shows, movies and music.
 //!

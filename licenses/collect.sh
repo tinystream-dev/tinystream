@@ -44,6 +44,10 @@ the source of Cobia itself, which you can use to rebuild and relink it, is
 at $repo.
 If any of those addresses stops working, open an issue there and we will send
 you the source.
+
+The Cobia logos and icons are by hctr <hctr@hctr.xyz>, under the Creative Commons
+Attribution-NonCommercial-NoDerivatives 4.0 International License:
+https://creativecommons.org/licenses/by-nc-nd/4.0/
 EOF
 
 # Only what this build links: <native-dir> can hold licenses of libraries it no longer builds.
