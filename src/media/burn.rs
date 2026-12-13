@@ -167,7 +167,13 @@ impl Bitmaps {
         let mut pkt = Packet::new();
 
         while input.read(&mut pkt)? {
-            if decoder.time(&pkt) > to + 1.0 {
+            if pkt.get().stream_index as usize != stream {
+                pkt.unref();
+                continue;
+            }
+
+            if decoder.time(&pkt).is_some_and(|t| t > to + 1.0) {
+                pkt.unref();
                 break;
             }
 

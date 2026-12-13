@@ -45,6 +45,10 @@ async function roomTracks(code: string, ids: number[]): Promise<MusicTrack[]> {
 
 function Listen() {
   const { code } = Route.useParams()
+  return <ListenRoom key={code} code={code} />
+}
+
+function ListenRoom({ code }: { code: string }) {
   const me = useMe()
   const { data: info, error } = useQuery({
     queryKey: ['listen', code, me?.id ?? null],
@@ -207,7 +211,7 @@ function RoomMenu({ client, snap, info }: { client: ListenClient; snap: ListenSn
   )
 }
 
-function Room({ client, info }: { client: ListenClient; info: { isHost: boolean; canShare: boolean; canInvite: boolean; hostName: string } }) {
+function Room({ client, info }: { client: ListenClient; info: { isHost: boolean; signedIn: boolean; canShare: boolean; canInvite: boolean; hostName: string } }) {
   const snap = useListen(client)!
   const entry = usePlayer(current)
   const queue = usePlayer((s) => s.queue)
@@ -216,8 +220,9 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
   const tint = entry?.track.coverTint ?? null
   const navigate = useNavigate()
   useEffect(() => {
-    if (snap.ended) void navigate({ to: '/' })
-  }, [snap.ended, navigate])
+    if (snap.ended && info.signedIn) void navigate({ to: '/' })
+  }, [snap.ended, info.signedIn, navigate])
+  if (snap.ended && !info.signedIn) return <Gone message="Whoever started this room has ended it." />
   if (!snap.room || !entry) return <Center><Spinner className="size-9" /></Center>
   const t = entry.track
   return (

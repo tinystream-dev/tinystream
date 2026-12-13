@@ -146,14 +146,18 @@ impl ConfigStore {
 
     fn write(&self, text: String) -> Result<Arc<Config>, String> {
         let config = Arc::new(Config::parse(&text)?);
-
-        *self.applied_hash.lock().unwrap() = hash(&text);
         let tmp = self.path.with_extension("toml.tmp");
+        let mut applied = self.applied_hash.lock().unwrap();
 
-        std::fs::write(&tmp, &text)
-            .and_then(|_| std::fs::rename(&tmp, &self.path))
-            .map_err(|e| format!("can't write config.toml: {e}"))?;
+        std::fs::write(&tmp, &text).map_err(|e| format!("can't write config.toml: {e}"))?;
 
+        if let Err(e) = std::fs::rename(&tmp, &self.path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("can't write config.toml: {e}"));
+        }
+
+        *applied = hash(&text);
+        drop(applied);
         *self.last_error.lock().unwrap() = None;
         self.tx.send_replace(config.clone());
         self.events.send(Event::ConfigChanged);
@@ -698,5 +702,56 @@ mod tests {
         array_mut(&mut doc, "source").unwrap().push(t);
         let config = Config::parse(&doc.to_string()).unwrap();
         assert_eq!(config.sources, vec![source]);
+    }
+
+    fn temp_dir() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("tinystream-config-test-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn failed_write_does_not_update_applied_hash() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        let tmp = path.with_extension("toml.tmp");
+        let store = ConfigStore::load(&path, Events::new()).unwrap();
+
+        std::fs::create_dir(&tmp).unwrap();
+        let text = "[network]\nport = 4321\n";
+        assert!(store.replace_raw(text.into()).await.is_err());
+        assert_ne!(store.current().network.port, 4321);
+
+        std::fs::remove_dir(&tmp).unwrap();
+        std::fs::write(&path, text).unwrap();
+        store.reload_from_disk();
+        assert_eq!(store.current().network.port, 4321);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn failed_rename_does_not_update_applied_hash() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        let tmp = path.with_extension("toml.tmp");
+        let store = ConfigStore::load(&path, Events::new()).unwrap();
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let text = "[network]\nport = 4322\n";
+        assert!(store.write(text.into()).is_err());
+        assert!(!tmp.exists());
+        assert_ne!(store.current().network.port, 4322);
+
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, text).unwrap();
+        store.reload_from_disk();
+        assert_eq!(store.current().network.port, 4322);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

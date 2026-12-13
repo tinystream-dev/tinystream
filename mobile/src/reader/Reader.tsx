@@ -365,16 +365,25 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
   )
 
   // Opened from a quote: go to it, and point it out.
-  const shownQuote = useRef(false)
+  const shownQuote = useRef<number | undefined>(undefined)
   useEffect(() => {
+    if (quote === undefined) {
+      shownQuote.current = undefined
+      return
+    }
+    if (shownQuote.current === quote) return
     const m = marks.find((m) => m.quote.id === quote)
-    if (!m || shownQuote.current) return
-    shownQuote.current = true
+    if (!m) return
+    shownQuote.current = quote
     goToPosition(m.start)
-    setFlash(m.quote.id)
+    setFlash(quote)
+  }, [marks, quote, goToPosition])
+
+  useEffect(() => {
+    if (flash === null) return
     const t = setTimeout(() => setFlash(null), 2200)
     return () => clearTimeout(t)
-  }, [marks, quote, goToPosition])
+  }, [flash])
 
   // The paragraphs on screen, where their lines are, and the position under a point on screen.
   const texts = useRef(new Map<number, { node: Measurable | null; lines: Line[] }>())

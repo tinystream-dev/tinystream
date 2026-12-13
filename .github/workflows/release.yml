@@ -13,9 +13,22 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  verify:
+    name: Verify release versions
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.versions.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: versions
+        run: python3 .github/verify-versions.py >> "$GITHUB_OUTPUT"
+
   # Every target embeds the same web UI, so it's built once.
   web:
     name: Build the web UI
+    needs: verify
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -168,6 +181,7 @@ jobs:
 
   android:
     name: Build Android app
+    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -189,16 +203,13 @@ jobs:
           rm "$ANDROID_KEYSTORE_FILE"
       - name: Package
         id: package
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' mobile/package.json)"
-          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "mobile/package.json is $version, but the tag is $GITHUB_REF_NAME" >&2
-            exit 1
-          fi
           apk="mobile/android/app/build/outputs/apk/release/app-release.apk"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > /dev/null
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          name="cobia-${version}-android-arm64.apk"
+          name="cobia-${VERSION}-android-arm64.apk"
           mkdir -p dist
           cp "$apk" "dist/$name"
           echo "apk=dist/$name" >> "$GITHUB_OUTPUT"
@@ -209,14 +220,15 @@ jobs:
 
   desktop:
     name: Build desktop app
+    needs: verify
     uses: ./.github/workflows/desktop.yml
 
   # Publishes whatever got built after all targets finish or reach their timeout; when one of them
   # failed, as a draft, so a release missing a platform never goes out by itself.
   release:
     name: Publish
-    needs: [build, android, desktop]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [verify, build, android, desktop]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -243,8 +255,8 @@ jobs:
   # Unlike the release, the image needs both architectures: `latest` without one would stop working there.
   docker:
     name: Publish Docker image
-    needs: build
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [verify, build]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -286,6 +298,7 @@ jobs:
   # crates.io doesn't have yet; releases that leave it alone skip them.
   crates:
     name: Publish crates
+    needs: verify
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     defaults:

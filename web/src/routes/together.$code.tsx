@@ -17,6 +17,10 @@ export const Route = createFileRoute('/together/$code')({ component: Together })
 /** A watch-together room. Works without an account when the link is public. */
 function Together() {
   const { code } = Route.useParams()
+  return <TogetherRoom key={code} code={code} />
+}
+
+function TogetherRoom({ code }: { code: string }) {
   const me = useMe()
   const { data: info, error } = useQuery({
     // Signing in can change what we may do here.

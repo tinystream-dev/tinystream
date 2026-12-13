@@ -19,17 +19,21 @@ export function place(link: string): { tab?: Tab; path: Place; root?: boolean } 
   const url = new URL(link, 'http://x')
   const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
   const q = url.searchParams
+  const anchor = (key: string) => {
+    const value = q.get(key)
+    return value ? `?${key}=${encodeURIComponent(value)}` : ''
+  }
   switch (parts[0]) {
     case undefined:
       return { tab: '(home)', path: '' }
     case 'title':
       return parts[1] ? { path: `title/${parts[1]}` } : null
     case 'watch':
-      return parts[1] ? { path: `watch/${parts[1]}`, root: true } : null
+      return parts[1] ? { path: `watch/${parts[1]}${anchor('t')}`, root: true } : null
     case 'book':
       return parts[1] ? { path: `book/${parts[1]}` } : null
     case 'read':
-      return parts[1] ? { path: `read/${parts[1]}`, root: true } : null
+      return parts[1] ? { path: `read/${parts[1]}${anchor('quote')}`, root: true } : null
     case 'library':
       if (parts[2] === 'series' && parts[3]) return { path: `series?library=${encodeURIComponent(parts[1])}&name=${encodeURIComponent(parts[3])}` }
       return { tab: '(library)', path: parts[1] ? `library?name=${encodeURIComponent(parts[1])}` : 'library' }
@@ -42,8 +46,9 @@ export function place(link: string): { tab?: Tab; path: Place; root?: boolean } 
     case 'wanted':
     case 'downloads':
     case 'notifications':
-    case 'clips':
       return { path: parts[0] }
+    case 'clips':
+      return { path: `clips${anchor('clip')}` }
     default:
       return null
   }
