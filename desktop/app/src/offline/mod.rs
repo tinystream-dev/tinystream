@@ -746,6 +746,33 @@ mod tests {
     }
 
     #[test]
+    fn a_previous_servers_results_leave_the_current_download_alone() {
+        let dir = crate::test_support::Directory::new("switched");
+        let store = Arc::new(Store::open(dir.0.clone()));
+        let key = Key::Video(7);
+        store.change(|index| {
+            index.add(key, true);
+            set(index, key, State::Paused);
+        });
+        let mut downloads = Downloads { store: Some(store.clone()), ..Default::default() };
+        downloads.refresh();
+        let mut effects = Vec::new();
+        for serial in [None, Some(2)] {
+            downloads.active = serial.map(|serial| Active { key, done: 0, total: None, serial, stop: Arc::default() });
+            for result in [Ok(()), Err(fetch::Error::Failed("late".into())), Err(fetch::Error::Unreachable)] {
+                downloads.update(Message::Finished(1, key, result), &mut effects);
+                assert_eq!(store.read(|index| index.items[&key].state), State::Paused);
+                assert_eq!(downloads.active.as_ref().map(|active| active.serial), serial);
+                assert!(!downloads.waiting);
+                assert!(effects.is_empty());
+            }
+        }
+        downloads.update(Message::Finished(2, key, Ok(())), &mut effects);
+        assert!(downloads.active.is_none());
+        assert_eq!(downloads.status(key), Status::Done);
+    }
+
+    #[test]
     fn an_album_is_done_when_its_tracks_are() {
         let mut downloads = Downloads::default();
         let mut index = Index::default();
