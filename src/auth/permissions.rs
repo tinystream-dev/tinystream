@@ -204,36 +204,59 @@ impl Overrides {
         }
     }
 
-    /// Whether someone with `own` may hand this out as an invite's scope: nothing they don't
-    /// have themselves, and never `invite`. Anything left out follows the defaults, which every
-    /// new account gets anyway.
-    pub fn within(&self, own: &Permissions) -> Result<(), &'static str> {
+    /// Resolve a non-admin invite to a concrete scope. Explicit values must be within
+    /// the creator's permissions. Inherited values are bounded by those permissions.
+    pub fn delegated(&self, defaults: &Permissions, own: &Permissions) -> Result<Self, &'static str> {
+        const EXCESS: &str = "an invite can't give more than you have yourself";
+
         if self.invite == Some(true) {
             return Err("only admins can let invited people invite others");
         }
-        let flag = |given: Option<bool>, have: bool| given != Some(true) || have;
-        // 0 is no limit, so only someone without a limit can give that.
-        let limit = |given: Option<u32>, have: u32| given.is_none_or(|n| have == 0 || (n != 0 && n <= have));
-        let fits = flag(self.all_libraries, own.all_libraries)
-            && self.libraries.as_ref().is_none_or(|l| l.iter().all(|l| own.can_see(l)))
-            && flag(self.request, own.request)
-            && flag(self.auto_approve, own.auto_approve)
-            && limit(self.request_limit, own.request_limit)
-            && flag(self.manage_requests, own.manage_requests)
-            && flag(self.manage_shows, own.manage_shows)
-            && flag(self.downloads, own.downloads)
-            && flag(self.edit_metadata, own.edit_metadata)
-            && flag(self.watch_together, own.watch_together)
-            && flag(self.share_links, own.share_links)
-            && flag(self.clip, own.clip)
-            && limit(self.clip_max_length, own.clip_max_length)
-            && limit(self.clip_limit, own.clip_limit)
-            && limit(self.clip_storage, own.clip_storage)
-            && flag(self.clip_links, own.clip_links)
-            && flag(self.offline_downloads, own.offline_downloads)
-            && limit(self.invite_limit, own.invite_limit)
-            && flag(self.manage_extensions, own.manage_extensions);
-        if fits { Ok(()) } else { Err("an invite can't give more than you have yourself") }
+
+        let flag = |given, default, have: bool| match given {
+            Some(true) if !have => Err(EXCESS),
+            Some(value) => Ok(Some(value)),
+            None => Ok(Some(default && have)),
+        };
+        // Zero means unlimited.
+        let limit = |given, default, have| match given {
+            Some(n) if have != 0 && (n == 0 || n > have) => Err(EXCESS),
+            Some(n) => Ok(Some(n)),
+            None if have == 0 => Ok(Some(default)),
+            None if default == 0 => Ok(Some(have)),
+            None => Ok(Some(std::cmp::min(default, have))),
+        };
+        let libraries = match &self.libraries {
+            Some(libraries) if libraries.iter().any(|name| !own.can_see(name)) => return Err(EXCESS),
+            Some(libraries) => libraries.clone(),
+            None if self.all_libraries.is_none() && defaults.all_libraries && !own.all_libraries => {
+                own.libraries.clone()
+            },
+            None => defaults.libraries.iter().filter(|name| own.can_see(name)).cloned().collect(),
+        };
+
+        Ok(Self {
+            all_libraries: flag(self.all_libraries, defaults.all_libraries, own.all_libraries)?,
+            libraries: Some(libraries),
+            request: flag(self.request, defaults.request, own.request)?,
+            auto_approve: flag(self.auto_approve, defaults.auto_approve, own.auto_approve)?,
+            request_limit: limit(self.request_limit, defaults.request_limit, own.request_limit)?,
+            manage_requests: flag(self.manage_requests, defaults.manage_requests, own.manage_requests)?,
+            manage_shows: flag(self.manage_shows, defaults.manage_shows, own.manage_shows)?,
+            downloads: flag(self.downloads, defaults.downloads, own.downloads)?,
+            edit_metadata: flag(self.edit_metadata, defaults.edit_metadata, own.edit_metadata)?,
+            watch_together: flag(self.watch_together, defaults.watch_together, own.watch_together)?,
+            share_links: flag(self.share_links, defaults.share_links, own.share_links)?,
+            clip: flag(self.clip, defaults.clip, own.clip)?,
+            clip_max_length: limit(self.clip_max_length, defaults.clip_max_length, own.clip_max_length)?,
+            clip_limit: limit(self.clip_limit, defaults.clip_limit, own.clip_limit)?,
+            clip_storage: limit(self.clip_storage, defaults.clip_storage, own.clip_storage)?,
+            clip_links: flag(self.clip_links, defaults.clip_links, own.clip_links)?,
+            offline_downloads: flag(self.offline_downloads, defaults.offline_downloads, own.offline_downloads)?,
+            invite: Some(false),
+            invite_limit: limit(self.invite_limit, defaults.invite_limit, own.invite_limit)?,
+            manage_extensions: flag(self.manage_extensions, defaults.manage_extensions, own.manage_extensions)?,
+        })
     }
 }
 
@@ -241,14 +264,19 @@ pub fn effective(is_admin: bool, overrides: &Overrides, defaults: &Permissions) 
     if is_admin { Permissions::everything() } else { overrides.apply(defaults) }
 }
 
-pub async fn defaults(state: &AppState) -> ApiResult<Permissions> {
+pub(super) async fn stored_defaults<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+) -> ApiResult<Option<Permissions>> {
     let stored: Option<String> = sqlx::query_scalar("SELECT value FROM server_settings WHERE key = ?")
         .bind(DEFAULTS_KEY)
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await?;
+    Ok(stored.map(|json| serde_json::from_str(&json).unwrap_or_default()))
+}
 
-    if let Some(json) = stored {
-        return Ok(serde_json::from_str(&json).unwrap_or_default());
+pub async fn defaults(state: &AppState) -> ApiResult<Permissions> {
+    if let Some(stored) = stored_defaults(&state.db).await? {
+        return Ok(stored);
     }
 
     let seeded = Permissions::from_config(&state.config.current());
@@ -322,7 +350,7 @@ mod tests {
 
     #[test]
     fn invites_give_only_what_their_creator_has() {
-        let fits = |o: Overrides| o.within(&own()).is_ok();
+        let fits = |o: Overrides| o.delegated(&Permissions::default(), &own()).is_ok();
         assert!(fits(Overrides::default()));
         assert!(fits(Overrides { request: Some(true), downloads: Some(false), ..Default::default() }));
         assert!(!fits(Overrides { downloads: Some(true), ..Default::default() }));
@@ -333,8 +361,17 @@ mod tests {
     }
 
     #[test]
+    fn opting_out_of_all_libraries_keeps_the_default_list() {
+        let own = own();
+        let defaults = Permissions::default();
+        let scope = Overrides { all_libraries: Some(false), ..Default::default() };
+        let granted = scope.delegated(&defaults, &own).unwrap().apply(&defaults);
+        assert!(!granted.can_see("Anime"));
+    }
+
+    #[test]
     fn limits_can_only_be_tighter_and_zero_means_none() {
-        let fits = |o: Overrides| o.within(&own()).is_ok();
+        let fits = |o: Overrides| o.delegated(&Permissions::default(), &own()).is_ok();
         assert!(fits(Overrides { request_limit: Some(5), ..Default::default() }));
         assert!(fits(Overrides { request_limit: Some(1), ..Default::default() }));
         assert!(!fits(Overrides { request_limit: Some(6), ..Default::default() }));
@@ -345,7 +382,13 @@ mod tests {
 
     #[test]
     fn only_admins_hand_out_the_invite_permission() {
-        assert!(Overrides { invite: Some(true), ..Default::default() }.within(&own()).is_err());
-        assert!(Overrides { invite: Some(false), invite_limit: Some(1), ..Default::default() }.within(&own()).is_ok());
+        assert!(
+            Overrides { invite: Some(true), ..Default::default() }.delegated(&Permissions::default(), &own()).is_err()
+        );
+        assert!(
+            Overrides { invite: Some(false), invite_limit: Some(1), ..Default::default() }
+                .delegated(&Permissions::default(), &own())
+                .is_ok()
+        );
     }
 }
