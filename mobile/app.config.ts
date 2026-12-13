@@ -19,11 +19,6 @@ const config: ExpoConfig = {
   android: {
     package: 'org.getcobia.app',
     versionCode: major * 1_000_000 + minor * 1_000 + patch,
-    adaptiveIcon: {
-      backgroundColor: '#191919',
-      foregroundImage: './assets/android-icon-foreground.png',
-      monochromeImage: './assets/android-icon-monochrome.png',
-    },
     predictiveBackGestureEnabled: true,
   },
   plugins: [
@@ -68,6 +63,7 @@ const config: ExpoConfig = {
     './plugins/scrollbars',
     './plugins/network',
     './plugins/pip',
+    './plugins/icon',
   ],
   experiments: {
     typedRoutes: true,

@@ -75,6 +75,10 @@ const header = `Cobia is free software, released under the GNU Affero General Pu
 version 3 or later (see LICENSE). It stands on the shoulders of the projects below;
 this file carries their copyright notices and licenses. The source of Cobia
 itself is at https://github.com/getcobia/cobia.
+
+The Cobia logos and icons are by hctr <hctr@hctr.xyz>, under the Creative Commons
+Attribution-NonCommercial-NoDerivatives 4.0 International License:
+https://creativecommons.org/licenses/by-nc-nd/4.0/
 `
 
 const libraries = readdirSync(join(app, 'licenses'))
