@@ -1763,6 +1763,18 @@ pub(crate) mod tests {
         assert!(!app.player.as_ref().unwrap().playing);
         app.player.as_mut().unwrap().menu = Some(Menu::Quality);
         draw(&mut app, "quality.png", None, &[]);
+        let messages = draw(
+            &mut app,
+            "quality-closed.png",
+            Some(Point::new(1064.0, 764.0)),
+            &[
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ],
+        );
+        assert!(messages.iter().any(|message| matches!(message, AppMessage::Player(_, Message::Menu(None)))));
+        let below_button = |name| image::open(output.join(name)).unwrap().crop_imm(1040, 785, 48, 15).to_rgba8();
+        assert!(below_button("quality.png") == below_button("quality-closed.png"), "tooltip flashed on close");
         app.player.as_mut().unwrap().menu = Some(Menu::Tracks);
         draw(&mut app, "tracks.png", None, &[]);
         let player = app.player.as_mut().unwrap();
