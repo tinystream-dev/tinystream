@@ -869,6 +869,56 @@ mod tests {
         assert!(!state.cache.contains_key("Invites"));
     }
     #[test]
+    fn removing_a_resolution_keeps_invalid_seeders_until_corrected() {
+        let mut state = Settings::default();
+        let mut effects = vec![];
+        let api = api();
+        let editor = Editor::new(
+            "Profile",
+            "UpdateProfile",
+            "ProfileInput",
+            "/input",
+            json!({"name":"HD","input":{"minSeeders":1,"resolutions":["1080p","720p"]}}),
+        );
+        state.update(Message::Edit(editor), &api, &mut effects);
+        let seeders = "/input/minSeeders";
+        state.update(Message::Text(seeders.into(), "abc".into(), "Int"), &api, &mut effects);
+        state.update(Message::Remove("/input/resolutions".into(), 0), &api, &mut effects);
+        let editor = state.editor.as_ref().unwrap();
+        assert_eq!(editor.text[seeders], "abc");
+        assert!(editor.invalid.contains_key(seeders));
+        assert_eq!(editor.value()["resolutions"], json!(["720p"]));
+        state.update(Message::Save, &api, &mut effects);
+        assert!(effects.is_empty());
+        state.update(Message::Text(seeders.into(), "3".into(), "Int"), &api, &mut effects);
+        state.update(Message::Save, &api, &mut effects);
+        assert_eq!(effects.len(), 1);
+    }
+
+    #[test]
+    fn list_drafts_follow_swaps_and_removals() {
+        let mut state = Settings::default();
+        let mut effects = vec![];
+        let api = api();
+        let editor = Editor::new("List", "Update", "List", "", json!({"items":[{"n":1},{"n":2},{"n":3}]}));
+        state.update(Message::Edit(editor), &api, &mut effects);
+        state.update(Message::Text("/items/0/n".into(), "-".into(), "Int"), &api, &mut effects);
+        state.update(Message::Text("/items/1/n".into(), "02".into(), "Int"), &api, &mut effects);
+        state.update(Message::Move("/items".into(), 0, 1), &api, &mut effects);
+        let editor = state.editor.as_ref().unwrap();
+        assert_eq!(editor.text["/items/0/n"], "02");
+        assert_eq!(editor.text["/items/1/n"], "-");
+        assert!(editor.invalid.contains_key("/items/1/n"));
+        state.update(Message::Remove("/items".into(), 0), &api, &mut effects);
+        let editor = state.editor.as_ref().unwrap();
+        assert_eq!(editor.text["/items/0/n"], "-");
+        assert!(editor.invalid.contains_key("/items/0/n"));
+        state.update(Message::Remove("/items".into(), 0), &api, &mut effects);
+        let editor = state.editor.as_ref().unwrap();
+        assert!(editor.text.is_empty() && editor.invalid.is_empty());
+    }
+
+    #[test]
     fn failed_save_retains_draft_and_invalid_numbers_block_save() {
         let mut state = Settings::default();
         let mut effects = vec![];
