@@ -791,3 +791,118 @@ impl Rooms {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn database() -> SqlitePool {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'host', 'host', '', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES (1, 'music', '1.mp3', 1, 0, 'album', 'First', 'Artist', 'Album', 10, 'mp3', 'mp3', 0),
+                    (2, 'music', '2.mp3', 1, 0, 'album', 'Second', 'Artist', 'Album', 60, 'mp3', 'mp3', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        db
+    }
+
+    async fn playing_room(db: &SqlitePool, rooms: &Rooms) -> (Arc<Room>, u64) {
+        let room = rooms
+            .create(
+                db,
+                NewRoom {
+                    host_id: 1,
+                    host_name: "host".into(),
+                    tracks: vec![(1, 10.0), (2, 60.0)],
+                    current: 0,
+                    position: 0.0,
+                    paused: false,
+                    public: false,
+                },
+            )
+            .await
+            .unwrap();
+        let member = room.join("host".into(), Some(1), None);
+        (room, member)
+    }
+
+    #[tokio::test]
+    async fn restores_pause_and_seek_with_listeners_connected() {
+        let db = database().await;
+        let rooms = Rooms::default();
+        let (room, member) = playing_room(&db, &rooms).await;
+
+        for (command, position) in [(Command::Pause { position: 3.0 }, 3.0), (Command::Seek { position: 7.0 }, 7.0)] {
+            rooms.command(&db, &room, member, command).await.unwrap();
+
+            let restored = Rooms::default().open(&db, &room.code).await.unwrap().unwrap();
+            let st = restored.lock();
+            assert_eq!(st.info.queue[st.info.current], 1);
+            assert!(st.clock.paused);
+            assert_eq!(st.clock.position, position);
+        }
+    }
+
+    #[tokio::test]
+    async fn checkpoints_running_position_at_intervals() {
+        let db = database().await;
+        let rooms = Rooms::default();
+        let (room, _) = playing_room(&db, &rooms).await;
+        room.lock().clock.position = 5.0;
+
+        Rooms::checkpoint(&db, &room);
+        let restored = Rooms::default().open(&db, &room.code).await.unwrap().unwrap();
+        assert_eq!(restored.lock().clock.position, 0.0);
+
+        room.checkpoint.lock().await.saved_at -= CHECKPOINT_INTERVAL;
+        Rooms::checkpoint(&db, &room);
+        drop(room.checkpoint.lock().await);
+
+        let restored = Rooms::default().open(&db, &room.code).await.unwrap().unwrap();
+        let st = restored.lock();
+        assert_eq!(st.info.queue[st.info.current], 1);
+        assert!(!st.clock.paused);
+        assert!((5.0..8.0).contains(&st.clock.position));
+    }
+
+    #[tokio::test]
+    async fn restores_after_natural_advance_with_listeners_connected() {
+        let db = database().await;
+        let rooms = Arc::new(Rooms::default());
+        let (room, _) = playing_room(&db, &rooms).await;
+
+        {
+            let mut st = room.lock();
+            st.clock.position = 12.0;
+            st.clock.at = now_ms();
+        }
+
+        rooms.spawn(db.clone());
+        let checkpoint = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let restored = Rooms::default().open(&db, &room.code).await.unwrap().unwrap();
+                if restored.info().current == 1 {
+                    break restored;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+
+        assert_eq!(room.info().current, 1);
+        let restored = checkpoint.expect("restart should restore the second track");
+        let st = restored.lock();
+        assert_eq!(st.info.queue[st.info.current], 2);
+        assert!((2.0..5.0).contains(&st.clock.position));
+    }
+}
