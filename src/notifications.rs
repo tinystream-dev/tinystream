@@ -46,46 +46,44 @@ pub struct New {
     pub replace: bool,
 }
 
-type Row = (
-    i64,
-    String,
-    bool,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<i64>,
-    Option<String>,
-    Option<i64>,
-    i64,
-    Option<i64>,
-    Option<i64>,
-);
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    kind: String,
+    priority: bool,
+    title: String,
+    body: Option<String>,
+    image: Option<String>,
+    link: Option<String>,
+    actor_id: Option<i64>,
+    actor_name: Option<String>,
+    actor_avatar: Option<i64>,
+    created_at: i64,
+    expires_at: Option<i64>,
+    read_at: Option<i64>,
+}
 
-const SELECT: &str =
-    "SELECT n.id, n.kind, n.priority, n.title, n.body, n.image, n.link, n.actor_id, u.username, a.updated_at,
-        n.created_at, n.expires_at, n.read_at
+const SELECT: &str = "SELECT n.id, n.kind, n.priority, n.title, n.body, n.image, n.link, n.actor_id,
+        u.username AS actor_name, a.updated_at AS actor_avatar, n.created_at, n.expires_at, n.read_at
     FROM notifications n LEFT JOIN users u ON u.id = n.actor_id LEFT JOIN avatars a ON a.user_id = n.actor_id";
 
-fn from_row(
-    (
-        id,
-        kind,
-        priority,
-        title,
-        body,
-        image,
-        link,
-        actor_id,
-        actor_name,
-        actor_avatar,
-        created_at,
-        expires_at,
-        read_at,
-    ): Row,
-) -> Notification {
-    let actor = actor_id.zip(actor_name).map(|(id, username)| Actor { id, username, avatar: actor_avatar });
-    Notification { id, kind, priority, title, body, image, link, actor, created_at, expires_at, read_at }
+impl From<Row> for Notification {
+    fn from(r: Row) -> Self {
+        let actor = r.actor_id.zip(r.actor_name).map(|(id, username)| Actor { id, username, avatar: r.actor_avatar });
+        Notification {
+            id: r.id,
+            kind: r.kind,
+            priority: r.priority,
+            title: r.title,
+            body: r.body,
+            image: r.image,
+            link: r.link,
+            actor,
+            created_at: r.created_at,
+            expires_at: r.expires_at,
+            read_at: r.read_at,
+        }
+    }
 }
 
 pub async fn list(state: &AppState, user_id: i64, limit: i64) -> sqlx::Result<(Vec<Notification>, i64)> {
@@ -101,7 +99,7 @@ pub async fn list(state: &AppState, user_id: i64, limit: i64) -> sqlx::Result<(V
         .fetch_one(&state.db)
         .await?;
 
-    Ok((rows.into_iter().map(from_row).collect(), unread))
+    Ok((rows.into_iter().map(Into::into).collect(), unread))
 }
 
 pub async fn send(state: &AppState, users: &[i64], n: New) {
@@ -151,7 +149,7 @@ async fn send_one(state: &AppState, user_id: i64, n: &New) -> sqlx::Result<()> {
     let row: Row =
         sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE n.id = ?"))).bind(id).fetch_one(&state.db).await?;
 
-    state.events.send(Event::Notified { user_id, notification: from_row(row) });
+    state.events.send(Event::Notified { user_id, notification: row.into() });
     Ok(())
 }
 

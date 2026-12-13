@@ -29,10 +29,12 @@ impl Server {
     }
 }
 
-fn provider(p: config::Provider) -> library::Provider {
-    match p {
-        config::Provider::Anilist => library::Provider::Anilist,
-        config::Provider::Tmdb => library::Provider::Tmdb,
+impl From<config::Provider> for library::Provider {
+    fn from(p: config::Provider) -> Self {
+        match p {
+            config::Provider::Anilist => library::Provider::Anilist,
+            config::Provider::Tmdb => library::Provider::Tmdb,
+        }
     }
 }
 
@@ -55,7 +57,7 @@ impl Backend for Server {
                     Kind::Music => LibraryKind::Music,
                     Kind::Books => LibraryKind::Books,
                 },
-                provider: l.metadata_provider.map(provider),
+                provider: l.metadata_provider.map(Into::into),
             })
             .collect()
     }
@@ -77,7 +79,7 @@ impl Backend for Server {
                 .map_err(|e| Error::Failed(format!("{e:#}")))?;
 
             let titles = found.into_iter().map(|c| Title {
-                provider: provider(c.provider),
+                provider: c.provider.into(),
                 id: c.id,
                 name: c.title,
                 year: c.year.and_then(|y| i32::try_from(y).ok()),

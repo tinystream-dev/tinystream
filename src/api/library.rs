@@ -16,14 +16,14 @@ use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_still, local_version, validate_image};
 use crate::media::probe::MediaInfo;
-use crate::metadata::{Candidate, ItemKind};
+use crate::metadata::Candidate;
 use crate::state::AppState;
 
 #[derive(sqlx::FromRow, Debug, Clone)]
 pub(super) struct ItemRow {
     pub id: i64,
     pub library: String,
-    pub kind: String,
+    pub kind: TitleKind,
     pub path: String,
     pub title: String,
     pub year: Option<i64>,
@@ -61,52 +61,18 @@ fn season_name(number: i64, count: usize) -> String {
     if number == 0 { if count == 1 { "Special".into() } else { "Specials".into() } } else { format!("Season {number}") }
 }
 
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TitleKind {
-    Show,
-    Movie,
-}
-
-impl TitleKind {
-    pub fn parse(s: &str) -> Self {
-        if s == "movie" { TitleKind::Movie } else { TitleKind::Show }
-    }
-}
-
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MatchState {
-    Pending,
-    Matched,
-
-    Unmatched,
-
-    Manual,
-}
-
-impl MatchState {
-    fn parse(s: &str) -> Self {
-        match s {
-            "matched" => MatchState::Matched,
-            "unmatched" => MatchState::Unmatched,
-            "manual" => MatchState::Manual,
-            _ => MatchState::Pending,
-        }
-    }
-}
+pub use crate::library::TitleKind;
+pub use crate::states::MatchState;
 
 pub(super) fn parse_provider(s: Option<&str>) -> Option<Provider> {
-    match s? {
-        "anilist" => Some(Provider::Anilist),
-        "tmdb" => Some(Provider::Tmdb),
-        _ => None,
-    }
+    s?.parse().ok()
 }
 
 struct Details {
     overview: Option<String>,
     genres: Vec<String>,
     rating: Option<f64>,
-    match_state: String,
+    match_state: MatchState,
     provider: Option<String>,
     provider_id: Option<String>,
 }
@@ -168,7 +134,7 @@ impl Title {
                     Option<String>,
                     String,
                     Option<f64>,
-                    String,
+                    MatchState,
                     Option<String>,
                     Option<String>,
                 ) = sqlx::query_as(
@@ -270,7 +236,7 @@ impl Title {
     }
 
     async fn kind(&self) -> TitleKind {
-        TitleKind::parse(&self.row.kind)
+        self.row.kind
     }
 
     async fn library(&self) -> &str {
@@ -328,7 +294,7 @@ impl Title {
     }
 
     async fn match_state(&self, ctx: &Context<'_>) -> ApiResult<MatchState> {
-        Ok(MatchState::parse(&self.details(ctx.state()).await?.match_state))
+        Ok(self.details(ctx.state()).await?.match_state)
     }
 
     async fn provider(&self, ctx: &Context<'_>) -> ApiResult<Option<Provider>> {
@@ -364,7 +330,7 @@ impl Title {
     }
 
     async fn movie(&self, ctx: &Context<'_>) -> ApiResult<Option<Video>> {
-        if self.row.kind != "movie" {
+        if self.row.kind != TitleKind::Movie {
             return Ok(None);
         }
         Ok(self.episodes(ctx.state()).await?.first().map(|e| self.video(e)))
@@ -443,7 +409,7 @@ impl Title {
             .or_else(|| state.config.current().library(&self.row.library).and_then(|l| l.metadata_provider))
             .unwrap_or(Provider::Tmdb);
 
-        let kind = if self.row.kind == "show" { ItemKind::Show } else { ItemKind::Movie };
+        let kind = self.row.kind;
         let query = query.filter(|q| !q.trim().is_empty()).unwrap_or(folder_title);
 
         let results = state
@@ -1150,7 +1116,7 @@ impl LibraryMutation {
         let title = Title::load(state, &access, id).await?.ok_or_else(|| ApiError::not_found("title"))?;
         title.editor(ctx)?;
 
-        let (match_state, provider, provider_id): (String, Option<String>, Option<String>) =
+        let (match_state, provider, provider_id): (MatchState, Option<String>, Option<String>) =
             sqlx::query_as("SELECT match_state, provider, provider_id FROM items WHERE id = ?")
                 .bind(id)
                 .fetch_one(&state.db)
@@ -1159,7 +1125,7 @@ impl LibraryMutation {
         match (parse_provider(provider.as_deref()), provider_id) {
             (Some(p), Some(pid)) => state
                 .metadata
-                .apply(state, id, p, &pid, match_state == "manual")
+                .apply(state, id, p, &pid, match_state == MatchState::Manual)
                 .await
                 .map_err(|e| ApiError::bad_request(format!("{e:#}")))?,
             _ => {

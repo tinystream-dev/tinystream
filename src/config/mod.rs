@@ -287,8 +287,9 @@ impl Default for Music {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, async_graphql::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, async_graphql::Enum, sqlx::Type)]
 #[serde(rename_all = "kebab-case")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
 pub enum Provider {
     Anilist,
     Tmdb,
@@ -299,6 +300,18 @@ impl Provider {
         match self {
             Provider::Anilist => "anilist",
             Provider::Tmdb => "tmdb",
+        }
+    }
+}
+
+impl std::str::FromStr for Provider {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "anilist" => Ok(Provider::Anilist),
+            "tmdb" => Ok(Provider::Tmdb),
+            _ => Err(format!("there's no provider called {s:?}")),
         }
     }
 }

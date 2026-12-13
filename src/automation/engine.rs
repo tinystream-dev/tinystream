@@ -14,6 +14,7 @@ use crate::config::{Config, SeedAction, Seeding, parse_clock};
 use crate::db::now;
 use crate::events::Event;
 use crate::state::AppState;
+use crate::states::{DownloadState, ImportState};
 
 pub struct Engine {
     session: lt::UniquePtr<lt::Session>,
@@ -274,7 +275,7 @@ struct Stored {
     hash: Option<String>,
     link: String,
     save_path: String,
-    state: String,
+    state: DownloadState,
     torrent: Option<Vec<u8>>,
     resume: Option<Vec<u8>>,
 }
@@ -292,7 +293,7 @@ async fn restore(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
             torrent: row.torrent.clone().unwrap_or_default(),
             resume: row.resume.clone().unwrap_or_default(),
             save_path: row.save_path.clone(),
-            paused: row.state == "paused",
+            paused: row.state == DownloadState::Paused,
         };
 
         let mut added = engine.add(&params);
@@ -363,7 +364,7 @@ fn seeding_done(rules: &Seeding, s: &lt::Status) -> Option<String> {
 async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     let config = state.config.current();
 
-    let rows: Vec<(i64, String, Option<String>, String, Option<String>)> = sqlx::query_as(
+    let rows: Vec<(i64, String, Option<String>, ImportState, Option<String>)> = sqlx::query_as(
         "SELECT id, hash, seeding, import_state, import_mode FROM downloads WHERE state = 'seeding' AND hash IS NOT NULL",
     )
     .fetch_all(&state.db)
@@ -376,14 +377,14 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
             continue;
         }
 
-        if import_state == "pending" {
+        if import_state == ImportState::Pending {
             continue;
         }
 
         let rules = rules(seeding.as_deref(), &config);
         let Some(why) = seeding_done(&rules, &status) else { continue };
 
-        let imported = import_state == "done" && import_mode.as_deref() != Some("move");
+        let imported = import_state == ImportState::Done && import_mode.as_deref() != Some("move");
 
         if rules.then == SeedAction::Remove && (imported || import_mode.as_deref() == Some("move")) {
             tracing::info!("done seeding {} ({why}); removing it", status.name);

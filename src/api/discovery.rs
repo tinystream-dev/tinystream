@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use async_graphql::{Context, Enum, Object, SimpleObject};
+use async_graphql::{Context, Object, SimpleObject};
 
 use super::library::{PopularTitle, Title, parse_provider};
 use super::schema::{Access, Ctx};
@@ -11,25 +11,9 @@ use crate::auth::User;
 use crate::config::{Monitor, Provider};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
-use crate::metadata::{Candidate, ItemKind, MediaCategory};
+use crate::metadata::{Candidate, MediaCategory, TitleKind};
 use crate::state::AppState;
-
-#[derive(Enum, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RequestState {
-    Pending,
-    Approved,
-    Declined,
-}
-
-impl RequestState {
-    pub fn parse(s: &str) -> Self {
-        match s {
-            "approved" => RequestState::Approved,
-            "declined" => RequestState::Declined,
-            _ => RequestState::Pending,
-        }
-    }
-}
+pub use crate::states::RequestState;
 
 pub(super) fn parse_monitor(s: &str) -> Monitor {
     match s {
@@ -111,7 +95,7 @@ pub(super) async fn annotate(
         } else {
             item_id
         };
-        let request_state: Option<String> = sqlx::query_scalar(
+        let request_state: Option<RequestState> = sqlx::query_scalar(
             "SELECT COALESCE(
                 (SELECT state FROM requests WHERE provider = ?1 AND provider_id = ?2 AND kind = ?3
                      AND state != 'declined' AND (?3 = 'show' OR state = 'pending') ORDER BY id DESC LIMIT 1),
@@ -131,7 +115,7 @@ pub(super) async fn annotate(
             title_id: item_id,
             series_id: managed.as_ref().map(|m| m.0),
             monitor: managed.map(|m| parse_monitor(&m.1)),
-            request_state: request_state.as_deref().map(RequestState::parse),
+            request_state,
             because: None,
         });
     }
@@ -322,7 +306,7 @@ async fn for_you(state: &AppState, user: &User, library: Option<String>) -> ApiR
         return Ok(ForYou { library, shelves: Vec::new() });
     }
 
-    let recs = match state.metadata.recommendations(state, provider, ItemKind::Show, &ids).await {
+    let recs = match state.metadata.recommendations(state, provider, TitleKind::Show, &ids).await {
         Ok(recs) => recs,
         Err(e) => {
             tracing::debug!("recommendations: {e:#}");
@@ -394,7 +378,7 @@ pub(super) async fn similar(ctx: &Context<'_>, title: &Title) -> ApiResult<Simil
     let (provider, provider_id): (Option<String>, Option<String>) =
         sqlx::query_as("SELECT provider, provider_id FROM items WHERE id = ?").bind(id).fetch_one(&state.db).await?;
 
-    let kind = if title.row.kind == "show" { ItemKind::Show } else { ItemKind::Movie };
+    let kind = title.row.kind;
 
     let mut recommendations = Vec::new();
 
@@ -477,7 +461,7 @@ impl DiscoveryQuery {
         let bad = |e: anyhow::Error| ApiError::bad_request(format!("{e:#}"));
         let mut results = Vec::new();
 
-        for kind in [ItemKind::Show, ItemKind::Movie] {
+        for kind in [TitleKind::Show, TitleKind::Movie] {
             let found = if trending {
                 state.metadata.trending(state, provider, kind).await.map_err(bad)?
             } else {

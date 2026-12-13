@@ -226,20 +226,30 @@ pub struct DecodedScheme {
     palette: Palette,
 }
 
-type Row = (i64, Option<i64>, String, String, bool, Option<String>, Option<String>);
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    owner_id: Option<i64>,
+    name: String,
+    code: String,
+    published: bool,
+    forked_from: Option<String>,
+    forked_from_name: Option<String>,
+}
+
 const COLUMNS: &str = "id, owner_id, name, code, published, forked_from, forked_from_name";
 
-fn from_row((id, owner, name, code, published, forked_from, forked_from_name): Row) -> Option<ColorScheme> {
-    let (scheme, _) = Scheme::decode(&code).ok()?;
+fn from_row(r: Row) -> Option<ColorScheme> {
+    let (scheme, _) = Scheme::decode(&r.code).ok()?;
 
     Some(ColorScheme {
-        id: id.to_string(),
-        name,
+        id: r.id.to_string(),
+        name: r.name,
         scheme,
         built_in: false,
-        published,
-        owner,
-        forked_from: forked_from.map(|f| (f, forked_from_name.unwrap_or_default())),
+        published: r.published,
+        owner: r.owner_id,
+        forked_from: r.forked_from.map(|f| (f, r.forked_from_name.unwrap_or_default())),
     })
 }
 

@@ -318,10 +318,7 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
         bail!("{} isn't matched to AniList or TMDB", row.title);
     };
 
-    let provider = match provider {
-        "anilist" => Provider::Anilist,
-        _ => Provider::Tmdb,
-    };
+    let provider = provider.parse().unwrap_or(Provider::Tmdb);
 
     let library = match item_id(state, &row.path).await? {
         Some(item) => crate::metadata::library_seasons(&state.db, item).await?,
@@ -420,7 +417,7 @@ pub struct EpisodeView {
     pub title: Option<String>,
     pub air_at: Option<i64>,
     pub aired: bool,
-    pub state: String,
+    pub state: crate::states::EpisodeState,
     pub attempts: i64,
     pub searched_at: Option<i64>,
     pub next_search: Option<i64>,
