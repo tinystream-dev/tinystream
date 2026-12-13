@@ -30,19 +30,28 @@ export const Route = createFileRoute('/calendar')({ component: CalendarPage })
 
 const DAY = 86400000
 
-function weekStart(d: Date) {
+export function weekStart(d: Date) {
   const s = startOfDay(d)
   // Weeks start on Monday.
   s.setDate(s.getDate() - ((s.getDay() + 6) % 7))
   return s
 }
 
-function CalendarPage() {
+export function calendarWeek(now: number, offset: number) {
+  const currentWeek = weekStart(new Date(now)).getTime()
+  const start = new Date(currentWeek + offset * 7 * DAY)
+  const end = new Date(start.getTime() + 7 * DAY)
+  const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * DAY))
+  const range = `${days[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${days[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+  return { start, end, days, range }
+}
+
+export function CalendarPage() {
   useTitle('Calendar')
   const [offset, setOffset] = useState(0)
   const now = useNow(1000)
-  const start = useMemo(() => new Date(weekStart(new Date()).getTime() + offset * 7 * DAY), [offset])
-  const end = new Date(start.getTime() + 7 * DAY)
+  const currentWeek = weekStart(new Date(now)).getTime()
+  const { start, end, days, range } = useMemo(() => calendarWeek(currentWeek, offset), [currentWeek, offset])
   const { data } = useQuery({
     queryKey: ['calendar', start.getTime()],
     queryFn: () => calendar(start.getTime() / 1000, end.getTime() / 1000),
@@ -62,9 +71,7 @@ function CalendarPage() {
   })
   const next = soon?.find((e) => heroWorthy(e, now))
   const later = next ? (soon ?? []).filter((e) => e.airAt > next.airAt).slice(0, 3) : []
-  const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * DAY))
   const today = startOfDay(new Date(now)).getTime()
-  const range = `${days[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${days[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
 
   return (
     <Page wide>
