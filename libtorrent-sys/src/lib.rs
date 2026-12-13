@@ -2,7 +2,7 @@
 
 use libtorrent_src as _;
 
-#[cxx::bridge(namespace = "tinystream")]
+#[cxx::bridge(namespace = "cobia")]
 pub mod ffi {
 
     #[derive(Debug, Clone, Default, PartialEq)]

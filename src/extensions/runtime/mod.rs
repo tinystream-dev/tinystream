@@ -24,10 +24,10 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
-use self::bindings::exports::tinystream::ext::{
+use self::bindings::exports::cobia::ext::{
     event_hook, lifecycle, notifier, settings as settings_page, timer_handler, user_settings, websocket_handler,
 };
-use self::bindings::tinystream::ext::websocket::Message;
+use self::bindings::cobia::ext::websocket::Message;
 pub use self::host::Backend;
 use self::host::{Context, Ext, State};
 use super::channels::{self, Queued};
@@ -578,7 +578,7 @@ impl Runtime {
         kinds: Option<&[String]>,
     ) -> Result<(), SaveError> {
         if let Some(kind) = kinds.into_iter().flatten().find(|k| !channels::KINDS.contains(&k.as_str())) {
-            return Err(SaveError::Refused(format!("tinystream has no notifications of the kind {kind:?}")));
+            return Err(SaveError::Refused(format!("Cobia has no notifications of the kind {kind:?}")));
         }
 
         let form = self.form(id, Form::Recipient).await.map_err(SaveError::Refused)?;
@@ -682,7 +682,7 @@ impl Runtime {
         let cached = self.env.dir.join(format!("{id}@{}@{:016x}.cwasm", &hash[..16], hasher.finish()));
 
         if cached.is_file() {
-            // SAFETY: tinystream wrote this file with this engine's settings, which the name says.
+            // SAFETY: Cobia wrote this file with this engine's settings, which the name says.
             match unsafe { Component::deserialize_file(&self.engine, &cached) } {
                 Ok(component) => return Ok(component),
                 Err(e) => tracing::warn!("can't use {}, so compiling {id} again: {e:#}", cached.display()),
@@ -693,7 +693,7 @@ impl Runtime {
         let wasm = wasm.to_vec();
         let component = tokio::task::spawn_blocking(move || Component::new(&engine, &wasm))
             .await?
-            .map_err(|e| anyhow::anyhow!("it isn't a WebAssembly component tinystream can run: {e:#}"))?;
+            .map_err(|e| anyhow::anyhow!("it isn't a WebAssembly component Cobia can run: {e:#}"))?;
 
         std::fs::create_dir_all(&self.env.dir)?;
         if let Err(e) =
@@ -765,7 +765,7 @@ pub fn read_manifest(wasm: &[u8]) -> Result<Manifest, String> {
 /// and only imports what its manifest asks for.
 fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<(), String> {
     fn ours(name: &str) -> Option<(&str, &str)> {
-        name.strip_prefix("tinystream:ext/")?.split_once('@')
+        name.strip_prefix("cobia:ext/")?.split_once('@')
     }
 
     let ty = component.component_type();
@@ -775,7 +775,7 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
         let Some((interface, version)) = ours(name) else { continue };
         if version != manifest::INTERFACES {
             return Err(format!(
-                "it was built for tinystream:ext {version}, but this tinystream speaks {}",
+                "it was built for cobia:ext {version}, but this Cobia speaks {}",
                 manifest::INTERFACES
             ));
         }
@@ -792,7 +792,7 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
         let Some((interface, version)) = ours(name) else { continue };
         if version != manifest::INTERFACES {
             return Err(format!(
-                "it was built for tinystream:ext {version}, but this tinystream speaks {}",
+                "it was built for cobia:ext {version}, but this Cobia speaks {}",
                 manifest::INTERFACES
             ));
         }
@@ -806,11 +806,11 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
     }
 
     if !lifecycle {
-        return Err("it doesn't export tinystream:ext/lifecycle, which every extension does".into());
+        return Err("it doesn't export cobia:ext/lifecycle, which every extension does".into());
     }
 
     if !manifest.events.is_empty() && !hooks {
-        return Err("its manifest subscribes to events, but it doesn't export tinystream:ext/event-hook".into());
+        return Err("its manifest subscribes to events, but it doesn't export cobia:ext/event-hook".into());
     }
 
     Ok(())
@@ -1153,14 +1153,14 @@ impl Actor {
                             let events = events.into_iter().map(Into::into).collect();
                             timed(limit, "handling events", hook.call_handle(accessor, events)).await
                         },
-                        None => Ok(Err("it doesn't export tinystream:ext/event-hook".into())),
+                        None => Ok(Err("it doesn't export cobia:ext/event-hook".into())),
                     },
                     Delivery::Notification { user, recipient, notification } => match &guest.notifier {
                         Some(notifier) => {
                             let call = notifier.call_send(accessor, user, recipient, notification.into());
                             timed(limit, "sending a notification", call).await
                         },
-                        None => Ok(Err("it doesn't export tinystream:ext/notifier".into())),
+                        None => Ok(Err("it doesn't export cobia:ext/notifier".into())),
                     },
                 };
                 match result {

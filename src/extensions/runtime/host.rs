@@ -20,10 +20,10 @@ use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
-use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
-use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
-use super::bindings::tinystream::ext::{
+use super::bindings::cobia::ext::library::{LibraryInfo, Title};
+use super::bindings::cobia::ext::types::Error;
+use super::bindings::cobia::ext::users::{Invite, NewInvite, NewRequest, Request};
+use super::bindings::cobia::ext::{
     accounts, forms, http, library, log, server, store, timers, types, ui, users, views, websocket,
 };
 use super::{Call, Env, net};
@@ -35,7 +35,7 @@ use crate::extensions::store as kv;
 const MOST_TIMERS: usize = 256;
 const SHORTEST_TIMER: u64 = 10;
 
-/// What extensions reach in the rest of tinystream.
+/// What extensions reach in the rest of Cobia.
 pub trait Backend: Send + Sync + 'static {
     fn public_url(&self) -> Option<String>;
 
@@ -578,7 +578,7 @@ impl accounts::HostWithStore<State> for Ext {
         }
 
         let base = host.env.backend.public_url().ok_or_else(|| {
-            Error::Refused("tinystream doesn't know the address people open it at; set it in Settings → Network".into())
+            Error::Refused("Cobia doesn't know the address people open it at; set it in Settings → Network".into())
         })?;
         let code =
             links::code(&host.env.db, &host.id, &Identity { id: identity.id, name: identity.name.trim().into() })

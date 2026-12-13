@@ -226,9 +226,9 @@ pub mod tests {
     use super::*;
 
     pub async fn setup() -> (SqlitePool, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("tinystream-secrets-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("cobia-secrets-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        (crate::db::open(&dir.join("tinystream.db")).await.unwrap(), dir.join("secret.key"))
+        (crate::db::open(&dir.join("cobia.db")).await.unwrap(), dir.join("secret.key"))
     }
 
     async fn store(db: &SqlitePool, secrets: &Secrets, extension: &str, name: &str, plain: &str) {

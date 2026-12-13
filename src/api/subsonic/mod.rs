@@ -285,8 +285,8 @@ fn base() -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("status".into(), json!("ok"));
     m.insert("version".into(), json!(API_VERSION));
-    m.insert("type".into(), json!("tinystream"));
-    m.insert("serverVersion".into(), json!(env!("TINYSTREAM_VERSION")));
+    m.insert("type".into(), json!("cobia"));
+    m.insert("serverVersion".into(), json!(env!("COBIA_VERSION")));
     m.insert("openSubsonic".into(), json!(true));
     m
 }

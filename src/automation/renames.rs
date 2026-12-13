@@ -566,7 +566,7 @@ pub async fn apply(state: &Arc<AppState>, ids: &[i64]) -> anyhow::Result<Applied
 
         if !config.library(&library).is_some_and(|l| l.managed) {
             result.problems.push(format!(
-                "{library} isn't a managed library; turn on “Managed” to let tinystream rename files there"
+                "{library} isn't a managed library; turn on “Managed” to let Cobia rename files there"
             ));
 
             continue;

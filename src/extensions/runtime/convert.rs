@@ -2,8 +2,8 @@
 
 //! Between the server's types and the ones in the WIT package.
 
-use super::bindings::exports::tinystream::ext::{event_hook, notifier};
-use super::bindings::tinystream::ext::{forms as wit, ui};
+use super::bindings::exports::cobia::ext::{event_hook, notifier};
+use super::bindings::cobia::ext::{forms as wit, ui};
 use crate::extensions::channels::Queued;
 use crate::extensions::forms::{Choice, Field, Kind, PerLibrary, Range};
 use crate::extensions::hooks::{self, Hooked};

@@ -1015,7 +1015,7 @@ impl MusicMutation {
         Ok(true)
     }
 
-    /// What's playing in tinystream's own player right now (the web's, or `client`, the app's), so
+    /// What's playing in Cobia's own player right now (the web's, or `client`, the app's), so
     /// other apps see it; no track means it stopped.
     async fn now_playing(
         &self,
@@ -1033,7 +1033,7 @@ impl MusicMutation {
 
                 Some(Playing {
                     track_id: id,
-                    client: client.unwrap_or_else(|| "tinystream".into()),
+                    client: client.unwrap_or_else(|| "cobia".into()),
                     since: now(),
                     position,
                     duration: t.duration,
@@ -1047,7 +1047,7 @@ impl MusicMutation {
         Ok(true)
     }
 
-    /// Saves the queue of tinystream's own player: the web's, or `client`, the app's.
+    /// Saves the queue of Cobia's own player: the web's, or `client`, the app's.
     async fn save_play_queue(
         &self,
         ctx: &Context<'_>,
@@ -1062,7 +1062,7 @@ impl MusicMutation {
             position: input.position,
             shuffled: input.shuffled,
             repeat: input.repeat,
-            changed_by: Some(client.unwrap_or_else(|| "tinystream".into())),
+            changed_by: Some(client.unwrap_or_else(|| "cobia".into())),
             updated_at: 0,
         };
 
