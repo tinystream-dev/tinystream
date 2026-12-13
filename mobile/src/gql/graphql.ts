@@ -31,6 +31,8 @@ export type AutomationConfigInput = {
 };
 
 export type BookFormat =
+  /** A comic book archive, whose positions count pages. */
+  | 'CBZ'
   | 'EPUB'
   | 'FB2'
   | 'TXT';

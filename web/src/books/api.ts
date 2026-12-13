@@ -113,8 +113,8 @@ export function byline(authors: string[]): string {
   return `${authors[0]} and ${authors.length - 1} others`
 }
 
-/** "Book 3", or "3.5" for the books between books. */
-export function volume(index: number | null | undefined): string | null {
+/** "Book 3" (or "Vol. 3", for comics), or "3.5" for the books between books. */
+export function volume(index: number | null | undefined, word = 'Book'): string | null {
   if (index == null) return null
-  return `Book ${Number.isInteger(index) ? index : index.toFixed(1)}`
+  return `${word} ${Number.isInteger(index) ? index : index.toFixed(1)}`
 }

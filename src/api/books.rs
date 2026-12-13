@@ -17,7 +17,7 @@ use super::music::CoverQuery;
 use super::schema::Ctx;
 use crate::auth::User;
 use crate::books::catalog::{self, BookRow, Reading};
-use crate::books::{self, online};
+use crate::books::{self, comic, online};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::tint::Source;
@@ -28,11 +28,14 @@ pub enum BookFormat {
     #[graphql(name = "FB2")]
     Fb2,
     Txt,
+    /// A comic book archive, whose positions count pages.
+    #[graphql(name = "CBZ")]
+    Comic,
 }
 
 #[derive(SimpleObject)]
 pub struct ReadingState {
-    /// Characters in, of the book's `length`.
+    /// Characters in (or pages, in a comic), of the book's `length`.
     position: i64,
     /// From 0 to 1.
     progress: f64,
@@ -117,11 +120,12 @@ impl BookView {
         match self.b.format.as_str() {
             "fb2" => BookFormat::Fb2,
             "txt" => BookFormat::Txt,
+            "cbz" => BookFormat::Comic,
             _ => BookFormat::Epub,
         }
     }
 
-    /// Characters of text, which reading positions count in.
+    /// Characters of text (or a comic's pages), which reading positions count in.
     async fn length(&self) -> i64 {
         self.b.length
     }
@@ -185,7 +189,8 @@ impl BookView {
         format!("/api/books/{}/content?v={}", self.b.id, self.b.mtime)
     }
 
-    /// Where the pictures in `content` are, each at this followed by its `src`.
+    /// Where the pictures in `content` are, each at this followed by its `src`. A comic's pages
+    /// take `?size=` for a smaller one that many pixels wide.
     async fn files(&self) -> String {
         format!("/api/books/{}/files/", self.b.id)
     }
@@ -293,7 +298,8 @@ pub struct BookMutation;
 
 #[Object]
 impl BookMutation {
-    /// Where someone is in a book, in characters of its `length`; reaching the end finishes it.
+    /// Where someone is in a book, in characters (or pages) of its `length`; reaching the end
+    /// finishes it.
     async fn save_reading(&self, ctx: &Context<'_>, id: i64, position: i64) -> ApiResult<BookView> {
         let state = ctx.state();
         let user = ctx.user()?;
@@ -427,8 +433,17 @@ pub async fn resource(
     State(state): State<Arc<AppState>>,
     user: User,
     Path((id, name)): Path<(i64, String)>,
+    Query(q): Query<CoverQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let b = visible(&state, &user, id).await?;
+
+    if let Some(size) = q.size
+        && b.format == "cbz"
+    {
+        return page_thumbnail(&state, &b, name, size, &headers).await;
+    }
+
     let book = state.books.get(FsPath::new(&b.path), b.mtime).await.map_err(|_| ApiError::not_found("book"))?;
     let path = PathBuf::from(&b.path);
     let found =
@@ -444,6 +459,51 @@ pub async fn resource(
         data,
     )
         .into_response())
+}
+
+/// A comic's page `size` pixels wide (in steps, so screens share them), kept once it's been made.
+async fn page_thumbnail(
+    state: &AppState,
+    b: &BookRow,
+    name: String,
+    size: u32,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
+    const CACHE: &str = "private, max-age=86400";
+    let size = size.clamp(64, 1024).next_multiple_of(64);
+    let key = hex::encode(&Sha256::digest(format!("{}\0{}\0{name}", b.path, b.mtime))[..12]);
+    let file = state.paths.cache_dir().join("pages").join(format!("{key}-{size}.jpg"));
+
+    if !file.exists() {
+        let path = PathBuf::from(&b.path);
+        let made = tokio::task::spawn_blocking(move || {
+            let data = comic::page(&path, &name)?;
+            Some(comic::thumbnail(&data, size).ok_or(data))
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+        .ok_or_else(|| ApiError::not_found("page"))?;
+
+        let jpeg = match made {
+            Ok(jpeg) => jpeg,
+            Err(page) => {
+                let mime = crate::library::served_type(FsPath::new(&file), &page);
+                return Ok(
+                    ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into())], page).into_response()
+                );
+            },
+        };
+
+        let tmp = file.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(file.parent().unwrap_or(&file)).await.map_err(anyhow::Error::from)?;
+
+        if tokio::fs::write(&tmp, &jpeg).await.is_err() || tokio::fs::rename(&tmp, &file).await.is_err() {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, CACHE)], jpeg).into_response());
+        }
+    }
+
+    super::images::file_image(state, &file, None, headers, CACHE, "page").await
 }
 
 pub async fn file(

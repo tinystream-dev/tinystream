@@ -19,7 +19,7 @@ import { useTitle } from '../lib/title'
 
 export const Route = createFileRoute('/book/$id')({ component: BookPage })
 
-const formats = { EPUB: 'EPUB', FB2: 'FictionBook', TXT: 'Plain text' }
+const formats = { EPUB: 'EPUB', FB2: 'FictionBook', TXT: 'Plain text', CBZ: 'Comic book' }
 const providers: Record<string, string> = { 'apple-books': 'Apple Books', 'open-library': 'Open Library' }
 
 function size(bytes: number) {
@@ -72,11 +72,13 @@ function BookPage() {
   const tint = book.coverTint
   const r = book.reading
   const started = !!r && !r.finished && r.position > 0
-  const series = [book.series, volume(book.seriesIndex)].filter(Boolean).join(' · ')
+  const comic = book.format === 'CBZ'
+  const series = [book.series, volume(book.seriesIndex, comic ? 'Vol.' : 'Book')].filter(Boolean).join(' · ')
+  const pages = comic ? book.length : book.pages
   const facts = [
     book.year,
     book.chapterCount > 0 && `${book.chapterCount} chapter${book.chapterCount === 1 ? '' : 's'}`,
-    book.pages && `${book.pages} pages`,
+    pages && `${pages} page${pages === 1 ? '' : 's'}`,
     formats[book.format],
   ].filter(Boolean)
   const others = library ? related(book, library) : null
@@ -135,7 +137,7 @@ function BookPage() {
                   <RefreshCw className="size-4.5" /> Refresh details
                 </Button>
               )}
-              <QuotesLink book={book.id} />
+              {!comic && <QuotesLink book={book.id} />}
             </div>
           </div>
         </div>
