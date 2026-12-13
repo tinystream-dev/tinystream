@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_graphql::{Context, Enum, Object, SimpleObject};
+use sqlx::SqlitePool;
 
 use super::library::{PopularTitle, Title, parse_provider};
 use super::schema::{Access, Ctx};
@@ -63,8 +64,8 @@ impl Found {
     }
 }
 
-pub(super) async fn annotate(
-    state: &AppState,
+async fn annotate(
+    db: &SqlitePool,
     provider: Provider,
     library: &str,
     candidates: Vec<Candidate>,
@@ -78,36 +79,41 @@ pub(super) async fn annotate(
             None
         } else {
             sqlx::query_as(
-                "SELECT s.id, s.monitor, i.id FROM series s LEFT JOIN items i ON i.path = s.path
-             WHERE s.provider = ?1 AND (s.provider_id = ?2 OR EXISTS (
+                "SELECT s.id, s.monitor, i.id FROM series s
+             LEFT JOIN items i ON i.path = s.path AND i.library = s.library
+             WHERE s.provider = ?1 AND s.library = ?3 AND (s.provider_id = ?2 OR EXISTS (
                  SELECT 1 FROM series_seasons ss WHERE ss.series_id = s.id AND (ss.provider_id = ?2
                      OR EXISTS (SELECT 1 FROM json_each(ss.parts) WHERE json_extract(value, '$.provider_id') = ?2))))
              LIMIT 1",
             )
             .bind(provider.as_str())
             .bind(&c.id)
-            .fetch_optional(&state.db)
+            .bind(library)
+            .fetch_optional(db)
             .await?
         };
 
-        let item_id: Option<i64> =
-            match managed.as_ref().and_then(|m| m.2) {
-                Some(id) => Some(id),
-                None => sqlx::query_scalar(
-                    "SELECT i.id FROM items i WHERE i.provider = ?1 AND i.kind = ?3 AND (i.provider_id = ?2 OR EXISTS (
+        let item_id: Option<i64> = match managed.as_ref().and_then(|m| m.2) {
+            Some(id) => Some(id),
+            None => {
+                sqlx::query_scalar(
+                    "SELECT i.id FROM items i WHERE i.provider = ?1 AND i.kind = ?3 AND i.library = ?4
+                     AND (i.provider_id = ?2 OR EXISTS (
                      SELECT 1 FROM seasons s, json_each(s.provider_ids) WHERE s.item_id = i.id AND value = ?2))
                  LIMIT 1",
                 )
                 .bind(provider.as_str())
                 .bind(&c.id)
                 .bind(if movie { "movie" } else { "show" })
-                .fetch_optional(&state.db)
-                .await?,
-            };
+                .bind(library)
+                .fetch_optional(db)
+                .await?
+            },
+        };
 
         #[cfg(feature = "torrent")]
         let item_id = if movie && item_id.is_none() {
-            crate::automation::movies::item_id(&state.db, library, provider.as_str(), &c.id).await?
+            crate::automation::movies::item_id(db, library, provider.as_str(), &c.id).await?
         } else {
             item_id
         };
@@ -122,7 +128,7 @@ pub(super) async fn annotate(
         .bind(&c.id)
         .bind(if movie { "movie" } else { "show" })
         .bind(library)
-        .fetch_one(&state.db)
+        .fetch_one(db)
         .await?;
 
         out.push(Found {
@@ -287,7 +293,7 @@ async fn fresh(
         candidates.into_iter().filter(|c| !shown.contains(&c.id)).take(limit * 2).collect();
 
     let mut found: Vec<Found> =
-        annotate(state, provider, library, candidates).await?.into_iter().filter(|f| !f.here()).collect();
+        annotate(&state.db, provider, library, candidates).await?.into_iter().filter(|f| !f.here()).collect();
 
     found.truncate(limit);
     shown.extend(found.iter().map(|f| f.candidate.id.clone()));
@@ -402,7 +408,7 @@ pub(super) async fn similar(ctx: &Context<'_>, title: &Title) -> ApiResult<Simil
         match state.metadata.recommendations(state, provider, kind, std::slice::from_ref(&pid)).await {
             Ok(mut recs) => {
                 let list: Vec<Candidate> = recs.remove(&pid).unwrap_or_default().into_iter().take(24).collect();
-                recommendations = annotate(state, provider, &title.row.library, list).await?;
+                recommendations = annotate(&state.db, provider, &title.row.library, list).await?;
 
                 recommendations.retain(|f| f.title_id != Some(id));
             },
@@ -487,7 +493,7 @@ impl DiscoveryQuery {
             results.extend(found);
         }
 
-        let mut results = annotate(state, provider, &library, results).await?;
+        let mut results = annotate(&state.db, provider, &library, results).await?;
 
         if trending {
             results.retain(|f| !f.here());
@@ -538,6 +544,42 @@ mod tests {
 
     fn seed(id: &str, weight: f64) -> Seed {
         Seed { id: id.into(), title: format!("seed {id}"), weight }
+    }
+
+    #[tokio::test]
+    async fn annotation_matches_the_selected_library() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO series (id, library, path, title, provider, provider_id, monitor, added_at) VALUES
+                (1, 'Archive', '/archive/show', 'Show', 'anilist', 'show', 'future', 0),
+                (2, 'Current', '/current/show', 'Show', 'anilist', 'show', 'missing', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO items (id, library, path, kind, folder_title, title, sort_title, provider, provider_id, added_at, updated_at) VALUES
+                (1, 'Archive', '/archive/show', 'show', 'Show', 'Show', 'Show', 'anilist', 'show', 0, 0),
+                (2, 'Current', '/current/show', 'show', 'Show', 'Show', 'Show', 'anilist', 'show', 0, 0),
+                (3, 'Archive', '/archive/movie', 'movie', 'Film', 'Film', 'Film', 'anilist', 'film', 0, 0),
+                (4, 'Current', '/current/movie', 'movie', 'Film', 'Film', 'Film', 'anilist', 'film', 0, 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let film = Candidate { category: MediaCategory::Movies, ..show("film") };
+
+        let candidates = vec![show("show"), film];
+        let found = annotate(&db, Provider::Anilist, "Current", candidates.clone()).await.unwrap();
+
+        assert_eq!(found[0].title_id, Some(2));
+        assert_eq!(found[0].series_id, Some(2));
+        assert!(matches!(found[0].monitor, Some(Monitor::Missing)));
+        assert_eq!(found[1].title_id, Some(4));
+
+        let found = annotate(&db, Provider::Anilist, "New", candidates).await.unwrap();
+        assert!(found.iter().all(|result| !result.here() && result.monitor.is_none()));
     }
 
     #[test]
