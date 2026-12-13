@@ -64,6 +64,7 @@ struct FoundMedia {
 
 #[derive(Default)]
 struct Walk {
+    download_dirs: Vec<PathBuf>,
     items: Vec<FoundItem>,
     skipped: Vec<(PathBuf, String)>,
     failures: Vec<PathBuf>,
@@ -124,7 +125,7 @@ fn is_download_dir(path: &Path, download_dirs: &[PathBuf]) -> bool {
 }
 
 fn walk(root: &Path, download_dirs: &[PathBuf]) -> std::io::Result<Walk> {
-    let mut walk = Walk::default();
+    let mut walk = Walk { download_dirs: download_dirs.to_vec(), ..Default::default() };
 
     for entry in sorted_entries(root)? {
         let path = entry.path();
@@ -181,6 +182,9 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             let dir_name = entry.file_name().to_string_lossy().to_string();
 
             match parse::season_number(&dir_name) {
@@ -289,6 +293,9 @@ fn walk_season_folder(
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             if !entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
                 walk_extras(&path, folder_season, media, walk);
             }
@@ -371,6 +378,9 @@ fn walk_extras(dir: &Path, season: u32, media: &mut Vec<FoundMedia>, walk: &mut 
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             if !entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
                 walk_extras(&path, season, media, walk);
             }
