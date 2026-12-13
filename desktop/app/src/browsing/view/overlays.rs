@@ -896,3 +896,40 @@ fn notice_thumb<'a>(b: &'a Browsing, n: &'a Notice, look: &Look) -> View<'a> {
     let (glyph, color) = notice_kind(n, look);
     squircle(container(crate::ui::icon::icon(glyph, 16.0).color(color)).center(36), 9.0, look).fill(look.panel).boxed()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Api, Error};
+    use crate::window_state::WindowState;
+
+    #[test]
+    fn search_failure_keeps_local_actions_and_retry_restores_results() {
+        let api = Api::new(url::Url::parse("http://localhost:3000").unwrap(), None).unwrap();
+        let mut app = App::new(Route::Home, WindowState::default());
+        let mut effects = vec![];
+        app.query = "Notifications".into();
+        app.browsing.search_query = app.query.clone();
+        let key = Key::Search(app.query.clone());
+        let load = |b: &mut Browsing, result, effects: &mut Vec<_>| {
+            let message = Message::Loaded(b.generation, key.clone(), b.cache[&key].serial, result);
+            b.update(message, &api, &Route::Home, effects);
+        };
+        app.browsing.ensure(key.clone(), &api, &mut effects);
+        load(&mut app.browsing, Err(Error::message("Offline")), &mut effects);
+        assert!(matches!(search_status(&app), SearchStatus::Failed(k) if k == key));
+        assert!(palette(&app).iter().any(|item| item.group == "Actions"));
+
+        app.query.push('s');
+        assert!(matches!(search_status(&app), SearchStatus::Loading));
+        app.query.pop();
+        app.browsing.update(Message::Retry(key.clone()), &api, &Route::Home, &mut effects);
+        app.browsing.ensure(key.clone(), &api, &mut effects);
+        assert!(matches!(search_status(&app), SearchStatus::Loading));
+        assert!(palette(&app).iter().any(|item| item.group == "Actions"));
+        let data = serde_json::from_value(json!({"search":{"titles":[{"name":"Notifications"}],"videos":[]}})).unwrap();
+        load(&mut app.browsing, Ok(std::sync::Arc::new(data)), &mut effects);
+        assert!(matches!(search_status(&app), SearchStatus::Ready));
+        assert!(palette(&app).iter().any(|item| item.group == "Titles"));
+    }
+}
