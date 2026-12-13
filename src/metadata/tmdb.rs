@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use futures::StreamExt;
 use serde::Deserialize;
 
 use super::paced::Pacer;
@@ -217,28 +216,27 @@ impl Client {
             ItemKind::Movie => "/movie",
         };
 
-        let mut pages = futures::stream::iter(ids)
-            .map(|id| async move {
+        let mut out = HashMap::new();
+        for chunk in ids.chunks(4) {
+            let pages = futures::future::join_all(chunk.iter().map(|id| async move {
                 let page: anyhow::Result<SearchPage> =
                     self.get(config, &format!("{base}/{id}/recommendations"), &[]).await;
                 (id, page)
-            })
-            .buffer_unordered(4);
+            }))
+            .await;
 
-        let mut out = HashMap::new();
-
-        while let Some((id, page)) = pages.next().await {
-            match page {
-                Ok(page) => {
-                    out.insert(id.clone(), page.results.into_iter().map(|r| candidate(r, kind)).collect());
-                },
-                Err(e) if config.tmdb_api_key.as_deref().is_none_or(str::is_empty) => {
-                    return Err(e);
-                },
-                Err(e) => tracing::debug!("TMDB recommendations for {id}: {e:#}"),
+            for (id, page) in pages {
+                match page {
+                    Ok(page) => {
+                        out.insert(id.clone(), page.results.into_iter().map(|r| candidate(r, kind)).collect());
+                    },
+                    Err(e) if config.tmdb_api_key.as_deref().is_none_or(str::is_empty) => {
+                        return Err(e);
+                    },
+                    Err(e) => tracing::debug!("TMDB recommendations for {id}: {e:#}"),
+                }
             }
         }
-
         Ok(out)
     }
 
