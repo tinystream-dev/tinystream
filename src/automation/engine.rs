@@ -623,6 +623,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn paused_import_requires_verified_files_and_a_finished_torrent() {
+        let mut status = lt::Status { paused: true, state: 5, has_metadata: true, ..Default::default() };
+        let mut files = [lt::FileEntry { path: "Movie.mkv".into(), size: 12, done: 6 }];
+        assert!(!complete(&status, &files));
+        files[0].done = 12;
+        assert!(complete(&status, &files));
+        assert!(!complete(&status, &[]));
+        for state in [1, 3, 7] {
+            status.state = state;
+            assert!(!complete(&status, &files));
+        }
+    }
+
+    #[test]
     fn seeding_outcome_keeps_pending_and_partial_imports_alive() {
         assert_eq!(seeding_outcome("pending", None, SeedAction::Remove), SeedingOutcome::Skip);
         assert_eq!(seeding_outcome("partial", Some("move"), SeedAction::Remove), SeedingOutcome::Skip);
