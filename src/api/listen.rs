@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_graphql::{Context, InputObject, Object};
@@ -156,11 +157,58 @@ pub struct NewListenRoom {
     public: bool,
 }
 
+fn remap_queue(
+    ids: &[i64],
+    available: &HashMap<i64, f64>,
+    current: usize,
+    position: f64,
+) -> (Vec<(i64, f64)>, usize, f64) {
+    let mut tracks = Vec::with_capacity(ids.len());
+    let mut remapped = None;
+    let mut kept_before = 0usize;
+
+    for (index, id) in ids.iter().enumerate() {
+        let Some(&duration) = available.get(id) else {
+            continue;
+        };
+
+        let new_index = tracks.len();
+        tracks.push((*id, duration));
+
+        if index < current {
+            kept_before += 1;
+        } else if index == current {
+            remapped = Some(new_index);
+        }
+    }
+
+    let position = if position.is_finite() { position.max(0.0) } else { 0.0 };
+
+    match remapped {
+        Some(index) => (tracks, index, position),
+        None => {
+            let index = kept_before.min(tracks.len().saturating_sub(1));
+            (tracks, index, 0.0)
+        },
+    }
+}
+
 /// Tracks someone may queue, with how long each is.
 async fn checked(state: &AppState, user: &User, ids: &[i64]) -> ApiResult<Vec<(i64, f64)>> {
     let libs = crate::music::libraries(state, user);
     let found = catalog::tracks(&state.db, &libs, ids).await?;
     Ok(found.into_iter().map(|t| (t.id, t.duration)).collect())
+}
+
+async fn checked_queue(
+    state: &AppState,
+    user: &User,
+    ids: &[i64],
+    current: usize,
+    position: f64,
+) -> ApiResult<(Vec<(i64, f64)>, usize, f64)> {
+    let available: HashMap<i64, f64> = checked(state, user, ids).await?.into_iter().collect();
+    Ok(remap_queue(ids, &available, current, position))
 }
 
 #[derive(Default)]
@@ -176,7 +224,8 @@ impl ListenMutation {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "you can't make public links"));
         }
 
-        let tracks = checked(state, user, &input.tracks).await?;
+        let (tracks, current, position) =
+            checked_queue(state, user, &input.tracks, input.current.max(0) as usize, input.position).await?;
 
         if tracks.is_empty() {
             return Err(ApiError::bad_request("queue something to listen to first"));
@@ -191,8 +240,8 @@ impl ListenMutation {
                     host_id: user.id,
                     host_name: user.username.clone(),
                     tracks,
-                    current: input.current.max(0) as usize,
-                    position: if input.position.is_finite() { input.position } else { 0.0 },
+                    current,
+                    position,
                     paused: input.paused,
                     public: input.public,
                 },
@@ -302,8 +351,8 @@ async fn handle(state: &AppState, room: &Arc<Room>, me: u64, user: Option<&User>
         Command::Queue { tracks, current, position } => match user {
             _ if !room.can_control(me) => Err("only the host can change the queue in this room"),
             None => Err("sign in to change what's queued"),
-            Some(u) => match checked(state, u, &tracks).await {
-                Ok(t) if !t.is_empty() => {
+            Some(u) => match checked_queue(state, u, &tracks, current, position).await {
+                Ok((t, current, position)) if !t.is_empty() => {
                     room.set_queue(me, t, current, position);
                     save(Ok(())).await
                 },
@@ -467,4 +516,61 @@ pub async fn avatar(
     }
 
     users::avatar_image(&state, user_id, &headers).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remap_queue_shifts_current_when_earlier_tracks_are_filtered() {
+        let available = HashMap::from([(20, 180.0), (30, 210.0), (40, 240.0)]);
+
+        let (tracks, current, position) = remap_queue(&[10, 20, 99, 30, 40], &available, 3, 42.5);
+
+        assert_eq!(tracks, vec![(20, 180.0), (30, 210.0), (40, 240.0)]);
+        assert_eq!(current, 1);
+        assert_eq!(position, 42.5);
+    }
+
+    #[test]
+    fn remap_queue_preserves_duplicate_track_position_by_index() {
+        let available = HashMap::from([(20, 180.0), (30, 210.0)]);
+
+        let (tracks, current, position) = remap_queue(&[10, 20, 30, 20], &available, 3, 15.0);
+
+        assert_eq!(tracks, vec![(20, 180.0), (30, 210.0), (20, 180.0)]);
+        assert_eq!(current, 2);
+        assert_eq!(position, 15.0);
+    }
+
+    #[test]
+    fn remap_queue_resets_position_when_current_track_is_filtered() {
+        let available = HashMap::from([(20, 180.0), (40, 240.0)]);
+
+        let (tracks, current, position) = remap_queue(&[10, 20, 30, 40], &available, 2, 55.0);
+        assert_eq!(tracks, vec![(20, 180.0), (40, 240.0)]);
+        assert_eq!(current, 1);
+        assert_eq!(position, 0.0);
+
+        let (tracks, current, position) = remap_queue(&[20, 40, 50], &available, 2, 55.0);
+        assert_eq!(tracks, vec![(20, 180.0), (40, 240.0)]);
+        assert_eq!(current, 1);
+        assert_eq!(position, 0.0);
+    }
+
+    #[test]
+    fn remap_queue_sanitizes_position_and_handles_empty_result() {
+        let available = HashMap::from([(20, 180.0)]);
+
+        let (_, current, position) = remap_queue(&[20], &available, 0, f64::NAN);
+        assert_eq!((current, position), (0, 0.0));
+
+        let (_, current, position) = remap_queue(&[20], &available, 0, -5.0);
+        assert_eq!((current, position), (0, 0.0));
+
+        let (tracks, current, position) = remap_queue(&[10, 30], &available, 1, 12.0);
+        assert!(tracks.is_empty());
+        assert_eq!((current, position), (0, 0.0));
+    }
 }
