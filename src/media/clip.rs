@@ -423,6 +423,10 @@ impl Picture {
             g.push(None)?;
             self.drain_graph(mux)?;
         }
+        if let Some(u) = &mut self.upload {
+            u.push(None)?;
+            self.drain_upload(mux)?;
+        }
         if let Some(enc) = &mut self.enc {
             enc.send_frame(None)?;
             self.drain_encoder(mux)?;
@@ -554,12 +558,7 @@ impl Picture {
 
                     self.upload.as_mut().unwrap().push(Some(&mut self.filtered))?;
                     self.filtered.unref();
-
-                    while self.upload.as_mut().unwrap().pull(&mut self.uploaded)? {
-                        let sink = self.upload.as_ref().unwrap().sink;
-                        let mut frame = std::mem::replace(&mut self.uploaded, Frame::new());
-                        self.encode(&mut frame, sink, mux)?;
-                    }
+                    self.drain_upload(mux)?;
                 },
                 None => {
                     let mut frame = std::mem::replace(&mut self.filtered, Frame::new());
@@ -567,6 +566,15 @@ impl Picture {
                 },
             }
         }
+    }
+
+    fn drain_upload(&mut self, mux: &mut Mux) -> anyhow::Result<()> {
+        while self.upload.as_mut().unwrap().pull(&mut self.uploaded)? {
+            let sink = self.upload.as_ref().unwrap().sink;
+            let mut frame = std::mem::replace(&mut self.uploaded, Frame::new());
+            self.encode(&mut frame, sink, mux)?;
+        }
+        Ok(())
     }
 
     fn encode(&mut self, frame: &mut Frame, sink: *mut ffi::AVFilterContext, mux: &mut Mux) -> anyhow::Result<()> {

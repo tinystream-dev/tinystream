@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -272,14 +273,24 @@ fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
         let p = pkt.get();
 
         if let Some(t) = tracks.get_mut(&(p.stream_index as usize)) {
-            let start = if p.pts == ffi::AV_NOPTS_VALUE { p.dts } else { p.pts };
-            let start = start as f64 * ff::q2d(t.time_base);
-            let end = start + p.duration as f64 * ff::q2d(t.time_base);
-            let data = String::from_utf8_lossy(pkt.data()).into_owned();
-            order += 1;
+            let ts = if p.pts != ffi::AV_NOPTS_VALUE { p.pts } else { p.dts };
 
-            if let Some(ev) = dialogue(t.codec, &data, start, end, order) {
-                t.events.push(ev);
+            if ts != ffi::AV_NOPTS_VALUE && p.duration > 0 {
+                let data = if t.codec == ffi::AV_CODEC_ID_MOV_TEXT {
+                    decode_mov_text(pkt.data())
+                } else {
+                    Some(String::from_utf8_lossy(pkt.data()))
+                };
+
+                if let Some(data) = data {
+                    let start = ts as f64 * ff::q2d(t.time_base);
+                    let end = start + p.duration as f64 * ff::q2d(t.time_base);
+                    order += 1;
+
+                    if let Some(ev) = dialogue(t.codec, &data, start, end, order) {
+                        t.events.push(ev);
+                    }
+                }
             }
         } else if let Some(extraction) = pictures.get_mut(&(p.stream_index as usize)) {
             extraction.push(&pkt)?;
@@ -334,6 +345,21 @@ fn ass_header(extradata: &str) -> String {
     h
 }
 
+fn decode_mov_text(data: &[u8]) -> Option<Cow<'_, str>> {
+    if data.len() < 2 {
+        return None;
+    }
+
+    let len = u16::from_be_bytes([data[0], data[1]]) as usize;
+
+    if len == 0 {
+        return None;
+    }
+
+    let text = data.get(2..2 + len)?;
+    Some(String::from_utf8_lossy(text))
+}
+
 fn dialogue(codec: ffi::AVCodecID, data: &str, start: f64, end: f64, order: i64) -> Option<(i64, String)> {
     let (s, e) = (ass_time(start), ass_time(end));
 
@@ -359,7 +385,7 @@ fn ass_time(secs: f64) -> String {
 }
 
 fn html_to_ass(text: &str) -> String {
-    let mut s = text.trim().replace("\r\n", "\n").replace('\n', "\\N");
+    let mut s = text.trim().replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\\N");
 
     for (from, to) in [
         ("<i>", "{\\i1}"),
@@ -373,17 +399,26 @@ fn html_to_ass(text: &str) -> String {
     }
 
     let mut out = String::with_capacity(s.len());
-    let mut in_tag = false;
+    let mut rest = s.as_str();
 
-    for c in s.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {},
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let after_lt = &rest[lt + 1..];
+
+        if let Some(gt) = after_lt.find('>') {
+            let inside = &after_lt[..gt];
+            if !inside.contains('<') && inside.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/')
+            {
+                rest = &after_lt[gt + 1..];
+                continue;
+            }
         }
+
+        out.push('<');
+        rest = after_lt;
     }
 
+    out.push_str(rest);
     out
 }
 
@@ -417,10 +452,11 @@ fn parse_cue_time(s: &str) -> Option<f64> {
 
 fn cues_to_ass(text: &str) -> String {
     let mut out = DEFAULT_HEADER.to_string();
-    let text = text.replace("\r\n", "\n");
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = text.lines().collect();
 
-    for block in text.split("\n\n") {
-        let mut lines = block.lines().skip_while(|l| !l.contains("-->"));
+    for block in lines.split(|l| l.trim().is_empty()) {
+        let mut lines = block.iter().copied().skip_while(|l| !l.contains("-->"));
         let Some(timing) = lines.next() else { continue };
         let mut t = timing.split("-->");
         let (Some(a), Some(b)) = (t.next(), t.next()) else { continue };
@@ -505,6 +541,27 @@ mod tests {
     }
 
     #[test]
+    fn html_to_ass_preserves_literal_angle_brackets() {
+        assert_eq!(html_to_ass("x < 5"), "x < 5");
+        assert_eq!(html_to_ass("<-- look"), "<-- look");
+        assert_eq!(html_to_ass("a < b > c"), "a < b > c");
+        assert_eq!(html_to_ass("x <y and <span>hi</span>"), "x <y and hi");
+        assert_eq!(html_to_ass("<b>Bold</b> <font color=\"red\">text</font>"), "{\\b1}Bold{\\b0} text");
+    }
+
+    #[test]
+    fn cues_to_ass_splits_whitespace_blank_lines_and_cr() {
+        let ws =
+            cues_to_ass("1\n00:00:01,000 --> 00:00:02,000\nFirst\n   \t  \n2\n00:00:03,000 --> 00:00:04,000\nSecond\n");
+        assert!(ws.contains("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,First\n"));
+        assert!(ws.contains("Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Second\n"));
+
+        let cr = cues_to_ass("1\r00:00:01,000 --> 00:00:02,000\rFirst\r\r2\r00:00:03,000 --> 00:00:04,000\rSecond\r");
+        assert!(cr.contains("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,First\n"));
+        assert!(cr.contains("Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Second\n"));
+    }
+
+    #[test]
     fn matroska_ass_packet() {
         let (order, line) = dialogue(ffi::AV_CODEC_ID_ASS, "12,0,Default,,0,0,0,,Hi, you", 1.0, 2.0, 0).unwrap();
         assert_eq!(order, 12);
@@ -566,5 +623,27 @@ mod tests {
 
         assert!(matches!(load(&video, &t1.id, &dir).unwrap(), Subtitles::Script(s) if s.contains("Hello")));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mov_text_packet_decoding() {
+        assert_eq!(decode_mov_text(b"\x00\x05Hello").as_deref(), Some("Hello"));
+
+        let mut with_styl = b"\x00\x05Hello".to_vec();
+        with_styl.extend_from_slice(b"\x00\x00\x00\x16styl\x00\x01\x00\x00\x00\x05\x00\x01\x01\x10\xff\xff\xff\xff");
+        assert_eq!(decode_mov_text(&with_styl).as_deref(), Some("Hello"));
+
+        assert_eq!(decode_mov_text(b"\x00\x00"), None);
+        assert_eq!(decode_mov_text(b"\x00\x00\x00\x00\x00\x08styl"), None);
+
+        assert_eq!(decode_mov_text(b""), None);
+        assert_eq!(decode_mov_text(b"\x00"), None);
+        assert_eq!(decode_mov_text(b"\x00\x0aShort"), None);
+
+        let utf8 = "こんにちは";
+        let mut utf8_pkt = (utf8.len() as u16).to_be_bytes().to_vec();
+        utf8_pkt.extend_from_slice(utf8.as_bytes());
+        utf8_pkt.extend_from_slice(b"\x00\x00\x00\x08styl");
+        assert_eq!(decode_mov_text(&utf8_pkt).as_deref(), Some(utf8));
     }
 }
