@@ -35,6 +35,12 @@ struct Modal<'a, Message> {
     close: Option<Message>,
 }
 
+impl<Message> Modal<'_, Message> {
+    fn base_cursor(&self, cursor: mouse::Cursor) -> mouse::Cursor {
+        if self.close.is_some() { mouse::Cursor::Unavailable } else { cursor }
+    }
+}
+
 impl<Message> iced_core::widget::Meta for Modal<'_, Message> {}
 
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Modal<'_, Message> {
@@ -133,7 +139,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Modal<'_, Message> {
     ) {
         let mut layouts = layout.iter(&tree.children);
         let (base, base_tree) = layouts.next().expect("modal");
-        self.children[0].draw(base_tree, renderer, theme, style, base, cursor, viewport);
+        self.children[0].draw(base_tree, renderer, theme, style, base, self.base_cursor(cursor), viewport);
         if self.close.is_none() {
             return;
         }
@@ -174,9 +180,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Modal<'_, Message> {
 #[cfg(test)]
 mod tests {
     use iced_core::widget::{Tree, tree};
+    use iced_core::{Point, mouse};
     use iced_widget::Widget as _;
 
-    use super::optional;
+    use super::{Modal, optional};
 
     #[test]
     fn opening_the_layer_keeps_the_base_state() {
@@ -193,5 +200,16 @@ mod tests {
         let mut closed = optional(base(), None);
         state.diff(&mut closed);
         assert_eq!(*state.children[0].state.downcast_ref::<u8>(), 7);
+    }
+
+    #[test]
+    fn open_modal_hides_cursor_from_occluded_base() {
+        let live = mouse::Cursor::Available(Point::new(42.0, 24.0));
+        let closed =
+            Modal::<()> { children: [iced_widget::space().boxed(), iced_widget::space().boxed()], close: None };
+        assert_eq!(closed.base_cursor(live), live);
+
+        let open = Modal { children: [iced_widget::space().boxed(), iced_widget::space().boxed()], close: Some(()) };
+        assert_eq!(open.base_cursor(live), mouse::Cursor::Unavailable);
     }
 }
