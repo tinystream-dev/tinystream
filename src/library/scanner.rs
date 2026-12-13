@@ -857,6 +857,25 @@ mod tests {
     }
 
     #[test]
+    fn download_roots_are_excluded_at_every_depth() {
+        let library = Library::new(&[
+            "Staging/Movie.mkv",
+            "Show/Season 02/Show S02E01.mkv",
+            "Show/Season 01/Staging/temp.mkv",
+            "Show/Season 01/Extras/Staging/temp.mkv",
+            "Show/Season 01/Extras/Regular.mkv",
+            "Show/Season 01/Show S01E01.mkv",
+        ]);
+        let dirs = ["Staging", "Show/Season 02", "Show/Season 01/Staging", "Show/Season 01/Extras/Staging"]
+            .map(|dir| library.0.join(dir).canonicalize().unwrap());
+        let scan = walk(&library.0, &dirs).unwrap();
+        assert_eq!(scan.items.len(), 1);
+        assert_eq!(scan.items[0].media.len(), 2);
+        assert!(scan.items[0].media.iter().any(|m| m.path.ends_with("Regular.mkv")));
+        assert!(scan.skipped.is_empty());
+    }
+
+    #[test]
     fn season_extras_do_not_collide_with_episodes() {
         let library = Library::new(&[
             "Show/Season 01/Show S01E01.mkv",
