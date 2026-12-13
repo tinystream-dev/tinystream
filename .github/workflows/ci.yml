@@ -106,7 +106,7 @@ jobs:
   fmt:
     name: Format
     needs: changes
-    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mobile == 'true'
+    if: needs.changes.outputs.server == 'true' || needs.changes.outputs.mobile == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +115,7 @@ jobs:
           components: rustfmt
       - run: cargo fmt --check
       - run: cargo fmt --check --manifest-path mobile/Cargo.toml
+      - run: cargo fmt --check --manifest-path extensions/Cargo.toml
 
   web:
     name: Web UI
@@ -313,6 +314,7 @@ jobs:
       - uses: ./.github/actions/rust
         with:
           targets: wasm32-wasip2
+          components: clippy
       # Pull requests start from main's cache and save their own when their dependencies differ;
       # cache-cleanup.yml deletes it once they close.
       - uses: Swatinem/rust-cache@v2
@@ -324,6 +326,8 @@ jobs:
         with:
           name: web-dist
           path: web/dist
+      - run: cargo clippy --locked --manifest-path extensions/Cargo.toml --all-targets
+      - run: cargo test --locked --manifest-path extensions/Cargo.toml
       - run: cargo build --locked
       - run: extensions/fixtures/build.sh
       - run: cargo test --locked
