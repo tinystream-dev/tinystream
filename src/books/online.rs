@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
+use sqlx::SqlitePool;
 use tokio::sync::Notify;
 
 use super::catalog::{self, BookRow};
@@ -283,13 +284,15 @@ pub async fn lookup(state: &AppState, book: &BookRow) -> anyhow::Result<Option<F
     }
 }
 
-async fn save(state: &AppState, id: i64, found: Option<Found>) -> sqlx::Result<()> {
+async fn save(db: &SqlitePool, book: &BookRow, found: Option<Found>) -> sqlx::Result<bool> {
     let f = found.unwrap_or_default();
     let provider = (!f.provider.is_empty()).then_some(f.provider);
 
-    sqlx::query(
+    let updated = sqlx::query(
         "UPDATE books SET provider = ?, provider_id = ?, overview = ?, subjects = ?, online_cover = ?, online_date = ?,
-            rating = ?, pages = ?, fetched_at = ? WHERE id = ?",
+            rating = ?, pages = ?, fetched_at = ?
+         WHERE id = ? AND path = ? AND size = ? AND mtime = ? AND fetched_at IS NULL
+            AND title = ? AND authors = ? AND isbn IS ?",
     )
     .bind(provider)
     .bind(provider.map(|_| f.id))
@@ -300,11 +303,17 @@ async fn save(state: &AppState, id: i64, found: Option<Found>) -> sqlx::Result<(
     .bind(f.rating)
     .bind(f.pages)
     .bind(now())
-    .bind(id)
-    .execute(&state.db)
+    .bind(book.id)
+    .bind(&book.path)
+    .bind(book.size)
+    .bind(book.mtime)
+    .bind(&book.title)
+    .bind(&book.authors)
+    .bind(&book.isbn)
+    .execute(db)
     .await?;
 
-    Ok(())
+    Ok(updated.rows_affected() != 0)
 }
 
 pub fn spawn(state: Arc<AppState>) {
@@ -344,12 +353,14 @@ pub fn spawn(state: Arc<AppState>) {
                         None => tracing::info!("found nothing online about {:?}", book.title),
                     }
 
-                    if let Err(e) = save(&state, book.id, found).await {
-                        tracing::warn!("saving what was found about {:?}: {e:#}", book.title);
+                    match save(&state.db, &book, found).await {
+                        Ok(true) => {
+                            changed.insert(book.library.clone());
+                            since += 1;
+                        },
+                        Ok(false) => {},
+                        Err(e) => tracing::warn!("saving what was found about {:?}: {e:#}", book.title),
                     }
-
-                    changed.insert(book.library.clone());
-                    since += 1;
 
                     // Every so often, so a big library shows what's been found as it goes.
                     if since >= 10 {
@@ -400,6 +411,40 @@ mod tests {
         assert_eq!(s("Dune", &["Frank Herbert"], "Dune", &["Someone Else"]), None);
         assert_eq!(s("Dune", &[], "Dune Messiah", &["Frank Herbert"]), None);
         assert_eq!(s("It's Over", &["Kazuki Miya"], "Its Over", &["Miya Kazuki"]), Some(5));
+    }
+
+    #[tokio::test]
+    async fn ignores_lookup_results_from_before_a_book_was_replaced() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0014_books.sql")).execute(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO books (id, library, path, size, mtime, format, title, sort_title, length, added_at)
+             VALUES (1, 'books', 'book.epub', 100, 1, 'epub', 'First', 'first', 10, 1)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let original = catalog::book(&db, 1).await.unwrap().unwrap();
+        sqlx::query("UPDATE books SET title = 'Second', mtime = 2, fetched_at = NULL WHERE id = 1")
+            .execute(&db)
+            .await
+            .unwrap();
+
+        let first = Found { provider: "open-library", id: "first".into(), ..Found::default() };
+        assert!(!save(&db, &original, Some(first)).await.unwrap());
+        assert!(!save(&db, &original, None).await.unwrap());
+
+        let replacement = catalog::book(&db, 1).await.unwrap().unwrap();
+        assert_eq!(replacement.title, "Second");
+        assert!(replacement.provider_id.is_none());
+        assert!(replacement.fetched_at.is_none());
+
+        let second = Found { provider: "open-library", id: "second".into(), ..Found::default() };
+        assert!(save(&db, &replacement, Some(second)).await.unwrap());
+        let saved = catalog::book(&db, 1).await.unwrap().unwrap();
+        assert_eq!(saved.provider_id.as_deref(), Some("second"));
+        assert!(saved.fetched_at.is_some());
     }
 
     #[test]
