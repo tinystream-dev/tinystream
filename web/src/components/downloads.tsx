@@ -140,6 +140,22 @@ export function MonitorPicker({ value, onChange, size }: { value: Monitor; onCha
   )
 }
 
+export async function confirmAndGrab(
+  c: ReleaseCandidate,
+  confirm: typeof ask,
+  onGrab: (c: ReleaseCandidate) => void,
+) {
+  const ok =
+    c.verdict.warnings.length === 0 ||
+    (await confirm({
+      title: `Download ${bytes(c.release.size)}?`,
+      body: `${c.verdict.warnings.join(', ')}, which is a lot more than usual.`,
+      confirm: 'Download anyway',
+    }))
+  if (ok) onGrab(c)
+  return ok
+}
+
 /** Searches a show's sources and lets an admin pick the release to download. */
 export function ReleaseDialog({
   seriesId,
@@ -180,16 +196,7 @@ export function ReleaseDialog({
       void qc.invalidateQueries({ queryKey: ['series'] })
     },
   })
-  const download = async (c: ReleaseCandidate) => {
-    const ok =
-      c.verdict.warnings.length === 0 ||
-      (await ask({
-        title: `Download ${bytes(c.release.size)}?`,
-        body: `${c.verdict.warnings.join(', ')}, which is a lot more than usual.`,
-        confirm: 'Download anyway',
-      }))
-    if (ok) grab.mutate(c)
-  }
+  const download = (c: ReleaseCandidate) => confirmAndGrab(c, ask, (candidate) => grab.mutate(candidate))
   const matched = data?.filter((c) => c.episodes.length > 0) ?? []
   const accepted = matched.filter((c) => c.verdict.accepted)
   const rejected = data?.filter((c) => !c.verdict.accepted) ?? []
@@ -249,7 +256,7 @@ export function ReleaseDialog({
             const s = Number(manualSeason)
             const ep = Number(manualEpisode)
             if (!manualSeason.trim() || !manualEpisode.trim() || !Number.isInteger(s) || !Number.isInteger(ep) || s < 0 || s > 999 || ep < 1 || ep > 9999) return
-            grab.mutate({ ...manual, episodes: [{ season: s, episode: ep }] })
+            void download({ ...manual, episodes: [{ season: s, episode: ep }] })
           }}
         >
           <p className="text-sm text-ink-2">Couldn't resolve the episode for {manual.release.title}. Choose it below, or search for another release.</p>
