@@ -524,11 +524,13 @@ function Preview({ tokens }: { tokens: Tokens }) {
   )
 }
 
-function ColorInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function ColorInput({ value, onChange, opaque = false }: { value: string; onChange: (v: string) => void; opaque?: boolean }) {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
   const parsed = parseColor(text)
-  const hex = parsed ? '#' + [parsed.r, parsed.g, parsed.b].map((v) => v.toString(16).padStart(2, '0')).join('') : '#000000'
+  const valid = parsed && (!opaque || parsed.a === 1000)
+  const swatch = valid ? parsed : parseColor(value)
+  const hex = swatch ? '#' + [swatch.r, swatch.g, swatch.b].map((v) => v.toString(16).padStart(2, '0')).join('') : '#000000'
   return (
     <div className="flex items-center gap-2">
       <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md inset-ring inset-ring-line-strong" style={{ background: value }}>
@@ -537,7 +539,7 @@ function ColorInput({ value, onChange }: { value: string; onChange: (v: string) 
           value={hex}
           onChange={(e) => {
             // Keeps a see-through colour's alpha.
-            const a = parsed && parsed.a !== 1000 ? parsed.a : 1000
+            const a = opaque ? 1000 : (parsed?.a ?? 1000)
             const v = e.target.value
             const next =
               a === 1000
@@ -553,10 +555,12 @@ function ColorInput({ value, onChange }: { value: string; onChange: (v: string) 
         <Input
           value={text}
           spellCheck={false}
-          className={`font-mono text-xs ${parsed ? '' : 'text-danger'}`}
+          aria-invalid={!valid}
+          className={`font-mono text-xs ${valid ? '' : 'text-danger'}`}
           onChange={(e) => {
             setText(e.target.value)
-            if (parseColor(e.target.value)) onChange(e.target.value.trim())
+            const color = parseColor(e.target.value)
+            if (color && (!opaque || color.a === 1000)) onChange(e.target.value.trim())
           }}
         />
       </div>
@@ -611,7 +615,7 @@ function SchemeEditor({ scheme, base, onClose, onReveal }: { scheme: Scheme | nu
               {SEEDS.map((n) => (
                 <div key={n} className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 truncate text-sm">{LABELS[n]}</span>
-                  <ColorInput value={seeds[n]} onChange={(v) => parseColor(v)?.a === 1000 && setSeeds((s) => ({ ...s, [n]: v }))} />
+                  <ColorInput opaque value={seeds[n]} onChange={(v) => setSeeds((s) => ({ ...s, [n]: v }))} />
                 </div>
               ))}
             </div>
@@ -662,15 +666,22 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   const [code, setCode] = useState('')
   const [name, setName] = useState<string | null>(null)
   const trimmed = code.trim()
+  const [debounced, setDebounced] = useState(trimmed)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(trimmed), 250)
+    return () => clearTimeout(timer)
+  }, [trimmed])
+  const ready = debounced === trimmed && trimmed.length > 4
   const { data, error, isFetching } = useQuery({
-    queryKey: ['decode', trimmed],
-    queryFn: async () => (await request(DecodeScheme, { code: trimmed })).decodeScheme,
-    enabled: trimmed.length > 4,
+    queryKey: ['decode', debounced],
+    queryFn: async () => (await request(DecodeScheme, { code: debounced })).decodeScheme,
+    enabled: ready,
     retry: false,
   })
   const refresh = useRefresh()
+  const shown = ready && !error ? data : null
   const save = useMutation({
-    mutationFn: async () => (await request(ImportScheme, { code: trimmed, name: name ?? data?.name ?? null })).importScheme,
+    mutationFn: async () => (await request(ImportScheme, { code: trimmed, name: name?.trim() || shown?.name || null })).importScheme,
     onSuccess: (s) => {
       refresh()
       toast({ title: `Imported ${s.name}`, tone: 'ok' })
@@ -678,15 +689,24 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
     },
     onError: toastError,
   })
-  const shown = data && !error ? data : null
   return (
     <Dialog onClose={onClose}>
       <p className="text-[15px] font-medium">Import a colour scheme</p>
       <div className="mt-5 space-y-4">
         <Field label="Code" hint="Starts with ts1.">
-          <Input value={code} autoFocus spellCheck={false} className="font-mono text-xs" onChange={(e) => setCode(e.target.value)} />
+          <Input
+            value={code}
+            autoFocus
+            spellCheck={false}
+            className="font-mono text-xs"
+            onChange={(e) => {
+              const next = e.target.value
+              setCode(next)
+              if (next.trim() !== trimmed) setName(null)
+            }}
+          />
         </Field>
-        {error && trimmed.length > 4 && <p className="text-sm text-danger">{(error as Error).message}</p>}
+        {ready && error && <p className="text-sm text-danger">{error.message}</p>}
         {shown && (
           <>
             <Field label="Name">
