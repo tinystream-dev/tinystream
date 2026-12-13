@@ -117,6 +117,13 @@ mod tests {
 
     #[test]
     fn episodes() {
+        for name in ["S01E05-06", "Show S01E05 - E06", "01x05-06"] {
+            assert_eq!(episode_number(name), Some(EpisodeNumber { season: 1, episode: 5, episode_end: Some(6) }));
+        }
+        for name in ["S01-E05", "1x05", "S01E05-1080p"] {
+            assert_eq!(episode_number(name), Some(EpisodeNumber { season: 1, episode: 5, episode_end: None }));
+        }
+        assert!(episode_number("1920x1080").is_none());
         let e = episode_number("86 (Eighty-Six) S01E13").unwrap();
         assert_eq!((e.season, e.episode, e.episode_end), (1, 13, None));
         let e = episode_number("[Group] Show - S02E05 [1080p]").unwrap();
@@ -133,6 +140,11 @@ mod tests {
 
     #[test]
     fn titles() {
+        for name in ["Film [2014]", "Film (2014) {tmdb-1} [1080p]", "Film (2014) [1080p]"] {
+            assert_eq!(title_and_year(name), ("Film".into(), Some(2014)));
+        }
+        assert_eq!(title_and_year("Film (1895)"), ("Film".into(), Some(1895)));
+        assert_eq!(title_and_year("Film [2014)"), ("Film [2014)".into(), None));
         assert_eq!(title_and_year("Interstellar (2014)"), ("Interstellar".into(), Some(2014)));
         assert_eq!(title_and_year("86 (Eighty-Six)"), ("86 (Eighty-Six)".into(), None));
         assert_eq!(sort_title("The Truman Show"), "truman show");
