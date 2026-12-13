@@ -25,7 +25,7 @@ pub struct Frame {
     pub pixels: Vec<u8>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Area {
     x: i32,
     y: i32,
@@ -110,16 +110,8 @@ impl Subtitles {
             None => return None,
         };
 
-        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-
-        for i in images {
-            x0 = x0.min(i.x.max(0));
-            y0 = y0.min(i.y.max(0));
-            x1 = x1.max((i.x + i.w).min(self.frame.0));
-            y1 = y1.max((i.y + i.h).min(self.frame.1));
-        }
-
-        let area = if x0 < x1 && y0 < y1 { Area { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } } else { Area::default() };
+        let area =
+            visible_area(self.frame, images.iter().map(|i| (i.x, i.y, i.w, i.h, i.color().a))).unwrap_or_default();
         let mut pixels = vec![0; area.w as usize * area.h as usize * 4];
 
         for i in images {
@@ -132,6 +124,30 @@ impl Subtitles {
     }
 }
 
+fn visible_area(frame: (i32, i32), images: impl IntoIterator<Item = (i32, i32, i32, i32, u8)>) -> Option<Area> {
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+
+    for (x, y, w, h, alpha) in images {
+        if alpha == 0 || w <= 0 || h <= 0 {
+            continue;
+        }
+
+        let ix0 = x.max(0);
+        let ix1 = x.saturating_add(w).min(frame.0);
+        let iy0 = y.max(0);
+        let iy1 = y.saturating_add(h).min(frame.1);
+
+        if ix0 < ix1 && iy0 < iy1 {
+            x0 = x0.min(ix0);
+            y0 = y0.min(iy0);
+            x1 = x1.max(ix1);
+            y1 = y1.max(iy1);
+        }
+    }
+
+    (x0 < x1 && y0 < y1).then(|| Area { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+}
+
 /// Blends one of rustyass's masks, all in its colour, over premultiplied RGBA covering `area`.
 fn blend(pixels: &mut [u8], area: Area, image: &Image) {
     let c = image.color();
@@ -141,8 +157,8 @@ fn blend(pixels: &mut [u8], area: Area, image: &Image) {
         return;
     }
 
-    let (xa, xb) = (image.x.max(area.x), (image.x + image.w).min(area.x + area.w));
-    let (ya, yb) = (image.y.max(area.y), (image.y + image.h).min(area.y + area.h));
+    let (xa, xb) = (image.x.max(area.x), image.x.saturating_add(image.w).min(area.x.saturating_add(area.w)));
+    let (ya, yb) = (image.y.max(area.y), image.y.saturating_add(image.h).min(area.y.saturating_add(area.h)));
 
     if xa >= xb {
         return;
@@ -261,5 +277,23 @@ mod tests {
             (expected.x, expected.y, expected.width, expected.height)
         );
         assert_eq!(actual.pixels, expected.pixels);
+    }
+
+    #[test]
+    fn visible_area_ignores_offscreen_and_transparent_images() {
+        assert_eq!(
+            visible_area((640, 360), [(-100, 10, 50, 20, 255), (200, 100, 40, 30, 255)]),
+            Some(Area { x: 200, y: 100, w: 40, h: 30 })
+        );
+        assert_eq!(visible_area((640, 360), [(-100, 10, 50, 20, 255), (700, 10, 50, 20, 255)]), None);
+        assert_eq!(
+            visible_area((640, 360), [(0, 0, 640, 360, 0), (100, 50, 20, 10, 255)]),
+            Some(Area { x: 100, y: 50, w: 20, h: 10 })
+        );
+        assert_eq!(visible_area((640, 360), [(0, 0, 640, 360, 0)]), None);
+        assert_eq!(
+            visible_area((640, 360), [(600, 300, i32::MAX, i32::MAX, 255)]),
+            Some(Area { x: 600, y: 300, w: 40, h: 60 })
+        );
     }
 }

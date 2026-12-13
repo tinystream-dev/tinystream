@@ -73,10 +73,21 @@ impl Subtitles {
         let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
 
         for i in r.images {
-            x0 = x0.min(i.x.max(0));
-            y0 = y0.min(i.y.max(0));
-            x1 = x1.max((i.x + i.w).min(self.frame.0));
-            y1 = y1.max((i.y + i.h).min(self.frame.1));
+            if i.color().a == 0 || i.w <= 0 || i.h <= 0 {
+                continue;
+            }
+
+            let ix0 = i.x.max(0);
+            let ix1 = i.x.saturating_add(i.w).min(self.frame.0);
+            let iy0 = i.y.max(0);
+            let iy1 = i.y.saturating_add(i.h).min(self.frame.1);
+
+            if ix0 < ix1 && iy0 < iy1 {
+                x0 = x0.min(ix0);
+                y0 = y0.min(iy0);
+                x1 = x1.max(ix1);
+                y1 = y1.max(iy1);
+            }
         }
 
         self.area = if x0 < x1 && y0 < y1 { Area { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } } else { Area::default() };
@@ -124,8 +135,8 @@ fn blend(
         return;
     }
 
-    let (xa, xb) = (at.0.max(0), (at.0 + mw).min(w));
-    let (ya, yb) = (at.1.max(0), (at.1 + mh).min(h));
+    let (xa, xb) = (at.0.max(0), at.0.saturating_add(mw).min(w));
+    let (ya, yb) = (at.1.max(0), at.1.saturating_add(mh).min(h));
 
     for y in ya..yb {
         let src = &mask[(y - at.1) as usize * pitch..];
