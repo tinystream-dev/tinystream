@@ -9,6 +9,8 @@ import * as TaskManager from 'expo-task-manager'
 import { AppState, PermissionsAndroid } from 'react-native'
 import { postNotices } from '../modules/notify'
 import { connect } from './lib/graphql'
+import { quietHours } from './notificationSettings'
+import { muted } from './quietHours'
 import { InboxQuery } from './notifications'
 import { servers, tokenOf } from './servers'
 import { stored } from './storage'
@@ -30,6 +32,7 @@ export async function check(post = true) {
     list
       .filter((s) => signedIn.has(s.id))
       .map(async (s) => {
+        if (!backgroundChecks.get()) return
         try {
           const inbox = (await connect(s.url, tokenOf(s.id)).request(InboxQuery)).notifications
           const newest = Math.max(0, ...inbox.items.map((n) => n.id))
@@ -38,7 +41,11 @@ export async function check(post = true) {
           // The first look only notes where things are: what came before isn't news.
           if (since === undefined) return
           const fresh = inbox.items.filter((n) => n.readAt == null && n.id > since).sort((a, b) => a.id - b.id)
-          if (post && fresh.length) postNotices(s.id, s.name, fresh.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link })))
+          if (!post || !backgroundChecks.get()) return
+          const hours = quietHours.get()[s.id]
+          const checkedAt = new Date()
+          const alerts = fresh.filter((n) => !muted(hours, n.createdAt, checkedAt))
+          if (alerts.length) postNotices(s.id, s.name, alerts.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link })))
         } catch (e) {
           console.warn(`background check of ${s.name}:`, e)
         }
