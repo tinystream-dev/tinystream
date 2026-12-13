@@ -48,6 +48,11 @@ async fn enter(state: &AppState, code: &str, headers: &HeaderMap) -> ApiResult<(
         return Err(ApiError::not_found("room"));
     }
 
+    let host_libraries = crate::music::libraries(state, &host);
+    if !host_can_play_queue(&state.db, &host_libraries, &info.queue).await? {
+        return Err(ApiError::not_found("room"));
+    }
+
     let public = info.public && host.permissions.share_links;
 
     let allowed = public
@@ -70,6 +75,21 @@ async fn enter(state: &AppState, code: &str, headers: &HeaderMap) -> ApiResult<(
     Ok((room, user))
 }
 
+/// A room can stay open when its queue is empty or a queued track is deleted.
+async fn host_can_play_queue(db: &SqlitePool, libraries: &[String], queue: &[i64]) -> sqlx::Result<bool> {
+    if queue.is_empty() {
+        return Ok(true);
+    }
+
+    let queue = serde_json::to_string(queue).expect("track IDs are serializable");
+    let queued_libraries: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT t.library FROM json_each(?) q JOIN tracks t ON t.id = q.value")
+            .bind(queue)
+            .fetch_all(db)
+            .await?;
+    Ok(queued_libraries.iter().all(|library| libraries.contains(library)))
+}
+
 /// Whether someone could see everything queued anyway.
 async fn queue_visible(state: &AppState, user: &User, queue: &[i64]) -> ApiResult<bool> {
     let libs = crate::music::libraries(state, user);
@@ -82,6 +102,31 @@ async fn queue_visible_in(db: &SqlitePool, libs: &[String], queue: &[i64]) -> sq
     }
 
     Ok(catalog::tracks(db, libs, queue).await?.len() == queue.len())
+}
+
+#[cfg(test)]
+mod host_access_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn host_needs_access_to_every_queued_library() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE tracks (id INTEGER PRIMARY KEY, library TEXT NOT NULL);
+             INSERT INTO tracks VALUES (1, 'Music'), (2, 'Private');",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let mut libraries = vec!["Music".to_string(), "Private".to_string()];
+        assert!(host_can_play_queue(&db, &libraries, &[1, 2, 2]).await.unwrap());
+
+        libraries.pop();
+        assert!(!host_can_play_queue(&db, &libraries, &[1, 2, 2]).await.unwrap());
+        assert!(host_can_play_queue(&db, &libraries, &[1, 3]).await.unwrap());
+        assert!(host_can_play_queue(&db, &libraries, &[]).await.unwrap());
+    }
 }
 
 async fn room_track(state: &AppState, room: &Room, id: i64) -> ApiResult<Track> {
