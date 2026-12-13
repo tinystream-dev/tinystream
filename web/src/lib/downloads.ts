@@ -6,6 +6,10 @@ import { useStatus } from './hooks'
 export {
   airs,
   bytes,
+  type CalendarStage,
+  calendarHeroWorthy,
+  calendarPollInterval,
+  calendarStageOf,
   clockTime,
   countdown,
   duration,

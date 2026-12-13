@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Sizes, speeds, times and episode states as both apps write them.
 
-import type { EpisodeState } from './schema'
+import type { EpisodeState, Monitor } from './schema'
 
 export function bytes(n: number | null | undefined) {
   if (n == null || !Number.isFinite(n)) return '—'
@@ -103,3 +103,41 @@ export const monitorLabels = {
   FUTURE: { label: 'New episodes' },
   MISSING: { label: 'Everything' },
 } as const
+
+export type CalendarStage = 'countdown' | 'searching' | 'downloading' | 'ready' | 'out' | 'skipped'
+
+export type CalendarStageEntry = {
+  airAt: number
+  video?: unknown | null
+  download?: unknown | null
+  state: EpisodeState
+  monitor: Monitor
+}
+
+/** Where an episode is between airing and being playable. */
+export function calendarStageOf(e: CalendarStageEntry, now: number): CalendarStage {
+  if (e.airAt * 1000 > now) return 'countdown'
+  if (e.video) return 'ready'
+  if (e.download || e.state === 'GRABBED') return 'downloading'
+  if (e.state === 'SKIPPED') return 'skipped'
+  if (e.monitor === 'NONE' || e.state !== 'WANTED') return 'out'
+  return 'searching'
+}
+
+/** Whether an entry still deserves the hero spot. */
+export function calendarHeroWorthy(e: CalendarStageEntry, now: number) {
+  const since = now - e.airAt * 1000
+  const stage = calendarStageOf(e, now)
+  if (stage === 'skipped') return false
+  if (stage === 'countdown') return e.state !== 'SKIPPED'
+  if (stage === 'out') return since < 2 * 3600e3
+  return since < 12 * 3600e3
+}
+
+/** How often to refresh the upcoming calendar hero query. */
+export function calendarPollInterval(entries: readonly CalendarStageEntry[] | undefined, now: number) {
+  const hero = entries?.find((e) => calendarHeroWorthy(e, now))
+  if (!hero) return 60_000
+  const stage = calendarStageOf(hero, now)
+  return stage === 'downloading' ? 2000 : stage === 'searching' ? 10_000 : 60_000
+}

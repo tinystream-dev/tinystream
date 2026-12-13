@@ -21,7 +21,20 @@ const CalendarQuery = graphql(`
 `)
 
 const calendar = async (from: number, to: number) => (await request(CalendarQuery, { from: Math.floor(from), to: Math.floor(to) })).calendar
-import { airs, clockTime, countdown, duration, episodeCode, speed, startOfDay, useNow } from '../lib/downloads'
+import {
+  airs,
+  type CalendarStage,
+  calendarHeroWorthy,
+  calendarPollInterval,
+  calendarStageOf,
+  clockTime,
+  countdown,
+  duration,
+  episodeCode,
+  speed,
+  startOfDay,
+  useNow,
+} from '../lib/downloads'
 import { useTitle } from '../lib/title'
 import { BACKDROP_WIDTH, CARD_WIDTH, Img, POSTER_WIDTH, sizedImage } from '../components/Img'
 import { Link } from '../components/Link'
@@ -52,15 +65,9 @@ function CalendarPage() {
     queryKey: ['calendar', 'next'],
     queryFn: () => calendar(Date.now() / 1000 - 12 * 3600, Date.now() / 1000 + 30 * 86400),
     // Quick while the hero is following an episode that's being fetched.
-    refetchInterval: (q) => {
-      const t = Date.now()
-      const hero = q.state.data?.find((e) => heroWorthy(e, t))
-      if (!hero) return 60_000
-      const stage = stageOf(hero, t)
-      return stage === 'downloading' ? 2000 : stage === 'searching' ? 10_000 : 60_000
-    },
+    refetchInterval: (q) => calendarPollInterval(q.state.data, Date.now()),
   })
-  const next = soon?.find((e) => heroWorthy(e, now))
+  const next = soon?.find((e) => calendarHeroWorthy(e, now))
   const later = next ? (soon ?? []).filter((e) => e.airAt > next.airAt).slice(0, 3) : []
   const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * DAY))
   const today = startOfDay(new Date(now)).getTime()
@@ -200,26 +207,6 @@ function DayCard({ e, now }: { e: CalendarEntry; now: number }) {
   )
 }
 
-type Stage = 'countdown' | 'searching' | 'downloading' | 'ready' | 'out'
-
-/** Where an episode is between airing and being playable. */
-function stageOf(e: CalendarEntry, now: number): Stage {
-  if (e.airAt * 1000 > now) return 'countdown'
-  if (e.video) return 'ready'
-  if (e.download || e.state === 'GRABBED') return 'downloading'
-  if (e.monitor === 'NONE') return 'out'
-  return 'searching'
-}
-
-/** Whether an entry still deserves the hero spot. */
-function heroWorthy(e: CalendarEntry, now: number) {
-  const since = now - e.airAt * 1000
-  const stage = stageOf(e, now)
-  if (stage === 'countdown') return true
-  if (stage === 'out') return since < 2 * 3600e3
-  return since < 12 * 3600e3
-}
-
 /** "13:04:22" inside the last day, "1 d 13 h" before that. */
 function bigCountdown(unix: number, now: number) {
   const s = Math.max(0, Math.round(unix - now / 1000))
@@ -230,19 +217,20 @@ function bigCountdown(unix: number, now: number) {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`
 }
 
-const stageLabels: Record<Stage, string> = {
+const stageLabels: Record<CalendarStage, string> = {
   countdown: 'Up next',
   searching: 'Just aired',
   downloading: 'Downloading',
   ready: 'Ready to watch',
   out: 'Out now',
+  skipped: 'Skipped',
 }
 
 function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; later: CalendarEntry[] }) {
   const [broken, setBroken] = useState(false)
   const image = e.backdrop ?? e.poster
   const ambient = e.backdropTint
-  const stage = stageOf(e, now)
+  const stage = calendarStageOf(e, now)
   const dl = e.download
   const pct = dl ? dl.progress : null
   return (
@@ -329,6 +317,9 @@ function UpNext({ entry: e, now, later }: { entry: CalendarEntry; now: number; l
               )}
               {stage === 'out' && (
                 <span className="text-[32px] leading-none font-semibold tracking-tight md:text-[40px]">Out now</span>
+              )}
+              {stage === 'skipped' && (
+                <span className="text-[32px] leading-none font-semibold tracking-tight text-ink-2 md:text-[40px]">Skipped</span>
               )}
             </div>
           </div>
