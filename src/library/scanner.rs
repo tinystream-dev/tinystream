@@ -801,6 +801,51 @@ fn watch_libraries(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn changing_kind_rescans_and_retires_only_the_old_catalog() {
+        let mut config = crate::config::Config::default();
+        for (name, kind) in [("Mixed", "video"), ("Movies", "video"), ("Books", "books")] {
+            config.libraries.push(
+                serde_json::from_value(serde_json::json!({
+                    "name": name, "path": name, "kind": kind
+                }))
+                .unwrap(),
+            );
+        }
+        let previous = scan_targets(&config);
+        config.libraries[0].kind = LibraryKind::Music;
+        let (scanner, mut rx) = Scanner::new();
+        scanner.reconcile(&previous, &scan_targets(&config));
+        assert!(matches!(rx.try_recv(), Ok(Request::Prune)));
+        assert!(matches!(rx.try_recv(), Ok(Request::Scan(name)) if name == "Mixed"));
+        assert!(rx.try_recv().is_err());
+
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        for table in ["items", "tracks", "albums", "artists", "books", "skipped", "reading"] {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE TABLE {table} (library TEXT);
+                INSERT INTO {table} VALUES ('Mixed'), ('Movies'), ('Books'), ('Removed');"
+            )))
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        prune_removed_libraries(&db, &config.libraries).await.unwrap();
+        for (table, expected) in [
+            ("items", "Movies"),
+            ("tracks", "Mixed"),
+            ("albums", "Mixed"),
+            ("artists", "Mixed"),
+            ("books", "Books"),
+            ("skipped", "Mixed,Movies,Books"),
+            ("reading", "Mixed,Movies,Books,Removed"),
+        ] {
+            let sql = format!("SELECT group_concat(library) FROM {table}");
+            let names: String = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&db).await.unwrap();
+            assert_eq!(names, expected, "{table}");
+        }
+    }
+
     struct Library(PathBuf);
 
     impl Library {
