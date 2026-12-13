@@ -208,7 +208,7 @@ impl AuthMutation {
         let state = ctx.state();
         auth::validate_credentials(&username, &password)?;
         let hash = auth::hash_password(password).await?;
-        let mut tx = state.db.begin().await?;
+        let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(&mut *tx).await?;
 
         if count > 0 {

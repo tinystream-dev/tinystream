@@ -57,18 +57,21 @@ pub async fn create(
             return Err(ApiError::forbidden());
         }
         scope.within(&creator.permissions).map_err(ApiError::bad_request)?;
+    }
+    let mut bytes = [0u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    let token = hex::encode(bytes);
+    let created = now();
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    if !creator.is_admin {
         let limit = creator.permissions.invite_limit;
-        if limit > 0 && open(db, creator.id).await? >= i64::from(limit) {
+        if limit > 0 && open(&mut *tx, creator.id).await? >= i64::from(limit) {
             return Err(ApiError::bad_request(format!(
                 "you can have {limit} working {} at once; revoke one first",
                 if limit == 1 { "invite" } else { "invites" }
             )));
         }
     }
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    let token = hex::encode(bytes);
-    let created = now();
     let invite = sqlx::query_as(
         "INSERT INTO invites (token_hash, label, created_by, created_at, expires_at, max_uses, scope) VALUES (?, ?, ?, ?, ?, ?, ?)
          RETURNING id, label, created_by, created_at, expires_at, max_uses, uses, revoked, scope",
@@ -80,8 +83,9 @@ pub async fn create(
     .bind(created + hours * 3600)
     .bind(max_uses)
     .bind(scope.to_json())
-    .fetch_one(db)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok((invite, token))
 }
 
@@ -102,13 +106,13 @@ pub async fn available(db: &SqlitePool, token: &str) -> ApiResult<Option<(i64, i
 }
 
 /// Invites that can still make accounts.
-async fn open(db: &SqlitePool, creator: i64) -> ApiResult<i64> {
+async fn open(conn: &mut sqlx::SqliteConnection, creator: i64) -> ApiResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT COUNT(*) FROM invites WHERE created_by = ? AND revoked = 0 AND expires_at > ? AND uses < max_uses",
     )
     .bind(creator)
     .bind(now())
-    .fetch_one(db)
+    .fetch_one(conn)
     .await?)
 }
 
@@ -394,6 +398,41 @@ mod tests {
         assert!(create(&db, &inviter, "Second", 1, 1, &none).await.is_err());
         assert!(revoke(&db, first.id, Some(inviter.id)).await.unwrap());
         create(&db, &inviter, "Second", 1, 1, &none).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn simultaneous_creations_cannot_exceed_the_invite_limit() {
+        let dir = std::env::temp_dir().join(format!(
+            "tinystream-invite-create-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(dir.join("test.db"))
+            .create_if_missing(true)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+            .busy_timeout(std::time::Duration::from_secs(10));
+        let db =
+            initialize(sqlx::sqlite::SqlitePoolOptions::new().max_connections(8).connect_with(options).await.unwrap())
+                .await;
+        sqlx::query("INSERT INTO users VALUES (2, 'friend', 'Friend', 'hash', 0, '{}', 0)").execute(&db).await.unwrap();
+        let mut jobs = tokio::task::JoinSet::new();
+        for i in 0..16 {
+            let db = db.clone();
+            jobs.spawn(async move {
+                let inviter = friend(Permissions { invite: true, invite_limit: 3, ..Permissions::default() });
+                create(&db, &inviter, &format!("Invite {i}"), 1, 1, &Overrides::default()).await
+            });
+        }
+        let mut successes = 0;
+        while let Some(result) = jobs.join_next().await {
+            successes += usize::from(result.unwrap().is_ok());
+        }
+        assert_eq!(successes, 3);
+        assert_eq!(list(&db, Some(2)).await.unwrap().len(), 3);
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
