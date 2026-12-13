@@ -81,6 +81,18 @@ pub fn fit(width: i32, height: i32, sar: ffi::AVRational, box_height: i32) -> (i
     (even(w * scale), even(h * scale))
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("hardware video processing failed")]
+struct HardwareFailure;
+
+fn video_result<T>(result: anyhow::Result<T>, hardware: bool) -> anyhow::Result<T> {
+    if hardware { result.context(HardwareFailure) } else { result }
+}
+
+fn retry(result: &anyhow::Result<Rendered>, cancel: &AtomicBool) -> bool {
+    result.as_ref().is_err_and(|e| e.is::<HardwareFailure>()) && !cancel.load(Ordering::Relaxed)
+}
+
 pub fn render(
     video: &Path,
     recipe: &Recipe,
@@ -93,14 +105,13 @@ pub fn render(
     let tmp = out.with_extension("part");
     let mut result = run(video, recipe, &tmp, hw, true, fonts, progress, cancel);
 
-    if result.is_err() && hw::is_cuda(hw) && !cancel.load(Ordering::Relaxed) {
+    if retry(&result, cancel) && hw::is_cuda(hw) {
         tracing::info!("retrying clip of {} with software decode and NVENC encode", video.display());
         result = run(video, recipe, &tmp, hw, false, fonts, progress, cancel);
     }
 
     if let Err(e) = &result
-        && hw.is_some()
-        && !cancel.load(Ordering::Relaxed)
+        && retry(&result, cancel)
     {
         tracing::warn!(
             "hardware transcoding couldn't render a clip of {}: {e:#}; retrying in software",
@@ -330,6 +341,8 @@ struct Picture {
     overlay: Option<Overlay>,
 
     graph: Option<FilterGraph>,
+    gpu_decode: bool,
+    gpu_graph: bool,
 
     upload: Option<FilterGraph>,
     enc: Option<Codec>,
@@ -381,7 +394,8 @@ impl Picture {
             }
         }
 
-        dec.open(&mut Dict::new(&[]))?;
+        let gpu_decode = !dec.get().hw_device_ctx.is_null();
+        video_result(dec.open(&mut Dict::new(&[])), gpu_decode)?;
 
         Ok(Self {
             dec,
@@ -393,6 +407,8 @@ impl Picture {
             end,
             overlay,
             graph: None,
+            gpu_decode,
+            gpu_graph: false,
             upload: None,
             enc: None,
             frame: Frame::new(),
@@ -407,7 +423,7 @@ impl Picture {
     fn packet(&mut self, pkt: Option<&Packet>, mux: &mut Mux) -> anyhow::Result<()> {
         if pkt.is_some() {
             loop {
-                let accepted = self.dec.send_packet(pkt)?;
+                let accepted = video_result(self.dec.send_packet(pkt), self.gpu_decode)?;
                 self.drain_decoder(mux)?;
 
                 if accepted || self.done {
@@ -416,22 +432,22 @@ impl Picture {
             }
         }
         if !self.done {
-            self.dec.send_packet(None)?;
+            video_result(self.dec.send_packet(None), self.gpu_decode)?;
             self.drain_decoder(mux)?;
         }
         if let Some(g) = &mut self.graph {
-            g.push(None)?;
+            video_result(g.push(None), self.gpu_graph)?;
             self.drain_graph(mux)?;
         }
         if let Some(enc) = &mut self.enc {
-            enc.send_frame(None)?;
+            video_result(enc.send_frame(None), self.hw.is_some())?;
             self.drain_encoder(mux)?;
         }
         Ok(())
     }
 
     fn drain_decoder(&mut self, mux: &mut Mux) -> anyhow::Result<()> {
-        while !self.done && self.dec.receive_frame(&mut self.frame)? {
+        while !self.done && video_result(self.dec.receive_frame(&mut self.frame), self.gpu_decode)? {
             let f = self.frame.get_mut();
             let pts = if f.best_effort_timestamp != ffi::AV_NOPTS_VALUE { f.best_effort_timestamp } else { f.pts };
 
@@ -460,20 +476,21 @@ impl Picture {
                 self.graph = Some(self.build_graph()?);
             }
 
-            self.graph.as_mut().unwrap().push(Some(&mut self.frame))?;
+            video_result(self.graph.as_mut().unwrap().push(Some(&mut self.frame)), self.gpu_graph)?;
             self.frame.unref();
             self.drain_graph(mux)?;
         }
         Ok(())
     }
 
-    fn build_graph(&self) -> anyhow::Result<FilterGraph> {
+    fn build_graph(&mut self) -> anyhow::Result<FilterGraph> {
         let f = self.frame.get();
         let (w, h) = self.size;
         let fps = format!("fps={}/{}", self.rate.num, self.rate.den);
         let on_gpu = matches!(f.format, ffi::AV_PIX_FMT_VAAPI | ffi::AV_PIX_FMT_CUDA);
         let hdr = matches!(f.color_trc, ffi::AVCOL_TRC_SMPTE2084 | ffi::AVCOL_TRC_ARIB_STD_B67);
 
+        self.gpu_graph = on_gpu || (hw::is_cuda(self.hw.as_ref()) && !hdr);
         let memory = if self.hw.is_some() { "nv12" } else { "yuv420p" };
         let down = if self.overlay.is_some() { ",hwdownload,format=nv12" } else { "" };
         let scale = format!("scale={w}:{h}:flags=bicubic");
@@ -521,12 +538,12 @@ impl Picture {
             }
         }
 
-        Err(last.unwrap())
+        video_result(Err(last.unwrap()), self.gpu_graph)
     }
 
     fn drain_graph(&mut self, mux: &mut Mux) -> anyhow::Result<()> {
         loop {
-            if !self.graph.as_mut().unwrap().pull(&mut self.filtered)? {
+            if !video_result(self.graph.as_mut().unwrap().pull(&mut self.filtered), self.gpu_graph)? {
                 return Ok(());
             }
 
@@ -548,14 +565,16 @@ impl Picture {
             match self.hw.clone().filter(|_| hw::GPU_FRAMES && !on_gpu) {
                 Some(dev) => {
                     if self.upload.is_none() {
-                        self.upload =
-                            Some(FilterGraph::video(self.filtered.get(), tb, "format=nv12,hwupload", Some(&dev))?);
+                        self.upload = Some(
+                            FilterGraph::video(self.filtered.get(), tb, "format=nv12,hwupload", Some(&dev))
+                                .context(HardwareFailure)?,
+                        );
                     }
 
-                    self.upload.as_mut().unwrap().push(Some(&mut self.filtered))?;
+                    self.upload.as_mut().unwrap().push(Some(&mut self.filtered)).context(HardwareFailure)?;
                     self.filtered.unref();
 
-                    while self.upload.as_mut().unwrap().pull(&mut self.uploaded)? {
+                    while self.upload.as_mut().unwrap().pull(&mut self.uploaded).context(HardwareFailure)? {
                         let sink = self.upload.as_ref().unwrap().sink;
                         let mut frame = std::mem::replace(&mut self.uploaded, Frame::new());
                         self.encode(&mut frame, sink, mux)?;
@@ -571,18 +590,27 @@ impl Picture {
 
     fn encode(&mut self, frame: &mut Frame, sink: *mut ffi::AVFilterContext, mux: &mut Mux) -> anyhow::Result<()> {
         if self.enc.is_none() {
-            self.enc = Some(self.open_encoder(sink, mux)?);
+            let enc = video_result(self.open_encoder(sink, frame.get()), self.hw.is_some())?;
+            unsafe {
+                let st = mux.stream(0);
+                ff::check(ffi::avcodec_parameters_from_context((*st).codecpar, enc.0), "video params")?;
+                (*st).time_base = enc.get().time_base;
+                (*st).avg_frame_rate = self.rate;
+            }
+
+            mux.ready()?;
+            self.enc = Some(enc);
         }
 
         let f = frame.get_mut();
         f.pict_type = ffi::AV_PICTURE_TYPE_NONE;
         f.sample_aspect_ratio = ff::q(1, 1);
-        self.enc.as_mut().unwrap().send_frame(Some(frame))?;
+        video_result(self.enc.as_mut().unwrap().send_frame(Some(frame)), self.hw.is_some())?;
         frame.unref();
         self.drain_encoder(mux)
     }
 
-    fn open_encoder(&self, sink: *mut ffi::AVFilterContext, mux: &mut Mux) -> anyhow::Result<Codec> {
+    fn open_encoder(&self, sink: *mut ffi::AVFilterContext, frame: &ffi::AVFrame) -> anyhow::Result<Codec> {
         let hw_frames = unsafe { ffi::av_buffersink_get_hw_frames_ctx(sink) };
         let fps = ff::q2d(self.rate);
         let level = if fps > 31.0 && self.size.1 > 720 { 42 } else { 41 };
@@ -598,10 +626,10 @@ impl Picture {
             e.pix_fmt = ffi::av_buffersink_get_format(sink);
             e.gop_size = (fps * 2.0).round() as c_int;
             e.profile = ffi::AV_PROFILE_H264_HIGH as c_int;
-            e.color_primaries = ffi::AVCOL_PRI_BT709;
-            e.color_trc = ffi::AVCOL_TRC_BT709;
-            e.colorspace = ffi::AVCOL_SPC_BT709;
-            e.color_range = ffi::AVCOL_RANGE_MPEG;
+            e.color_primaries = frame.color_primaries;
+            e.color_trc = frame.color_trc;
+            e.colorspace = frame.colorspace;
+            e.color_range = frame.color_range;
             e.rc_max_rate = cap;
             e.rc_buffer_size = (cap * 2) as c_int;
             e.flags |= ffi::AV_CODEC_FLAG_GLOBAL_HEADER as c_int;
@@ -677,14 +705,6 @@ impl Picture {
             opened.ok_or_else(|| anyhow!("the GPU's H.264 encoder won't open"))?
         };
 
-        unsafe {
-            let st = mux.stream(0);
-            ff::check(ffi::avcodec_parameters_from_context((*st).codecpar, enc.0), "video params")?;
-            (*st).time_base = enc.get().time_base;
-            (*st).avg_frame_rate = self.rate;
-        }
-
-        mux.ready()?;
         Ok(enc)
     }
 
@@ -692,7 +712,7 @@ impl Picture {
         let enc = self.enc.as_mut().unwrap();
         let tb = enc.get().time_base;
 
-        while enc.receive_packet(&mut self.out_pkt)? {
+        while video_result(enc.receive_packet(&mut self.out_pkt), self.hw.is_some())? {
             let mut p = self.out_pkt.take();
             p.get_mut().stream_index = 0;
             mux.write(p, tb)?;
@@ -1022,6 +1042,50 @@ impl Sound {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_hardware_failures_retry_and_cancellation_wins() {
+        let cancel = AtomicBool::new(false);
+        let fatal = Err(anyhow!("can't write the clip"));
+        assert!(!retry(&fatal, &cancel));
+        assert!(!retry(&video_result(Err(anyhow!("decode error")), false), &cancel));
+        let hardware = video_result(Err(anyhow!("encode error")), true);
+        assert!(retry(&hardware, &cancel));
+        cancel.store(true, Ordering::Relaxed);
+        assert!(!retry(&hardware, &cancel));
+    }
+
+    #[test]
+    fn full_range_sdr_survives_clip_encoding() {
+        let path = std::env::temp_dir().join(format!("cobia-clip-{}.y4m", uuid::Uuid::new_v4()));
+        let mut video = b"YUV4MPEG2 W64 H48 F25:1 Ip A1:1 C420jpeg XCOLORRANGE=FULL\n".to_vec();
+        for _ in 0..4 {
+            video.extend_from_slice(b"FRAME\n");
+            video.extend([128; 64 * 48 * 3 / 2]);
+        }
+        std::fs::write(&path, video).unwrap();
+        let recipe = Recipe {
+            start: 0.0,
+            end: 0.16,
+            audio: None,
+            subtitles: None,
+            height: 480,
+            half_rate: false,
+            title: String::new(),
+        };
+        let out = path.with_extension("mp4");
+        let fonts = burn::Fonts { dir: None, default: Path::new("") };
+        render(&path, &recipe, &out, None, &fonts, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        let input = Input::open(&out, true).unwrap();
+        let par = unsafe { &*input.stream(0).unwrap().codecpar };
+        assert_eq!(par.color_range, ffi::AVCOL_RANGE_JPEG);
+        assert_ne!(par.color_primaries, ffi::AVCOL_PRI_BT709);
+        assert_ne!(par.color_trc, ffi::AVCOL_TRC_BT709);
+        assert_ne!(par.color_space, ffi::AVCOL_SPC_BT709);
+        drop(input);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(out).unwrap();
+    }
 
     #[test]
     fn frame_rates() {
