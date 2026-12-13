@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from 'bun:test'
-import { type BookDocument, chapterAt, chars, createProgressSaver, currentOf, fileUrl, locate, percent, pieces, positionOf, shelve, slice, snapToWords, textOf, wordAt } from './books'
+import { type BookDocument, chapterAt, chars, createProgressSaver, currentOf, fileUrl, locate, percent, pieces, positionOf, shelve, slice, snapToWords, supplementAt, textOf, wordAt } from './books'
 
 const doc: BookDocument = {
   length: 30,
@@ -113,4 +113,12 @@ test('a series is one stack, at the next book to read', () => {
   expect(dune.kind === 'series' && [dune.current.id, dune.read]).toEqual([4, 2])
   expect(currentOf([book(1, 'A', 1, read), book(2, 'A', 2, { position: 5, finished: false, updatedAt: 9 }), book(3, 'A', 3)]).id).toBe(2)
   expect(currentOf([book(1, 'A', 1), book(2, 'A', 2, read), book(3, 'A', 3, read)]).id).toBe(1)
+})
+
+test('links into supplementary files start at the anchor and stop at the file boundary', () => {
+  const book = { ...doc, supplements: [doc.blocks.slice(0, 2), doc.blocks.slice(2)] }
+  expect(supplementAt(book, 3)).toBeNull()
+  expect(supplementAt(book, 5)).toEqual([doc.blocks[1]])
+  expect(supplementAt(book, 6)).toEqual(doc.blocks.slice(2))
+  expect(supplementAt(book, 8)).toBeNull()
 })
