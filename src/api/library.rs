@@ -1312,16 +1312,35 @@ mod tests {
         assert_eq!(next_up(&eps).map(|(e, resume)| (e.id, resume)), Some((2, false)));
     }
 
+    async fn progress_db() -> sqlx::SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0), (2, 'b', 'b', '', 0)")
+            .execute(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn offline_progress_cannot_undo_mark_unwatched() {
+        let db = progress_db().await;
+        record_progress(&db, 1, "a.mkv", 60.0, 1400.0, Some(100)).await.unwrap();
+        set_watched(&db, 1, &[("a.mkv".into(), None), ("b.mkv".into(), None)], false).await.unwrap();
+
+        for path in ["a.mkv", "b.mkv"] {
+            record_progress(&db, 1, path, 70.0, 1400.0, Some(200)).await.unwrap();
+        }
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM progress").fetch_one(&db).await.unwrap(), 0);
+
+        record_progress(&db, 2, "a.mkv", 70.0, 1400.0, Some(200)).await.unwrap();
+        record_progress(&db, 1, "a.mkv", 15.0, 1400.0, None).await.unwrap();
+        let positions: Vec<f64> =
+            sqlx::query_scalar("SELECT position FROM progress ORDER BY user_id").fetch_all(&db).await.unwrap();
+        assert_eq!(positions, [15.0, 70.0]);
+    }
+
     #[tokio::test]
     async fn an_older_position_never_replaces_a_newer_one() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql(
-            "CREATE TABLE progress (user_id INTEGER, media_path TEXT, position REAL, duration REAL, finished INTEGER,
-                updated_at INTEGER, PRIMARY KEY (user_id, media_path))",
-        )
-        .execute(&db)
-        .await
-        .unwrap();
+        let db = progress_db().await;
         let saved = || async {
             sqlx::query_as::<_, (f64, i64)>("SELECT position, updated_at FROM progress").fetch_one(&db).await.unwrap()
         };
