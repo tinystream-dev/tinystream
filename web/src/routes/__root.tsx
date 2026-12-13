@@ -4,7 +4,7 @@ import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { HeadContent, Outlet, Scripts, createRootRoute, useRouterState } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
 import { Feedback } from '../components/feedback'
-import { Login } from '../components/Login'
+import { Login, LoginError } from '../components/Login'
 import { Scrollbars } from '../components/Scrollbars'
 import { BACKDROP_WIDTH, POSTER_WIDTH, STILL_WIDTH, sizedImage } from '../components/Img'
 import { Shell } from '../components/Shell'
@@ -232,7 +232,7 @@ function useLiveUpdates(enabled: boolean) {
 }
 
 function Gate() {
-  const { data, isPending } = useStatus()
+  const { data, isPending, isError, isPaused, refetch } = useStatus()
   // Where we are, not where we're going: switching layouts before the new
   // page commits would remount the old one mid-navigation (under the view
   // transition's snapshot, and without whatever was named for it to morph).
@@ -251,7 +251,7 @@ function Gate() {
     else music.unsuspend()
   }, [video])
 
-  if (isPending) return null
+  if (isPending && !isPaused) return null
   // Rooms decide for themselves who gets in; public ones need no account. Invites and resets are for the signed out.
   if (path === '/invite' || path === '/reset' || path.startsWith('/together/') || path.startsWith('/listen/'))
     return (
@@ -260,6 +260,7 @@ function Gate() {
         <Feedback />
       </>
     )
+  if (!data && (isError || isPaused)) return <LoginError message="Couldn’t reach the server" retry={refetch} />
   if (!data?.viewer) return <Login setup={!!data?.server.setupRequired} />
   if (fullscreen)
     return (
