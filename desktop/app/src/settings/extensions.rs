@@ -575,9 +575,9 @@ impl Extensions {
         look: &Look,
     ) -> Option<Element<'a, AppMessage>> {
         let list = data["notificationChannels"].as_array().filter(|l| !l.is_empty())?;
-        let mut body = Column::new().spacing(16).push(
-            text("Get your notifications somewhere else too, besides cobia.", type_::SM, look.ink_3).boxed(),
-        );
+        let mut body = Column::new()
+            .spacing(16)
+            .push(text("Get your notifications somewhere else too, besides cobia.", type_::SM, look.ink_3).boxed());
         for c in list {
             let id = scalar(&c["extension"]);
             let Some(channel) = self.channels.get(&id) else { continue };

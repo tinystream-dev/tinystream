@@ -278,9 +278,7 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
         Message::Overlay(None),
         look,
     );
-    let brand = row![logo(20.0, look), space().width(Fill), bell]
-        .spacing(10)
-        .align_y(Alignment::Center);
+    let brand = row![logo(20.0, look), space().width(Fill), bell].spacing(10).align_y(Alignment::Center);
 
     let brand_row =
         container(brand).height(36).align_y(Alignment::Center).padding(Padding { left: 10.0, ..Padding::ZERO });

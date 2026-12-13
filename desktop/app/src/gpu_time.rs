@@ -153,8 +153,7 @@ pub fn begin(device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
     timer.recording = timer.reading.is_none();
     timer.spans.clear();
     let (start, _) = timer.take("frame")?;
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia timings") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia timings") });
     drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
         label: Some("Cobia frame start"),
         timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
@@ -176,8 +175,7 @@ pub fn end(device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
     }
     timer.recording = false;
     let &(_, _, end) = timer.spans.first()?;
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia timings") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia timings") });
     drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
         label: Some("Cobia frame end"),
         timestamp_writes: Some(wgpu::ComputePassTimestampWrites {

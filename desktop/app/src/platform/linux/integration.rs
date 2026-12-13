@@ -692,14 +692,10 @@ mod tests {
                 })
                 .unwrap();
             let connection = zbus::Connection::session().await.unwrap();
-            let player = zbus::Proxy::new(
-                &connection,
-                "org.mpris.MediaPlayer2.cobia",
-                PATH,
-                "org.mpris.MediaPlayer2.Player",
-            )
-            .await
-            .unwrap();
+            let player =
+                zbus::Proxy::new(&connection, "org.mpris.MediaPlayer2.cobia", PATH, "org.mpris.MediaPlayer2.Player")
+                    .await
+                    .unwrap();
             assert_eq!(player.get_property::<String>("PlaybackStatus").await.unwrap(), "Playing");
             assert_eq!(player.get_property::<i64>("Position").await.unwrap(), 15_000_000);
             let metadata: HashMap<String, OwnedValue> = player.get_property("Metadata").await.unwrap();

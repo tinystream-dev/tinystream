@@ -24,9 +24,7 @@ use super::theme::{Look, Material};
 pub fn path(origin: Point, size: Size, radius: f32, smoothing: f32) -> Path {
     let at = |(x, y): (f64, f64)| Point::new(origin.x + x as f32, origin.y + y as f32);
     Path::new(|builder| {
-        for segment in
-            cobia_squircle::outline(size.width as f64, size.height as f64, radius as f64, smoothing as f64)
-        {
+        for segment in cobia_squircle::outline(size.width as f64, size.height as f64, radius as f64, smoothing as f64) {
             match segment {
                 cobia_squircle::Segment::Move(p) => builder.move_to(at(p)),
                 cobia_squircle::Segment::Line(p) => builder.line_to(at(p)),

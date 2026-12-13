@@ -429,8 +429,7 @@ fn menu_bar(mtm: MainThreadMarker, media: &Media) {
             }
             item
         });
-        let tip =
-            if media.title.is_empty() { "Cobia".to_owned() } else { format!("{} — Cobia", media.title) };
+        let tip = if media.title.is_empty() { "Cobia".to_owned() } else { format!("{} — Cobia", media.title) };
         if let Some(button) = item.button(mtm) {
             button.setToolTip(Some(&NSString::from_str(&tip)));
         }

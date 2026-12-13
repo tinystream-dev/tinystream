@@ -39,8 +39,7 @@ impl Build {
         let started = SystemTime::now();
         let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
 
-        let root =
-            env::var_os("COBIA_NATIVE_DIR").map(PathBuf::from).unwrap_or_else(|| manifest.join("../../.native"));
+        let root = env::var_os("COBIA_NATIVE_DIR").map(PathBuf::from).unwrap_or_else(|| manifest.join("../../.native"));
 
         let cross = cross();
         let mut dir = format!("{name}-{version}");

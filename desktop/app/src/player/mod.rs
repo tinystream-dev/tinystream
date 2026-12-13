@@ -1729,9 +1729,8 @@ pub(crate) mod tests {
         use iced_core::{Event, Point, Size, mouse};
 
         let dir = crate::test_support::Directory::new("player-render");
-        let output = std::env::var_os("COBIA_TEST_ARTIFACT_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| dir.0.clone());
+        let output =
+            std::env::var_os("COBIA_TEST_ARTIFACT_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| dir.0.clone());
         std::fs::create_dir_all(&output).unwrap();
         let mut app =
             crate::app::App::new(crate::route::Route::Watch(1, None), crate::window_state::WindowState::default());

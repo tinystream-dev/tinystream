@@ -104,9 +104,7 @@ impl InviteMutation {
                 lifetime(expires_in_hours),
             );
 
-            if let Err(e) =
-                mail::send(&config.smtp, to, &format!("{} invited you to cobia", me.username), body).await
-            {
+            if let Err(e) = mail::send(&config.smtp, to, &format!("{} invited you to cobia", me.username), body).await {
                 invites::delete(&state.db, invite.id).await?;
                 return Err(e.into());
             }

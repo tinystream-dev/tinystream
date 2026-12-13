@@ -265,10 +265,7 @@ impl Capabilities {
         let unknown: Vec<&str> = self.users.iter().map(String::as_str).filter(|op| !OPERATIONS.contains(op)).collect();
 
         if !unknown.is_empty() {
-            return Err(format!(
-                "it asks to do things as a user that Cobia doesn't offer: {}",
-                unknown.join(", ")
-            ));
+            return Err(format!("it asks to do things as a user that Cobia doesn't offer: {}", unknown.join(", ")));
         }
 
         Ok(())

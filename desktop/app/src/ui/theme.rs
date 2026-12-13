@@ -3,9 +3,9 @@
 //! Colours and component styles: the server's appearance, as `web/src/styles.css` puts it on the
 //! page. Every colour a screen uses is one of the 28 tokens here.
 
+use cobia_theme::{self as scheme, TOKENS, Tokens};
 use iced_core::theme::palette::Seed;
 use iced_core::{Color, Shadow, Theme, Vector};
-use cobia_theme::{self as scheme, TOKENS, Tokens};
 
 /// How things are made: material and motion, never layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

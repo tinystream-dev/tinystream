@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use serde::{Deserialize, Serialize};
 use cobia_sdk::testing::TestHost;
 use cobia_sdk::{Extension, Result, export, store};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Seen {

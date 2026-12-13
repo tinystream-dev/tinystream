@@ -228,8 +228,7 @@ pub(super) fn corner(width: f32, height: f32, radius: f32, smoothing: f32) -> (f
 /// A convex squircle as triangles (x, y, coverage), with a pixel-wide fringe fading out for
 /// antialiasing.
 fn mesh(shape: &Rectangle, radius: f32, smoothing: f32) -> Vec<f32> {
-    let points =
-        cobia_squircle::polygon(shape.width as f64, shape.height as f64, radius as f64, smoothing as f64, 1.5);
+    let points = cobia_squircle::polygon(shape.width as f64, shape.height as f64, radius as f64, smoothing as f64, 1.5);
     let n = points.len();
     let mut out = Vec::with_capacity(n * 27);
     if n < 3 {
@@ -508,8 +507,7 @@ mod tests {
             [(320.0, 200.0, 25.0, 0.8), (224.0, 130.0, 17.5, 0.6), (100.0, 40.0, 20.0, 0.8), (80.0, 80.0, 0.0, 0.6)]
         {
             let (corner, n) = corner(width, height, radius, smoothing);
-            let outline =
-                cobia_squircle::polygon(width as f64, height as f64, radius as f64, smoothing as f64, 0.5);
+            let outline = cobia_squircle::polygon(width as f64, height as f64, radius as f64, smoothing as f64, 0.5);
             for (x, y) in outline {
                 let q = (
                     (x as f32 - width / 2.0).abs() - width / 2.0 + corner,

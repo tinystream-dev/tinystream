@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use serde_json::json;
 use cobia_sdk::testing::TestHost;
 use cobia_sdk::{Extension, HostError, Result, Settings, Url, export, http};
+use serde_json::json;
 
 #[derive(Settings)]
 struct Config {

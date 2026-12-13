@@ -74,10 +74,7 @@ impl<T: Timers> timer_handler::exports::cobia::ext::timer_handler::Guest for Tim
 pub struct WebsocketHandler<T>(PhantomData<T>);
 
 impl<T: Sockets> websocket_handler::exports::cobia::ext::websocket_handler::Guest for WebsocketHandler<T> {
-    async fn received(
-        socket: u64,
-        message: super::bindings::cobia::ext::websocket::Message,
-    ) -> Result<(), String> {
+    async fn received(socket: u64, message: super::bindings::cobia::ext::websocket::Message) -> Result<(), String> {
         let message = super::wasm::from_message(message);
         running::<T>()?.received(Socket(socket), message).await.map_err(|e| crate::error::shown(&e))
     }

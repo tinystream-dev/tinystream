@@ -147,9 +147,8 @@ impl Tailscale {
             }
         }
 
-        let unserved = |what: &str| {
-            (expose != Expose::Manual).then(|| format!("{what}, so Cobia can't set up Tailscale Serve."))
-        };
+        let unserved =
+            |what: &str| (expose != Expose::Manual).then(|| format!("{what}, so Cobia can't set up Tailscale Serve."));
 
         let Some((socket, local)) = found else {
             if configured.is_none() && !has_interface() {
@@ -163,9 +162,7 @@ impl Tailscale {
                     socket.display(),
                     e.root_cause()
                 ),
-                None => {
-                    "This machine looks like it's on a tailnet, but Cobia can't find tailscaled's socket.".into()
-                },
+                None => "This machine looks like it's on a tailnet, but Cobia can't find tailscaled's socket.".into(),
             };
 
             return Status {

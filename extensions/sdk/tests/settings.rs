@@ -3,9 +3,9 @@
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use serde_json::{Map, Value, json};
 use cobia_sdk::form::{Choice, Each, Kind, Range};
 use cobia_sdk::{Choices, Library, Secret, Settings, Url};
+use serde_json::{Map, Value, json};
 
 /// Polls a future that doesn't wait on anything.
 fn ready<T>(future: impl Future<Output = T>) -> T {
@@ -56,10 +56,7 @@ fn describes_each_field() {
 
     let server = &fields[0];
     assert_eq!(server.label, "Server");
-    assert_eq!(
-        server.help.as_deref(),
-        Some("The server notifications go to.\nIt has to be reachable from cobia.")
-    );
+    assert_eq!(server.help.as_deref(), Some("The server notifications go to.\nIt has to be reachable from cobia."));
     assert_eq!((&server.kind, &server.default, server.required), (&Kind::Url, &Some(json!("https://ntfy.sh")), false));
 
     assert_eq!((fields[1].label.as_str(), &fields[1].kind, fields[1].required), ("API token", &Kind::Secret, false));

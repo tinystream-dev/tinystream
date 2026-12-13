@@ -28,11 +28,11 @@ wit_bindgen::generate!({
 
 use std::cell::RefCell;
 
+use cobia::ext::types::Error;
+use cobia::ext::{accounts, forms, http, log, store, timers, ui, views, websocket};
 use exports::cobia::ext::{
     event_hook, lifecycle, notifier, settings as settings_page, timer_handler, user_settings, websocket_handler,
 };
-use cobia::ext::types::Error;
-use cobia::ext::{accounts, forms, http, log, store, timers, ui, views, websocket};
 
 struct Probe;
 

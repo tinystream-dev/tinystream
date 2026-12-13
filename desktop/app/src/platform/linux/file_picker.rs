@@ -10,8 +10,7 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 /// returns the file chosen, or `None` when the person cancelled.
 async fn choose(method: &str, title: &str, mut options: HashMap<&str, OwnedValue>) -> anyhow::Result<Option<PathBuf>> {
     let connection = zbus::Connection::session().await?;
-    let token =
-        format!("cobia_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos());
+    let token = format!("cobia_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos());
     let sender = connection
         .unique_name()
         .ok_or_else(|| anyhow::anyhow!("No portal connection"))?

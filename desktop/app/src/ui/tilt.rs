@@ -634,8 +634,7 @@ impl Primitive for Tilted {
 /// pixels: a fan, a one-pixel lit edge and a fringe fading out for antialiasing. The edge and
 /// fringe show what's just inside them, never what a card's content drew past its outline.
 fn mesh(size: Size, radius: f32, smoothing: f32) -> Vec<f32> {
-    let points =
-        cobia_squircle::polygon(size.width as f64, size.height as f64, radius as f64, smoothing as f64, 1.5);
+    let points = cobia_squircle::polygon(size.width as f64, size.height as f64, radius as f64, smoothing as f64, 1.5);
     let n = points.len();
     let mut out = Vec::with_capacity(n * 72);
     if n < 3 {

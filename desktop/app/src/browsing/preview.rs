@@ -34,8 +34,7 @@ pub fn prepare(app: &mut App, scene: &str, style: crate::ui::Style, custom: bool
             _ => "LAYERED",
         });
         if custom {
-            let tokens =
-                cobia_theme::Scheme::decode(crate::ui::gallery::CUSTOM).expect("preview scheme").0.tokens();
+            let tokens = cobia_theme::Scheme::decode(crate::ui::gallery::CUSTOM).expect("preview scheme").0.tokens();
             data["appearance"]["light"]["palette"]["tokens"] = json!(
                 cobia_theme::TOKENS
                     .iter()

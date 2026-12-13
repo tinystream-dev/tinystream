@@ -161,8 +161,7 @@ impl Service {
 
     async fn items(&self, id: u64) -> Result<Vec<OwnedObjectPath>> {
         let proxy = self.proxy(ROOT, "org.freedesktop.Secret.Service").await?;
-        let attributes =
-            HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
+        let attributes = HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
         let (mut unlocked, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
             proxy.call("SearchItems", &(attributes,)).await?;
         if !locked.is_empty() {
@@ -207,8 +206,7 @@ impl Service {
             self.prompt(prompt).await?;
         }
         let proxy = self.proxy(collection.as_str(), "org.freedesktop.Secret.Collection").await?;
-        let attributes =
-            HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
+        let attributes = HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
         let properties = HashMap::from([
             ("org.freedesktop.Secret.Item.Label", Value::from("Cobia sign-in")),
             ("org.freedesktop.Secret.Item.Attributes", Value::from(attributes)),

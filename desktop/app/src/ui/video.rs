@@ -291,8 +291,8 @@ impl Primitive for Picture {
                     0,
                     &params(small, (AMBIENT.0 as f32, AMBIENT.1 as f32), 1.0, blend),
                 );
-                let mut encoder = device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia ambient") });
+                let mut encoder =
+                    device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia ambient") });
                 for (pipe, from, into) in [
                     (&pipeline.accumulate, group(&pipeline.params[1], &view), &pipeline.light[0]),
                     (&pipeline.blur, group(&pipeline.params[1], &pipeline.light[0]), &pipeline.light[1]),

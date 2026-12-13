@@ -945,8 +945,7 @@ mod tests {
     fn hosts_and_guests_share_a_room_on_the_server() {
         use crate::player::engine::{Engine, Source};
 
-        let origin: url::Url =
-            std::env::var("COBIA_TEST_SERVER").expect("set COBIA_TEST_SERVER").parse().unwrap();
+        let origin: url::Url = std::env::var("COBIA_TEST_SERVER").expect("set COBIA_TEST_SERVER").parse().unwrap();
         let token = crate::api::Token(std::env::var("COBIA_TEST_TOKEN").expect("set COBIA_TEST_TOKEN"));
         let id: i64 = std::env::var("COBIA_TEST_VIDEO_ID").unwrap_or_else(|_| "1".into()).parse().unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();

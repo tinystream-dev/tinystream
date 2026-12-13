@@ -24,10 +24,10 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use wasmtime::component::{Accessor, Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, UpdateDeadline};
 
+use self::bindings::cobia::ext::websocket::Message;
 use self::bindings::exports::cobia::ext::{
     event_hook, lifecycle, notifier, settings as settings_page, timer_handler, user_settings, websocket_handler,
 };
-use self::bindings::cobia::ext::websocket::Message;
 pub use self::host::Backend;
 use self::host::{Context, Ext, State};
 use super::channels::{self, Queued};
