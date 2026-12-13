@@ -25,6 +25,9 @@ use crate::events::Event;
 use crate::notifications;
 use crate::state::AppState;
 
+#[cfg(test)]
+mod test_support;
+
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
 }
@@ -837,6 +840,9 @@ pub struct Request {
     aired: Option<i64>,
 }
 
+#[cfg(test)]
+mod request_history_tests;
+
 async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>> {
     let (state, user) = (ctx.state(), ctx.user()?);
     let access = ctx.access()?;
@@ -862,7 +868,14 @@ async fn requests(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Request>>
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT r.id, r.user_id, r.provider, r.provider_id, r.title, r.year, r.poster, r.overview, r.library, r.state,
                 r.series_id, r.note, r.created_at, r.decided_at, r.kind
-         FROM requests r WHERE (?1 OR r.user_id = ?2) AND (?3 IS NULL OR r.id = ?3) ORDER BY r.created_at DESC LIMIT 300",
+         FROM requests r
+         WHERE (?1 OR r.user_id = ?2)
+           AND (r.id = ?3 OR (?3 IS NULL AND (r.state = 'pending' OR r.id IN (
+               SELECT id FROM requests
+               WHERE (?1 OR user_id = ?2) AND state != 'pending'
+               ORDER BY created_at DESC, id DESC LIMIT 300
+           ))))
+         ORDER BY r.created_at DESC, r.id DESC",
     )
     .bind(user.permissions.manage_requests)
     .bind(user.id)
