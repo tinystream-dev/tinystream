@@ -62,6 +62,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Some(id) => id.to_string(),
         None => format!("dev.example.{}", name.to_lowercase().replace('_', "-")),
     };
+    if !valid_id(&id) {
+        return Err(format!(
+            "the ID {id:?} should look like a lowercase reversed domain, like `dev.example.ntfy`, in 3 to 64 characters"
+        ));
+    }
+
     let dependency = match crate::option(&given, "sdk") {
         Some(sdk) => {
             let sdk = std::fs::canonicalize(sdk).map_err(|e| format!("can't find the SDK at {sdk}: {e}"))?;
@@ -115,4 +121,40 @@ id = "{id}"
     println!("  cargo cobia build   builds it into one .wasm");
     println!("  cargo cobia dev     tries it on a server, after `cargo cobia login`");
     Ok(())
+}
+
+fn valid_id(id: &str) -> bool {
+    (3..=64).contains(&id.len())
+        && id.contains('.')
+        && id.split('.').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_follow_the_manifest_rules() {
+        for id in ["a.b", "dev.example.my-app2", &format!("a.{}", "b".repeat(62))] {
+            assert!(valid_id(id), "{id:?}");
+        }
+        for id in [
+            "example",
+            ".a.b",
+            "a.b.",
+            "a..b",
+            "a.-b",
+            "a.B",
+            "a.b_c",
+            "a.b\"",
+            "a.b\n",
+            &format!("a.{}", "b".repeat(63)),
+        ] {
+            assert!(!valid_id(id), "{id:?}");
+        }
+    }
 }
