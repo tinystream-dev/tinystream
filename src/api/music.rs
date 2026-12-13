@@ -1011,7 +1011,9 @@ impl MusicMutation {
     async fn played(&self, ctx: &Context<'_>, track_id: i64, at: Option<i64>) -> ApiResult<bool> {
         let (state, user) = (ctx.state(), ctx.user()?);
         let t = visible_track(state, user, track_id).await?;
-        catalog::record_play(&state.db, user.id, &t.path, at.map_or(now(), |at| at.min(now()))).await?;
+        let now = now();
+        let submission_key = at.map(|at| format!("graphql:{at}"));
+        catalog::record_play(&state.db, user.id, &t.path, at.map_or(now, |at| at.min(now)), submission_key).await?;
         Ok(true)
     }
 

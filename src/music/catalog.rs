@@ -787,25 +787,23 @@ pub async fn set_rating(db: &SqlitePool, user_id: i64, kind: Kind, target: &str,
     Ok(())
 }
 
-pub async fn record_play(db: &SqlitePool, user_id: i64, path: &str, at: i64) -> sqlx::Result<()> {
-    let recent: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM plays WHERE user_id = ? AND track_path = ? AND played_at BETWEEN ? AND ?")
-            .bind(user_id)
-            .bind(path)
-            .bind(at - 30)
-            .bind(at + 30)
-            .fetch_optional(db)
-            .await?;
-
-    if recent.is_none() {
-        sqlx::query("INSERT INTO plays (user_id, track_path, played_at) VALUES (?, ?, ?)")
-            .bind(user_id)
-            .bind(path)
-            .bind(at)
-            .execute(db)
-            .await?;
-    }
-
+pub async fn record_play(
+    db: &SqlitePool,
+    user_id: i64,
+    path: &str,
+    at: i64,
+    submission_key: Option<String>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO plays (user_id, track_path, played_at, submission_key) VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id, track_path, submission_key) WHERE submission_key IS NOT NULL DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(path)
+    .bind(at)
+    .bind(submission_key)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -898,4 +896,35 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     set_playlist_paths(&mut tx, id, paths).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn records_short_track_replays_and_deduplicates_only_identified_submissions() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'u', 'u', '', 0)")
+            .execute(&db)
+            .await
+            .unwrap();
+
+        let track = "/short.flac";
+        let (first, retry) = tokio::join!(
+            record_play(&db, 1, track, 100, Some("subsonic:100000".into())),
+            record_play(&db, 1, track, 100, Some("subsonic:100000".into())),
+        );
+        first.unwrap();
+        retry.unwrap();
+        record_play(&db, 1, track, 110, Some("subsonic:110000".into())).await.unwrap();
+        record_play(&db, 1, track, 110, Some("subsonic:110500".into())).await.unwrap();
+        record_play(&db, 1, track, 120, None).await.unwrap();
+        record_play(&db, 1, track, 120, None).await.unwrap();
+
+        let history: Vec<i64> =
+            sqlx::query_scalar("SELECT played_at FROM plays ORDER BY id").fetch_all(&db).await.unwrap();
+        assert_eq!(history, [100, 110, 110, 120, 120]);
+    }
 }
