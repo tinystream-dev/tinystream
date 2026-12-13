@@ -187,8 +187,9 @@ mod tests {
         let dir = dir("resume");
         let (part, file) = (dir.join("a.part"), dir.join("a"));
         std::fs::write(&part, b"hello ").unwrap();
+        std::fs::write(validator(&part), b"\"v1\"").unwrap();
         let (origin, server) = server(vec![
-            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 6-10/11\r\nContent-Length: 5\r\nConnection: close\r\n\r\nworld".into(),
+            "HTTP/1.1 206 Partial Content\r\nETag: \"v1\"\r\nContent-Range: bytes 6-10/11\r\nContent-Length: 5\r\nConnection: close\r\n\r\nworld".into(),
         ]);
         let api = Api::new(origin, Some(crate::api::Token("t".into()))).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -202,10 +203,12 @@ mod tests {
         assert_eq!(size, 11);
         assert_eq!(std::fs::read(&file).unwrap(), b"hello world");
         assert!(!part.exists());
+        assert!(!validator(&part).exists());
         assert_eq!(seen.lock().unwrap().last(), Some(&(11, Some(11))));
         let asked = server.join().unwrap();
         assert!(asked[0].starts_with("get /api/media/1/file?download=1 "));
         assert!(asked[0].contains("range: bytes=6-"));
+        assert!(asked[0].contains("if-range: \"v1\""));
         assert!(asked[0].contains("authorization: bearer t"));
 
         let again = runtime.block_on(fetch(&api, "unused", &part, &file, &AtomicBool::new(false), |_, _| {}));
@@ -239,6 +242,54 @@ mod tests {
         assert!(matches!(runtime.block_on(fetch(&api, "b", &part, &file, &stop, |_, _| {})), Err(Error::Failed(_))));
         server.join().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restarts_when_the_range_cannot_be_verified() {
+        for response in [
+            "206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nETag: \"new\"",
+            "206 Partial Content\r\nContent-Range: bytes 3-5/6",
+            "416 Range Not Satisfiable\r\nContent-Range: bytes */3\r\nETag: \"new\"",
+            "416 Range Not Satisfiable\r\nContent-Range: bytes */3",
+        ] {
+            let dir = crate::test_support::Directory::new("revision");
+            let (part, file) = (dir.0.join("a.part"), dir.0.join("a"));
+            std::fs::write(&part, b"old").unwrap();
+            std::fs::write(validator(&part), b"\"old\"").unwrap();
+            let (origin, server) = server(vec![
+                format!("HTTP/1.1 {response}\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad"),
+                "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnew".into(),
+            ]);
+            let api = Api::new(origin, None).unwrap();
+            let result = crate::test_support::run(fetch(&api, "a", &part, &file, &AtomicBool::new(false), |_, _| {}));
+            assert_eq!(result, Ok(3));
+            assert_eq!(std::fs::read(file).unwrap(), b"new");
+            let asked = server.join().unwrap();
+            assert!(asked[0].contains("if-range: \"old\""));
+            assert!(!asked[1].contains("range:"));
+            assert!(!validator(&part).exists());
+        }
+    }
+
+    #[test]
+    fn never_requests_a_range_without_a_strong_tag() {
+        for tag in [None, Some("W/\"weak\""), Some("invalid")] {
+            let dir = crate::test_support::Directory::new("unverified");
+            let (part, file) = (dir.0.join("a.part"), dir.0.join("a"));
+            std::fs::write(&part, b"old").unwrap();
+            if let Some(tag) = tag {
+                std::fs::write(validator(&part), tag).unwrap();
+            }
+            let (origin, server) = server(vec![
+                "HTTP/1.1 200 OK\r\nETag: \"fresh\"\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnew".into(),
+            ]);
+            let api = Api::new(origin, None).unwrap();
+            let result = crate::test_support::run(fetch(&api, "a", &part, &file, &AtomicBool::new(true), |_, _| {}));
+            assert_eq!(result, Err(Error::Stopped));
+            assert!(!server.join().unwrap()[0].contains("range:"));
+            assert_eq!(std::fs::read(&part).unwrap(), b"");
+            assert_eq!(std::fs::read(validator(&part)).unwrap(), b"\"fresh\"");
+        }
     }
 
     #[test]
