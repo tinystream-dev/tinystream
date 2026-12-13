@@ -33,9 +33,10 @@ export async function check(post: boolean | 'initialize' = true) {
         try {
           const inbox = (await connect(s.url, tokenOf(s.id)).request(InboxQuery)).notifications
           const newest = Math.max(0, ...inbox.items.map((n) => n.id))
+          const since = last[s.id]
           const current = lastPosted.get()
-          const since = current[s.id]
-          if (post === 'initialize' && since !== undefined) return
+          // Another poll may have initialized or advanced this inbox during the request.
+          if (current[s.id] !== since) return
           lastPosted.set({ ...current, [s.id]: Math.max(since ?? 0, newest) })
           // The first look only notes where things are: what came before isn't news.
           if (since === undefined) return
