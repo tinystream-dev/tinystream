@@ -1269,7 +1269,10 @@ export type Mutation = {
    * offline; an older position never replaces a newer one.
    */
   saveProgress: Video;
-  /** Where someone is in a book, in characters of its `length`; reaching the end finishes it. */
+  /**
+   * Where someone is in a book, in characters of its `length`; reaching the end finishes it.
+   * `at` is the observation time in Unix milliseconds, defaulting to server time.
+   */
   saveReading: Book;
   /** Creates a scheme, or changes one you may edit. */
   saveScheme: ColorScheme;
@@ -1729,6 +1732,7 @@ export type MutationSaveProgressArgs = {
 
 
 export type MutationSaveReadingArgs = {
+  at?: InputMaybe<Scalars['Int']['input']>;
   id: Scalars['Int']['input'];
   position: Scalars['Int']['input'];
 };
