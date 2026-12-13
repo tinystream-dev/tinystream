@@ -98,11 +98,7 @@ impl ListenRoomView {
     async fn tracks(&self, ctx: &Context<'_>) -> ApiResult<Vec<TrackView>> {
         let state = ctx.state();
         let queue = self.room.info().queue;
-        let mut unique = queue.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        let found = catalog::tracks(&state.db, &all_music(state), &unique).await?;
-        let ordered: Vec<Track> = queue.iter().filter_map(|id| found.iter().find(|t| t.id == *id).cloned()).collect();
+        let ordered = catalog::tracks(&state.db, &all_music(state), &queue).await?;
         track_views(state, self.user.as_ref().map(|u| u.id), ordered, &Base::room(&self.room.code)).await
     }
 
