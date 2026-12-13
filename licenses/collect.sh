@@ -14,7 +14,7 @@ native=$1
 target=$2
 app=${3:-server}
 here=$(dirname "$0")
-repo=https://github.com/tinystream-dev/tinystream
+repo=https://github.com/getcobia/cobia
 case "$app" in
     server) manifest=Cargo.toml; assets=web/dist/client/third-party-licenses.txt ;;
     desktop) manifest=desktop/Cargo.toml; assets=desktop/THIRD_PARTY_LICENSES ;;
@@ -34,13 +34,13 @@ part() {
 }
 
 cat <<EOF
-tinystream is free software, released under the GNU Affero General Public License
+Cobia is free software, released under the GNU Affero General Public License
 version 3 or later (see LICENSE). It stands on the shoulders of the projects below;
 this file carries their copyright notices and licenses.
 
 FFmpeg and other native libraries listed below are linked under the GNU (L)GPL.
 The exact source of every native library is at the address listed with it, and
-the source of tinystream itself, which you can use to rebuild and relink it, is
+the source of Cobia itself, which you can use to rebuild and relink it, is
 at $repo.
 If any of those addresses stops working, open an issue there and we will send
 you the source.
