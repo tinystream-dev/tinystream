@@ -6,6 +6,7 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use super::gain_for;
 use crate::db::now;
+use crate::error::{ApiError, ApiResult};
 
 pub const TRACK_COLUMNS: &str = "t.id, t.library, t.album_id, t.path, t.size, t.mtime, t.title, t.artist, t.artists,
     t.album, a.artist AS album_artist, t.disc, t.number, t.year, t.genres, t.mbid, t.bpm, t.comment,
@@ -764,8 +765,12 @@ pub async fn set_star(db: &SqlitePool, user_id: i64, kind: Kind, target: &str, o
     Ok(())
 }
 
-pub async fn set_rating(db: &SqlitePool, user_id: i64, kind: Kind, target: &str, rating: i64) -> sqlx::Result<()> {
-    if (1..=5).contains(&rating) {
+pub async fn set_rating(db: &SqlitePool, user_id: i64, kind: Kind, target: &str, rating: i64) -> ApiResult<()> {
+    if !(0..=5).contains(&rating) {
+        return Err(ApiError::bad_request("rating must be between 0 and 5"));
+    }
+
+    if rating != 0 {
         sqlx::query(
             "INSERT INTO ratings (user_id, kind, target, rating) VALUES (?, ?, ?, ?)
              ON CONFLICT(user_id, kind, target) DO UPDATE SET rating = excluded.rating",
