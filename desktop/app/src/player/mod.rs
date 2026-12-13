@@ -767,17 +767,10 @@ impl Player {
                 self.muted = !self.muted;
                 self.apply_volume();
             },
-            Message::Audio(index) => {
-                self.menu = None;
-                self.choose_audio(index);
-            },
+            Message::Audio(index) => self.choose_audio(index),
             Message::CycleSubtitles => self.cycle_subtitles(effects),
-            Message::Subtitle(id) => {
-                self.menu = None;
-                self.choose_subtitle(id, effects);
-            },
+            Message::Subtitle(id) => self.choose_subtitle(id, effects),
             Message::Quality(quality) => {
-                self.menu = None;
                 if quality != self.quality {
                     self.quality = quality;
                     self.rebuild();
@@ -1848,7 +1841,7 @@ pub(crate) mod tests {
         player.update(Message::Subtitle(None), &mut effects);
         assert_eq!(player.menu, Some(Menu::Tracks));
         player.menu = Some(Menu::Quality);
-        player.update(Message::Quality(player.quality), &mut effects);
+        player.update(Message::Quality(Quality::Height(720)), &mut effects);
         assert_eq!(player.menu, Some(Menu::Quality));
     }
 
