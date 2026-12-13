@@ -41,6 +41,7 @@ mod notifications;
 mod paths;
 mod secrets;
 mod state;
+mod subtitles;
 mod tailscale;
 mod tint;
 mod together;
@@ -237,6 +238,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         log,
         scanner,
         metadata: metadata::MetadataService::new(http.clone()),
+        subtitles: Default::default(),
         media,
         passkeys: Default::default(),
         throttle: Default::default(),

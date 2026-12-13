@@ -437,6 +437,7 @@ export type ConfigPatch = {
   scan?: InputMaybe<ScanConfigInput>;
   signIn?: InputMaybe<SignInConfigInput>;
   smtp?: InputMaybe<SmtpConfigInput>;
+  subtitles?: InputMaybe<SubtitlesConfigInput>;
   tailscale?: InputMaybe<TailscaleConfigInput>;
   transcode?: InputMaybe<TranscodeConfigInput>;
 };
@@ -577,6 +578,21 @@ export type DownloadState =
   | 'PAUSED'
   | 'REMOVED'
   | 'SEEDING';
+
+export type DownloadSubtitleInput = {
+  fileId: Scalars['Int']['input'];
+  foreignPartsOnly?: Scalars['Boolean']['input'];
+  hearingImpaired?: Scalars['Boolean']['input'];
+  language: Scalars['String']['input'];
+  videoId: Scalars['Int']['input'];
+};
+
+export type DownloadedSubtitle = {
+  filename: Scalars['String']['output'];
+  remaining?: Maybe<Scalars['Int']['output']>;
+  resetTime?: Maybe<Scalars['String']['output']>;
+  track: SubtitleTrack;
+};
 
 export type DownloadsConfig = {
   bindInterface?: Maybe<Scalars['String']['output']>;
@@ -1173,6 +1189,7 @@ export type Mutation = {
   deleteScheme: Scalars['String']['output'];
   deleteUser: Scalars['Int']['output'];
   dismissRenames: Scalars['Boolean']['output'];
+  downloadSubtitle: DownloadedSubtitle;
   dropClipRenders: Scalars['Int']['output'];
   /**
    * Presses a button with `action` in an extension's section in your settings. `values` holds
@@ -1474,6 +1491,11 @@ export type MutationDeleteUserArgs = {
 
 export type MutationDismissRenamesArgs = {
   ids: Array<Scalars['Int']['input']>;
+};
+
+
+export type MutationDownloadSubtitleArgs = {
+  input: DownloadSubtitleInput;
 };
 
 
@@ -2389,6 +2411,7 @@ export type Query = {
   requests: Array<Request>;
   room: Room;
   search: SearchResults;
+  searchSubtitles: Array<SubtitleCandidate>;
   series?: Maybe<Series>;
   server: Server;
   serverAppearance: ServerAppearance;
@@ -2590,6 +2613,13 @@ export type QueryRoomArgs = {
 
 export type QuerySearchArgs = {
   query: Scalars['String']['input'];
+};
+
+
+export type QuerySearchSubtitlesArgs = {
+  languages?: InputMaybe<Array<Scalars['String']['input']>>;
+  query?: InputMaybe<Scalars['String']['input']>;
+  videoId: Scalars['Int']['input'];
 };
 
 
@@ -2987,6 +3017,7 @@ export type Server = {
   signInStyle: SignInStyle;
   smtp: Scalars['Boolean']['output'];
   sources: Scalars['Int']['output'];
+  subtitles: Scalars['Boolean']['output'];
   transcoding: Transcoding;
   version: Scalars['String']['output'];
 };
@@ -3027,6 +3058,7 @@ export type Settings = {
   signIn: SignInConfig;
   smtp: SmtpConfig;
   sources: Array<Source>;
+  subtitles: SubtitlesConfig;
   tailscale: TailscaleConfig;
   tailscaleStatus: TailscaleStatus;
   transcode: TranscodeConfig;
@@ -3135,6 +3167,22 @@ export type Subscription = {
   events: Event;
 };
 
+export type SubtitleCandidate = {
+  aiTranslated: Scalars['Boolean']['output'];
+  downloadCount: Scalars['Int']['output'];
+  fileId: Scalars['Int']['output'];
+  fileName: Scalars['String']['output'];
+  foreignPartsOnly: Scalars['Boolean']['output'];
+  fps?: Maybe<Scalars['Float']['output']>;
+  fromTrusted: Scalars['Boolean']['output'];
+  hearingImpaired: Scalars['Boolean']['output'];
+  language: Scalars['String']['output'];
+  machineTranslated: Scalars['Boolean']['output'];
+  moviehashMatch: Scalars['Boolean']['output'];
+  release?: Maybe<Scalars['String']['output']>;
+  uploader?: Maybe<Scalars['String']['output']>;
+};
+
 export type SubtitleTrack = {
   codec: Scalars['String']['output'];
   default: Scalars['Boolean']['output'];
@@ -3144,6 +3192,22 @@ export type SubtitleTrack = {
   language?: Maybe<Scalars['String']['output']>;
   supported: Scalars['Boolean']['output'];
   title?: Maybe<Scalars['String']['output']>;
+};
+
+export type SubtitlesConfig = {
+  apiKey?: Maybe<Scalars['String']['output']>;
+  autoDownload: Scalars['Boolean']['output'];
+  languages: Array<Scalars['String']['output']>;
+  password?: Maybe<Scalars['String']['output']>;
+  username?: Maybe<Scalars['String']['output']>;
+};
+
+export type SubtitlesConfigInput = {
+  apiKey?: InputMaybe<Scalars['String']['input']>;
+  autoDownload: Scalars['Boolean']['input'];
+  languages: Array<Scalars['String']['input']>;
+  password?: InputMaybe<Scalars['String']['input']>;
+  username?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type TailscaleConfig = {

@@ -149,6 +149,7 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     }
 
     let used = used.unwrap();
+    let placed_videos = placed.videos;
 
     sqlx::query(
         "UPDATE downloads SET import_state = ?, import_mode = ?, imported_at = ?, import_error = ? WHERE id = ?",
@@ -173,6 +174,40 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
 
     state.scanner.request(library_name);
     state.events.send(Event::DownloadsChanged);
+    if config.subtitles.auto_download && config.subtitles.configured() && !placed_videos.is_empty() {
+        let targets: Vec<crate::subtitles::SearchTarget> = if let Some(movie) = &movie {
+            placed_videos
+                .into_iter()
+                .map(|(path, _)| crate::subtitles::SearchTarget {
+                    path,
+                    kind: "movie".into(),
+                    title: movie.title.clone(),
+                    year: movie.year,
+                    provider: Some(movie.provider.clone()),
+                    provider_id: Some(movie.provider_id.clone()),
+                    season: None,
+                    episode: None,
+                })
+                .collect()
+        } else if let Some(show) = &show {
+            placed_videos
+                .into_iter()
+                .map(|(path, ep)| crate::subtitles::SearchTarget {
+                    path,
+                    kind: "show".into(),
+                    title: show.title.clone(),
+                    year: show.year,
+                    provider: show.provider.clone(),
+                    provider_id: show.provider_id.clone(),
+                    season: ep.map(|(s, _)| i64::from(s)),
+                    episode: ep.map(|(_, e)| i64::from(e)),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        state.subtitles.auto_download_imported(state.clone(), targets);
+    }
     if let Some(movie) = &movie {
         state.events.send(Event::RequestsChanged);
         if placed.new_video {
@@ -218,6 +253,7 @@ struct Placed {
     completed: usize,
     used: Option<Transfer>,
     episodes: Vec<(u32, u32)>,
+    videos: Vec<(PathBuf, Option<(u32, u32)>)>,
     new_video: bool,
     problems: Vec<String>,
 }
@@ -261,6 +297,7 @@ async fn place_files(
                 if previous.is_none() {
                     out.new_video = true;
                     out.episodes.extend(p.episode);
+                    out.videos.push((p.to.clone(), p.episode));
                 }
                 for (from, to) in &p.extras {
                     if recorded(db, batch, from, to).await?.is_none() {

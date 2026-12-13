@@ -126,6 +126,10 @@ impl Server {
         ctx.state().config.current().clips.enabled
     }
 
+    async fn subtitles(&self, ctx: &Context<'_>) -> bool {
+        ctx.state().config.current().subtitles.configured()
+    }
+
     async fn downloads(&self) -> bool {
         cfg!(feature = "torrent")
     }

@@ -23,6 +23,7 @@ mod notifications;
 mod schema;
 mod settings;
 mod subsonic;
+mod subtitles;
 mod together;
 mod upload;
 mod users;

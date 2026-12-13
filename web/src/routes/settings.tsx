@@ -203,8 +203,8 @@ const SkippedQuery = graphql(`
 `)
 
 /** The parts of config.toml the Server tab edits. */
-type ServerConfig = Pick<Settings, 'network' | 'log' | 'scan' | 'metadata' | 'transcode' | 'signIn' | 'smtp' | 'tailscale'>
-const serverPart = ({ network, log, scan, metadata, transcode, signIn, smtp, tailscale }: Settings): ServerConfig => ({ network, log, scan, metadata, transcode, signIn, smtp, tailscale })
+type ServerConfig = Pick<Settings, 'network' | 'log' | 'scan' | 'metadata' | 'subtitles' | 'transcode' | 'signIn' | 'smtp' | 'tailscale'>
+const serverPart = ({ network, log, scan, metadata, subtitles, transcode, signIn, smtp, tailscale }: Settings): ServerConfig => ({ network, log, scan, metadata, subtitles, transcode, signIn, smtp, tailscale })
 const SMTP_PORTS = { STARTTLS: 587, TLS: 465, NONE: 25 }
 import { useEmailOn, useMe, useStatus } from '../lib/hooks'
 import { notifyEnabled, setNotify } from '../lib/notify'
@@ -614,12 +614,17 @@ function Dialog({ children, onClose, wide }: { children: ReactNode; onClose: () 
 function Server() {
   const { data } = useSettings()
   const smtp = !!useStatus().data?.server.smtp
+  const qc = useQueryClient()
   const [draft, setDraft] = useState<ServerConfig | null>(null)
+  const [subLanguages, setSubLanguages] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const refresh = useSave()
   useEffect(() => {
-    if (data && !draft) setDraft(structuredClone(serverPart(data)))
+    if (data && !draft) {
+      setDraft(structuredClone(serverPart(data)))
+      setSubLanguages(data.subtitles.languages.join(', '))
+    }
   }, [data, draft])
   const save = useMutation({
     mutationFn: () => request(SaveServer, { patch: draft! }),
@@ -628,6 +633,7 @@ function Server() {
       setSaved(true)
       setTimeout(() => setSaved(false), 1600)
       refresh()
+      void qc.invalidateQueries({ queryKey: ['auth'] })
     },
     onError: (e) => setError((e as Error).message),
   })
@@ -875,6 +881,55 @@ function Server() {
           <Field label="Language">
             <Input value={draft.metadata.language} onChange={(e) => set((c) => void (c.metadata.language = e.target.value))} />
           </Field>
+        </div>
+      </Card>
+
+      <Card title="Subtitles" description="Download sidecar subtitles from OpenSubtitles.">
+        <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
+          <Field label="OpenSubtitles API key" hint="opensubtitles.com → Profile → API Consumers">
+            <Input
+              type="password"
+              value={draft.subtitles.apiKey ?? ''}
+              onChange={(e) => set((c) => void (c.subtitles.apiKey = e.target.value.trim() || null))}
+            />
+          </Field>
+          <Field label="Languages" hint="e.g. en, es, pt-br">
+            <Input
+              value={subLanguages}
+              placeholder="en"
+              onChange={(e) => {
+                const raw = e.target.value
+                setSubLanguages(raw)
+                set((c) => void (c.subtitles.languages = raw.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean)))
+              }}
+            />
+          </Field>
+        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="Username" hint="Optional — raises the daily download limit">
+            <Input
+              autoComplete="off"
+              value={draft.subtitles.username ?? ''}
+              onChange={(e) => set((c) => void (c.subtitles.username = e.target.value.trim() || null))}
+            />
+          </Field>
+          <Field label="Password">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={draft.subtitles.password ?? ''}
+              onChange={(e) => set((c) => void (c.subtitles.password = e.target.value || null))}
+            />
+          </Field>
+        </div>
+        <div className="mt-4">
+          <Row label="Download automatically on import" hint="Grabs missing subtitles in your languages when new episodes or movies are imported">
+            <Toggle
+              label="Download automatically on import"
+              checked={draft.subtitles.autoDownload}
+              onChange={(v) => set((c) => void (c.subtitles.autoDownload = v))}
+            />
+          </Row>
         </div>
       </Card>
 

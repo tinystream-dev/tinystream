@@ -55,6 +55,7 @@ pub enum Key {
     Options,
     Aired(String, String),
     Releases(i64, i64, Vec<i64>, String),
+    Subtitles(i64, String, String),
     Match(i64, String, String),
     Naming(i64, String),
 }
@@ -74,6 +75,7 @@ struct Entry {
 pub enum Dialog {
     Pick(Arc<Discover>),
     Releases { series: i64, season: i64, episodes: Vec<i64>, name: String },
+    Subtitles { video: i64, name: String },
     Match(i64),
     Confirm { title: String, body: String, action: Arc<Action> },
     SeriesSettings(Arc<Series>),
@@ -106,6 +108,7 @@ pub enum Action {
     LookAgain(i64, Option<i64>, Option<i64>),
     DeleteDownloaded(i64, Option<i64>),
     Grab(i64, Arc<ReleaseCandidate>),
+    DownloadSubtitle { video: i64, file_id: i64, language: String, hearing_impaired: bool, foreign_parts_only: bool },
     Match(i64, String, String),
     Artwork { id: i64, kind: Option<String>, reset: bool },
 }
@@ -134,6 +137,9 @@ pub enum Message {
     PickLibrary(String),
     ReleaseQuery(String),
     ReleaseSubmit,
+    SubtitleQuery(String),
+    SubtitleLangs(String),
+    SubtitleSubmit,
     ShowRejected,
     ManualRelease(Option<Arc<ReleaseCandidate>>),
     ManualSeason(String),
@@ -191,6 +197,11 @@ pub struct Browsing {
     pub manual_season: String,
     pub manual_episode: String,
     pub grabbed: HashSet<String>,
+    pub subtitle_input: String,
+    pub subtitle_query: String,
+    pub subtitle_langs_input: String,
+    pub subtitle_langs: String,
+    pub downloaded_subs: HashSet<i64>,
     pending_action: Option<Action>,
     previous_dialog: Option<Dialog>,
     pub match_input: String,
@@ -251,6 +262,10 @@ impl Browsing {
 
     pub fn can(&self) -> Permissions {
         self.data(&Key::Shell).and_then(|d| d.viewer.as_ref()).map(|v| v.permissions.clone()).unwrap_or_default()
+    }
+
+    pub fn subtitles(&self) -> bool {
+        self.data(&Key::Shell).and_then(|d| d.server.as_ref()).is_some_and(|s| s.subtitles)
     }
 
     pub fn chosen_monitor(&self) -> &str {
@@ -398,6 +413,11 @@ impl Browsing {
             Some(Dialog::Releases { series, season, episodes, .. }) => {
                 self.ensure(Key::Releases(series, season, episodes, self.release_query.clone()), api, effects)
             },
+            Some(Dialog::Subtitles { video, .. }) => self.ensure(
+                Key::Subtitles(video, self.subtitle_query.clone(), self.subtitle_langs.clone()),
+                api,
+                effects,
+            ),
             Some(Dialog::SeriesSettings(s)) => {
                 self.ensure(Key::Options, api, effects);
                 self.ensure(Key::Naming(s.id, self.draft.naming.clone()), api, effects);
@@ -580,15 +600,18 @@ impl Browsing {
                 self.busy = false;
                 match result {
                     Ok(()) => {
-                        let grabbed = match self.pending_action.take() {
+                        let action = self.pending_action.take();
+                        match &action {
                             Some(Action::Grab(_, r)) => {
                                 self.grabbed.insert(r.release.link.clone());
                                 self.manual_release = None;
-                                true
                             },
-                            _ => false,
-                        };
-                        if grabbed {
+                            Some(Action::DownloadSubtitle { file_id, .. }) => {
+                                self.downloaded_subs.insert(*file_id);
+                            },
+                            _ => {},
+                        }
+                        if matches!(action, Some(Action::Grab(..) | Action::DownloadSubtitle { .. })) {
                             if self.previous_dialog.is_some() {
                                 self.dialog = self.previous_dialog.take();
                             }
@@ -600,7 +623,11 @@ impl Browsing {
                         self.notice = self.pending_notice.take();
                         self.notice_at = Some(Instant::now());
                         self.error = None;
-                        self.invalidate(|k| !grabbed || !matches!(k, Key::Releases(..)));
+                        self.invalidate(|k| match action {
+                            Some(Action::Grab(..)) => !matches!(k, Key::Releases(..)),
+                            Some(Action::DownloadSubtitle { .. }) => !matches!(k, Key::Subtitles(..)),
+                            _ => true,
+                        });
                     },
                     Err(error) => {
                         self.error = Some(error.message);
@@ -709,6 +736,11 @@ impl Browsing {
                 self.manual_release = None;
                 self.show_rejected = false;
                 self.grabbed.clear();
+                self.subtitle_input.clear();
+                self.subtitle_query.clear();
+                self.subtitle_langs_input.clear();
+                self.subtitle_langs.clear();
+                self.downloaded_subs.clear();
                 if let Some(Dialog::Pick(r)) = &dialog {
                     self.pick_library = r.library.clone();
                     self.monitor.clear();
@@ -745,6 +777,19 @@ impl Browsing {
                 self.manual_release = None;
                 if let Some(Dialog::Releases { series, season, episodes, .. }) = &self.dialog {
                     let key = Key::Releases(*series, *season, episodes.clone(), self.release_query.clone());
+                    if let Some(entry) = self.cache.get_mut(&key) {
+                        entry.dirty = true;
+                        entry.data = None;
+                    }
+                }
+            },
+            Message::SubtitleQuery(query) => self.subtitle_input = query,
+            Message::SubtitleLangs(langs) => self.subtitle_langs_input = langs,
+            Message::SubtitleSubmit => {
+                self.subtitle_query = self.subtitle_input.trim().to_owned();
+                self.subtitle_langs = self.subtitle_langs_input.trim().to_owned();
+                if let Some(Dialog::Subtitles { video, .. }) = &self.dialog {
+                    let key = Key::Subtitles(*video, self.subtitle_query.clone(), self.subtitle_langs.clone());
                     if let Some(entry) = self.cache.get_mut(&key) {
                         entry.dirty = true;
                         entry.data = None;
@@ -992,6 +1037,7 @@ impl Browsing {
             Action::Read(_) | Action::DeleteNotice(_) | Action::Artwork { .. } => None,
             Action::TitleWatched(_, true) | Action::Watched(_, true) => Some("Marked watched".into()),
             Action::TitleWatched(_, false) | Action::Watched(_, false) => Some("Marked unwatched".into()),
+            Action::DownloadSubtitle { .. } => Some("Subtitle saved".into()),
             _ => Some("Saved".into()),
         };
         self.pending_action = Some(action.clone());
@@ -1063,6 +1109,18 @@ async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
             )
             .await
         },
+        Key::Subtitles(id, q, langs) => {
+            let langs: Vec<String> = langs
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            query::<BrowseSubtitles>(
+                api,
+                json!({"videoId":id,"languages":(!langs.is_empty()).then_some(langs),"query":null_string(q)}),
+            )
+            .await
+        },
         Key::Match(id, q, provider) => {
             query::<BrowseMatchCandidates>(
                 api,
@@ -1115,6 +1173,13 @@ async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
             if data.delete_downloaded.problems.is_empty(){Ok(())}else{Err(Error::message(data.delete_downloaded.problems.join("\n")))}
         },
         Action::Grab(id, r) => mutation::<BrowseGrabRelease>(api, json!({"seriesId":id,"episodes":r.episodes.iter().map(|e|json!({"season":e.season,"episode":e.episode})).collect::<Vec<_>>(),"release":{"title":r.release.title,"source":r.release.source,"link":r.release.link,"infoHash":r.release.info_hash,"size":r.release.size,"seeders":r.release.seeders,"leechers":r.release.leechers,"published":r.release.published,"page":r.release.page}})).await,
+        Action::DownloadSubtitle { video, file_id, language, hearing_impaired, foreign_parts_only } => {
+            mutation::<BrowseDownloadSubtitle>(
+                api,
+                json!({"input":{"videoId":video,"fileId":file_id,"language":language,"hearingImpaired":hearing_impaired,"foreignPartsOnly":foreign_parts_only}}),
+            )
+            .await
+        },
         Action::Match(id, provider, provider_id) => mutation::<BrowseMatchTitle>(api, json!({"id":id,"provider":provider,"providerId":provider_id})).await,
         Action::Artwork { id, kind, reset } => api.artwork(id, kind, reset).await,
     }
@@ -1377,6 +1442,7 @@ mod tests {
             Key::Options,
             Key::Aired("TMDB".into(), "1".into()),
             Key::Releases(1, 1, vec![1], String::new()),
+            Key::Subtitles(1, String::new(), String::new()),
             Key::Match(1, String::new(), String::new()),
             Key::Naming(1, "a.mkv".into()),
         ];
@@ -1409,6 +1475,13 @@ mod tests {
             Action::LookAgain(1, Some(1), None),
             Action::DeleteDownloaded(1, None),
             Action::Grab(1, Arc::new(ReleaseCandidate::default())),
+            Action::DownloadSubtitle {
+                video: 1,
+                file_id: 2,
+                language: "en".into(),
+                hearing_impaired: false,
+                foreign_parts_only: false,
+            },
             Action::Match(1, "TMDB".into(), "1".into()),
         ];
         crate::test_support::run(async move {

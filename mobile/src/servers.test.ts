@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, mock, spyOn, test } from 'bun:test'
+import './mockReactNative'
 import { SignOutDocument } from './gql/graphql'
 
 const secure = new Map<string, string>()
@@ -9,7 +10,6 @@ mock.module('expo-secure-store', () => ({
   setItem: (key: string, value: string) => secure.set(key, value),
   deleteItemAsync: async (key: string) => secure.delete(key),
 }))
-mock.module('react-native', () => ({ TurboModuleRegistry: { get: () => null } }))
 mock.module('./storage', () => ({ read: () => null, write: () => {} }))
 const { apiOf, save, servers, tokenOf } = await import('./servers')
 
