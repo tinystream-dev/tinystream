@@ -479,9 +479,24 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
         return Ok(());
     }
 
+    apply_scan(db, &state.events, name, &walk, started).await?;
+    state.metadata.wake();
+    crate::media::probe::fill_missing_durations(state.clone(), name.to_string());
+    Ok(())
+}
+
+async fn apply_scan(
+    db: &sqlx::SqlitePool,
+    events: &crate::events::Events,
+    name: &str,
+    walk: &Walk,
+    started: std::time::Instant,
+) -> anyhow::Result<()> {
     let ts = now();
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let last_media_id: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM media").fetch_one(&mut *tx).await?;
     let mut keep_items = HashSet::new();
+    let mut removed_media = 0;
     let mut new_media = 0usize;
     let mut media_count = 0usize;
 
@@ -522,7 +537,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
                 None => (m.season.map(i64::from), None, None),
             };
 
-            let (id, inserted): (i64, bool) = sqlx::query_as(
+            let id: i64 = sqlx::query_scalar(
                 "INSERT INTO media (item_id, path, season, episode, episode_end, size, mtime, added_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(path) DO UPDATE SET
@@ -533,7 +548,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
                     duration = CASE WHEN media.size = excluded.size AND media.mtime = excluded.mtime THEN media.duration ELSE NULL END,
                     size = excluded.size,
                     mtime = excluded.mtime
-                 RETURNING id, added_at = ?8",
+                 RETURNING id",
             )
             .bind(item_id)
             .bind(m.path.to_string_lossy().to_string())
@@ -546,7 +561,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
             .fetch_one(&mut *tx)
             .await?;
 
-            if inserted {
+            if id > last_media_id {
                 new_media += 1;
             }
 
@@ -555,10 +570,12 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
 
         let ids = keep_media.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
 
-        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM media WHERE item_id = ? AND id NOT IN ({ids})")))
-            .bind(item_id)
-            .execute(&mut *tx)
-            .await?;
+        removed_media +=
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM media WHERE item_id = ? AND id NOT IN ({ids})")))
+                .bind(item_id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
     }
 
     let ids = keep_items.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
@@ -606,24 +623,22 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
     let movies = walk.items.len() - shows;
 
     tracing::info!(
-        "scanned {name:?} in {:.1?}: {shows} shows, {movies} movies, {media_count} files ({new_media} new, {removed} titles removed), {} skipped",
+        "scanned {name:?} in {:.1?}: {shows} shows, {movies} movies, {media_count} files ({new_media} new, {removed_media} files removed, {removed} titles removed), {} skipped",
         started.elapsed(),
         walk.skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
+    events.send(Event::ScanFinished {
         library: name.to_string(),
         items: walk.items.len(),
         media: media_count,
         skipped: walk.skipped.len(),
     });
 
-    if new_media > 0 || removed > 0 {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+    if new_media > 0 || removed_media > 0 || removed > 0 {
+        events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
-    state.metadata.wake();
-    crate::media::probe::fill_missing_durations(state.clone(), name.to_string());
     Ok(())
 }
 
