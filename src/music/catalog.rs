@@ -904,3 +904,28 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     tx.commit().await?;
     Ok(id)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_zero_clears_a_rating() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::query("CREATE TABLE ratings (user_id INTEGER, kind TEXT, target TEXT, rating INTEGER, PRIMARY KEY (user_id, kind, target))")
+            .execute(&db)
+            .await
+            .unwrap();
+        let rating = || sqlx::query_scalar::<_, i64>("SELECT rating FROM ratings").fetch_optional(&db);
+        set_rating(&db, 1, Kind::Track, "track.mp3", 4).await.unwrap();
+        for invalid in [-1, 6] {
+            let error = set_rating(&db, 1, Kind::Track, "track.mp3", invalid).await.unwrap_err();
+            assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
+            assert_eq!(rating().await.unwrap(), Some(4));
+        }
+        set_rating(&db, 1, Kind::Track, "track.mp3", 5).await.unwrap();
+        assert_eq!(rating().await.unwrap(), Some(5));
+        set_rating(&db, 1, Kind::Track, "track.mp3", 0).await.unwrap();
+        assert_eq!(rating().await.unwrap(), None);
+    }
+}
