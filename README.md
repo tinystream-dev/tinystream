@@ -40,6 +40,12 @@ The web app comes with the server, so you don't need anything else to start watc
 
 Both are on the [releases page](https://github.com/getcobia/cobia/releases/latest).
 
+### Moving from tinystream on Android
+
+Android installs Cobia (`org.getcobia.app`) alongside tinystream (`dev.tinystream.app`), so you'll see both icons. Saved servers, sign-ins and local preferences stay in tinystream. Copy your server addresses, add each server in Cobia, sign in again and set your preferences. Once you can open your libraries and have everything you need from the old app, you can uninstall tinystream.
+
+Old `tinystream://` room links and shortcuts won't open Cobia. Ask for a fresh invite or update your shortcuts to use `cobia://`. If you're also upgrading the server, check [the database upgrade issue](https://github.com/getcobia/cobia/issues/361) first.
+
 ## Getting started
 
 Point `/path/to/media` in [`docker-compose.yaml`](docker-compose.yaml) at your media, then:
