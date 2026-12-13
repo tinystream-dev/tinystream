@@ -27,6 +27,7 @@ import {
   pieces,
   positionOf,
   styleOf,
+  supplementAt,
   textOf,
   wordAt,
 } from '@cobia/shared/books'
@@ -193,17 +194,17 @@ const BlockView = memo(function BlockView({
   over?: Over[]
   handles?: { start?: number; end?: number }
   flash: number | null
-  hooks: Hooks
+  hooks?: Hooks
   onJump: (block: number) => void
 }) {
   const base: TextStyle = { fontFamily: 'Geist', fontSize: size, lineHeight: Math.round(size * 1.65), color: tokens.ink, textAlign: b.c ? 'center' : 'left' }
   const spans = (over ? pieces(b, over) : (b.s ?? []).map((span) => ({ span, marks: [] as Over[] }))).map((p, i) => {
     if (p.marks.length === 0) return <SpanView key={i} span={p.span} tokens={tokens} onJump={onJump} />
     const ids = p.marks.flatMap((m) => (m.id !== undefined && m.kind !== 'selection' ? [m.id] : []))
-    return <SpanView key={i} span={p.span} tokens={tokens} onJump={onJump} over={overStyle(p.marks, tokens, flash)} onPress={ids.length ? () => hooks.onQuote(ids) : undefined} />
+    return <SpanView key={i} span={p.span} tokens={tokens} onJump={onJump} over={overStyle(p.marks, tokens, flash)} onPress={ids.length ? () => hooks?.onQuote(ids) : undefined} />
   })
   const para = (style: TextStyle[], box?: ViewStyle) => (
-    <Para index={index} style={style} box={box} handles={handles} tokens={tokens} hooks={hooks}>
+    !hooks ? <View style={box}><Text style={style}>{spans}</Text></View> : <Para index={index} style={style} box={box} handles={handles} tokens={tokens} hooks={hooks}>
       {spans}
     </Para>
   )
@@ -355,7 +356,14 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
   // The same function all along, so the blocks that link elsewhere needn't render again.
   const goToRef = useRef(goTo)
   goToRef.current = goTo
-  const jump = useCallback((block: number) => goToRef.current(block), [])
+  const [supplement, setSupplement] = useState<Block[] | null>(null)
+  const jump = useCallback(
+    (block: number) => {
+      setSupplement(supplementAt(doc, block))
+      if (doc.blocks[block]) goToRef.current(block)
+    },
+    [doc],
+  )
   const goToPosition = useCallback(
     (p: number) => {
       const { index, fraction } = locate(doc, p)
@@ -753,6 +761,13 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
       <QuoteSheet quotes={opened.flatMap((id) => marks.find((m) => m.quote.id === id)?.quote ?? [])} onClose={() => setOpened([])} />
       <QuoteList open={quoteList} doc={doc} marks={marks} onJump={goToPosition} onClose={() => setQuoteList(false)} />
 
+      <Sheet open={!!supplement} onClose={() => setSupplement(null)}>
+        <ScrollView key={supplement?.[0].at} style={{ maxHeight: 520 }}>
+          {supplement?.map((b, index) => (
+            <BlockView key={index} b={b} index={index} size={size} files={book.files} tokens={tokens} flash={null} onJump={jump} />
+          ))}
+        </ScrollView>
+      </Sheet>
       <Sheet open={contents} onClose={() => setContents(false)}>
         <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ paddingBottom: 12 }}>
           {doc.chapters.map((c, i) => {
