@@ -9,6 +9,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { graphql } from '../gql'
 import type { ChannelFieldsFragment, ExtensionFieldFragment, ExtensionViewFieldsFragment, NotificationKind } from '../gql/graphql'
 import { request } from '../lib/api'
+import { classifyNavigateTarget } from '../lib/extensionNavigate'
 import { ask, toast, toastError } from './feedback'
 import { Card, Row } from './SettingsKit'
 import { Squircle } from './Squircle'
@@ -305,8 +306,9 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
       if (r.kind === 'REFRESH') void qc.invalidateQueries({ queryKey: key })
       else if (r.kind === 'REPLACE' && r.view) setReplaced(r.view)
       else if (r.kind === 'NAVIGATE' && r.to) {
-        if (r.to.startsWith('/')) void navigate({ to: r.to })
-        else window.open(r.to, '_blank', 'noopener')
+        const target = classifyNavigateTarget(r.to)
+        if (target?.kind === 'internal') void navigate({ to: target.to })
+        else if (target?.kind === 'external') window.open(target.url, '_blank', 'noopener,noreferrer')
       } else if (r.kind === 'TOAST' && r.message) toast({ title: r.message })
     },
     onError: toastError,
