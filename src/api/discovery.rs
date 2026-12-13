@@ -559,6 +559,55 @@ mod tests {
         Seed { id: id.into(), title: format!("seed {id}"), weight }
     }
 
+    #[tokio::test]
+    async fn ranked_shelves_skip_hidden_titles_before_counting_the_limit() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, library TEXT);
+             CREATE TABLE media (path TEXT, item_id INTEGER);
+             CREATE TABLE progress (user_id INTEGER, media_path TEXT, updated_at INTEGER);
+             WITH RECURSIVE ids(id) AS (VALUES(0) UNION ALL SELECT id + 1 FROM ids WHERE id < 85)
+             INSERT INTO items SELECT id, CASE WHEN id BETWEEN 1 AND 60 THEN 'hidden' ELSE 'shared' END FROM ids;
+             INSERT INTO media SELECT id, id FROM items;
+             INSERT INTO progress SELECT 2, path, unixepoch() - item_id FROM media WHERE item_id <= 61;
+             INSERT INTO progress VALUES (1, '0', unixepoch());",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let access = Access::User(User {
+            id: 1,
+            handle: "viewer".into(),
+            username: "viewer".into(),
+            is_admin: false,
+            avatar: None,
+            permissions: crate::auth::permissions::Permissions {
+                all_libraries: false,
+                libraries: vec!["shared".into()],
+                ..Default::default()
+            },
+        });
+
+        for seed in [Some(0), None] {
+            assert_eq!(ranked_titles(&db, &access, seed).await.unwrap(), [(61, 1)]);
+        }
+
+        sqlx::raw_sql(
+            "INSERT INTO progress SELECT 2, path, unixepoch() - 100 - item_id FROM media WHERE item_id > 61;
+             INSERT INTO progress VALUES (1, '62', unixepoch()), (3, '0', unixepoch()), (3, '85', unixepoch());",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for (seed, limit) in [(Some(0), 16), (None, 20)] {
+            let rows = ranked_titles(&db, &access, seed).await.unwrap();
+            assert_eq!(rows.len(), limit);
+            assert_eq!(&rows[..3], &[(85, 2), (61, 1), (63, 1)]);
+        }
+    }
+
     #[test]
     fn shows_several_seeds_agree_on_come_first() {
         let seeds = [seed("a", 1.0), seed("b", 1.0)];
