@@ -251,6 +251,10 @@ pub async fn library_uses_years(db: &SqlitePool, library: &str) -> anyhow::Resul
 }
 
 pub fn render(template: &str, v: &Values) -> String {
+    render_range(template, v, None)
+}
+
+pub fn render_range(template: &str, v: &Values, end: Option<u32>) -> String {
     let out = TOKEN.replace_all(template, |c: &regex::Captures| {
         let width = c.get(2).map(|m| m.as_str().len()).unwrap_or(0);
         let num = |n: u32| format!("{n:0width$}");
@@ -259,7 +263,10 @@ pub fn render(template: &str, v: &Values) -> String {
             "show" => v.show.clone(),
             "year" => v.year.map(|y| y.to_string()).unwrap_or_default(),
             "season" => num(v.season),
-            "episode" => num(v.episode),
+            "episode" => match end {
+                Some(last) => format!("{}-E{}", num(v.episode), num(last)),
+                None => num(v.episode),
+            },
             "title" => v.title.clone().unwrap_or_default(),
             "group" => v.group.clone().unwrap_or_default(),
             "quality" => v.quality.clone().unwrap_or_default(),

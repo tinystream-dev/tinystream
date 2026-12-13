@@ -200,6 +200,10 @@ impl Matcher {
     }
 
     pub fn matches(&self, title: &str) -> Option<Match> {
+        self.match_title(title, true)
+    }
+
+    fn match_title(&self, title: &str, allow_pack: bool) -> Option<Match> {
         if release::is_recap(title) {
             return None;
         }
@@ -209,6 +213,9 @@ impl Matcher {
         for (alias, scope) in &self.aliases {
             let Some(rest) = release::after_title(&name, alias) else { continue };
             let Some(numbers) = release::numbers(rest) else { return None };
+            if !allow_pack && numbers.episodes.is_none() {
+                return None;
+            }
             return self.map(*scope, numbers);
         }
 
@@ -216,12 +223,14 @@ impl Matcher {
     }
 
     pub fn matches_file(&self, file_name: &str) -> Option<Match> {
-        self.matches(file_name).or_else(|| {
+        self.match_title(file_name, false).or_else(|| {
             if let Some(ep) = crate::library::parse::episode_number(file_name) {
-                return Some(Match { episodes: vec![(ep.season, ep.episode)], batch: false, nonstandard: false });
+                let episodes = (ep.episode..=ep.episode_end.unwrap_or(ep.episode)).map(|e| (ep.season, e)).collect();
+                return Some(Match { episodes, batch: ep.episode_end.is_some(), nonstandard: false });
             }
 
             let numbers = release::numbers(&release::normalized_name(file_name))?;
+            numbers.episodes?;
             self.map(None, numbers)
         })
     }
