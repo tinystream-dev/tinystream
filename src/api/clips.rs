@@ -1605,7 +1605,7 @@ async fn public_clip(state: &AppState, code: &str) -> Option<Row> {
 }
 
 async fn revive(state: &Arc<AppState>, r: &Row) {
-    if r.quote.is_none() && r.state == "evicted" || (r.state == "ready" && on_disk(state, r).is_none()) {
+    if r.quote.is_none() && (r.state == "evicted" || (r.state == "ready" && on_disk(state, r).is_none())) {
         let can = auth::load_user(state, r.owner_id).await.ok().flatten().is_some_and(|u| u.permissions.clip);
 
         if can
