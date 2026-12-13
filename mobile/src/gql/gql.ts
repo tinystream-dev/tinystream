@@ -55,7 +55,7 @@ type Documents = {
     "\n  query Books($library: String!) {\n    books(library: $library) {\n      ...BookCard\n    }\n  }\n": typeof types.BooksDocument,
     "\n  query Book($id: Int!) {\n    book(id: $id) {\n      ...BookDetail\n    }\n  }\n": typeof types.BookDocument,
     "\n  query ReadingNow {\n    readingNow {\n      ...BookCard\n    }\n    newBooks(limit: 18) {\n      library\n      books {\n        ...BookCard\n      }\n    }\n  }\n": typeof types.ReadingNowDocument,
-    "\n  mutation SaveReading($id: Int!, $position: Int!) {\n    saveReading(id: $id, position: $position) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": typeof types.SaveReadingDocument,
+    "\n  mutation SaveReading($id: Int!, $position: Int!, $at: Int!) {\n    saveReading(id: $id, position: $position, at: $at) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": typeof types.SaveReadingDocument,
     "\n  mutation SetBookFinished($id: Int!, $finished: Boolean!) {\n    setBookFinished(id: $id, finished: $finished) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": typeof types.SetBookFinishedDocument,
     "\n  mutation RefreshBook($id: Int!) {\n    refreshBook(id: $id) {\n      id\n    }\n  }\n": typeof types.RefreshBookDocument,
     "\n  mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {\n    setTitleArtwork(id: $id, kind: $kind, image: $image) {\n      id\n    }\n  }\n": typeof types.SetTitleArtworkDocument,
@@ -232,7 +232,7 @@ const documents: Documents = {
     "\n  query Books($library: String!) {\n    books(library: $library) {\n      ...BookCard\n    }\n  }\n": types.BooksDocument,
     "\n  query Book($id: Int!) {\n    book(id: $id) {\n      ...BookDetail\n    }\n  }\n": types.BookDocument,
     "\n  query ReadingNow {\n    readingNow {\n      ...BookCard\n    }\n    newBooks(limit: 18) {\n      library\n      books {\n        ...BookCard\n      }\n    }\n  }\n": types.ReadingNowDocument,
-    "\n  mutation SaveReading($id: Int!, $position: Int!) {\n    saveReading(id: $id, position: $position) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": types.SaveReadingDocument,
+    "\n  mutation SaveReading($id: Int!, $position: Int!, $at: Int!) {\n    saveReading(id: $id, position: $position, at: $at) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": types.SaveReadingDocument,
     "\n  mutation SetBookFinished($id: Int!, $finished: Boolean!) {\n    setBookFinished(id: $id, finished: $finished) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": types.SetBookFinishedDocument,
     "\n  mutation RefreshBook($id: Int!) {\n    refreshBook(id: $id) {\n      id\n    }\n  }\n": types.RefreshBookDocument,
     "\n  mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {\n    setTitleArtwork(id: $id, kind: $kind, image: $image) {\n      id\n    }\n  }\n": types.SetTitleArtworkDocument,
@@ -532,7 +532,7 @@ export function graphql(source: "\n  query ReadingNow {\n    readingNow {\n     
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation SaveReading($id: Int!, $position: Int!) {\n    saveReading(id: $id, position: $position) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n"): typeof import('./graphql').SaveReadingDocument;
+export function graphql(source: "\n  mutation SaveReading($id: Int!, $position: Int!, $at: Int!) {\n    saveReading(id: $id, position: $position, at: $at) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n"): typeof import('./graphql').SaveReadingDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

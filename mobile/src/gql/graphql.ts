@@ -906,6 +906,7 @@ export type ReadingNowQuery = { readingNow: Array<{ id: number, library: string,
 export type SaveReadingMutationVariables = Exact<{
   id: number;
   position: number;
+  at: number;
 }>;
 
 
@@ -3898,8 +3899,8 @@ export const ReadingNowDocument = new TypedDocumentString(`
   }
 }`) as unknown as TypedDocumentString<ReadingNowQuery, ReadingNowQueryVariables>;
 export const SaveReadingDocument = new TypedDocumentString(`
-    mutation SaveReading($id: Int!, $position: Int!) {
-  saveReading(id: $id, position: $position) {
+    mutation SaveReading($id: Int!, $position: Int!, $at: Int!) {
+  saveReading(id: $id, position: $position, at: $at) {
     id
     reading {
       position
