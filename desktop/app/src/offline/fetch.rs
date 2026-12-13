@@ -3,7 +3,7 @@
 //! Downloads one file from the server into the store, picking up where an earlier try stopped
 //! with a Range request.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,20 @@ impl From<crate::api::Error> for Error {
     }
 }
 
+pub(super) fn validator(part: &Path) -> PathBuf {
+    part.with_extension("part.etag")
+}
+
+// Only a strong entity tag identifies the exact bytes needed for a range request.
+fn strong_tag(value: &str) -> Option<&str> {
+    let opaque = value.strip_prefix('"')?.strip_suffix('"')?;
+    opaque.bytes().all(|b| b == b'!' || (b'#'..=b'~').contains(&b)).then_some(value)
+}
+
+fn etag(response: &reqwest::Response) -> Option<&str> {
+    strong_tag(response.headers().get(header::ETAG)?.to_str().ok()?)
+}
+
 /// Fetches `url` (a server path) into `file`, by way of `part`, telling `progress` the bytes in so
 /// far and in all. Returns how big it is.
 pub async fn fetch(
@@ -47,23 +61,34 @@ pub async fn fetch(
         tokio::fs::create_dir_all(dir).await.map_err(|e| Error::Failed(format!("Couldn't save the download: {e}")))?;
     }
     let have = tokio::fs::metadata(part).await.map(|meta| meta.len()).unwrap_or(0);
-    let mut request = api.stream(url)?;
-    if have > 0 {
-        request = request.header(header::RANGE, format!("bytes={have}-"));
-    }
-    let mut response = request.send().await.map_err(|_| Error::Unreachable)?;
-    let range = response.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let tag_path = validator(part);
+    let saved = tokio::fs::read_to_string(&tag_path).await.unwrap_or_default();
+    let mut resume = strong_tag(&saved).filter(|_| have > 0);
+    let mut response = loop {
+        let mut request = api.stream(url)?;
+        if let Some(tag) = resume {
+            request = request.header(header::RANGE, format!("bytes={have}-")).header(header::IF_RANGE, tag);
+        }
+        let response = request.send().await.map_err(|_| Error::Unreachable)?;
+        if resume.is_some()
+            && (response.status() == StatusCode::RANGE_NOT_SATISFIABLE
+                || (response.status() == StatusCode::PARTIAL_CONTENT && etag(&response) != resume))
+        {
+            resume = None;
+            continue;
+        }
+        break response;
+    };
     let (mut done, total) = match response.status() {
-        StatusCode::PARTIAL_CONTENT => match range.as_deref().and_then(content_range) {
-            Some((start, total)) if start == have => (have, total),
-            _ => return Err(Error::Failed("The server sent the wrong part of the file.".into())),
+        StatusCode::PARTIAL_CONTENT => {
+            let range =
+                response.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(content_range);
+            match range {
+                Some((start, total)) if resume.is_some() && start == have => (have, total),
+                _ => return Err(Error::Failed("The server sent the wrong part of the file.".into())),
+            }
         },
         StatusCode::OK => (0, response.content_length()),
-        StatusCode::RANGE_NOT_SATISFIABLE
-            if range.as_deref().and_then(|r| r.strip_prefix("bytes */")).and_then(|t| t.parse().ok()) == Some(have) =>
-        {
-            return finish(part, file, have).await;
-        },
         StatusCode::FORBIDDEN => return Err(Error::Failed("The server doesn't let you download this.".into())),
         StatusCode::NOT_FOUND => return Err(Error::Failed("It isn't on the server anymore.".into())),
         StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
@@ -79,6 +104,17 @@ pub async fn fetch(
         .open(part)
         .await
         .map_err(|e| Error::Failed(format!("Couldn't save the download: {e}")))?;
+    if done == 0 {
+        // Truncate the old bytes before associating the partial with a new representation.
+        let result = match etag(&response) {
+            Some(tag) => tokio::fs::write(&tag_path, tag).await,
+            None => match tokio::fs::remove_file(&tag_path).await {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                result => result,
+            },
+        };
+        result.map_err(|e| Error::Failed(format!("Couldn't save the download: {e}")))?;
+    }
     progress(done, total);
     let mut told = Instant::now();
     loop {
@@ -100,12 +136,10 @@ pub async fn fetch(
         return Err(Error::Unreachable);
     }
     progress(done, Some(done));
-    finish(part, file, done).await
-}
 
-async fn finish(part: &Path, file: &Path, size: u64) -> Result<u64, Error> {
     tokio::fs::rename(part, file).await.map_err(|e| Error::Failed(format!("Couldn't save the download: {e}")))?;
-    Ok(size)
+    let _ = tokio::fs::remove_file(tag_path).await;
+    Ok(done)
 }
 
 /// `bytes 100-199/1000` as (100, Some(1000)).
