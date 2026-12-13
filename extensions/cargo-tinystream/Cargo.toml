@@ -15,3 +15,6 @@ ring = "0.17"
 serde_json = "1"
 ureq = "3"
 wasmparser = "0.262"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

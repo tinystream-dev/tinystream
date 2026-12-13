@@ -28,7 +28,7 @@ Commands:
   login <server> <username>
         Signs in to a tinystream server for `dev`. The password is read from
         TINYSTREAM_PASSWORD, or asked for.
-  dev [--server <url>] [--token <token>]
+  dev [--server <url>] [--token <token>] [--release]
         Builds the extension, installs it unsigned on the server, shows its log, and
         builds and installs it again whenever its files change.
 ";
