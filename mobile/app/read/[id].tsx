@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocalSearchParams } from 'expo-router'
 import { Text, View } from 'react-native'
 import { bookQuery, useBookContent } from '../../src/books'
-import { Spinner } from '../../src/components/ui'
+import { Button, ErrorText, Spinner } from '../../src/components/ui'
 import { Reader } from '../../src/reader/Reader'
 import { useApi } from '../../src/session'
 
@@ -14,9 +14,17 @@ export default function Read() {
   const params = useLocalSearchParams<{ id: string; quote?: string }>()
   const id = Number(params.id)
   const api = useApi()
-  const { data: book, isFetchedAfterMount } = useQuery({ ...bookQuery(api, id), refetchOnMount: 'always' })
+  const { data: book, error, refetch, isFetchedAfterMount } = useQuery({ ...bookQuery(api, id), refetchOnMount: 'always' })
   const content = useBookContent(book?.content)
 
+  if (error && book === undefined)
+    return (
+      <View className="flex-1 items-center justify-center gap-3 bg-canvas px-8">
+        <Text className="font-sans text-center text-[15px] font-medium text-ink">Couldn’t load this book</Text>
+        <ErrorText>{error.message}</ErrorText>
+        <Button onPress={() => void refetch()}>Try again</Button>
+      </View>
+    )
   if (book === null || content.error)
     return (
       <View className="flex-1 items-center justify-center bg-canvas px-8">
