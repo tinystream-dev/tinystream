@@ -22,19 +22,22 @@ const asked = stored('notify.asked', false)
 /** The newest notification posted, per server. */
 const lastPosted = stored<Record<string, number>>('notify.last', {})
 
-/** Asks each server for what's new, and posts it (`post` off only notes how far it got). */
-export async function check(post = true) {
+/** Initialize only new inboxes on sign-in. Turning checks back on resets every cursor. */
+export async function check(post: boolean | 'initialize' = true) {
   const { servers: list, signedIn } = servers()
-  const last = { ...lastPosted.get() }
+  const last = lastPosted.get()
   await Promise.all(
     list
-      .filter((s) => signedIn.has(s.id))
+      .filter((s) => signedIn.has(s.id) && (post !== 'initialize' || last[s.id] === undefined))
       .map(async (s) => {
         try {
           const inbox = (await connect(s.url, tokenOf(s.id)).request(InboxQuery)).notifications
           const newest = Math.max(0, ...inbox.items.map((n) => n.id))
           const since = last[s.id]
-          last[s.id] = Math.max(since ?? 0, newest)
+          const current = lastPosted.get()
+          // Another poll may have initialized or advanced this inbox during the request.
+          if (current[s.id] !== since) return
+          lastPosted.set({ ...current, [s.id]: Math.max(since ?? 0, newest) })
           // The first look only notes where things are: what came before isn't news.
           if (since === undefined) return
           const fresh = inbox.items.filter((n) => n.readAt == null && n.id > since).sort((a, b) => a.id - b.id)
@@ -44,7 +47,6 @@ export async function check(post = true) {
         }
       }),
   )
-  lastPosted.set(last)
 }
 
 TaskManager.defineTask(TASK, async () => {
@@ -79,12 +81,12 @@ export async function setBackgroundChecks(on: boolean) {
 /** After a sign-in: the first time, asks for the permission; and keeps the check registered while it's on. */
 export async function startBackgroundChecks() {
   if (!backgroundChecks.get()) return
+  await check('initialize')
   if (!asked.get()) {
     asked.set(true)
     await allowNotifications()
   }
   if (!(await TaskManager.isTaskRegisteredAsync(TASK))) {
-    await check(false).catch(() => {})
     await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 })
   }
 }

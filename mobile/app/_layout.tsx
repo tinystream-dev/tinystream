@@ -55,7 +55,7 @@ function App() {
 
   useEffect(() => {
     if (token) void startBackgroundChecks().catch((e) => console.warn('background checks:', e))
-  }, [token])
+  }, [active?.id, token])
 
   // A new stack keeps the navigation state it finds, so every tab would still hold the screens of the account left
   // behind; and a link to `/` lands in whichever tab is showing (it prefers the group it's in), turning Profile
