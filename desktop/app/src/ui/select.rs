@@ -169,6 +169,10 @@ pub(super) struct Morph {
 }
 
 impl Morph {
+    pub(super) fn enabled(look: &Look) -> bool {
+        look.style == Style::Glass && !look.reduce_motion && super::backdrop::available()
+    }
+
     pub(super) fn from(anchor: Rectangle) -> Self {
         Self {
             rect: [Spring::new(anchor.x), Spring::new(anchor.y), Spring::new(anchor.width), Spring::new(anchor.height)],
@@ -209,12 +213,9 @@ impl Morph {
         let dt = self.then.map_or(0.0, |then| now.saturating_duration_since(then).as_secs_f32());
         self.then = Some(now);
         self.target(if open { full } else { anchor });
-        // The near edge pulls away faster while the far edge trails, stretching a liquid neck
-        // out of the trigger before pinching off.
-        self.rect[0].step(dt, 0.36, 0.72);
-        self.rect[1].step(dt, 0.36, 0.72);
-        self.rect[2].step(dt, 0.42, 0.7);
-        self.rect[3].step(dt, 0.5, 0.64);
+        for spring in &mut self.rect {
+            spring.step(dt, 0.26, 1.0);
+        }
         if open {
             self.items = true;
         } else if self.opened(anchor, full) < 0.3 {
@@ -382,7 +383,7 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         let glass = self.look.style == Style::Glass;
         // While a Glass menu is morphing, the overlay draws both the trigger and the menu as one
         // melted piece of glass so they bridge and pinch off cleanly.
-        if glass && !self.look.reduce_motion && super::backdrop::available() && state.morph.is_some() {
+        if state.morph.is_some() && Morph::enabled(&self.look) {
             return;
         }
         let shape = Outline {
@@ -461,9 +462,11 @@ impl<T: Clone, Message: Clone> Widget<Message, Theme, Renderer> for Select<'_, T
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
         let state = tree.state.downcast_mut::<State>();
-        let morphing = self.look.style == Style::Glass && !self.look.reduce_motion && super::backdrop::available();
-        if !state.open && (!morphing || state.morph.is_none()) {
+        let morphing = Morph::enabled(&self.look);
+        if !morphing {
             state.morph = None;
+        }
+        if !state.open && state.morph.is_none() {
             return vec![];
         }
         let l = self.look;

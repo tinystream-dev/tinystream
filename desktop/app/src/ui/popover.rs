@@ -16,7 +16,7 @@ use super::liquid::{self, Blob, Liquid};
 use super::overlay::{EDGE, fit};
 use super::select::{Morph, Shown};
 use super::squircle::{Outline, Paint, draw_over, draw_under};
-use super::theme::{Look, Style};
+use super::theme::Look;
 
 /// The panel around a popover's content: its corners, padding and width.
 #[derive(Debug, Clone, Copy)]
@@ -77,13 +77,6 @@ struct State {
     morph: Option<Morph>,
 }
 
-impl<Message> Popover<'_, Message> {
-    /// Whether it grows and shrinks, or just appears: Flat and reduced motion hold still.
-    fn moves(&self) -> bool {
-        self.look.style != Style::Flat && !self.look.reduce_motion
-    }
-}
-
 impl<Message> iced_core::widget::Meta for Popover<'_, Message> {}
 
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
@@ -124,8 +117,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         shell: &mut iced_core::Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        // Opening needs a frame to start growing from.
-        if self.open && tree.state.downcast_ref::<State>().morph.is_none() {
+        if self.open && tree.state.downcast_ref::<State>().morph.is_none() && Morph::enabled(&self.look) {
             shell.request_redraw();
         }
         let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("popover trigger");
@@ -179,10 +171,12 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         translation: Vector,
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
-        let moves = self.moves();
+        let moves = Morph::enabled(&self.look);
         let state = tree.state.downcast_mut::<State>();
-        if !self.open && (!moves || state.morph.is_none()) {
+        if !moves {
             state.morph = None;
+        }
+        if !self.open && state.morph.is_none() {
             // Forgotten while closed, so it's built afresh the next time it opens.
             tree.children[1] = Tree::empty();
             let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("popover trigger");
@@ -463,7 +457,7 @@ mod tests {
             tree.children.iter_mut().rev().find_map(quality)
         }
 
-        let look = Look { style: Style::Glass, ..Look::default() };
+        let look = Look { style: crate::ui::Style::Glass, ..Look::default() };
         let mut player = player::tests::player();
         player.menu = Some(Menu::Quality);
         let mut tree = Tree::empty();
