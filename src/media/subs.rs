@@ -11,6 +11,18 @@ use super::probe::{SubtitleTrack, TEXT_SUBTITLE_CODECS};
 
 const SIDECAR_EXTENSIONS: &[&str] = &["ass", "ssa", "srt", "vtt"];
 
+pub fn is_supported_extension(ext: &str) -> bool {
+    let ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+    SIDECAR_EXTENSIONS.contains(&ext.as_str())
+}
+
+pub fn has_renderable_content(ext: &str, text: &str) -> bool {
+    match ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "ass" | "ssa" => text.lines().any(|l| l.trim().eq_ignore_ascii_case("[events]")),
+        _ => has_parseable_cue(text),
+    }
+}
+
 pub fn sidecars(video: &Path) -> Vec<SubtitleTrack> {
     sidecar_files(video)
         .into_iter()
@@ -450,6 +462,23 @@ fn parse_cue_time(s: &str) -> Option<f64> {
     Some(h * 3600.0 + m * 60.0 + sec)
 }
 
+fn has_parseable_cue(text: &str) -> bool {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = text.lines().collect();
+
+    lines.split(|l| l.trim().is_empty()).any(|block| {
+        let Some(timing) = block.iter().copied().find(|l| l.contains("-->")) else {
+            return false;
+        };
+        let mut t = timing.split("-->");
+        let (Some(a), Some(b)) = (t.next(), t.next()) else {
+            return false;
+        };
+        let b = b.split_whitespace().next().unwrap_or_default();
+        parse_cue_time(a).is_some() && parse_cue_time(b).is_some()
+    })
+}
+
 fn cues_to_ass(text: &str) -> String {
     let mut out = DEFAULT_HEADER.to_string();
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -538,6 +567,32 @@ mod tests {
 
         assert!(ass.contains("Dialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\i1}Hello{\\i0}\\Nthere"));
         assert!(ass.contains("0:01:00.00,0:01:01.00"));
+    }
+
+    #[test]
+    fn renderable_content_accepts_srt_vtt_ass_and_rejects_unsupported_formats() {
+        assert!(is_supported_extension("srt"));
+        assert!(is_supported_extension(".VTT"));
+        assert!(is_supported_extension("ass"));
+        assert!(is_supported_extension("ssa"));
+        assert!(!is_supported_extension("sub"));
+        assert!(!is_supported_extension("mpl"));
+        assert!(!is_supported_extension("smi"));
+
+        assert!(has_renderable_content("srt", "1\n00:00:01,000 --> 00:00:02,000\nHello\n"));
+        assert!(has_renderable_content("vtt", "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n"));
+        assert!(has_renderable_content(
+            "ass",
+            "[Script Info]\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi\n"
+        ));
+        assert!(has_renderable_content("ssa", "[Script Info]\n[Events]\n"));
+
+        // MicroDVD (.sub), MPL2 (.mpl), SAMI (.smi), and plain text have no renderable cues.
+        assert!(!has_renderable_content("sub", "{100}{200}Hello\n{250}{300}World\n"));
+        assert!(!has_renderable_content("mpl", "[10][20]Hello\n"));
+        assert!(!has_renderable_content("smi", "<SAMI><BODY><SYNC Start=1000><P>Hello</SYNC></BODY></SAMI>"));
+        assert!(!has_renderable_content("srt", "not a subtitle file"));
+        assert!(!has_renderable_content("ass", "1\n00:00:01,000 --> 00:00:02,000\nHello\n"));
     }
 
     #[test]

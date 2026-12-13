@@ -74,6 +74,7 @@ pub struct SearchTarget {
 pub struct DownloadRequest {
     pub video_path: PathBuf,
     pub file_id: i64,
+    pub file_name: Option<String>,
     pub language: String,
     pub hearing_impaired: bool,
     pub foreign_parts_only: bool,
@@ -246,6 +247,16 @@ impl SubtitlesService {
         };
         let api_key = api_key.to_string();
 
+        let request_srt = req.file_name.as_deref().is_some_and(|name| {
+            let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("");
+            !subs::is_supported_extension(ext)
+        });
+        let payload = if request_srt {
+            serde_json::json!({ "file_id": req.file_id, "sub_format": "srt" })
+        } else {
+            serde_json::json!({ "file_id": req.file_id })
+        };
+
         let mut retried = false;
         let dl: DownloadResponse = loop {
             let (base, token, fresh_login) = self.ensure_session(http, cfg).await?;
@@ -255,7 +266,7 @@ impl SubtitlesService {
                 .header("Api-Key", &api_key)
                 .header(header::USER_AGENT, user_agent())
                 .header(header::ACCEPT, "application/json")
-                .json(&serde_json::json!({ "file_id": req.file_id }));
+                .json(&payload);
             if let Some(ref jwt) = token {
                 http_req = http_req.bearer_auth(jwt);
             }
@@ -308,7 +319,15 @@ impl SubtitlesService {
         }
 
         let file_name_hint = dl.file_name.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("subtitle.srt");
-        let ext = Path::new(file_name_hint).extension().and_then(|e| e.to_str()).unwrap_or("srt").to_string();
+        let ext = if request_srt {
+            "srt".to_string()
+        } else {
+            Path::new(file_name_hint).extension().and_then(|e| e.to_str()).unwrap_or("srt").to_string()
+        };
+
+        if !subs::has_renderable_content(&ext, &text) {
+            bail!("downloaded subtitle file has no renderable cues (unsupported format)");
+        }
 
         let video_path = req.video_path.clone();
         let language = req.language.clone();
@@ -390,6 +409,7 @@ impl SubtitlesService {
                     let req = DownloadRequest {
                         video_path: target.path.clone(),
                         file_id: pick.file_id,
+                        file_name: Some(pick.file_name.clone()),
                         language: pick.language.clone(),
                         hearing_impaired: pick.hearing_impaired,
                         foreign_parts_only: pick.foreign_parts_only,
@@ -976,6 +996,7 @@ mod tests {
                 &DownloadRequest {
                     video_path: video.clone(),
                     file_id: 200,
+                    file_name: Some("Matrix.Sync.srt".into()),
                     language: "en".into(),
                     hearing_impaired: false,
                     foreign_parts_only: false,
@@ -997,6 +1018,7 @@ mod tests {
                 &DownloadRequest {
                     video_path: video,
                     file_id: 999,
+                    file_name: None,
                     language: "en".into(),
                     hearing_impaired: false,
                     foreign_parts_only: false,
@@ -1006,6 +1028,101 @@ mod tests {
             .unwrap_err();
         assert!(is_quota_error(&quota_err));
         assert!(quota_err.to_string().contains("2026-12-13T00:00:00Z"));
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_requests_srt_for_non_standard_extensions_and_rejects_unparseable() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}/api/v1");
+        let last_sub_format = Arc::new(tokio::sync::Mutex::new(None::<Option<String>>));
+
+        let base_for_dl = base.clone();
+        let last_for_dl = last_sub_format.clone();
+        let app = Router::new()
+            .route(
+                "/api/v1/download",
+                post(move |Json(body): Json<Value>| {
+                    let base = base_for_dl.clone();
+                    let last = last_for_dl.clone();
+                    async move {
+                        let sub_format = body.get("sub_format").and_then(|v| v.as_str()).map(str::to_string);
+                        *last.lock().await = Some(sub_format.clone());
+                        let file_id = body["file_id"].as_i64().unwrap();
+                        let (path, file_name) = match file_id {
+                            1 => ("/cdn/converted.srt", "Movie.sub"),
+                            2 => ("/cdn/microdvd.sub", "Movie.sub"),
+                            _ => unreachable!(),
+                        };
+                        Json(json!({
+                            "link": format!("{base}{path}"),
+                            "file_name": file_name,
+                            "remaining": 10
+                        }))
+                    }
+                }),
+            )
+            .route("/api/v1/cdn/converted.srt", get(|| async { "1\n00:00:01,000 --> 00:00:02,000\nConverted\n" }))
+            .route("/api/v1/cdn/microdvd.sub", get(|| async { "{100}{200}MicroDVD line\n" }));
+
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let dir = std::env::temp_dir().join(format!("cobia-os-format-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("Movie.mkv");
+        std::fs::write(&video, b"short").unwrap();
+
+        let service = SubtitlesService { base_override: Some(base), ..Default::default() };
+        let http = reqwest::Client::new();
+        let cfg = Subtitles {
+            api_key: Some("test-key".into()),
+            username: None,
+            password: None,
+            languages: vec!["en".into()],
+            auto_download: false,
+        };
+
+        // Non-SRT candidate (.sub) asks OpenSubtitles for sub_format="srt" and saves converted SRT.
+        let done = service
+            .download(
+                &http,
+                &cfg,
+                &DownloadRequest {
+                    video_path: video.clone(),
+                    file_id: 1,
+                    file_name: Some("Movie.sub".into()),
+                    language: "en".into(),
+                    hearing_impaired: false,
+                    foreign_parts_only: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(*last_sub_format.lock().await, Some(Some("srt".into())));
+        assert_eq!(done.filename, "Movie.en.srt");
+
+        // Unparseable MicroDVD payload is rejected before writing a blank sidecar file.
+        let err = service
+            .download(
+                &http,
+                &cfg,
+                &DownloadRequest {
+                    video_path: video.clone(),
+                    file_id: 2,
+                    file_name: None,
+                    language: "fr".into(),
+                    hearing_impaired: false,
+                    foreign_parts_only: false,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("no renderable cues"));
+        assert!(!dir.join("Movie.fr.srt").exists());
 
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -131,6 +131,7 @@ impl SubtitleMutation {
         let req = DownloadRequest {
             video_path: target.path,
             file_id: input.file_id,
+            file_name: None,
             language: input.language,
             hearing_impaired: input.hearing_impaired,
             foreign_parts_only: input.foreign_parts_only,
