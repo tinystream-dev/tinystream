@@ -164,9 +164,9 @@ impl Clips {
         }
     }
 
+    /// Removes queued work and returns whether a running worker was signalled.
     pub fn cancel(&self, clip: i64) -> bool {
         let mut q = self.queue.lock().unwrap();
-        let before = q.waiting.len();
         q.waiting.retain(|(c, _)| *c != clip);
 
         if let Some(r) = q.running.get(&clip) {
@@ -174,7 +174,7 @@ impl Clips {
             return true;
         }
 
-        q.waiting.len() != before
+        false
     }
 
     pub fn pause_all(&self) {
