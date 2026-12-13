@@ -20,3 +20,12 @@ test('screens know their tab', () => {
   expect(tabOf(['(tabs)', '(search)', 'title', '[id]'])).toBe('(search)')
   expect(tabOf(['watch'])).toBe('(home)')
 })
+
+test('notification links keep only the destination’s anchor', () => {
+  expect(place('/clips?clip=42&tab=mine')).toEqual({ path: 'clips?clip=42' })
+  expect(place('/read/3?quote=8&t=13')).toEqual({ path: 'read/3?quote=8', root: true })
+  expect(place('/watch/7?t=12.5')).toEqual({ path: 'watch/7?t=12.5', root: true })
+  expect(place('/watch/7?t=0')).toEqual({ path: 'watch/7?t=0', root: true })
+  expect(place('/clips')).toEqual({ path: 'clips' })
+  expect(place('/read/3?quote=')).toEqual({ path: 'read/3', root: true })
+})
