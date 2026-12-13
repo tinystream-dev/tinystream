@@ -1236,6 +1236,15 @@ mod fuzzy_tests {
 mod tests {
     use super::*;
 
+    #[test]
+    fn playback_positions_must_be_valid_and_cannot_exceed_duration() {
+        for (position, duration) in [(-1.0, 60.0), (f64::NAN, 1.0), (0.0, 0.0), (1.0, f64::INFINITY)] {
+            assert!(playback_position(position, duration).is_err());
+        }
+        assert_eq!(playback_position(0.0, 60.0).unwrap(), 0.0);
+        assert_eq!(playback_position(61.0, 60.0).unwrap(), 60.0);
+    }
+
     fn episode(id: i64, season: i64, number: Option<i64>, finished: bool, at: Option<i64>) -> Episode {
         Episode {
             id,
