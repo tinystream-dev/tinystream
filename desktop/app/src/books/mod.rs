@@ -8,7 +8,7 @@ mod view;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use iced_core::keyboard::{Key, Modifiers, key};
 use iced_core::widget::operation::scrollable::AbsoluteOffset;
@@ -103,8 +103,8 @@ pub enum Message {
     Finish(bool),
     Refresh,
     Retry,
-    Save(u64),
-    Saved(i64, usize, Result<(), api::Error>),
+    Save(i64),
+    Saved(i64, i64, Result<(), api::Error>),
     Changed(i64, Result<(), api::Error>),
     Back,
     Go(Route),
@@ -120,7 +120,7 @@ pub struct Books {
     pub notice: Option<String>,
     pub position: usize,
     known: usize,
-    save_revision: u64,
+    observed_ms: i64,
     pub offset: f32,
     pub viewport: f32,
     pub focused: bool,
@@ -158,7 +158,7 @@ impl Default for Books {
             notice: None,
             position: 0,
             known: 0,
-            save_revision: 0,
+            observed_ms: 0,
             offset: 0.0,
             viewport: 700.0,
             focused: false,
@@ -282,6 +282,12 @@ impl Books {
         ))));
     }
 
+    fn observe(&mut self, position: usize) {
+        self.position = position;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+        self.observed_ms = now.max(self.observed_ms + 1);
+    }
+
     pub fn flush(&mut self, effects: &mut Vec<Effect>) {
         let (Some(id), Some(api)) = (self.id, self.api.clone()) else { return };
         if self.position == self.known {
@@ -289,14 +295,18 @@ impl Books {
         }
         let position = self.position;
         self.known = position;
+        let at = self.observed_ms;
         self.request(effects, async move {
-            Message::Saved(
-                id,
-                position,
-                api.request::<api::ReaderSave>(api::reader_save::Variables { id, position: position as i64 })
-                    .await
-                    .map(|_| ()),
-            )
+            let save =
+                || api.request::<api::ReaderSave>(api::reader_save::Variables { id, position: position as i64, at });
+            let result = match save().await {
+                Err(_) => {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    save().await
+                },
+                ok => ok,
+            };
+            Message::Saved(id, at, result.map(|_| ()))
         });
     }
 
@@ -376,9 +386,8 @@ impl Books {
                 if let Some(doc) = &self.document {
                     let position = self.metrics.lock().unwrap().position(doc, y, height, self.anchor());
                     if position != self.position {
-                        self.position = position;
-                        self.save_revision += 1;
-                        let revision = self.save_revision;
+                        self.observe(position);
+                        let revision = self.observed_ms;
                         self.request(effects, async move {
                             tokio::time::sleep(Duration::from_millis(1500)).await;
                             Message::Save(revision)
@@ -394,11 +403,12 @@ impl Books {
             },
             Message::Jump(position) => {
                 if let Some(doc) = &self.document {
-                    self.position = position.min(doc.length);
+                    let position = position.min(doc.length);
                     self.selection = None;
                     self.contents = false;
                     self.show_quotes = false;
-                    let y = self.metrics.lock().unwrap().y(doc, self.position);
+                    let y = self.metrics.lock().unwrap().y(doc, position);
+                    self.observe(position);
                     self.scroll(y - self.anchor(), effects);
                     self.flush(effects);
                 }
@@ -519,15 +529,13 @@ impl Books {
                     self.load_document(effects);
                 }
             },
-            Message::Save(revision) if revision == self.save_revision => self.flush(effects),
+            Message::Save(revision) if revision == self.observed_ms => self.flush(effects),
             Message::Save(_) => {},
-            Message::Saved(_, position, Err(error)) => {
-                if self.known == position {
-                    self.known = usize::MAX;
-                }
+            Message::Saved(_, at, Err(error)) if at == self.observed_ms => {
+                self.known = usize::MAX;
                 self.notice = Some(format!("Progress wasn't saved: {}", error.message));
             },
-            Message::Saved(_, _, Ok(())) => {},
+            Message::Saved(_, _, _) => {},
             Message::Changed(_, result) => {
                 self.busy = false;
                 match result {
@@ -611,6 +619,22 @@ mod tests {
         }
         Arc::new(serde_json::from_value(serde_json::json!({"length": at, "chapters": [{"title":"A quiet morning","block":0,"at":0,"depth":0}],"blocks":blocks})).unwrap())
     }
+    #[test]
+    fn only_a_failure_for_the_latest_observation_marks_progress_unsaved() {
+        let mut books = Books { id: Some(1), ..Books::default() };
+        books.observe(25);
+        let old = books.observed_ms;
+        books.observe(10);
+        assert!(books.observed_ms > old);
+        books.known = 10;
+        let failure = |at| Message::Saved(1, at, Err(api::Error::message("offline")));
+        books.update(failure(old), &mut Vec::new());
+        assert_eq!(books.known, 10);
+        assert!(books.notice.is_none());
+        books.update(failure(books.observed_ms), &mut Vec::new());
+        assert_ne!(books.known, books.position);
+    }
+
     #[test]
     fn stale_book_responses_cannot_replace_the_current_document() {
         let mut books = Books { id: Some(2), ..Books::default() };
