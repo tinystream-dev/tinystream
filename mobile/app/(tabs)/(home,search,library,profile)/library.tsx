@@ -11,10 +11,10 @@ import { type ReactNode, memo, useCallback, useDeferredValue, useEffect, useMemo
 import { StyleSheet, View } from 'react-native'
 import { booksQuery } from '../../../src/books'
 import { useBookLibrary } from '../../../src/components/BookLibrary'
-import { ControlRow, Count, GAP, type LibraryView, coverGrid } from '../../../src/components/LibraryGrid'
+import { ControlRow, Count, GAP, LibraryPlaceholder, type LibraryView, coverGrid } from '../../../src/components/LibraryGrid'
 import { Page } from '../../../src/components/Page'
 import { Poster } from '../../../src/components/Poster'
-import { PosterGridSkeleton, useArrived, useColumnWidth } from '../../../src/components/Skeleton'
+import { useArrived, useColumnWidth } from '../../../src/components/Skeleton'
 import { Empty, Segmented } from '../../../src/components/ui'
 import { type Card, type Library as LibraryInfo, libraryQuery, useLibraries } from '../../../src/queries'
 import { useApi } from '../../../src/session'
@@ -52,7 +52,7 @@ const keyExtractor = (c: Card) => String(c.id)
 
 export default function Library() {
   const params = useLocalSearchParams<{ name?: string }>()
-  const { data: libraries } = useLibraries()
+  const { data: libraries, error, refetch } = useLibraries()
   const shown = useMemo(() => (libraries ?? []).filter((l) => l.kind !== 'MUSIC'), [libraries])
   const [picked, setPicked] = useState<string | null>(params.name ?? null)
   useEffect(() => {
@@ -72,7 +72,11 @@ export default function Library() {
   const switcher = shown.length > 1 && <Segmented value={lib?.name ?? ''} options={options} onChange={choose} optimistic={false} />
 
   if (!lib) {
-    return <Page title="Library">{!!libraries && <Empty title="No libraries yet">Ask an admin for access.</Empty>}</Page>
+    return (
+      <Page title="Library">
+        {libraries ? <Empty title="No libraries yet">Ask an admin for access.</Empty> : <LibraryPlaceholder error={error} refetch={refetch} />}
+      </Page>
+    )
   }
 
   return (
@@ -156,7 +160,7 @@ function useVideoLibrary(name: string): LibraryView {
   const [sort, setSort] = useState<Sort>('title')
   const width = useColumnWidth(3, GUTTER, GAP)
 
-  const { data, refetch } = useQuery(libraryQuery(api, name))
+  const { data, error, refetch } = useQuery(libraryQuery(api, name))
 
   // The chips change straight away; the grid follows, after.
   const shownFilter = useDeferredValue(filter)
@@ -175,7 +179,7 @@ function useVideoLibrary(name: string): LibraryView {
         <Segmented value={sort} onChange={setSort} options={sorts} />
       </ControlRow>
       <Count shown={cards.length} total={data?.length} noun="title" />
-      {!data && <PosterGridSkeleton />}
+      {!data && <LibraryPlaceholder error={error} refetch={refetch} />}
       {data && cards.length === 0 && <Empty title={data.length ? 'Nothing matches this filter' : 'This library is empty'} />}
     </>
   )
