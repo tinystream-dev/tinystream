@@ -234,11 +234,16 @@ impl Extensions {
         }
     }
 
-    /// Opens `extension`'s settings page, afresh.
+    /// Opens `extension`'s settings page.
     pub fn open(&mut self, extension: String) {
         if self.page.as_ref().is_none_or(|p| p.extension != extension) {
-            self.page = Some(Page { extension, ..Page::default() });
+            self.reload_page(extension);
         }
+    }
+
+    /// Opens `extension`'s settings page afresh after an install or update.
+    pub fn reload_page(&mut self, extension: String) {
+        self.page = Some(Page { extension, ..Page::default() });
     }
 
     /// The extension whose settings page is open.
@@ -983,6 +988,40 @@ mod tests {
         assert_eq!(e.navigate.take().as_deref(), Some("/requests"));
 
         assert!(!e.done(&json!({"updateSettings": {"raw": ""}})));
+    }
+
+    #[test]
+    fn installing_an_update_reloads_the_open_extension_settings() {
+        let api = Api::new("http://127.0.0.1/".parse().unwrap(), None).unwrap();
+        let id = "dev.example.probe";
+        let mut settings = super::super::Settings::default();
+        let mut effects = Vec::new();
+        settings.update(SettingsMessage::OpenExtension(id.into()), &api, &mut effects);
+        settings.extensions.follow_page(0, &api, &mut effects);
+        let old_serial = settings.extensions.page.as_ref().unwrap().serial;
+        settings.update(
+            SettingsMessage::Extension(Message::PageLoaded(
+                0,
+                id.into(),
+                old_serial,
+                Ok(Arc::new(json!({"extensionSettings": {"values": {"old": 1}}}))),
+            )),
+            &api,
+            &mut effects,
+        );
+        effects.clear();
+
+        settings.update(
+            SettingsMessage::Done(0, Ok(Arc::new(json!({"installExtension": {"id": id, "version": "2"}})))),
+            &api,
+            &mut effects,
+        );
+
+        settings.extensions.follow_page(0, &api, &mut effects);
+        assert!(matches!(effects.as_slice(), [Effect::Request(_)]));
+        let page = settings.extensions.page.as_ref().unwrap();
+        assert_ne!(page.serial, old_serial);
+        assert!(page.data.is_none());
     }
 
     #[test]
