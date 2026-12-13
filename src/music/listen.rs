@@ -523,15 +523,18 @@ type Row = (i64, String, String, i64, bool, String, String, f64, bool);
 async fn durations(db: &SqlitePool, ids: &[i64]) -> sqlx::Result<HashMap<i64, f64>> {
     let mut out = HashMap::new();
 
-    for id in ids {
-        if out.contains_key(id) {
-            continue;
+    let mut unique = ids.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+
+    for chunk in unique.chunks(500) {
+        let mut query = sqlx::QueryBuilder::new("SELECT id, duration FROM tracks WHERE id IN (");
+        let mut list = query.separated(", ");
+        for &id in chunk {
+            list.push_bind(id);
         }
-        if let Some(d) =
-            sqlx::query_scalar::<_, f64>("SELECT duration FROM tracks WHERE id = ?").bind(id).fetch_optional(db).await?
-        {
-            out.insert(*id, d);
-        }
+        query.push(")");
+        out.extend(query.build_query_as::<(i64, f64)>().fetch_all(db).await?);
     }
 
     Ok(out)
