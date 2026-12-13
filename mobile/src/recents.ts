@@ -11,10 +11,10 @@ export function recents(server: string): Recent[] {
   return read<Recent[]>(key(server)) ?? []
 }
 
-/** Keeps only the recents whose ids are in `ids`, e.g. after titles were deleted. */
-export function prune(server: string, ids: Set<number>) {
+/** Remove missing titles only from the batch the server checked. */
+export function prune(server: string, requested: number[], found: Set<number>) {
   const list = recents(server)
-  const kept = list.filter((r) => ids.has(r.id))
+  const kept = list.filter((r) => !requested.includes(r.id) || found.has(r.id))
   if (kept.length !== list.length) write(key(server), kept)
   return kept
 }

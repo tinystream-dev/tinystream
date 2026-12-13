@@ -465,11 +465,14 @@ function Browse({ query }: { query: string }) {
     placeholderData: (p) => p,
     staleTime: 5 * 60_000,
   })
-  const [stored] = useState(() => recents(server.id))
+  const [ids] = useState(() => recents(server.id).map((r) => r.id))
   const { data: recent } = useQuery({
-    queryKey: ['recents', stored.map((r) => r.id)],
-    queryFn: async () => prune(server.id, new Set((await api.request(RecentTitles, { ids: stored.map((r) => r.id) })).titles.map((t) => t.id))),
-    enabled: !query && stored.length > 0,
+    queryKey: ['recents', ids],
+    queryFn: async () => {
+      const { titles } = await api.request(RecentTitles, { ids })
+      return prune(server.id, ids, new Set(titles.map((t) => t.id)))
+    },
+    enabled: !query && ids.length > 0,
     gcTime: 0,
   })
 
