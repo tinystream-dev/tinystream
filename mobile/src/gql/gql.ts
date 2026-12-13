@@ -37,8 +37,6 @@ type Documents = {
     "\n  query DownloadStates {\n    downloads {\n      id\n      state\n    }\n  }\n": typeof types.DownloadStatesDocument,
     "\n  mutation PauseDownloads($ids: [Int!]!) {\n    pauseDownloads(ids: $ids) {\n      id\n    }\n  }\n": typeof types.PauseDownloadsDocument,
     "\n  mutation ResumeDownloads($ids: [Int!]!) {\n    resumeDownloads(ids: $ids) {\n      id\n    }\n  }\n": typeof types.ResumeDownloadsDocument,
-    "\n  query Discover($library: String, $query: String) {\n    discover(library: $library, query: $query) {\n      library\n      results {\n        ...DiscoverResultFields\n      }\n    }\n  }\n": typeof types.DiscoverDocument,
-    "\n  query ForYou($library: String) {\n    forYou(library: $library) {\n      library\n      shelves {\n        key\n        name\n        results {\n          ...DiscoverResultFields\n        }\n      }\n    }\n  }\n": typeof types.ForYouDocument,
     "\n  query Similar($id: Int!) {\n    title(id: $id) {\n      similar {\n        recommendations {\n          ...DiscoverResultFields\n        }\n        alsoWatched {\n          ...Card\n        }\n      }\n    }\n  }\n": typeof types.SimilarDocument,
     "\n  query MatchCandidates($id: Int!, $query: String, $provider: Provider) {\n    title(id: $id) {\n      matchCandidates(query: $query, provider: $provider) {\n        query\n        results {\n          provider\n          id\n          name\n          year\n          poster\n          overview\n        }\n      }\n    }\n  }\n": typeof types.MatchCandidatesDocument,
     "\n  query TitleDownloads {\n    downloads {\n      ...DownloadFields\n    }\n  }\n": typeof types.TitleDownloadsDocument,
@@ -58,6 +56,8 @@ type Documents = {
     "\n  mutation SaveReading($id: Int!, $position: Int!) {\n    saveReading(id: $id, position: $position) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": typeof types.SaveReadingDocument,
     "\n  mutation SetBookFinished($id: Int!, $finished: Boolean!) {\n    setBookFinished(id: $id, finished: $finished) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": typeof types.SetBookFinishedDocument,
     "\n  mutation RefreshBook($id: Int!) {\n    refreshBook(id: $id) {\n      id\n    }\n  }\n": typeof types.RefreshBookDocument,
+    "\n  query AddMedia($query: String, $kind: AddMediaKind, $source: String) {\n    addMedia(query: $query, kind: $kind, source: $source) {\n      hasSources\n      sources\n      errors\n      libraries {\n        name\n        kind\n        managed\n      }\n      recommendations {\n        ...AddMediaItemFields\n      }\n      shows {\n        ...AddMediaItemFields\n      }\n      movies {\n        ...AddMediaItemFields\n      }\n      books {\n        ...AddMediaItemFields\n      }\n      music {\n        ...AddMediaItemFields\n      }\n    }\n  }\n\n  fragment AddMediaItemFields on AddMediaItem {\n    id\n    kind\n    title\n    rawTitle\n    subtitle\n    year\n    poster\n    overview\n    format\n    source\n    size\n    seeders\n    leechers\n    published\n    page\n    link\n    infoHash\n    because\n    inLibrary\n    downloading\n  }\n": typeof types.AddMediaDocument,
+    "\n  mutation AddMediaDownload($input: AddMediaDownloadInput!) {\n    addMediaDownload(input: $input) {\n      id\n    }\n  }\n": typeof types.AddMediaDownloadDocument,
     "\n  mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {\n    setTitleArtwork(id: $id, kind: $kind, image: $image) {\n      id\n    }\n  }\n": typeof types.SetTitleArtworkDocument,
     "\n  mutation SetVideoArtwork($videoId: Int!, $image: Upload) {\n    setVideoArtwork(videoId: $videoId, image: $image) {\n      id\n    }\n  }\n": typeof types.SetVideoArtworkDocument,
     "\n  mutation SetAvatar($image: Upload!, $userId: Int) {\n    setAvatar(image: $image, userId: $userId) {\n      id\n      avatar\n    }\n  }\n": typeof types.SetAvatarDocument,
@@ -214,8 +214,6 @@ const documents: Documents = {
     "\n  query DownloadStates {\n    downloads {\n      id\n      state\n    }\n  }\n": types.DownloadStatesDocument,
     "\n  mutation PauseDownloads($ids: [Int!]!) {\n    pauseDownloads(ids: $ids) {\n      id\n    }\n  }\n": types.PauseDownloadsDocument,
     "\n  mutation ResumeDownloads($ids: [Int!]!) {\n    resumeDownloads(ids: $ids) {\n      id\n    }\n  }\n": types.ResumeDownloadsDocument,
-    "\n  query Discover($library: String, $query: String) {\n    discover(library: $library, query: $query) {\n      library\n      results {\n        ...DiscoverResultFields\n      }\n    }\n  }\n": types.DiscoverDocument,
-    "\n  query ForYou($library: String) {\n    forYou(library: $library) {\n      library\n      shelves {\n        key\n        name\n        results {\n          ...DiscoverResultFields\n        }\n      }\n    }\n  }\n": types.ForYouDocument,
     "\n  query Similar($id: Int!) {\n    title(id: $id) {\n      similar {\n        recommendations {\n          ...DiscoverResultFields\n        }\n        alsoWatched {\n          ...Card\n        }\n      }\n    }\n  }\n": types.SimilarDocument,
     "\n  query MatchCandidates($id: Int!, $query: String, $provider: Provider) {\n    title(id: $id) {\n      matchCandidates(query: $query, provider: $provider) {\n        query\n        results {\n          provider\n          id\n          name\n          year\n          poster\n          overview\n        }\n      }\n    }\n  }\n": types.MatchCandidatesDocument,
     "\n  query TitleDownloads {\n    downloads {\n      ...DownloadFields\n    }\n  }\n": types.TitleDownloadsDocument,
@@ -235,6 +233,8 @@ const documents: Documents = {
     "\n  mutation SaveReading($id: Int!, $position: Int!) {\n    saveReading(id: $id, position: $position) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": types.SaveReadingDocument,
     "\n  mutation SetBookFinished($id: Int!, $finished: Boolean!) {\n    setBookFinished(id: $id, finished: $finished) {\n      id\n      reading {\n        position\n        progress\n        finished\n        updatedAt\n      }\n    }\n  }\n": types.SetBookFinishedDocument,
     "\n  mutation RefreshBook($id: Int!) {\n    refreshBook(id: $id) {\n      id\n    }\n  }\n": types.RefreshBookDocument,
+    "\n  query AddMedia($query: String, $kind: AddMediaKind, $source: String) {\n    addMedia(query: $query, kind: $kind, source: $source) {\n      hasSources\n      sources\n      errors\n      libraries {\n        name\n        kind\n        managed\n      }\n      recommendations {\n        ...AddMediaItemFields\n      }\n      shows {\n        ...AddMediaItemFields\n      }\n      movies {\n        ...AddMediaItemFields\n      }\n      books {\n        ...AddMediaItemFields\n      }\n      music {\n        ...AddMediaItemFields\n      }\n    }\n  }\n\n  fragment AddMediaItemFields on AddMediaItem {\n    id\n    kind\n    title\n    rawTitle\n    subtitle\n    year\n    poster\n    overview\n    format\n    source\n    size\n    seeders\n    leechers\n    published\n    page\n    link\n    infoHash\n    because\n    inLibrary\n    downloading\n  }\n": types.AddMediaDocument,
+    "\n  mutation AddMediaDownload($input: AddMediaDownloadInput!) {\n    addMediaDownload(input: $input) {\n      id\n    }\n  }\n": types.AddMediaDownloadDocument,
     "\n  mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {\n    setTitleArtwork(id: $id, kind: $kind, image: $image) {\n      id\n    }\n  }\n": types.SetTitleArtworkDocument,
     "\n  mutation SetVideoArtwork($videoId: Int!, $image: Upload) {\n    setVideoArtwork(videoId: $videoId, image: $image) {\n      id\n    }\n  }\n": types.SetVideoArtworkDocument,
     "\n  mutation SetAvatar($image: Upload!, $userId: Int) {\n    setAvatar(image: $image, userId: $userId) {\n      id\n      avatar\n    }\n  }\n": types.SetAvatarDocument,
@@ -460,14 +460,6 @@ export function graphql(source: "\n  mutation ResumeDownloads($ids: [Int!]!) {\n
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Discover($library: String, $query: String) {\n    discover(library: $library, query: $query) {\n      library\n      results {\n        ...DiscoverResultFields\n      }\n    }\n  }\n"): typeof import('./graphql').DiscoverDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function graphql(source: "\n  query ForYou($library: String) {\n    forYou(library: $library) {\n      library\n      shelves {\n        key\n        name\n        results {\n          ...DiscoverResultFields\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').ForYouDocument;
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
 export function graphql(source: "\n  query Similar($id: Int!) {\n    title(id: $id) {\n      similar {\n        recommendations {\n          ...DiscoverResultFields\n        }\n        alsoWatched {\n          ...Card\n        }\n      }\n    }\n  }\n"): typeof import('./graphql').SimilarDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -541,6 +533,14 @@ export function graphql(source: "\n  mutation SetBookFinished($id: Int!, $finish
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RefreshBook($id: Int!) {\n    refreshBook(id: $id) {\n      id\n    }\n  }\n"): typeof import('./graphql').RefreshBookDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query AddMedia($query: String, $kind: AddMediaKind, $source: String) {\n    addMedia(query: $query, kind: $kind, source: $source) {\n      hasSources\n      sources\n      errors\n      libraries {\n        name\n        kind\n        managed\n      }\n      recommendations {\n        ...AddMediaItemFields\n      }\n      shows {\n        ...AddMediaItemFields\n      }\n      movies {\n        ...AddMediaItemFields\n      }\n      books {\n        ...AddMediaItemFields\n      }\n      music {\n        ...AddMediaItemFields\n      }\n    }\n  }\n\n  fragment AddMediaItemFields on AddMediaItem {\n    id\n    kind\n    title\n    rawTitle\n    subtitle\n    year\n    poster\n    overview\n    format\n    source\n    size\n    seeders\n    leechers\n    published\n    page\n    link\n    infoHash\n    because\n    inLibrary\n    downloading\n  }\n"): typeof import('./graphql').AddMediaDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation AddMediaDownload($input: AddMediaDownloadInput!) {\n    addMediaDownload(input: $input) {\n      id\n    }\n  }\n"): typeof import('./graphql').AddMediaDownloadDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
