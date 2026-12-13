@@ -418,7 +418,7 @@ impl Session {
             Message::Done(generation, _) if generation != self.generation => {},
             Message::Done(_, result) => match result {
                 Ok(outcome) => self.completed(outcome.as_ref(), effects),
-                Err(error) if error.unreachable() && self.kept() => {
+                Err(error) if error.is_unreachable() && self.kept() => {
                     self.busy = false;
                     self.offline = true;
                     self.screen = Screen::Ready;
@@ -429,8 +429,9 @@ impl Session {
                 Err(error) => {
                     self.busy = false;
                     self.password.clear();
+                    let signed_out = error.is_unauthorized();
                     self.error = Some(error.message);
-                    if error.unauthorized
+                    if signed_out
                         && self.api.as_ref().is_some_and(|api| api.token.is_some())
                         && let Some(id) = self.config.active
                     {
@@ -1144,7 +1145,7 @@ mod tests {
         };
         let mut effects = vec![];
         session.update(
-            Message::Done(0, Err(api::Error { unauthorized: true, message: "wrong password".into() })),
+            Message::Done(0, Err(api::Error { kind: api::ErrorKind::Unauthorized, message: "wrong password".into() })),
             &mut effects,
         );
         assert_eq!(session.username, "David");

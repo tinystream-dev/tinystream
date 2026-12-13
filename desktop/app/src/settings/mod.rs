@@ -15,6 +15,8 @@ pub mod extensions;
 mod fields;
 pub mod manage;
 mod requests;
+
+pub use requests::Operation;
 pub mod view;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,23 +103,23 @@ impl Tab {
         matches!(self, Self::Torrents | Self::Sources | Self::Profiles | Self::Automation | Self::Renames)
     }
 
-    fn queries(self) -> &'static [&'static str] {
+    fn queries(self) -> &'static [Operation] {
         match self {
-            Self::Account => &["Passkeys", "MyEmail", "AppPasswords"],
-            Self::Appearance => &["ColorSchemes", "AppearanceSettings"],
+            Self::Account => &[Operation::Passkeys, Operation::MyEmail, Operation::AppPasswords],
+            Self::Appearance => &[Operation::ColorSchemes, Operation::AppearanceSettings],
             Self::Libraries
             | Self::Music
             | Self::Sources
             | Self::Profiles
             | Self::Automation
             | Self::General
-            | Self::File => &["Settings"],
-            Self::Clips => &["Settings", "ClipStorage"],
-            Self::Skipped => &["SkippedFiles"],
-            Self::Torrents => &["Settings", "SettingsEngine"],
-            Self::Renames => &["RenameSuggestions", "FileHistory"],
-            Self::Users => &["Settings", "Users", "PermissionDefaults", "Invites"],
-            Self::Extensions => &["InstalledExtensions"],
+            | Self::File => &[Operation::Settings],
+            Self::Clips => &[Operation::Settings, Operation::ClipStorage],
+            Self::Skipped => &[Operation::SkippedFiles],
+            Self::Torrents => &[Operation::Settings, Operation::SettingsEngine],
+            Self::Renames => &[Operation::RenameSuggestions, Operation::FileHistory],
+            Self::Users => &[Operation::Settings, Operation::Users, Operation::PermissionDefaults, Operation::Invites],
+            Self::Extensions => &[Operation::InstalledExtensions],
             _ => &[],
         }
     }
@@ -125,12 +127,12 @@ impl Tab {
 
 #[derive(Clone)]
 pub struct Action {
-    pub operation: &'static str,
+    pub operation: Operation,
     pub variables: Value,
     pub confirm: Option<String>,
 }
 impl Action {
-    pub fn new(operation: &'static str, variables: Value) -> Self {
+    pub fn new(operation: Operation, variables: Value) -> Self {
         Self { operation, variables, confirm: None }
     }
 
@@ -143,7 +145,7 @@ impl Action {
 #[derive(Clone)]
 pub struct Editor {
     pub title: String,
-    pub operation: &'static str,
+    pub operation: Operation,
     pub kind: &'static str,
     pub path: String,
     pub variables: Value,
@@ -157,7 +159,7 @@ pub struct Editor {
 impl Editor {
     pub fn new(
         title: impl Into<String>,
-        operation: &'static str,
+        operation: Operation,
         kind: &'static str,
         path: &str,
         variables: Value,
@@ -193,7 +195,7 @@ pub enum Message {
     Tab(Tab),
     /// Opens an installed extension.
     OpenExtension(String),
-    Loaded(u64, &'static str, u64, Result<Arc<Value>, api::Error>),
+    Loaded(u64, Operation, u64, Result<Arc<Value>, api::Error>),
     Done(u64, Result<Arc<Value>, api::Error>),
     Edit(Editor),
     Close,
@@ -241,7 +243,7 @@ struct Entry {
 
 pub struct Settings {
     pub tab: Tab,
-    cache: BTreeMap<&'static str, Entry>,
+    cache: BTreeMap<Operation, Entry>,
     pub editor: Option<Editor>,
     pub confirm: Option<Action>,
     pub busy: bool,
@@ -289,8 +291,8 @@ impl Default for Settings {
     }
 }
 impl Settings {
-    pub fn data(&self, query: &str) -> Option<&Value> {
-        self.cache.get(query)?.value.as_deref()
+    pub fn data(&self, query: Operation) -> Option<&Value> {
+        self.cache.get(&query)?.value.as_deref()
     }
 
     pub fn invalidate(&mut self) {
@@ -321,17 +323,17 @@ impl Settings {
         if !admin {
             self.cache.retain(|key, _| {
                 [
-                    "Passkeys",
-                    "MyEmail",
-                    "AppPasswords",
-                    "ColorSchemes",
-                    "AppearanceSettings",
-                    "ExtensionContributions",
-                    "NotificationChannels",
+                    Operation::Passkeys,
+                    Operation::MyEmail,
+                    Operation::AppPasswords,
+                    Operation::ColorSchemes,
+                    Operation::AppearanceSettings,
+                    Operation::ExtensionContributions,
+                    Operation::NotificationChannels,
                 ]
                 .contains(key)
-                    || (invite && *key == "Invites")
-                    || (manager && *key == "InstalledExtensions")
+                    || (invite && *key == Operation::Invites)
+                    || (manager && *key == Operation::InstalledExtensions)
             });
         }
         if (self.tab.admin() && !admin) || (self.tab.downloads() && !downloads) || (self.tab.manager() && !manager) {
@@ -341,20 +343,20 @@ impl Settings {
         }
         let mut queries = self.tab.queries().to_vec();
         if admin && self.tab == Tab::Appearance {
-            queries.push("ServerAppearance");
+            queries.push(Operation::ServerAppearance);
         }
         if invite && !admin && self.tab == Tab::Account {
-            queries.push("Invites");
+            queries.push(Operation::Invites);
         }
         // Not one of the tab's own: views need the server, so they're left out offline without
         // saying so.
-        queries.push("ExtensionContributions");
+        queries.push(Operation::ExtensionContributions);
         if manager {
             // The settings menu lists every installed extension.
-            queries.push("InstalledExtensions");
+            queries.push(Operation::InstalledExtensions);
         }
         if self.tab == Tab::Account {
-            queries.push("NotificationChannels");
+            queries.push(Operation::NotificationChannels);
         }
         for query in queries {
             let entry = self.cache.entry(query).or_default();
@@ -384,7 +386,7 @@ impl Settings {
         }
         if self.tab == Tab::Account {
             let sections: Vec<String> = self
-                .data("ExtensionContributions")
+                .data(Operation::ExtensionContributions)
                 .and_then(|v| v["extensionContributions"]["userSections"].as_array())
                 .into_iter()
                 .flatten()
@@ -420,11 +422,11 @@ impl Settings {
                 if g != self.generation {
                     return;
                 }
-                let Some(entry) = self.cache.get_mut(key).filter(|e| e.serial == serial) else { return };
+                let Some(entry) = self.cache.get_mut(&key).filter(|e| e.serial == serial) else { return };
                 entry.pending = false;
                 match result {
                     Ok(value) => {
-                        if key == "NotificationChannels" {
+                        if key == Operation::NotificationChannels {
                             self.extensions.channels_loaded(&value);
                         }
                         entry.value = Some(value);
@@ -477,7 +479,7 @@ impl Settings {
                                 .unwrap_or(Value::Null);
                             self.editor = Some(Editor::new(
                                 "Add source",
-                                "AddSource",
+                                Operation::AddSource,
                                 "SourceInput",
                                 "/input",
                                 json!({"input":input}),
@@ -498,8 +500,8 @@ impl Settings {
             },
             Message::Edit(mut editor) => {
                 editor.downloads = self.downloads;
-                self.cache.remove("Folders");
-                if let Some(data) = self.data("ColorSchemes") {
+                self.cache.remove(&Operation::Folders);
+                if let Some(data) = self.data(Operation::ColorSchemes) {
                     let schemes: Vec<_> = data["colorSchemes"]
                         .as_array()
                         .into_iter()
@@ -510,7 +512,7 @@ impl Settings {
                         editor.choices.insert(key.into(), schemes.clone());
                     }
                 }
-                if let Some(data) = self.data("Settings") {
+                if let Some(data) = self.data(Operation::Settings) {
                     for (key, array) in [("profile", "profiles"), ("libraries", "libraries")] {
                         let choices = data["settings"][array]
                             .as_array()
@@ -635,9 +637,9 @@ impl Settings {
                 effects.push(Effect::Request(Box::pin(async move {
                     AppMessage::Settings(Message::Done(
                         generation,
-                        if action.operation == "InspectExtensionFile" {
+                        if action.operation == Operation::InspectExtensionFile {
                             api.inspect_extension().await.map(|package| Arc::new(json!({"inspectExtension": package})))
-                        } else if action.operation == "Avatar" {
+                        } else if action.operation == Operation::Avatar {
                             api.avatar(action.variables["userId"].as_i64(), action.variables["reset"] == true)
                                 .await
                                 .map(|_| Arc::new(json!({})))
@@ -674,17 +676,21 @@ impl Settings {
             Message::BrowseFolder(path) => {
                 self.serial += 1;
                 let serial = self.serial;
-                self.cache.insert("Folders", Entry { pending: true, serial, ..Entry::default() });
+                self.cache.insert(Operation::Folders, Entry { pending: true, serial, ..Entry::default() });
                 let generation = self.generation;
                 let api = api.clone();
                 effects.push(Effect::Request(Box::pin(async move {
                     AppMessage::Settings(Message::Loaded(
                         generation,
-                        "Folders",
+                        Operation::Folders,
                         serial,
-                        requests::request(&api, "Folders", json!({"path":if path.is_empty(){None}else{Some(path)}}))
-                            .await
-                            .map(Arc::new),
+                        requests::request(
+                            &api,
+                            Operation::Folders,
+                            json!({"path":if path.is_empty(){None}else{Some(path)}}),
+                        )
+                        .await
+                        .map(Arc::new),
                     ))
                 })));
             },
@@ -695,7 +701,7 @@ impl Settings {
             },
             Message::SelectAllRenames => {
                 let ids: std::collections::BTreeSet<_> = self
-                    .data("RenameSuggestions")
+                    .data(Operation::RenameSuggestions)
                     .and_then(|v| v["renameSuggestions"].as_array())
                     .into_iter()
                     .flatten()
@@ -822,7 +828,14 @@ mod tests {
         state.follow(0, 0, false, false, false, false, &api(), &mut effects);
         assert_eq!(state.tab, Tab::Account);
         assert!(state.cache.keys().all(|key| {
-            ["Passkeys", "MyEmail", "AppPasswords", "ExtensionContributions", "NotificationChannels"].contains(key)
+            [
+                Operation::Passkeys,
+                Operation::MyEmail,
+                Operation::AppPasswords,
+                Operation::ExtensionContributions,
+                Operation::NotificationChannels,
+            ]
+            .contains(key)
         }));
         state.tab = Tab::Sources;
         state.follow(0, 0, true, false, false, false, &api(), &mut effects);
@@ -833,9 +846,9 @@ mod tests {
         let mut state = Settings { tab: Tab::Account, ..Settings::default() };
         let mut effects = vec![];
         state.follow(0, 0, false, true, false, false, &api(), &mut effects);
-        assert!(state.cache.contains_key("Invites"));
+        assert!(state.cache.contains_key(&Operation::Invites));
         state.follow(0, 0, false, false, false, false, &api(), &mut effects);
-        assert!(!state.cache.contains_key("Invites"));
+        assert!(!state.cache.contains_key(&Operation::Invites));
     }
     #[test]
     fn failed_save_retains_draft_and_invalid_numbers_block_save() {
@@ -844,7 +857,7 @@ mod tests {
         state.update(
             Message::Edit(Editor::new(
                 "Invite",
-                "CreateInvite",
+                Operation::CreateInvite,
                 "InviteFields",
                 "",
                 json!({"label":"Friends","maxUses":1,"expiresInHours":168,"email":null}),
@@ -868,31 +881,31 @@ mod tests {
         let mut state = Settings::default();
         let mut effects = vec![];
         state.follow(0, 0, false, false, false, false, &api(), &mut effects);
-        let serial = state.cache["Passkeys"].serial;
+        let serial = state.cache[&Operation::Passkeys].serial;
         state.invalidate();
         state.update(
-            Message::Loaded(0, "Passkeys", serial, Ok(Arc::new(json!({"viewer":{"passkeys":[]}})))),
+            Message::Loaded(0, Operation::Passkeys, serial, Ok(Arc::new(json!({"viewer":{"passkeys":[]}})))),
             &api(),
             &mut effects,
         );
-        assert!(state.cache["Passkeys"].dirty);
+        assert!(state.cache[&Operation::Passkeys].dirty);
         effects.clear();
         state.follow(0, 0, false, false, false, false, &api(), &mut effects);
         assert_eq!(effects.len(), 1);
         state.follow(2, 0, false, false, false, false, &api(), &mut effects);
         state.update(
-            Message::Loaded(0, "Passkeys", serial, Ok(Arc::new(json!({"secret":"old"})))),
+            Message::Loaded(0, Operation::Passkeys, serial, Ok(Arc::new(json!({"secret":"old"})))),
             &api(),
             &mut effects,
         );
-        assert!(state.data("Passkeys").is_none());
+        assert!(state.data(Operation::Passkeys).is_none());
     }
     #[test]
     fn destructive_actions_wait_for_confirmation() {
         let mut state = Settings::default();
         let mut effects = vec![];
         state.update(
-            Message::Act(Action::new("DeleteUser", json!({"id":8})).confirm("Remove user?")),
+            Message::Act(Action::new(Operation::DeleteUser, json!({"id":8})).confirm("Remove user?")),
             &api(),
             &mut effects,
         );
@@ -907,9 +920,9 @@ mod tests {
         run(async {
             let (origin, server) = test_support::http(2, |_| json!({"data":{"settings":{"raw":"ok"}}})).await;
             let api = Api::new(origin, None).unwrap();
-            for query in ["Settings", "SettingsEngine"] {
+            for query in [Operation::Settings, Operation::SettingsEngine] {
                 let result = requests::request(&api, query, json!({})).await;
-                assert!(result.is_ok(), "{query}: {}", result.unwrap_err());
+                assert!(result.is_ok(), "{query:?}: {}", result.unwrap_err());
             }
             let received = server.await.unwrap();
             assert_eq!(received[0].1["operationName"], "SettingsSettings");
@@ -928,10 +941,10 @@ mod tests {
             })
             .await;
             let api = Api::new(origin, Some(api::Token("token".into()))).unwrap();
-            requests::request(&api,"SaveSection",json!({"patch":{"music":{"onlineLyrics":false,"lyricsUrl":"https://lyrics.example","analyzeLoudness":true}}})).await.unwrap();
+            requests::request(&api,Operation::SaveSection,json!({"patch":{"music":{"onlineLyrics":false,"lyricsUrl":"https://lyrics.example","analyzeLoudness":true}}})).await.unwrap();
             let error = requests::request(
                 &api,
-                "CreateUser",
+                Operation::CreateUser,
                 json!({"input":{"username":"existing","password":"password","isAdmin":false,"permissions":{}}}),
             )
             .await
@@ -966,7 +979,7 @@ mod render_tests {
         app.settings.tab = Tab::Music;
         let mut editor = Editor::new(
             "Music",
-            "SaveSection",
+            Operation::SaveSection,
             "MusicConfigInput",
             "/patch/music",
             json!({"patch":{"music":{"onlineLyrics":true,"lyricsUrl":"https://lyrics.example","analyzeLoudness":true}}}),
@@ -992,7 +1005,7 @@ mod render_tests {
         app.settings.tab = Tab::Appearance;
         app.settings.editor = Some(Editor::new(
             "Color scheme",
-            "SaveScheme",
+            Operation::SaveScheme,
             "SchemeInput",
             "/input",
             json!({"id":null,"input":{"name":"Night","seeds":seeds,"overrides":[]}}),

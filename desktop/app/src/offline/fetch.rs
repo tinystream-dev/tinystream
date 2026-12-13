@@ -26,7 +26,7 @@ pub enum Error {
 
 impl From<crate::api::Error> for Error {
     fn from(error: crate::api::Error) -> Self {
-        if error.unreachable() { Self::Unreachable } else { Self::Failed(error.message) }
+        if error.is_unreachable() { Self::Unreachable } else { Self::Failed(error.message) }
     }
 }
 

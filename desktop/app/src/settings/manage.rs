@@ -9,7 +9,7 @@ use iced_core::{Alignment, Length};
 use iced_widget::{Column, Element, Row, Space, Widget as _, column, row};
 use serde_json::{Value, json};
 
-use super::{Action, Message as SettingsMessage, requests};
+use super::{Action, Message as SettingsMessage, Operation, requests};
 use crate::api::{self, Api};
 use crate::app::{Effect, Message as AppMessage};
 use crate::ui::Look;
@@ -201,7 +201,7 @@ impl Manage {
         info.stale = false;
         let (api, id, serial) = (api.clone(), info.extension.clone(), self.serial);
         effects.push(Effect::Request(Box::pin(async move {
-            let data = requests::request(&api, "InstalledExtension", json!({"extension": id})).await;
+            let data = requests::request(&api, Operation::InstalledExtension, json!({"extension": id})).await;
             AppMessage::Settings(SettingsMessage::Manage(Message::Loaded(generation, id, serial, data.map(Arc::new))))
         })));
     }
@@ -242,9 +242,9 @@ impl Manage {
             },
             Message::Check => {
                 let url = self.install.as_ref()?.url.trim().to_owned();
-                (!url.is_empty()).then(|| Action::new("InspectExtension", json!({"url": url, "file": null})))
+                (!url.is_empty()).then(|| Action::new(Operation::InspectExtension, json!({"url": url, "file": null})))
             },
-            Message::Choose => Some(Action::new("InspectExtensionFile", json!({}))),
+            Message::Choose => Some(Action::new(Operation::InspectExtensionFile, json!({}))),
             Message::Trust(trust) => {
                 self.install.as_mut()?.trust = trust;
                 None
@@ -255,20 +255,23 @@ impl Manage {
                 if package["keyChanged"] == true && !install.trust {
                     return None;
                 }
-                Some(Action::new("InstallExtension", json!({"token": package["token"], "trustNewKey": install.trust})))
+                Some(Action::new(
+                    Operation::InstallExtension,
+                    json!({"token": package["token"], "trustNewKey": install.trust}),
+                ))
             },
             Message::Back => {
                 self.install.as_mut()?.package = None;
                 None
             },
             Message::Enable(enabled) => {
-                Some(Action::new("SetExtensionEnabled", json!({"extension": open()?, "enabled": enabled})))
+                Some(Action::new(Operation::SetExtensionEnabled, json!({"extension": open()?, "enabled": enabled})))
             },
             Message::Retry(call) => {
-                Some(Action::new("RetryExtensionCall", json!({"extension": open()?, "call": call})))
+                Some(Action::new(Operation::RetryExtensionCall, json!({"extension": open()?, "call": call})))
             },
             Message::Unpin => Some(
-                Action::new("UnpinExtensionKey", json!({"extension": open()?}))
+                Action::new(Operation::UnpinExtensionKey, json!({"extension": open()?}))
                     .confirm("Unpin its key? The next update is installed whoever signed it, and pins its own key."),
             ),
             Message::Key(key) => {
@@ -277,7 +280,8 @@ impl Manage {
             },
             Message::Pin => {
                 let key = self.key.as_ref()?.trim().to_owned();
-                (!key.is_empty()).then(|| Action::new("PinExtensionKey", json!({"extension": open(), "key": key})))
+                (!key.is_empty())
+                    .then(|| Action::new(Operation::PinExtensionKey, json!({"extension": open(), "key": key})))
             },
             Message::Uninstall { remove_data } => {
                 let info = self.info.as_ref()?;
@@ -294,12 +298,15 @@ impl Manage {
                     )
                 };
                 Some(
-                    Action::new("UninstallExtension", json!({"extension": info.extension, "removeData": remove_data}))
-                        .confirm(confirm),
+                    Action::new(
+                        Operation::UninstallExtension,
+                        json!({"extension": info.extension, "removeData": remove_data}),
+                    )
+                    .confirm(confirm),
                 )
             },
             Message::RemoveData(id) => {
-                Some(Action::new("RemoveExtensionData", json!({"extension": id})).confirm(format!(
+                Some(Action::new(Operation::RemoveExtensionData, json!({"extension": id})).confirm(format!(
                     "Remove {id}’s data? Its settings, secrets, store, linked accounts and people’s notification \
                      channels are deleted. This can’t be undone."
                 )))
@@ -844,7 +851,7 @@ mod tests {
         manage.update(Message::StartInstall(None));
         assert!(manage.update(Message::Check).is_none(), "nothing typed");
         manage.update(Message::Url("https://example.com/bot.wasm".into()));
-        assert_eq!(manage.update(Message::Check).unwrap().operation, "InspectExtension");
+        assert_eq!(manage.update(Message::Check).unwrap().operation, Operation::InspectExtension);
 
         assert!(manage.done(&json!({"inspectExtension": {"token": "t", "keyChanged": true}})));
         assert!(manage.update(Message::Install).is_none());
@@ -918,7 +925,7 @@ mod render_tests {
             "keptExtensionData": ["dev.example.ntfy"],
         });
         let s = &mut app.settings;
-        s.cache.insert("InstalledExtensions", Entry { value: Some(Arc::new(list)), ..Entry::default() });
+        s.cache.insert(Operation::InstalledExtensions, Entry { value: Some(Arc::new(list)), ..Entry::default() });
         s.tab = Tab::Extensions;
         crate::snapshot::snapshot(
             &mut app,

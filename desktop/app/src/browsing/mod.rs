@@ -569,8 +569,9 @@ impl Browsing {
                         entry.error = None;
                     },
                     Err(error) => {
+                        let signed_out = error.is_unauthorized();
                         entry.error = Some(error.message);
-                        if error.unauthorized {
+                        if signed_out {
                             return None;
                         }
                     },
@@ -1008,116 +1009,229 @@ impl Browsing {
 
 pub(crate) use crate::api::variables;
 
-async fn query<Q: GraphQLQuery>(api: &Api, value: Value) -> Result<Document, api::Error>
-where
-    Q::Variables: DeserializeOwned,
-{
-    api.request_data::<Q, Document>(variables(value)?).await
+async fn query<Q: GraphQLQuery>(api: &Api, variables: Q::Variables) -> Result<Document, api::Error> {
+    api.request_data::<Q, Document>(variables).await
 }
 
-async fn mutation<Q: GraphQLQuery>(api: &Api, value: Value) -> Result<(), api::Error>
-where
-    Q::Variables: DeserializeOwned,
-{
-    api.request::<Q>(variables(value)?).await.map(|_| ())
+async fn mutation<Q: GraphQLQuery>(api: &Api, variables: Q::Variables) -> Result<(), api::Error> {
+    api.request::<Q>(variables).await.map(|_| ())
 }
 
 async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
     use api::*;
-    let null_string = |s: &str| if s.is_empty() { Value::Null } else { json!(s) };
+    let optional = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     match key {
         Key::Shell => {
-            let data = query::<BrowseShell>(api, json!({})).await?;
-            if data.viewer.is_none() { Err(Error::unauthorized()) } else { Ok(data) }
+            let data = query::<BrowseShell>(api, browse_shell::Variables).await?;
+            if data.viewer.is_none() { api.noticed(Err(Error::signed_out())) } else { Ok(data) }
         },
-        Key::Home => query::<BrowseHome>(api, json!({})).await,
-        Key::BookHome => query::<BrowseBookHome>(api, json!({})).await,
-        Key::Music => query::<BrowseMusicHome>(api, json!({})).await,
-        Key::Coming => query::<BrowseComingUp>(api, json!({"from":now()-3600,"to":now()+7*86400})).await,
-        Key::Library(name) => query::<BrowseLibrary>(api, json!({"name":name})).await,
-        Key::Books(name) => query::<BrowseBooks>(api, json!({"library":name})).await,
-        Key::Title(id) => query::<BrowseTitle>(api, json!({"id":id})).await,
-        Key::Similar(id) => query::<BrowseSimilar>(api, json!({"id":id})).await,
-        Key::Schedule(id) => query::<BrowseTitleSchedule>(api, json!({"id":id})).await,
-        Key::Series(id) => query::<BrowseTitleSeries>(api, json!({"id":id})).await,
-        Key::Calendar(start) => query::<BrowseCalendar>(api, json!({"from":start,"to":shift_days(*start,7)})).await,
-        Key::Soon => query::<BrowseCalendar>(api, json!({"from":now()-12*3600,"to":now()+30*86400})).await,
-        Key::Requests => query::<BrowseRequests>(api, json!({})).await,
-        Key::Wanted => query::<BrowseWanted>(api, json!({})).await,
-        Key::Downloads => query::<BrowseDownloads>(api, json!({})).await,
-        Key::Engine => query::<BrowseEngine>(api, json!({})).await,
-        Key::Inbox => query::<BrowseInbox>(api, json!({})).await,
+        Key::Home => query::<BrowseHome>(api, browse_home::Variables).await,
+        Key::BookHome => query::<BrowseBookHome>(api, browse_book_home::Variables).await,
+        Key::Music => query::<BrowseMusicHome>(api, browse_music_home::Variables).await,
+        Key::Coming => {
+            query::<BrowseComingUp>(api, browse_coming_up::Variables { from: now() - 3600, to: now() + 7 * 86400 })
+                .await
+        },
+        Key::Library(name) => query::<BrowseLibrary>(api, browse_library::Variables { name: name.clone() }).await,
+        Key::Books(name) => query::<BrowseBooks>(api, browse_books::Variables { library: name.clone() }).await,
+        Key::Title(id) => query::<BrowseTitle>(api, browse_title::Variables { id: *id }).await,
+        Key::Similar(id) => query::<BrowseSimilar>(api, browse_similar::Variables { id: *id }).await,
+        Key::Schedule(id) => query::<BrowseTitleSchedule>(api, browse_title_schedule::Variables { id: *id }).await,
+        Key::Series(id) => query::<BrowseTitleSeries>(api, browse_title_series::Variables { id: *id }).await,
+        Key::Calendar(start) => {
+            query::<BrowseCalendar>(api, browse_calendar::Variables { from: *start, to: shift_days(*start, 7) }).await
+        },
+        Key::Soon => {
+            query::<BrowseCalendar>(api, browse_calendar::Variables { from: now() - 12 * 3600, to: now() + 30 * 86400 })
+                .await
+        },
+        Key::Requests => query::<BrowseRequests>(api, browse_requests::Variables).await,
+        Key::Wanted => query::<BrowseWanted>(api, browse_wanted::Variables).await,
+        Key::Downloads => query::<BrowseDownloads>(api, browse_downloads::Variables).await,
+        Key::Engine => query::<BrowseEngine>(api, browse_engine::Variables).await,
+        Key::Inbox => query::<BrowseInbox>(api, browse_inbox::Variables).await,
         Key::Discover(library, q) => {
-            query::<BrowseDiscover>(api, json!({"library":null_string(library),"query":q})).await
+            let variables = browse_discover::Variables { library: optional(library), query: Some(q.clone()) };
+            query::<BrowseDiscover>(api, variables).await
         },
-        Key::ForYou(library) => query::<BrowseForYou>(api, json!({"library":null_string(library)})).await,
-        Key::Recents(ids) => query::<BrowseRecents>(api, json!({"ids":ids})).await,
-        Key::Search(q) => query::<BrowseSearch>(api, json!({"query":q})).await,
-        Key::Naming(id, file) => query::<BrowseNamingPreview>(api, json!({"id":id,"file":file})).await,
-        Key::Options => query::<BrowseOptions>(api, json!({})).await,
-        Key::Aired(provider, id) => query::<BrowseAiredEpisodes>(api, json!({"provider":provider,"id":id})).await,
+        Key::ForYou(library) => {
+            query::<BrowseForYou>(api, browse_for_you::Variables { library: optional(library) }).await
+        },
+        Key::Recents(ids) => query::<BrowseRecents>(api, browse_recents::Variables { ids: ids.clone() }).await,
+        Key::Search(q) => query::<BrowseSearch>(api, browse_search::Variables { query: q.clone() }).await,
+        Key::Naming(id, file) => {
+            query::<BrowseNamingPreview>(api, browse_naming_preview::Variables { id: *id, file: file.clone() }).await
+        },
+        Key::Options => query::<BrowseOptions>(api, browse_options::Variables).await,
+        Key::Aired(provider, id) => {
+            let variables = browse_aired_episodes::Variables { provider: wire(provider), id: id.clone() };
+            query::<BrowseAiredEpisodes>(api, variables).await
+        },
         Key::Releases(id, season, episodes, q) => {
-            query::<BrowseReleases>(
-                api,
-                json!({"seriesId":id,"season":season,"episodes":episodes,"query":null_string(q)}),
-            )
-            .await
+            let variables = browse_releases::Variables {
+                series_id: *id,
+                season: *season,
+                episodes: episodes.clone(),
+                query: optional(q),
+            };
+            query::<BrowseReleases>(api, variables).await
         },
         Key::Match(id, q, provider) => {
-            query::<BrowseMatchCandidates>(
-                api,
-                json!({"id":id,"query":null_string(q),"provider":null_string(provider)}),
-            )
-            .await
+            let variables = browse_match_candidates::Variables {
+                id: *id,
+                query: optional(q),
+                provider: optional(provider).as_deref().map(wire),
+            };
+            query::<BrowseMatchCandidates>(api, variables).await
         },
     }
 }
 
 async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
     use api::*;
+    let watched = |video_ids: Vec<i64>, watched: bool| browse_set_watched::Variables { video_ids, watched };
+    let some = |s: String| (!s.is_empty()).then_some(s);
     match action {
-        Action::Watched(ids, watched) => mutation::<BrowseSetWatched>(api, json!({"videoIds":ids,"watched":watched})).await,
-        Action::RestoreTitle(id,ids)=>{
-            mutation::<BrowseSetTitleWatched>(api,json!({"id":id,"watched":false})).await?;
-            if !ids.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":ids,"watched":true})).await?;} Ok(())
+        Action::Watched(ids, w) => mutation::<BrowseSetWatched>(api, watched(ids, w)).await,
+        Action::RestoreTitle(id, ids) => {
+            mutation::<BrowseSetTitleWatched>(api, browse_set_title_watched::Variables { id, watched: false }).await?;
+            if !ids.is_empty() {
+                mutation::<BrowseSetWatched>(api, watched(ids, true)).await?;
+            }
+            Ok(())
         },
-        Action::RestoreEpisodes(watched,unwatched)=>{
-            if !watched.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":watched,"watched":true})).await?;}
-            if !unwatched.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":unwatched,"watched":false})).await?;}Ok(())
+        Action::RestoreEpisodes(seen, unseen) => {
+            if !seen.is_empty() {
+                mutation::<BrowseSetWatched>(api, watched(seen, true)).await?;
+            }
+            if !unseen.is_empty() {
+                mutation::<BrowseSetWatched>(api, watched(unseen, false)).await?;
+            }
+            Ok(())
         },
-        Action::TitleWatched(id, watched) => mutation::<BrowseSetTitleWatched>(api, json!({"id":id,"watched":watched})).await,
-        Action::Refresh(id) => mutation::<BrowseRefreshTitle>(api, json!({"id":id})).await,
-        Action::Approve(id) => mutation::<BrowseApproveRequest>(api, json!({"id":id})).await,
-        Action::Decline(id) => mutation::<BrowseDeclineRequest>(api, json!({"id":id})).await,
-        Action::CancelRequest(id) => mutation::<BrowseDeleteRequest>(api, json!({"id":id})).await,
-        Action::Bulk(pause)=>{
-            let data=load(api,&Key::Downloads).await?;
-            let ids=data.downloads.iter().filter(|d|if pause{matches!(d.state.as_str(),"DOWNLOADING"|"SEEDING")}else{d.state=="PAUSED"}).map(|d|d.id).collect::<Vec<_>>();
-            if pause{mutation::<BrowseDownloadsPause>(api,json!({"ids":ids})).await}else{mutation::<BrowseDownloadsResume>(api,json!({"ids":ids})).await}
+        Action::TitleWatched(id, watched) => {
+            mutation::<BrowseSetTitleWatched>(api, browse_set_title_watched::Variables { id, watched }).await
         },
-        Action::Pause(ids) => mutation::<BrowseDownloadsPause>(api, json!({"ids":ids})).await,
-        Action::Resume(ids) => mutation::<BrowseDownloadsResume>(api, json!({"ids":ids})).await,
-        Action::Recheck(ids) => mutation::<BrowseDownloadsRecheck>(api, json!({"ids":ids})).await,
-        Action::Import(id) => mutation::<BrowseImportDownload>(api, json!({"id":id})).await,
-        Action::Remove(ids, delete) => mutation::<BrowseRemoveDownloads>(api, json!({"ids":ids,"deleteFiles":delete})).await,
-        Action::Read(ids) => mutation::<BrowseMarkNotificationsRead>(api, json!({"ids":ids})).await,
-        Action::DeleteNotice(id) => mutation::<BrowseDeleteNotifications>(api, json!({"id":id})).await,
-        Action::Add(r, library, monitor, profile) => mutation::<BrowseAddSeries>(api, json!({"input":{"library":library,"provider":r.provider,"providerId":r.id,"name":r.name,"year":r.year,"poster":r.poster,"overview":r.overview,"monitor":monitor,"profile":if profile.is_empty(){None}else{Some(profile)}}})).await,
-        Action::Request(r, note) => mutation::<BrowseCreateRequest>(api, json!({"input":{"library":r.library,"providerId":r.id,"name":r.name,"year":r.year,"poster":r.poster,"overview":r.overview,"note":if note.is_empty(){None}else{Some(note)}}})).await,
-        Action::Manage(id) => mutation::<BrowseManageTitle>(api, json!({"titleId":id})).await,
-        Action::UpdateSeries(id, patch) => mutation::<BrowseUpdateSeries>(api, json!({"id":id,"patch":patch})).await,
-        Action::RefreshSchedule(id) => mutation::<BrowseRefreshSeriesSchedule>(api, json!({"id":id})).await,
-        Action::RemoveSeries(id) => mutation::<BrowseRemoveSeries>(api, json!({"id":id})).await,
-        Action::LookAgain(id, season, episode) => mutation::<BrowseLookForAgain>(api, json!({"seriesId":id,"season":season,"episode":episode})).await,
-        Action::DeleteDownloaded(id, season) => {
-            let variables=serde_json::from_value(json!({"seriesId":id,"season":season})).map_err(|e|Error::message(format!("Invalid request: {e}")))?;
-            let data=api.request::<BrowseDeleteDownloaded>(variables).await?;
-            if data.delete_downloaded.problems.is_empty(){Ok(())}else{Err(Error::message(data.delete_downloaded.problems.join("\n")))}
+        Action::Refresh(id) => mutation::<BrowseRefreshTitle>(api, browse_refresh_title::Variables { id }).await,
+        Action::Approve(id) => mutation::<BrowseApproveRequest>(api, browse_approve_request::Variables { id }).await,
+        Action::Decline(id) => mutation::<BrowseDeclineRequest>(api, browse_decline_request::Variables { id }).await,
+        Action::CancelRequest(id) => {
+            mutation::<BrowseDeleteRequest>(api, browse_delete_request::Variables { id }).await
         },
-        Action::Grab(id, r) => mutation::<BrowseGrabRelease>(api, json!({"seriesId":id,"episodes":r.episodes.iter().map(|e|json!({"season":e.season,"episode":e.episode})).collect::<Vec<_>>(),"release":{"title":r.release.title,"source":r.release.source,"link":r.release.link,"infoHash":r.release.info_hash,"size":r.release.size,"seeders":r.release.seeders,"leechers":r.release.leechers,"published":r.release.published,"page":r.release.page}})).await,
-        Action::Match(id, provider, provider_id) => mutation::<BrowseMatchTitle>(api, json!({"id":id,"provider":provider,"providerId":provider_id})).await,
+        Action::Bulk(pause) => {
+            let data = load(api, &Key::Downloads).await?;
+            let ids = data
+                .downloads
+                .iter()
+                .filter(
+                    |d| if pause { matches!(d.state.as_str(), "DOWNLOADING" | "SEEDING") } else { d.state == "PAUSED" },
+                )
+                .map(|d| d.id)
+                .collect::<Vec<_>>();
+            if pause {
+                mutation::<BrowseDownloadsPause>(api, browse_downloads_pause::Variables { ids }).await
+            } else {
+                mutation::<BrowseDownloadsResume>(api, browse_downloads_resume::Variables { ids }).await
+            }
+        },
+        Action::Pause(ids) => mutation::<BrowseDownloadsPause>(api, browse_downloads_pause::Variables { ids }).await,
+        Action::Resume(ids) => mutation::<BrowseDownloadsResume>(api, browse_downloads_resume::Variables { ids }).await,
+        Action::Recheck(ids) => {
+            mutation::<BrowseDownloadsRecheck>(api, browse_downloads_recheck::Variables { ids }).await
+        },
+        Action::Import(id) => mutation::<BrowseImportDownload>(api, browse_import_download::Variables { id }).await,
+        Action::Remove(ids, delete_files) => {
+            mutation::<BrowseRemoveDownloads>(api, browse_remove_downloads::Variables { ids, delete_files }).await
+        },
+        Action::Read(ids) => {
+            mutation::<BrowseMarkNotificationsRead>(api, browse_mark_notifications_read::Variables { ids }).await
+        },
+        Action::DeleteNotice(id) => {
+            mutation::<BrowseDeleteNotifications>(api, browse_delete_notifications::Variables { id }).await
+        },
+        Action::Add(r, library, monitor, profile) => {
+            let input = browse_add_series::NewSeries {
+                library,
+                provider: wire(&r.provider),
+                provider_id: r.id.clone(),
+                name: r.name.clone(),
+                year: r.year,
+                poster: r.poster.clone(),
+                overview: r.overview.clone(),
+                monitor: Some(wire(&monitor)),
+                profile: some(profile),
+            };
+            mutation::<BrowseAddSeries>(api, browse_add_series::Variables { input }).await
+        },
+        Action::Request(r, note) => {
+            let input = browse_create_request::NewRequest {
+                library: r.library.clone(),
+                provider_id: r.id.clone(),
+                name: r.name.clone(),
+                kind: None,
+                year: r.year,
+                poster: r.poster.clone(),
+                overview: r.overview.clone(),
+                note: some(note),
+            };
+            mutation::<BrowseCreateRequest>(api, browse_create_request::Variables { input }).await
+        },
+        Action::Manage(id) => mutation::<BrowseManageTitle>(api, browse_manage_title::Variables { title_id: id }).await,
+        Action::UpdateSeries(id, patch) => {
+            let patch = serde_json::from_value(patch).map_err(|e| Error::message(format!("Invalid request: {e}")))?;
+            mutation::<BrowseUpdateSeries>(api, browse_update_series::Variables { id, patch }).await
+        },
+        Action::RefreshSchedule(id) => {
+            mutation::<BrowseRefreshSeriesSchedule>(api, browse_refresh_series_schedule::Variables { id }).await
+        },
+        Action::RemoveSeries(id) => mutation::<BrowseRemoveSeries>(api, browse_remove_series::Variables { id }).await,
+        Action::LookAgain(series_id, season, episode) => {
+            let variables = browse_look_for_again::Variables { series_id, season, episode };
+            mutation::<BrowseLookForAgain>(api, variables).await
+        },
+        Action::DeleteDownloaded(series_id, season) => {
+            let variables = browse_delete_downloaded::Variables { series_id, season };
+            let data = api.request::<BrowseDeleteDownloaded>(variables).await?;
+            if data.delete_downloaded.problems.is_empty() {
+                Ok(())
+            } else {
+                Err(Error::message(data.delete_downloaded.problems.join("\n")))
+            }
+        },
+        Action::Grab(id, r) => {
+            let release = &r.release;
+            let variables = browse_grab_release::Variables {
+                series_id: Some(id),
+                episodes: r
+                    .episodes
+                    .iter()
+                    .map(|e| browse_grab_release::EpisodeNumberInput { season: e.season, episode: e.episode })
+                    .collect(),
+                release: browse_grab_release::ReleaseInput {
+                    title: release.title.clone(),
+                    source: release.source.clone(),
+                    link: release.link.clone(),
+                    info_hash: release.info_hash.clone(),
+                    size: release.size,
+                    seeders: release.seeders,
+                    leechers: release.leechers,
+                    published: release.published,
+                    page: release.page.clone(),
+                },
+            };
+            mutation::<BrowseGrabRelease>(api, variables).await
+        },
+        Action::Match(id, provider, provider_id) => {
+            let variables = browse_match_title::Variables { id, provider: wire(&provider), provider_id };
+            mutation::<BrowseMatchTitle>(api, variables).await
+        },
         Action::Artwork { id, kind, reset } => api.artwork(id, kind, reset).await,
     }
+}
+
+/// A GraphQL enum from its name; the generated ones keep names they don't know as `Other`.
+fn wire<T: DeserializeOwned>(name: &str) -> T {
+    serde_json::from_value(Value::String(name.to_owned())).expect("generated enums take any name")
 }
 
 pub fn now() -> i64 {
