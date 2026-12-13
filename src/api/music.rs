@@ -1133,10 +1133,9 @@ impl MusicMutation {
     async fn add_to_playlist(&self, ctx: &Context<'_>, id: i64, tracks: Vec<i64>) -> ApiResult<PlaylistView> {
         let (state, user) = (ctx.state(), ctx.user()?);
         own_playlist(state, user, id).await?;
-        let mut paths = catalog::playlist_paths(&state.db, id).await?;
-        paths.extend(paths_of(state, user, &tracks).await?);
-        let mut tx = state.db.begin().await?;
-        catalog::set_playlist_paths(&mut tx, id, &paths).await?;
+        let added = paths_of(state, user, &tracks).await?;
+        let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+        catalog::append_playlist_paths(&mut tx, id, &added).await?;
         tx.commit().await?;
         state.events.send(Event::PlaylistsChanged);
         let p = catalog::playlist(&state.db, user.id, id).await?.ok_or_else(|| ApiError::not_found("playlist"))?;

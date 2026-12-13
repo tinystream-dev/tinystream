@@ -102,30 +102,47 @@ pub async fn create_playlist(state: &Arc<AppState>, call: &Call) -> Result<Reply
 
 pub async fn update_playlist(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     let id = playlist_id(call, "playlistId")?;
-    let p = own(state, call, id).await?;
-    let mut paths = catalog::playlist_paths(&state.db, id).await?;
-    let mut remove: Vec<usize> = call.params.all("songIndexToRemove").iter().filter_map(|i| i.parse().ok()).collect();
-    remove.sort_unstable_by(|a, b| b.cmp(a));
-    remove.dedup();
+    own(state, call, id).await?;
+    let remove = call
+        .params
+        .all("songIndexToRemove")
+        .iter()
+        .filter_map(|i| i.parse().ok())
+        .collect::<std::collections::HashSet<usize>>();
+    let added = track_paths(state, call, call.params.all("songIdToAdd")).await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "UPDATE playlists SET name = COALESCE(?, name), comment = COALESCE(?, comment),
+                 public = COALESCE(?, public), updated_at = ? WHERE id = ?",
+    )
+    .bind(call.params.get("name").map(str::trim).filter(|n| !n.is_empty()))
+    .bind(call.params.get("comment"))
+    .bind(call.params.flag("public"))
+    .bind(now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
 
-    for i in remove {
-        if i < paths.len() {
-            paths.remove(i);
-        }
-    }
-
-    paths.extend(track_paths(state, call, call.params.all("songIdToAdd")).await?);
-    let mut tx = state.db.begin().await?;
-
-    sqlx::query("UPDATE playlists SET name = ?, comment = ?, public = ? WHERE id = ?")
-        .bind(call.params.get("name").map(str::trim).filter(|n| !n.is_empty()).unwrap_or(&p.name))
-        .bind(call.params.get("comment").map(str::to_string).or(p.comment))
-        .bind(call.params.flag("public").unwrap_or(p.public))
+    if !remove.is_empty() {
+        let libraries = crate::music::libraries(state, &call.user);
+        sqlx::query(
+            "DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND position IN (
+                SELECT position FROM (
+                    SELECT p.position, ROW_NUMBER() OVER (ORDER BY p.position) - 1 AS idx
+                    FROM playlist_tracks p JOIN tracks t ON t.path = p.track_path
+                    WHERE p.playlist_id = ?1 AND t.library IN (SELECT value FROM json_each(?2))
+                ) WHERE idx IN (SELECT value FROM json_each(?3))
+            )",
+        )
         .bind(id)
+        .bind(sqlx::types::Json(libraries))
+        .bind(sqlx::types::Json(remove))
         .execute(&mut *tx)
         .await?;
-
-    catalog::set_playlist_paths(&mut tx, id, &paths).await?;
+    }
+    if !added.is_empty() {
+        catalog::append_playlist_paths(&mut tx, id, &added).await?;
+    }
     tx.commit().await?;
     state.events.send(Event::PlaylistsChanged);
     Ok(Reply::empty())
