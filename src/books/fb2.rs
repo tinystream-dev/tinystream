@@ -144,9 +144,28 @@ fn description(text: &str) -> Meta {
     let mut annotation: Option<String> = None;
 
     loop {
-        match r.read_event() {
-            Ok(Event::Start(e)) => {
+        let event = r.read_event();
+        let empty = matches!(event, Ok(Event::Empty(_)));
+
+        match event {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).to_lowercase();
+                let parent = path.last().map(String::as_str).unwrap_or_default();
+
+                match name.as_str() {
+                    "sequence" if parent == "title-info" && meta.series.is_none() => {
+                        meta.series = attr(&e, "name").filter(|n| !n.trim().is_empty());
+                        meta.series_index = attr(&e, "number").and_then(|n| n.trim().parse().ok());
+                    },
+                    "image" if parent == "coverpage" => {
+                        meta.cover = attr(&e, "href").map(|h| h.trim_start_matches('#').to_string());
+                    },
+                    _ => {},
+                }
+
+                if empty {
+                    continue;
+                }
 
                 if path.is_empty() && name == "body" {
                     break;
@@ -164,21 +183,6 @@ fn description(text: &str) -> Meta {
 
                 path.push(name);
                 text_buf.clear();
-            },
-            Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.local_name().as_ref()).to_lowercase();
-                let parent = path.last().map(String::as_str).unwrap_or_default();
-
-                match name.as_str() {
-                    "sequence" if parent == "title-info" && meta.series.is_none() => {
-                        meta.series = attr(&e, "name").filter(|n| !n.trim().is_empty());
-                        meta.series_index = attr(&e, "number").and_then(|n| n.trim().parse().ok());
-                    },
-                    "image" if parent == "coverpage" => {
-                        meta.cover = attr(&e, "href").map(|h| h.trim_start_matches('#').to_string());
-                    },
-                    _ => {},
-                }
             },
             Ok(Event::Text(t)) => {
                 let s = t.decode().unwrap_or_default();
