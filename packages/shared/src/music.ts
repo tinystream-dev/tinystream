@@ -343,6 +343,12 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
   let jumpSeq = 0
 
+  function isCurrentPlay(sound: AudioEngine, seq: number) {
+    if (seq === jumpSeq) return true
+    if (!state.playing) sound.pause()
+    return false
+  }
+
   /** Starts the entry at `i`, `at` seconds in. */
   async function jump(i: number, play: boolean, keepPosition = false, at = 0) {
     const e = state.queue[i]
@@ -364,7 +370,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     s.volume(state.settings.muted ? 0 : state.settings.volume)
     if (play) {
       await s.play()
-      if (seq !== jumpSeq) return
+      if (!isCurrentPlay(s, seq)) return
       set({ playing: true })
       host.playing?.(true)
     }
@@ -549,7 +555,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
       if (!s.position()) return jump(state.index, true, false, position()?.time ?? state.resumeAt)
       const seq = ++jumpSeq
       await s.play()
-      if (seq !== jumpSeq) return
+      if (!isCurrentPlay(s, seq)) return
       set({ playing: true, dismissed: false })
       host.playing?.(true)
       started(e)
@@ -757,7 +763,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
       if (playing && !state.playing) {
         const seq = ++jumpSeq
         await engine!.play()
-        if (seq !== jumpSeq) return
+        if (!isCurrentPlay(engine!, seq)) return
         set({ playing: true })
         host.playing?.(true)
       } else if (!playing && state.playing) {

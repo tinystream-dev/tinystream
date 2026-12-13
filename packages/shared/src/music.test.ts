@@ -326,3 +326,17 @@ test('followRemote cancels in-flight jump', async () => {
   expect(player.getState().playing).toBe(false)
   expect(player.getState().remote?.client).toBe('Feishin')
 })
+
+test('pause during play silences the engine when it finishes starting', async () => {
+  const { engine, player } = setup()
+  const gate = deferred()
+  engine.onPlay = () => gate.promise
+  const playing = player.music.play([track(1)], 0)
+  await Bun.sleep(0)
+  expect(engine.playCalls).toBe(1)
+  player.music.pause()
+  gate.resolve()
+  await playing
+  expect(player.getState().playing).toBe(false)
+  expect(engine.playing).toBe(false)
+})
