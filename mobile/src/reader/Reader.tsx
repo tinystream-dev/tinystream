@@ -44,7 +44,7 @@ import { type BookDetail, SaveReading, patchReading } from '../books'
 import { toast, toastError } from '../components/Feedback'
 import { Img } from '../components/Img'
 import { Sheet } from '../components/Sheet'
-import { IconButton } from '../components/ui'
+import { Button, IconButton } from '../components/ui'
 import { useClipsOn, useMe } from '../queries'
 import { CreateQuote, type Mark, useQuotes } from '../quotes'
 import { useApi } from '../session'
@@ -661,7 +661,22 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
         >
           {blocks}
           {stretch.hi === doc.blocks.length && (
-            <Text className="font-sans mt-12 text-center text-sm text-ink-3">{pct >= 100 ? 'The end' : `${pct}% read`}</Text>
+            <View className="mt-12 h-12 items-center justify-center">
+              {pct >= 100 ? (
+                <Text className="font-sans text-center text-sm text-ink-3">The end</Text>
+              ) : (
+                <Button
+                  onPress={() => {
+                    pressed.current = Date.now()
+                    setPosition(doc.length)
+                    saver.update(doc.length)
+                    saver.flush()
+                  }}
+                >
+                  Mark read
+                </Button>
+              )}
+            </View>
           )}
         </AnimatedScroll>
       </GestureDetector>
