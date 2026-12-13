@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::future::Future;
+
 use async_graphql::{Context, Enum, SimpleObject, Subscription, Union};
 use futures::stream::{BoxStream, StreamExt};
+use sqlx::SqlitePool;
+use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::clips::ClipState;
 use super::schema::{Ctx, EpisodeNumber};
-use crate::auth::{User, load_user};
+use crate::auth::{User, load_user, session_active, token_hash};
+use crate::error::ApiError;
 use crate::events::Event;
 use crate::notifications::Notification;
 use crate::state::AppState;
@@ -175,6 +180,7 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
         Event::RenamesChanged => list(ChangedList::RenameSuggestions),
         Event::RequestsChanged | Event::Requested { .. } | Event::RequestDecided { .. } => list(ChangedList::Requests),
         Event::UsersChanged => list(ChangedList::Users),
+        Event::SessionsChanged { .. } => None,
         Event::SeriesChanged { series_id } => Some(ServerEvent::SeriesChanged(SeriesChanged { series_id })),
         Event::Imported { library, show, item_id, episodes } => viewer.sees(&library).then(|| {
             ServerEvent::EpisodesImported(EpisodesImported {
@@ -208,6 +214,62 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
     }
 }
 
+fn stream<F, Fut>(
+    db: SqlitePool,
+    mut rx: broadcast::Receiver<Event>,
+    mut viewer: Viewer,
+    token_hash: String,
+    reload: F,
+) -> BoxStream<'static, ServerEvent>
+where
+    F: Fn(i64) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<Option<Viewer>, ()>> + Send,
+{
+    async_stream::stream! {
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    if matches!(event, Event::SessionsChanged { user_id } if user_id == viewer.me) {
+                        if matches!(session_active(&db, &token_hash).await, Ok(false)) {
+                            break;
+                        }
+                        continue;
+                    }
+
+                    // Libraries and permissions can change while the subscription is open.
+                    if matches!(event, Event::ConfigChanged | Event::UsersChanged) {
+                        if matches!(event, Event::UsersChanged)
+                            && matches!(session_active(&db, &token_hash).await, Ok(false))
+                        {
+                            break;
+                        }
+
+                        match reload(viewer.me).await {
+                            Ok(Some(v)) => viewer = v,
+                            Ok(None) => break,
+                            Err(()) => {}
+                        }
+                    }
+
+                    if let Some(e) = translate(event, &viewer) {
+                        if matches!(session_active(&db, &token_hash).await, Ok(false)) {
+                            break;
+                        }
+                        yield e;
+                    }
+                }
+                Err(RecvError::Lagged(_)) => {
+                    if matches!(session_active(&db, &token_hash).await, Ok(false)) {
+                        break;
+                    }
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    }
+    .boxed()
+}
+
 #[derive(Default)]
 pub struct EventSubscription;
 
@@ -215,36 +277,29 @@ pub struct EventSubscription;
 impl EventSubscription {
     async fn events(&self, ctx: &Context<'_>) -> async_graphql::Result<BoxStream<'static, ServerEvent>> {
         let (state, user) = (ctx.state().clone(), ctx.user()?);
-        let mut rx = state.events.subscribe();
-        let mut viewer = Viewer::of(user, &state).await?;
+        let token_hash = ctx.session().token.as_deref().map(token_hash).ok_or_else(ApiError::unauthorized)?;
+        let rx = state.events.subscribe();
 
-        Ok(async_stream::stream! {
-            loop {
-                match rx.recv().await {
-                    Ok(event) => {
-                        // Libraries and permissions can change while the subscription is open.
-                        if matches!(event, Event::ConfigChanged | Event::UsersChanged) {
-                            match load_user(&state, viewer.me).await {
-                                Ok(Some(user)) => {
-                                    if let Ok(v) = Viewer::of(&user, &state).await {
-                                        viewer = v;
-                                    }
-                                }
-                                Ok(None) => break,
-                                Err(_) => {}
-                            }
-                        }
+        if !session_active(&state.db, &token_hash).await? {
+            return Err(ApiError::unauthorized().into());
+        }
 
-                        if let Some(e) = translate(event, &viewer) {
-                            yield e;
-                        }
-                    }
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => break,
+        let viewer = Viewer::of(user, &state).await?;
+        let db = state.db.clone();
+
+        Ok(stream(db, rx, viewer, token_hash, move |id| {
+            let state = state.clone();
+            async move {
+                match load_user(&state, id).await {
+                    Ok(Some(user)) => match Viewer::of(&user, &state).await {
+                        Ok(v) => Ok(Some(v)),
+                        Err(_) => Err(()),
+                    },
+                    Ok(None) => Ok(None),
+                    Err(_) => Err(()),
                 }
             }
-        }
-        .boxed())
+        }))
     }
 }
 
@@ -302,5 +357,61 @@ mod tests {
             Some(ServerEvent::ExtensionViewChanged(ExtensionViewChanged { extension })) if extension == "dev.example.probe"
         ));
         assert!(translate(changed(None), &viewer(false)).is_some());
+    }
+
+    async fn sessions_db(hash: &str, last_seen: i64) -> SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+
+        sqlx::raw_sql(
+            "CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, last_seen) VALUES (?, 1, ?, ?)")
+            .bind(hash)
+            .bind(last_seen)
+            .bind(last_seen)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        db
+    }
+
+    #[tokio::test]
+    async fn revoking_session_terminates_stream() {
+        let hash = token_hash("secret-token");
+        let db = sessions_db(&hash, crate::db::now()).await;
+        let events = crate::events::Events::new();
+
+        let mut s =
+            stream(db.clone(), events.subscribe(), viewer(false), hash.clone(), |_| async { Ok(Some(viewer(false))) });
+
+        events.send(Event::QueueChanged { user_id: 1, by: None });
+        assert!(matches!(s.next().await, Some(ServerEvent::QueueChanged(_))));
+
+        events.send(Event::SessionsChanged { user_id: 1 });
+        events.send(Event::QueueChanged { user_id: 1, by: Some("still-signed-in".into()) });
+        assert!(matches!(s.next().await, Some(ServerEvent::QueueChanged(_))));
+
+        sqlx::query("DELETE FROM sessions WHERE token_hash = ?").bind(&hash).execute(&db).await.unwrap();
+        events.send(Event::SessionsChanged { user_id: 1 });
+        events.send(Event::QueueChanged { user_id: 1, by: Some("should-not-arrive".into()) });
+
+        assert!(s.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn expired_session_terminates_stream() {
+        let hash = token_hash("expired-token");
+        let db = sessions_db(&hash, 0).await;
+        let events = crate::events::Events::new();
+
+        let mut s = stream(db, events.subscribe(), viewer(false), hash, |_| async { Ok(Some(viewer(false))) });
+
+        events.send(Event::QueueChanged { user_id: 1, by: None });
+        assert!(s.next().await.is_none());
     }
 }

@@ -265,6 +265,7 @@ impl UserMutation {
 
             if id != admin.id {
                 sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&state.db).await?;
+                state.events.send(Event::SessionsChanged { user_id: id });
             }
         }
 
