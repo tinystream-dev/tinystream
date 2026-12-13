@@ -309,6 +309,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rust
+      - run: cargo test --locked
       - name: Publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -318,7 +319,21 @@ jobs:
             version="$(cargo metadata --locked --no-deps --format-version 1 | jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')"
             if curl -sf -A "Cobia releases (https://github.com/getcobia/cobia)" "https://crates.io/api/v1/crates/$crate/$version" > /dev/null; then
               echo "$crate $version is on crates.io already"
-              continue
+            else
+              cargo publish --locked -p "$crate"
             fi
-            cargo publish --locked -p "$crate"
+
+            if [[ "$crate" == cobia-sdk-macros ]]; then
+              for attempt in {1..24}; do
+                if curl -fsS --max-time 10 "https://index.crates.io/co/bi/$crate" |
+                    jq -se --arg version "$version" 'any(.[]; .vers == $version and .yanked == false)' > /dev/null; then
+                  break
+                fi
+                if [[ "$attempt" == 24 ]]; then
+                  echo "::error::$crate $version is still missing from the crates.io index"
+                  exit 1
+                fi
+                sleep 5
+              done
+            fi
           done
