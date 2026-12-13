@@ -674,7 +674,9 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
 
         let dir = release_dir(Path::new(&first.path)).0;
         let cover = tracks.iter().find(|t| t.embedded_art).map(|t| t.id);
-        let sort_title = first.album_sort.clone().unwrap_or_else(|| parse::sort_title(&title));
+        let sort_title = most_common(tracks.iter().filter_map(|t| t.album_sort.as_deref()))
+            .map(str::to_lowercase)
+            .unwrap_or_else(|| parse::sort_title(&title));
         let added = tracks.iter().map(|t| t.added_at).min().unwrap_or(ts);
 
         let album_id: i64 = sqlx::query_scalar(
