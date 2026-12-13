@@ -1,21 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#[cfg(feature = "smtp")]
+use lettre::{address::AddressError, message::Mailbox};
+
 use crate::config::Smtp;
 
 pub const NO_PUBLIC_URL: &str = "Cobia doesn't know the address people open it at; set it in Settings → Network";
 
-/// Whether this build can send email, and [smtp] says where through.
+/// Whether this build can send email and [smtp] has a relay and a valid sender.
+#[cfg(feature = "smtp")]
 pub fn available(smtp: &Smtp) -> bool {
-    cfg!(feature = "smtp") && smtp.relay_host().is_some()
+    smtp.relay_host().is_some() && sender(smtp).is_ok()
+}
+
+#[cfg(not(feature = "smtp"))]
+pub fn available(_: &Smtp) -> bool {
+    false
+}
+
+#[cfg(feature = "smtp")]
+fn sender(smtp: &Smtp) -> Result<Mailbox, AddressError> {
+    smtp.from.as_deref().unwrap_or_default().trim().parse()
 }
 
 /// Close enough to tell a typo from an address; the mail server has the final say.
+#[cfg(feature = "smtp")]
 pub fn plausible(address: &str) -> bool {
     let address = address.trim();
 
     address.len() <= 254
         && !address.chars().any(|c| c.is_whitespace() || c.is_control())
-        && address.rsplit_once('@').is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'))
+        && address.parse::<Mailbox>().is_ok_and(|mailbox| {
+            let email: &str = mailbox.email.as_ref();
+            email == address && mailbox.email.domain().contains('.')
+        })
+}
+
+#[cfg(not(feature = "smtp"))]
+pub fn plausible(_: &str) -> bool {
+    false
 }
 
 #[cfg(feature = "smtp")]
@@ -23,7 +46,6 @@ pub async fn send(smtp: &Smtp, to: &str, subject: &str, body: String) -> anyhow:
     use std::time::Duration;
 
     use anyhow::Context;
-    use lettre::message::Mailbox;
     use lettre::message::header::ContentType;
     use lettre::transport::smtp::authentication::Credentials;
     use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -31,8 +53,7 @@ pub async fn send(smtp: &Smtp, to: &str, subject: &str, body: String) -> anyhow:
     use crate::config::SmtpSecurity;
 
     let host = smtp.relay_host().context("email isn't set up; fill in [smtp]")?;
-    let from: Mailbox =
-        smtp.from.as_deref().unwrap_or_default().trim().parse().context("[smtp] `from` isn't an address")?;
+    let from = sender(smtp).context("[smtp] `from` isn't an address")?;
     let to: Mailbox = to.trim().parse().map_err(|_| anyhow::anyhow!("{:?} isn't an email address", to.trim()))?;
 
     let message = Message::builder().from(from).to(to).subject(subject).header(ContentType::TEXT_PLAIN).body(body)?;
