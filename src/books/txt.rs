@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn finds_paragraphs_and_chapters() {
         let (meta, doc) = parse(
-            "Title: The Book\nAuthor: Someone\n\n*** START OF THE BOOK ***\nChapter 1: Start\n\nIt was a\nlong night.\n\nThe end\nof it.\n\nCHAPTER II.\n\nMore.\n",
+            "Title: The Book\nAuthor: Someone\n\n*** START OF THE PROJECT GUTENBERG EBOOK THE BOOK ***\nChapter 1: Start\n\nIt was a\nlong night.\n\nThe end\nof it.\n\nCHAPTER II.\n\nMore.\n*** END OF THIS PROJECT GUTENBERG EBOOK THE BOOK ***\nLicense text.\n",
             "file",
         );
 
@@ -162,6 +162,17 @@ mod tests {
         assert_eq!(chapters, ["Chapter 1: Start", "CHAPTER II."]);
         assert!(!heading("Book did not arrive."));
         assert!(heading("Chapter Twenty-One"));
+    }
+
+    #[test]
+    fn preserves_ordinary_chapter_markers() {
+        let (_, doc) =
+            parse("Before.\n*** START OF CHAPTER ONE ***\nInside.\n*** END OF CHAPTER ONE ***\nAfter.", "file");
+        let texts: Vec<String> = doc.blocks.iter().map(|b| b.text()).collect();
+        assert_eq!(
+            texts,
+            ["Before.", "*** START OF CHAPTER ONE ***", "Inside.", "*** END OF CHAPTER ONE ***", "After."]
+        );
     }
 
     #[test]
