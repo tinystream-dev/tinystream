@@ -741,22 +741,7 @@ pub fn spawn_triggers(state: Arc<AppState>) {
 
                     let download_dirs = download_dirs(&state, &config);
 
-                    paths.retain(|p| {
-                        let p = p.canonicalize().unwrap_or_else(|_| p.clone());
-                        !download_dirs.iter().any(|d| p.starts_with(d))
-                    });
-
-                    let mut hit = HashSet::new();
-
-                    for lib in &config.libraries {
-                        if let Ok(root) = lib.resolved_path(&config_dir)
-                            && paths.iter().any(|p| p.starts_with(&root))
-                        {
-                            hit.insert(lib.name.clone());
-                        }
-                    }
-
-                    for name in hit {
+                    for name in libraries_with_changes(&config, &config_dir, paths, &download_dirs) {
                         tracing::debug!("files changed in {name:?}; rescanning");
                         state.scanner.request(&name);
                     }
@@ -766,6 +751,49 @@ pub fn spawn_triggers(state: Arc<AppState>) {
 
         drop(watchers);
     });
+}
+
+fn canonical_watch_path(path: &Path) -> PathBuf {
+    match path.canonicalize() {
+        Ok(canonical) => canonical,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Remove and rename events can arrive after the entry has disappeared.
+            match (path.parent(), path.file_name()) {
+                (Some(parent), Some(name)) => canonical_watch_path(parent).join(name),
+                _ => path.to_path_buf(),
+            }
+        },
+        Err(_) => path.to_path_buf(),
+    }
+}
+
+fn libraries_with_changes(
+    config: &crate::config::Config,
+    config_dir: &Path,
+    paths: Vec<PathBuf>,
+    download_dirs: &[PathBuf],
+) -> HashSet<String> {
+    let events: Vec<_> = paths
+        .into_iter()
+        .filter_map(|path| {
+            let canonical = canonical_watch_path(&path);
+            (!download_dirs.iter().any(|d| canonical.starts_with(d))).then_some((path, canonical))
+        })
+        .collect();
+    let mut hit = HashSet::new();
+
+    for lib in &config.libraries {
+        let Ok(root) = lib.resolved_path(config_dir) else { continue };
+        let canonical_root = canonical_watch_path(&root);
+
+        if events.iter().any(|(path, canonical)| {
+            path.starts_with(&root) || path.starts_with(&canonical_root) || canonical.starts_with(&canonical_root)
+        }) {
+            hit.insert(lib.name.clone());
+        }
+    }
+
+    hit
 }
 
 fn watch_libraries(
@@ -827,6 +855,38 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn watcher_matches_symlinked_roots_and_filters_downloads() {
+        use std::os::unix::fs::symlink;
+
+        let library = Library::new(&["media/Show/file.mkv", "media/downloads/torrent.mkv", "media-other/file.mkv"]);
+        let root = library.0.join("media");
+        let alias = library.0.join("alias");
+        symlink(&root, &alias).unwrap();
+        symlink(library.0.join("media-other"), root.join("linked-title")).unwrap();
+
+        let config: crate::config::Config = toml::from_str(
+            r#"
+            [[library]]
+            name = "Shows"
+            path = "alias"
+            "#,
+        )
+        .unwrap();
+        let downloads = [root.join("downloads").canonicalize().unwrap()];
+        let changes = |path| libraries_with_changes(&config, &library.0, vec![path], &downloads);
+        let shows = HashSet::from(["Shows".to_owned()]);
+
+        assert_eq!(changes(root.join("Show/file.mkv").canonicalize().unwrap()), shows);
+        assert_eq!(changes(alias.join("Show/file.mkv")), shows);
+        assert_eq!(changes(root.join("Show/removed/file.mkv")), shows);
+        assert_eq!(changes(alias.join("linked-title/file.mkv")), shows);
+        assert!(changes(alias.join("downloads/torrent.mkv")).is_empty());
+        assert!(changes(alias.join("downloads/removed/torrent.mkv")).is_empty());
+        assert!(changes(library.0.join("media-other/file.mkv")).is_empty());
     }
 
     #[test]
