@@ -55,6 +55,24 @@ struct Api {
     schema: AppSchema,
 }
 
+fn health(db: sqlx::SqlitePool, path: std::path::PathBuf) -> Router {
+    Router::new().route("/healthz", get(|| async { StatusCode::NO_CONTENT })).route(
+        "/readyz",
+        get(move || async move {
+            let check = async {
+                let file = tokio::fs::metadata(path).await?;
+                anyhow::ensure!(file.is_file() && !file.permissions().readonly());
+                sqlx::query("SELECT id FROM users LIMIT 1").fetch_optional(&db).await?;
+                Ok::<_, anyhow::Error>(())
+            };
+            match tokio::time::timeout(std::time::Duration::from_secs(2), check).await {
+                Ok(Ok(())) => StatusCode::NO_CONTENT,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            }
+        }),
+    )
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     let api = Api { state: state.clone(), schema: schema::build(state.clone()) };
     let graphql = Router::new().route("/graphql", get(graphql_get).post(graphql_post)).with_state(api);
@@ -116,7 +134,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), clips::rate_limit))
         .with_state(state.clone());
 
-    let app = Router::new().nest("/api", api).merge(public).merge(subsonic::router(state.clone()));
+    let app = health(state.db.clone(), state.paths.database())
+        .nest("/api", api)
+        .merge(public)
+        .merge(subsonic::router(state.clone()));
 
     #[cfg(feature = "web-ui")]
     let app = app.merge(crate::web::router());
