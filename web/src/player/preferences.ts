@@ -33,8 +33,9 @@ export function defaultAudio(pb: Playback): number | null {
 /** The subtitles picked last for this show, or anywhere when it's new. */
 export function defaultSubtitle(pb: Playback): string | null {
   const usable = pb.media.subtitles.filter(showable)
-  const choice = readChoice<SubtitleChoice>(`subtitles.${pb.title.id}`) ?? readChoice<SubtitleChoice>('subtitleTrack')
-  if (!usable.length || choice === 'off' || (!choice && pref.get('subtitles') === 'off')) return null
+  const saved = readChoice<SubtitleChoice>(`subtitles.${pb.title.id}`)
+  const choice = saved ?? (pref.get('subtitles') === 'off' ? 'off' : readChoice<SubtitleChoice>('subtitleTrack'))
+  if (!usable.length || choice === 'off') return null
   const lang = pref.get('subtitleLanguage')
   return (
     (choice && sameSubtitle(usable, choice)) ||
