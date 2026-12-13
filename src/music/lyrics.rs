@@ -258,4 +258,16 @@ mod tests {
         assert!(!synced);
         assert_eq!(lines.len(), 2);
     }
+
+    #[test]
+    fn plain_lyrics_keep_bracketed_text_and_skip_metadata() {
+        let (synced, lines) = parse("[ar:Artist]\n[Verse 1]\n[Call] and response [Echo]\n[Chorus]");
+        assert!(!synced);
+        let text: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(text, ["[Verse 1]", "[Call] and response [Echo]", "[Chorus]"]);
+
+        let (synced, lines) = parse("[ti:Song]\n[00:01][Chorus]\n[offset:100]");
+        assert!(synced);
+        assert_eq!((lines[0].start, lines[0].text.as_str()), (Some(900), "[Chorus]"));
+    }
 }
