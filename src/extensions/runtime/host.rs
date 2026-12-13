@@ -3,6 +3,7 @@
 //! What extensions can call. Every capability is checked against what the admin approved.
 
 use std::collections::HashMap;
+use std::net::Ipv6Addr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -149,19 +150,25 @@ impl Context {
     }
 }
 
+fn setting_host(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if let Ok(ip) = value.parse::<Ipv6Addr>() {
+        return Some(url::Host::<String>::Ipv6(ip).to_string().trim_matches(['[', ']']).to_owned());
+    }
+    let url = if value.contains("://") { Url::parse(value) } else { Url::parse(&format!("http://{value}")) }.ok()?;
+    let host = url.host_str()?.trim_matches(['[', ']']);
+    (!host.contains('*')).then(|| host.to_owned())
+}
+
 /// `setting:<name>` becomes the host in that setting, which is either a URL or a bare host.
 fn resolve(patterns: &[String], settings: &Map<String, Value>) -> Vec<String> {
     patterns
         .iter()
         .filter_map(|p| match p.strip_prefix("setting:") {
-            Some(name) => {
-                let value = settings.get(name)?.as_str()?.trim();
-                let host = match Url::parse(value) {
-                    Ok(url) => url.host_str()?.to_string(),
-                    Err(_) => value.split(['/', ':']).next()?.to_string(),
-                };
-                (!host.is_empty()).then_some(host)
-            },
+            Some(name) => setting_host(settings.get(name)?.as_str()?),
             None => Some(p.clone()),
         })
         .collect()
@@ -604,5 +611,60 @@ impl accounts::HostWithStore<State> for Ext {
         host.allow("accounts")?;
         links::unlink(&host.env.db, &host.id, user).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn settings(value: &str) -> Map<String, Value> {
+        let mut map = Map::new();
+        map.insert("server".into(), json!(value));
+        map
+    }
+
+    #[test]
+    fn resolves_ipv6_urls_and_bare_hosts() {
+        let patterns = vec!["setting:server".into()];
+
+        let hosts = resolve(&patterns, &settings("http://[::1]:8080/api"));
+        assert_eq!(hosts, ["::1"]);
+        assert!(allowed(&hosts, &Url::parse("http://[::1]:8080/api").unwrap()));
+
+        let hosts = resolve(&patterns, &settings("::1"));
+        assert_eq!(hosts, ["::1"]);
+        assert!(allowed(&hosts, &Url::parse("http://[::1]/status").unwrap()));
+
+        let hosts = resolve(&patterns, &settings("[::1]:8080"));
+        assert_eq!(hosts, ["::1"]);
+        assert!(allowed(&hosts, &Url::parse("http://[::1]:8080/api").unwrap()));
+
+        let hosts = resolve(&patterns, &settings("fe80::1"));
+        assert_eq!(hosts, ["fe80::1"]);
+        assert!(allowed(&hosts, &Url::parse("http://[fe80::1]/").unwrap()));
+    }
+
+    #[test]
+    fn resolves_normal_urls_and_hosts() {
+        let patterns = vec!["setting:server".into()];
+
+        assert_eq!(resolve(&patterns, &settings("https://api.example.com:8443/v1")), ["api.example.com"]);
+        assert_eq!(resolve(&patterns, &settings("example.com:8080")), ["example.com"]);
+        assert_eq!(resolve(&patterns, &settings("example.com/path")), ["example.com"]);
+        assert_eq!(resolve(&patterns, &settings("example.com")), ["example.com"]);
+        assert_eq!(resolve(&patterns, &settings("127.0.0.1")), ["127.0.0.1"]);
+    }
+
+    #[test]
+    fn rejects_wildcards_from_settings() {
+        let patterns = vec!["setting:server".into()];
+
+        for value in ["*.example.com", "https://*.example.com/api"] {
+            let hosts = resolve(&patterns, &settings(value));
+            assert!(hosts.is_empty(), "{value:?} resolved to {hosts:?}");
+        }
     }
 }
