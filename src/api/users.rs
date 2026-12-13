@@ -212,7 +212,7 @@ async fn apply_user_patch(
     }
 
     if let Some(hash) = password_hash {
-        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(id).execute(&mut *tx).await?;
+        auth::resets::set_password(&mut tx, id, &hash).await?;
 
         if id != actor_id {
             sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&mut *tx).await?;
@@ -401,6 +401,8 @@ mod tests {
         .await
         .unwrap();
 
+        sqlx::raw_sql(include_str!("../../migrations/0017_password_resets.sql")).execute(&db).await.unwrap();
+        sqlx::query("UPDATE users SET email = 'home@example.com'").execute(&db).await.unwrap();
         db
     }
 
@@ -491,6 +493,19 @@ mod tests {
         let sessions: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 2").fetch_one(&db).await.unwrap();
         assert_eq!(sessions, 1);
+    }
+
+    #[tokio::test]
+    async fn admin_password_change_revokes_the_accounts_reset_links() {
+        let db = database().await;
+        let admin = auth::resets::create(&db, 1, "home@example.com").await.unwrap().unwrap();
+        let guest = auth::resets::create(&db, 2, "home@example.com").await.unwrap().unwrap();
+        let input =
+            UserPatch { username: None, is_admin: None, password: Some("new password".into()), permissions: None };
+        apply_user_patch(&db, 1, 2, input).await.unwrap();
+
+        assert!(auth::resets::available(&db, &guest).await.unwrap().is_none());
+        assert_eq!(auth::resets::available(&db, &admin).await.unwrap().as_deref(), Some("Admin"));
     }
 
     #[tokio::test]

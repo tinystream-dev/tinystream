@@ -25,7 +25,7 @@ async fn user_count(state: &AppState) -> ApiResult<i64> {
 async fn save_password(db: &SqlitePool, user_id: i64, hash: &str, keep_token: Option<&str>) -> ApiResult<()> {
     let mut tx = db.begin().await?;
 
-    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(user_id).execute(&mut *tx).await?;
+    auth::resets::set_password(&mut tx, user_id, hash).await?;
 
     match keep_token {
         Some(token) => {
@@ -453,13 +453,16 @@ mod tests {
         let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
 
         sqlx::raw_sql(
-            "CREATE TABLE users (id INTEGER PRIMARY KEY, password_hash TEXT);
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT);
              CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER);
-             INSERT INTO users VALUES (1, 'old'), (2, 'other');",
+             INSERT INTO users VALUES (1, 'Alice', 'old'), (2, 'Bob', 'other');",
         )
         .execute(&db)
         .await
         .unwrap();
+
+        sqlx::raw_sql(include_str!("../../migrations/0017_password_resets.sql")).execute(&db).await.unwrap();
+        sqlx::query("UPDATE users SET email = 'home@example.com'").execute(&db).await.unwrap();
 
         for (token, user_id) in [("current", 1), ("other", 1), ("alice", 2)] {
             sqlx::query("INSERT INTO sessions VALUES (?, ?)")
@@ -490,6 +493,17 @@ mod tests {
         let mut expected = vec![(auth::token_hash("current"), 1), (auth::token_hash("alice"), 2)];
         expected.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         assert_eq!(sessions, expected);
+    }
+
+    #[tokio::test]
+    async fn changing_password_revokes_only_that_accounts_reset_links() {
+        let db = database().await;
+        let alice = auth::resets::create(&db, 1, "home@example.com").await.unwrap().unwrap();
+        let bob = auth::resets::create(&db, 2, "home@example.com").await.unwrap().unwrap();
+        save_password(&db, 1, "new", Some("current")).await.unwrap();
+
+        assert!(auth::resets::available(&db, &alice).await.unwrap().is_none());
+        assert_eq!(auth::resets::available(&db, &bob).await.unwrap().as_deref(), Some("Bob"));
     }
 
     #[tokio::test]
