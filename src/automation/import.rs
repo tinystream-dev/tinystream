@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, bail};
 
@@ -38,7 +39,56 @@ async fn fail(state: &AppState, id: i64, why: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
+struct ImportGuard<'a> {
+    importing: &'a Mutex<HashSet<i64>>,
+    id: i64,
+}
+
+impl Drop for ImportGuard<'_> {
+    fn drop(&mut self) {
+        self.importing.lock().unwrap().remove(&self.id);
+    }
+}
+
+fn start(state: &AppState, id: i64) -> Option<ImportGuard<'_>> {
+    let importing = &state.automation.importing;
+    if importing.lock().unwrap().insert(id) { Some(ImportGuard { importing, id }) } else { None }
+}
+
+pub(super) async fn run_pending(
+    state: &Arc<AppState>,
+    id: i64,
+    verification_error: Option<&str>,
+) -> anyhow::Result<()> {
+    let Some(_import) = start(state, id) else { return Ok(()) };
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM downloads WHERE id = ? AND import_state = 'pending'
+         AND (state = 'seeding' OR (state = 'paused' AND finished_at IS NOT NULL)))",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?;
+
+    if !pending {
+        return Ok(());
+    }
+
+    match verification_error {
+        Some(why) => fail(state, id, why).await,
+        None => run(state, id).await,
+    }
+}
+
+pub async fn retry(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
+    let _import = start(state, id).context("this download is already being imported")?;
+    sqlx::query("UPDATE downloads SET import_state = 'pending', import_error = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
+    run(state, id).await
+}
+
+async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let (hash, name, series_id, movie_id, episodes, save_path, seeding): (
         String,
         String,

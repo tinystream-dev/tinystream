@@ -14,7 +14,7 @@ pub mod series;
 pub mod sources;
 
 use std::collections::HashSet;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, bail};
 use matching::{Match, Matcher};
@@ -32,12 +32,18 @@ use crate::state::AppState;
 pub struct Automation {
     pub engine: engine::Engine,
     pub sources: Sources,
+    importing: Mutex<HashSet<i64>>,
     wake: Notify,
 }
 
 impl Automation {
     pub fn new(config: &Config) -> anyhow::Result<Self> {
-        Ok(Self { engine: engine::Engine::start(config)?, sources: Sources::new(), wake: Notify::new() })
+        Ok(Self {
+            engine: engine::Engine::start(config)?,
+            sources: Sources::new(),
+            importing: Default::default(),
+            wake: Notify::new(),
+        })
     }
 
     pub fn wake(&self) {
