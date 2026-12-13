@@ -194,20 +194,20 @@ impl Sources {
         };
 
         if let Ok(caps_url) = torznab_url(&probe, "caps", None)
-            && let Ok(text) = self.get_text(&caps_url).await
+            && let Ok(caps_text) = self.get_text(&caps_url).await
         {
-            if let Some(error) = torznab_error(&text) {
+            if let Some(error) = torznab_error(&caps_text) {
                 bail!("{error}");
             }
-            if root_element(&text).as_deref() == Some("caps") {
-                let text = self.get_text(&torznab_url(&probe, "search", None)?).await?;
+            if root_element(&caps_text).as_deref() == Some("caps") {
+                let search_text = self.get_text(&torznab_url(&probe, "search", None)?).await?;
 
-                if let Some(error) = torznab_error(&text) {
+                if let Some(error) = torznab_error(&search_text) {
                     bail!("{error}");
                 }
 
-                let sample = parse_feed(&text, "test")?;
-                let name = caps_title(&text).or_else(|| channel_title(&text));
+                let sample = parse_feed(&search_text, "test")?;
+                let name = caps_title(&caps_text).or_else(|| channel_title(&search_text));
 
                 return Ok(Detected {
                     kind: SourceKind::Torznab,
@@ -623,5 +623,50 @@ mod tests {
         );
 
         assert!(parse_feed(r#"<error code="100" description="Invalid API Key"/>"#, "x").is_err());
+    }
+
+    async fn serve_torznab(caps: &'static str, search: &'static str) -> String {
+        let app = axum::Router::new().route(
+            "/api",
+            axum::routing::get(
+                move |axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>| async move {
+                    match q.get("t").map(String::as_str) {
+                        Some("caps") => caps,
+                        Some("search") => search,
+                        _ => "",
+                    }
+                },
+            ),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        format!("http://{addr}/api")
+    }
+
+    #[tokio::test]
+    async fn detect_prefers_caps_title() {
+        let caps = r#"<?xml version="1.0" encoding="UTF-8"?><caps><server title="Prowlarr Indexer" /></caps>"#;
+        let url = serve_torznab(caps, TORZNAB).await;
+        let detected = Sources::new().detect(&url, None).await.unwrap();
+
+        assert_eq!(detected.kind, SourceKind::Torznab);
+        assert_eq!(detected.name.as_deref(), Some("Prowlarr Indexer"));
+        assert_eq!(detected.sample.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn detect_falls_back_to_channel_title() {
+        let caps = r#"<?xml version="1.0" encoding="UTF-8"?><caps><server /></caps>"#;
+        let url = serve_torznab(caps, TORZNAB).await;
+        let detected = Sources::new().detect(&url, None).await.unwrap();
+
+        assert_eq!(detected.kind, SourceKind::Torznab);
+        assert_eq!(detected.name.as_deref(), Some("Tracker"));
+        assert_eq!(detected.sample.len(), 1);
     }
 }
