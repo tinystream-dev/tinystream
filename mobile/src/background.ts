@@ -36,6 +36,8 @@ export async function check(post = true) {
           const since = last[s.id]
           last[s.id] = Math.max(since ?? 0, newest)
           // The first look only notes where things are: what came before isn't news.
+          // Only the active account has LiveUpdates showing toasts.
+          if (AppState.currentState === 'active' && s.id === servers().active?.id) return
           if (since === undefined) return
           const fresh = inbox.items.filter((n) => n.readAt == null && n.id > since).sort((a, b) => a.id - b.id)
           if (post && fresh.length) postNotices(s.id, s.name, fresh.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link })))
@@ -49,8 +51,7 @@ export async function check(post = true) {
 
 TaskManager.defineTask(TASK, async () => {
   try {
-    // While the app is open, new ones show as toasts already.
-    await check(AppState.currentState !== 'active')
+    await check()
     return BackgroundTask.BackgroundTaskResult.Success
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed
