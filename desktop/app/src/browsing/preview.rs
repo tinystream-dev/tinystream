@@ -35,9 +35,9 @@ pub fn prepare(app: &mut App, scene: &str, style: crate::ui::Style, custom: bool
         });
         if custom {
             let tokens =
-                tinystream_theme::Scheme::decode(crate::ui::gallery::CUSTOM).expect("preview scheme").0.tokens();
+                cobia_theme::Scheme::decode(crate::ui::gallery::CUSTOM).expect("preview scheme").0.tokens();
             data["appearance"]["light"]["palette"]["tokens"] = json!(
-                tinystream_theme::TOKENS
+                cobia_theme::TOKENS
                     .iter()
                     .zip(tokens)
                     .map(|(name, color)| json!({"name":name,"value":color.to_string()}))
@@ -159,8 +159,8 @@ impl Browsing {
 /// only built with them):
 ///
 /// `cargo test --locked --release --config
-/// 'profile.release.package.tinystream-desktop.debug-assertions=true' --config 'profile.bench.
-/// package.tinystream-desktop.debug-assertions=true' bench::scroll -- --ignored --nocapture`
+/// 'profile.release.package.cobia-desktop.debug-assertions=true' --config 'profile.bench.
+/// package.cobia-desktop.debug-assertions=true' bench::scroll -- --ignored --nocapture`
 ///
 /// `BENCH_SCENES` (`home,library`), `BENCH_TITLES` (400), `BENCH_FRAMES` (120) and `BENCH_EVENTS`
 /// change what's measured: with events, every frame has that many wheel events from a touchpad;

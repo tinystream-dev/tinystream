@@ -278,7 +278,7 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
         Message::Overlay(None),
         look,
     );
-    let brand = row![logo(20.0, look), text("tinystream", type_::S15, look.ink).font(SEMIBOLD).width(Fill), bell]
+    let brand = row![logo(20.0, look), text("Cobia", type_::S15, look.ink).font(SEMIBOLD).width(Fill), bell]
         .spacing(10)
         .align_y(Alignment::Center);
 
@@ -537,7 +537,7 @@ fn page<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
             Icon::Sparkles,
             look.info,
             row![
-                text(format!("Version {} of tinystream is out.", release.version), type_::SM, look.ink).width(Fill),
+                text(format!("Version {} of Cobia is out.", release.version), type_::SM, look.ink).width(Fill),
                 crate::ui::controls::button("See what's new", look)
                     .small()
                     .on_press(Message::Session(crate::session::Message::OpenRelease))

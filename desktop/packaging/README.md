@@ -1,7 +1,7 @@
-# tinystream for Linux
+# Cobia for Linux
 
-The desktop app for [tinystream](https://github.com/tinystream-dev/tinystream), a small self-hosted
-media server for your shows, movies, music and books. It needs a tinystream server to connect to.
+The desktop app for [cobia](https://github.com/getcobia/cobia), a small self-hosted
+media server for your shows, movies, music and books. It needs a Cobia server to connect to.
 
 ## Installing
 
@@ -12,16 +12,16 @@ From this directory:
 ```
 
 That installs the app for you alone, into `~/.local`: it shows up in your applications menu, and
-`tinystream://` links (Watch Together invites, for one) open in it. To install it for everyone:
+`cobia://` links (Watch Together invites, for one) open in it. To install it for everyone:
 
 ```sh
 sudo ./install.sh --prefix /usr/local
 ```
 
 `./install.sh --uninstall` (with the same `--prefix`) removes it again. Your servers and settings
-stay in `~/.config/tinystream` and `~/.local/state/tinystream`; sign-ins are in your keyring.
+stay in `~/.config/cobia` and `~/.local/state/cobia`; sign-ins are in your keyring.
 
-You can also run `./tinystream-desktop` from here without installing it. The AppImage from the same
+You can also run `./cobia-desktop` from here without installing it. The AppImage from the same
 release needs no installing either: make it executable and open it.
 
 ## Requirements
@@ -37,6 +37,6 @@ release needs no installing either: make it executable and open it.
 
 ## Licenses
 
-tinystream is free software under the GNU Affero General Public License version 3 or later; see
+Cobia is free software under the GNU Affero General Public License version 3 or later; see
 `LICENSE`. `THIRD_PARTY_LICENSES` has the notices of everything it's built with, and where to get
 their source.

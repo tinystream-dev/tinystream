@@ -25,12 +25,12 @@ pub fn path(origin: Point, size: Size, radius: f32, smoothing: f32) -> Path {
     let at = |(x, y): (f64, f64)| Point::new(origin.x + x as f32, origin.y + y as f32);
     Path::new(|builder| {
         for segment in
-            tinystream_squircle::outline(size.width as f64, size.height as f64, radius as f64, smoothing as f64)
+            cobia_squircle::outline(size.width as f64, size.height as f64, radius as f64, smoothing as f64)
         {
             match segment {
-                tinystream_squircle::Segment::Move(p) => builder.move_to(at(p)),
-                tinystream_squircle::Segment::Line(p) => builder.line_to(at(p)),
-                tinystream_squircle::Segment::Cubic(a, b, p) => builder.bezier_curve_to(at(a), at(b), at(p)),
+                cobia_squircle::Segment::Move(p) => builder.move_to(at(p)),
+                cobia_squircle::Segment::Line(p) => builder.line_to(at(p)),
+                cobia_squircle::Segment::Cubic(a, b, p) => builder.bezier_curve_to(at(a), at(b), at(p)),
             }
         }
         builder.close();

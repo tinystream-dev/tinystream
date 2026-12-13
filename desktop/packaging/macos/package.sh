@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Packages a built desktop app as tinystream.app in a disk image:
+# Packages a built desktop app as cobia.app in a disk image:
 #
 #   desktop/packaging/macos/package.sh <binary> <THIRD_PARTY_LICENSES> <version> <arch> <out-dir>
 #
@@ -17,13 +17,13 @@ version=$3
 arch=$4
 out=$5
 here=desktop/packaging/macos
-name=tinystream-desktop-$version-$arch-macos
+name=cobia-desktop-$version-$arch-macos
 work=$out/$name
-app=$work/tinystream.app
+app=$work/cobia.app
 
 rm -rf "$work"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$binary" "$app/Contents/MacOS/tinystream-desktop"
+cp "$binary" "$app/Contents/MacOS/cobia-desktop"
 sed "s/@VERSION@/${version%%-*}/" "$here/Info.plist" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
@@ -31,9 +31,9 @@ iconset=$out/AppIcon.iconset
 rm -rf "$iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
-    rsvg-convert -w $size -h $size desktop/app/resources/dev.tinystream.app.svg -o "$iconset/icon_${size}x${size}.png"
+    rsvg-convert -w $size -h $size desktop/app/resources/org.getcobia.app.svg -o "$iconset/icon_${size}x${size}.png"
     double=$((size * 2))
-    rsvg-convert -w $double -h $double desktop/app/resources/dev.tinystream.app.svg -o "$iconset/icon_${size}x${size}@2x.png"
+    rsvg-convert -w $double -h $double desktop/app/resources/org.getcobia.app.svg -o "$iconset/icon_${size}x${size}@2x.png"
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 cp "$licenses" "$app/Contents/Resources/THIRD_PARTY_LICENSES"
@@ -48,4 +48,4 @@ ln -s /Applications "$work/Applications"
 
 # hdiutil's own guess at the image's size can come up short.
 size=$(($(du -sm "$work" | cut -f1) + 32))
-hdiutil create -volname tinystream -srcfolder "$work" -size "${size}m" -ov -format UDZO "$out/$name.dmg"
+hdiutil create -volname Cobia -srcfolder "$work" -size "${size}m" -ov -format UDZO "$out/$name.dmg"

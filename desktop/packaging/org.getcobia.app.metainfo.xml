@@ -1,34 +1,34 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>dev.tinystream.app</id>
+  <id>org.getcobia.app</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-or-later</project_license>
-  <name>tinystream</name>
+  <name>Cobia</name>
   <summary>Watch and listen together on your own media server</summary>
-  <developer id="dev.tinystream">
-    <name>The tinystream developers</name>
+  <developer id="org.getcobia">
+    <name>The Cobia developers</name>
   </developer>
   <description>
     <p>
-      The desktop app for tinystream, a small self-hosted media server for your shows, movies,
+      The desktop app for Cobia, a small self-hosted media server for your shows, movies,
       music and books. Connect it to your server to browse your libraries and play them with
       hardware decoding and the subtitles drawn right.
     </p>
     <ul>
       <li>Shows and movies, with chapters, track choices and picture in picture</li>
       <li>Music and books from the same libraries</li>
-      <li>Watch Together and Listen Together, joined from a tinystream:// link</li>
+      <li>Watch Together and Listen Together, joined from a cobia:// link</li>
       <li>Clips of any moment, made and shared from the player</li>
       <li>Requests, a calendar and downloads, and the server's settings for admins</li>
       <li>Media controls, notifications and a tray icon on your desktop</li>
     </ul>
   </description>
-  <launchable type="desktop-id">dev.tinystream.app.desktop</launchable>
-  <url type="homepage">https://github.com/tinystream-dev/tinystream</url>
-  <url type="bugtracker">https://github.com/tinystream-dev/tinystream/issues</url>
-  <url type="vcs-browser">https://github.com/tinystream-dev/tinystream</url>
+  <launchable type="desktop-id">org.getcobia.app.desktop</launchable>
+  <url type="homepage">https://github.com/getcobia/cobia</url>
+  <url type="bugtracker">https://github.com/getcobia/cobia/issues</url>
+  <url type="vcs-browser">https://github.com/getcobia/cobia</url>
   <provides>
-    <binary>tinystream-desktop</binary>
+    <binary>cobia-desktop</binary>
   </provides>
   <supports>
     <control>pointing</control>

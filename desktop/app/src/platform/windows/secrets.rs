@@ -20,7 +20,7 @@ pub struct WindowsSecrets {
 }
 
 fn target(id: u64) -> HSTRING {
-    HSTRING::from(format!("tinystream/server-{id}"))
+    HSTRING::from(format!("cobia/server-{id}"))
 }
 
 fn read(id: u64) -> Result<Option<Token>> {
@@ -53,7 +53,7 @@ fn write(id: u64, token: Option<Token>) -> Result<()> {
         };
     };
     let mut blob = token.0.into_bytes();
-    let mut user: Vec<u16> = "tinystream".encode_utf16().chain([0]).collect();
+    let mut user: Vec<u16> = "cobia".encode_utf16().chain([0]).collect();
     let credential = CREDENTIALW {
         Flags: CRED_FLAGS(0),
         Type: CRED_TYPE_GENERIC,

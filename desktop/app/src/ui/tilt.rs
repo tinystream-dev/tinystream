@@ -553,7 +553,7 @@ impl Primitive for Tilted {
         let shape = pipeline.meshes.entry(key).or_insert_with(|| {
             let data = bytes(&mesh(card.size(), self.radius * scale, self.smoothing));
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream tilt shape"),
+                label: Some("Cobia tilt shape"),
                 size: data.len() as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -569,7 +569,7 @@ impl Primitive for Tilted {
         slot.shape = key;
         if slot.group.as_ref().is_none_or(|(bound, _)| *bound != texture) {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tinystream tilt"),
+                label: Some("Cobia tilt"),
                 layout: &layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: slot.params.as_entire_binding() },
@@ -613,7 +613,7 @@ impl Primitive for Tilted {
             _ => return,
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("tinystream tilt"),
+            label: Some("Cobia tilt"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
@@ -635,7 +635,7 @@ impl Primitive for Tilted {
 /// fringe show what's just inside them, never what a card's content drew past its outline.
 fn mesh(size: Size, radius: f32, smoothing: f32) -> Vec<f32> {
     let points =
-        tinystream_squircle::polygon(size.width as f64, size.height as f64, radius as f64, smoothing as f64, 1.5);
+        cobia_squircle::polygon(size.width as f64, size.height as f64, radius as f64, smoothing as f64, 1.5);
     let n = points.len();
     let mut out = Vec::with_capacity(n * 72);
     if n < 3 {
@@ -734,7 +734,7 @@ impl Readback {
         }
         let texture = |usage| {
             device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("tinystream tilt readback"),
+                label: Some("Cobia tilt readback"),
                 size,
                 mip_level_count: 1,
                 sample_count: 1,
@@ -767,7 +767,7 @@ fn upload(
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let levels = if mips.is_some() { (32 - width.max(height).leading_zeros()).min(8) } else { 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("tinystream artwork"),
+        label: Some("Cobia artwork"),
         size,
         mip_level_count: levels,
         sample_count: 1,
@@ -797,7 +797,7 @@ fn upload(
         for index in 1..levels {
             let below = level(index);
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tinystream artwork mip"),
+                label: Some("Cobia artwork mip"),
                 layout: &mips.layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&above) },
@@ -805,7 +805,7 @@ fn upload(
                 ],
             });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("tinystream artwork mip"),
+                label: Some("Cobia artwork mip"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &below,
                     depth_slice: None,
@@ -856,7 +856,7 @@ struct Slot {
 impl Slot {
     fn new(device: &wgpu::Device) -> Self {
         let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("tinystream tilt"),
+            label: Some("Cobia tilt"),
             size: 176,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -903,7 +903,7 @@ impl Pipeline {
 impl primitive::Pipeline for Pipeline {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("tinystream tilt"),
+            label: Some("Cobia tilt"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -942,16 +942,16 @@ impl primitive::Pipeline for Pipeline {
             ..Default::default()
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("tinystream tilt"),
+            label: Some("Cobia tilt"),
             source: wgpu::ShaderSource::Wgsl(include_str!("tilt.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("tinystream tilt"),
+            label: Some("Cobia tilt"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("tinystream tilt"),
+            label: Some("Cobia tilt"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -986,7 +986,7 @@ impl primitive::Pipeline for Pipeline {
         });
         let blank = upload(device, queue, (1, 1, &[0, 0, 0, 0]), None).view;
         let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("tinystream artwork mip"),
+            label: Some("Cobia artwork mip"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
@@ -1007,12 +1007,12 @@ impl primitive::Pipeline for Pipeline {
             ],
         });
         let mip_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("tinystream artwork mip"),
+            label: Some("Cobia artwork mip"),
             bind_group_layouts: &[Some(&mip_layout)],
             immediate_size: 0,
         });
         let mip_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("tinystream artwork mip"),
+            label: Some("Cobia artwork mip"),
             layout: Some(&mip_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,

@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use tinystream_decoder_core::RangeSource;
-use tinystream_decoder_core::sequence::{self, Event, Sequencer};
+use cobia_decoder_core::RangeSource;
+use cobia_decoder_core::sequence::{self, Event, Sequencer};
 
 use super::model::Item;
 use super::output::Output;
@@ -475,7 +475,7 @@ mod tests {
     }
     #[test]
     fn kept_tracks_read_from_disk() {
-        let file = std::env::temp_dir().join(format!("tinystream-kept-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("cobia-kept-{}", std::process::id()));
         std::fs::write(&file, b"abcdef").unwrap();
         let kept = Kept(std::sync::Mutex::new(std::fs::File::open(&file).unwrap()));
         assert_eq!(kept.len().unwrap(), 6);

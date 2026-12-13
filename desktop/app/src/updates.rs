@@ -47,10 +47,10 @@ pub async fn check(store: Arc<Store>) -> Result<Option<Release>> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(concat!("tinystream-desktop/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("cobia-desktop/", env!("CARGO_PKG_VERSION")))
         .build()?;
     let response = client
-        .get("https://api.github.com/repos/tinystream-dev/tinystream/releases/latest")
+        .get("https://api.github.com/repos/getcobia/cobia/releases/latest")
         .header("Accept", "application/vnd.github+json")
         .send()
         .await?;
@@ -58,7 +58,7 @@ pub async fn check(store: Arc<Store>) -> Result<Option<Release>> {
         None
     } else {
         let release: GithubRelease = response.error_for_status()?.json().await?;
-        let trusted = release.html_url.starts_with("https://github.com/tinystream-dev/tinystream/releases/tag/");
+        let trusted = release.html_url.starts_with("https://github.com/getcobia/cobia/releases/tag/");
         (trusted && !release.draft && !release.prerelease && newer(&release.tag_name))
             .then(|| Release { version: release.tag_name.trim_start_matches('v').into(), url: release.html_url })
     };
