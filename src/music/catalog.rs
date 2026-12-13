@@ -580,6 +580,29 @@ pub async fn search_albums(
     q.build_query_as().fetch_all(db).await
 }
 
+pub async fn track_for_lyrics(
+    db: &SqlitePool,
+    libraries: &[String],
+    title: &str,
+    artist: &str,
+) -> sqlx::Result<Option<Track>> {
+    let mut q = QueryBuilder::new(format!("SELECT {TRACK_COLUMNS} {TRACKS_FROM} WHERE "));
+    in_libraries(&mut q, "t.library", libraries);
+    q.push(" AND t.title = ").push_bind(title.trim()).push(" COLLATE NOCASE");
+
+    let artist = artist.trim();
+    if !artist.is_empty() {
+        q.push(" AND (t.artist = ")
+            .push_bind(artist)
+            .push(" COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(t.artists) WHERE value = ")
+            .push_bind(artist)
+            .push(" COLLATE NOCASE))");
+    }
+
+    q.push(" ORDER BY t.id LIMIT 1");
+    q.build_query_as().fetch_optional(db).await
+}
+
 pub async fn search_tracks(
     db: &SqlitePool,
     libraries: &[String],
@@ -898,4 +921,32 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     set_playlist_paths(&mut tx, id, paths).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lyric_lookup_ignores_artist_mentions_in_album_titles() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            r#"INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, artists, album, duration, codec, suffix, added_at)
+               VALUES ('Music', 'cover', 1, 0, '', 'Home', 'Other', '[]', 'A Tribute to Band', 1, 'mp3', 'mp3', 0),
+                      ('Hidden', 'private', 1, 0, '', 'Home', 'Band', '[]', '', 1, 'mp3', 'mp3', 0),
+                      ('Music', 'original', 1, 0, '', 'Home', 'Band', '["Band", "Guest"]', '', 1, 'mp3', 'mp3', 0)"#,
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let libs = ["Music".to_string()];
+        for artist in [" band ", "Guest"] {
+            let track = track_for_lyrics(&db, &libs, " HOME ", artist).await.unwrap().unwrap();
+            assert_eq!(track.path, "original");
+        }
+        assert!(track_for_lyrics(&db, &libs, "Home", "Tribute").await.unwrap().is_none());
+        assert_eq!(track_for_lyrics(&db, &libs, "Home", "").await.unwrap().unwrap().path, "cover");
+    }
 }

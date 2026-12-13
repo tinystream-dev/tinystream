@@ -163,10 +163,7 @@ pub async fn lyrics(state: &Arc<AppState>, call: &Call) -> Result<Reply> {
     let title = call.params.get("title").unwrap_or("");
     let artist = call.params.get("artist").unwrap_or("");
 
-    let found = catalog::search_tracks(&state.db, &libs, &format!("{title} {artist}"), 0, 20)
-        .await?
-        .into_iter()
-        .find(|t| t.title.eq_ignore_ascii_case(title.trim()));
+    let found = catalog::track_for_lyrics(&state.db, &libs, title, artist).await?;
 
     let mut v = json!({ "artist": artist, "title": title });
 
