@@ -49,8 +49,4 @@ impl AppState {
     pub fn sign_in_style(&self) -> SignInStyle {
         self.config.current().sign_in_style(self.tailscale.funnel())
     }
-
-    pub fn link(&self, path: &str) -> Option<String> {
-        Some(format!("{}/{}", self.public_url()?, path.trim_start_matches('/')))
-    }
 }

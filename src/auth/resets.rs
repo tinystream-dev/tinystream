@@ -60,6 +60,11 @@ pub async fn create(db: &SqlitePool, user_id: i64) -> ApiResult<Option<String>> 
     Ok(Some(token))
 }
 
+pub async fn delete(db: &SqlitePool, token: &str) -> ApiResult<()> {
+    sqlx::query("DELETE FROM password_resets WHERE token_hash = ?").bind(token_hash(token)).execute(db).await?;
+    Ok(())
+}
+
 fn well_formed(token: &str) -> bool {
     token.len() == 64 && token.bytes().all(|c| c.is_ascii_hexdigit())
 }
@@ -162,6 +167,17 @@ mod tests {
         assert!(create(&db, 1).await.unwrap().is_some());
         assert!(create(&db, 1).await.unwrap().is_none());
         assert!(create(&db, 2).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn deleting_a_link_removes_it_and_clears_the_cooldown() {
+        let db = database().await;
+        let token = create(&db, 1).await.unwrap().unwrap();
+        assert!(create(&db, 1).await.unwrap().is_none());
+
+        delete(&db, &token).await.unwrap();
+        assert!(available(&db, &token).await.unwrap().is_none());
+        assert!(create(&db, 1).await.unwrap().is_some());
     }
 
     #[tokio::test]
