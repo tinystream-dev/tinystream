@@ -24,6 +24,7 @@ import type { SearchSubtitlesQuery, TitleDownloadsQuery } from '../gql/graphql'
 import { type Episode, type Item, type Provider, type SeriesEpisode, request } from '../lib/api'
 import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
 import { useMe, useSubtitlesOn } from '../lib/hooks'
+import { invalidatePlayback } from '../lib/live'
 import { remember } from '../lib/recents'
 import { useThemeSongs } from '../lib/themeSongs'
 import { preload, useFetching } from '../lib/refreshing'
@@ -1065,7 +1066,7 @@ function SubtitlesDialog({ videoId, title, onClose }: { videoId: number; title: 
         body: downloadSubtitle.remaining != null ? `${downloadSubtitle.remaining} remaining today` : undefined,
         tone: 'ok',
       })
-      void qc.invalidateQueries({ queryKey: ['playback', videoId] })
+      void invalidatePlayback(qc, videoId)
       void qc.invalidateQueries({ queryKey: ['item'] })
     },
     onError: toastError,
