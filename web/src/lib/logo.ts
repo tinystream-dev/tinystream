@@ -2,14 +2,14 @@
 // The tab's icon, drawn from the logo's shapes in the scheme's colours, and
 // the glass logo's lens.
 
-import { CUT, logoSvg } from '@cobia/shared/logo'
+import { ASPECT, WORDMARK, logoSvg } from '@cobia/shared/logo'
 import { useEffect, useSyncExternalStore } from 'react'
 import { cssColor, onThemeChange } from './theme'
 
 const lenses = new Map<number, string>()
 
 /**
- * How glass in the logo's shape bends what's behind it, as a displacement map
+ * How glass in the wordmark's shape, `size` pixels tall, bends what's behind it, as a displacement map
  * (red and green: how far right and down to look): toward the inside along a
  * thin rounded rim, not at all where it's flat. Null where it can't be used:
  * only Chromium can run an SVG filter on what's behind an element.
@@ -19,19 +19,20 @@ export function lensMap(size: number) {
   if (!brands?.some((b) => b.brand === 'Chromium')) return null
   let url = lenses.get(size)
   if (url) return url
-  const n = Math.max(64, size * 2)
-  const k = n / 1024
-  const shape = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true })!
+  const m = Math.max(32, size * 2)
+  const n = Math.round(m * ASPECT)
+  const k = m / 500
+  const shape = new OffscreenCanvas(n, m).getContext('2d', { willReadFrequently: true })!
   shape.scale(k, k)
-  shape.fill(new Path2D(CUT))
-  const soft = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true })!
+  shape.fill(new Path2D(WORDMARK))
+  const soft = new OffscreenCanvas(n, m).getContext('2d', { willReadFrequently: true })!
   soft.filter = `blur(${Math.max(1, 14 * k)}px)`
   soft.drawImage(shape.canvas, 0, 0)
-  const inside = shape.getImageData(0, 0, n, n).data
-  const depth = soft.getImageData(0, 0, n, n).data
-  const at = (x: number, y: number) => depth[(Math.min(n - 1, Math.max(0, y)) * n + Math.min(n - 1, Math.max(0, x))) * 4 + 3] / 255
-  const map = new ImageData(n, n)
-  for (let y = 0; y < n; y++)
+  const inside = shape.getImageData(0, 0, n, m).data
+  const depth = soft.getImageData(0, 0, n, m).data
+  const at = (x: number, y: number) => depth[(Math.min(m - 1, Math.max(0, y)) * n + Math.min(n - 1, Math.max(0, x))) * 4 + 3] / 255
+  const map = new ImageData(n, m)
+  for (let y = 0; y < m; y++)
     for (let x = 0; x < n; x++) {
       const i = (y * n + x) * 4
       let dx = 0
@@ -54,7 +55,8 @@ export function lensMap(size: number) {
       map.data[i + 3] = 255
     }
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = n
+  canvas.width = n
+  canvas.height = m
   canvas.getContext('2d')!.putImageData(map, 0, 0)
   url = canvas.toDataURL()
   lenses.set(size, url)
@@ -92,7 +94,7 @@ export function useFavicon() {
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
     if (!link || !key) return
-    const svg = `data:image/svg+xml,${encodeURIComponent(logoSvg(cssColor('ink'), cssColor('canvas')))}`
+    const svg = `data:image/svg+xml,${encodeURIComponent(logoSvg(cssColor('ink')))}`
     const pct = progress
     if (pct === null) {
       link.type = 'image/svg+xml'
