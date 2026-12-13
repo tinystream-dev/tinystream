@@ -330,6 +330,27 @@ async fn cors(State(state): State<Arc<AppState>>, req: Request, next: Next) -> R
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn health_checks_are_empty_and_readiness_requires_storage() {
+        use tower::ServiceExt;
+
+        let path = std::env::temp_dir().join(format!("health-{}.db", uuid::Uuid::new_v4()));
+        let db = crate::db::open(&path).await.unwrap();
+        let app = health(db.clone(), path.clone());
+        let probe = async |app: Router, uri: &'static str, expected: StatusCode| {
+            let req = Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            let response = app.oneshot(req).await.unwrap();
+            assert_eq!(response.status(), expected);
+            assert!(axum::body::to_bytes(response.into_body(), 1).await.unwrap().is_empty());
+        };
+        probe(app.clone(), "/readyz", StatusCode::NO_CONTENT).await;
+        probe(health(db.clone(), path.with_extension("missing")), "/readyz", StatusCode::SERVICE_UNAVAILABLE).await;
+        db.close().await;
+        probe(app.clone(), "/readyz", StatusCode::SERVICE_UNAVAILABLE).await;
+        probe(app, "/healthz", StatusCode::NO_CONTENT).await;
+        std::fs::remove_file(path).unwrap();
+    }
+
     fn ok_with(ct: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
         h.insert(header::CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
