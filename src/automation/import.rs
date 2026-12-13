@@ -581,6 +581,38 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[tokio::test]
+    async fn combined_video_keeps_its_range_when_only_the_last_episode_is_missing() {
+        let dir = std::env::temp_dir().join(format!("ts-combined-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::db::open(&dir.join("test.db")).await.unwrap();
+        sqlx::query("INSERT INTO items (id, library, kind, path, folder_title, title, sort_title, added_at, updated_at) VALUES (1, 'test', 'show', 'Show', 'Show', 'Show', 'Show', 0, 0)")
+            .execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO media (item_id, path, season, episode, size, mtime, added_at) VALUES (1, 'Show S01E01.mkv', 1, 1, 1, 0, 0)")
+            .execute(&db).await.unwrap();
+
+        let matcher = Matcher::new(&["Show".into()], &[], [(1, Some(12))].into(), Numbering::Auto);
+        let mut episodes = file_episodes(&matcher, "Show S01E01-E02.mkv", 1, &[(1, 2)]).unwrap();
+        assert_eq!(episodes, [(1, 1), (1, 2)]);
+        assert_eq!(file_episodes(&matcher, "S01E01E02.mkv", 2, &[]).unwrap(), episodes);
+        assert!(file_episodes(&matcher, "Show S01.mkv", 1, &[]).is_none());
+        let values = Values { show: "Show".into(), season: 1, episode: 1, ..Values::default() };
+        let stem = naming::render_range(naming::DEFAULT_FILE, &values, Some(episodes.last().unwrap().1));
+        assert_eq!(stem, "Show - S01E01-E02");
+        let scanned = parse::episode_number(&stem).unwrap();
+        assert_eq!((scanned.season, scanned.episode, scanned.episode_end), (1, 1, Some(2)));
+
+        retain_missing(&db, "Show", &mut episodes).await.unwrap();
+        assert_eq!(episodes, [(1, 2)]);
+        sqlx::query("INSERT INTO media (item_id, path, season, episode, episode_end, size, mtime, added_at) VALUES (1, ?, ?, ?, ?, 1, 0, 0)")
+            .bind(stem).bind(scanned.season).bind(scanned.episode).bind(scanned.episode_end).execute(&db).await.unwrap();
+        let mut both = vec![(1, 1), (1, 2)];
+        retain_missing(&db, "Show", &mut both).await.unwrap();
+        assert!(both.is_empty());
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn selected_episode_takes_precedence_for_a_single_video() {
         let matcher = Matcher::new(&[], &[], Default::default(), Numbering::Auto);
