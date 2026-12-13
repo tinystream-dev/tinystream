@@ -881,10 +881,19 @@ impl Window {
 
     /// Draws the frame and shows it, or returns `false` if the surface has to be set up again.
     fn present(&mut self, background: iced_core::Color) -> bool {
-        let surface = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(surface) => surface,
+        let (surface, suboptimal) = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(surface) => (surface, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(surface) => (surface, true),
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return true,
             _ => return false,
+        };
+        let SurfaceAction::Present { reconfigure } = surface_action(
+            suboptimal,
+            surface.texture.size(),
+            self.frame.as_ref().map(wgpu::Texture::size),
+            self.raw.inner_size(),
+        ) else {
+            return false;
         };
         if let Some(start) = crate::gpu_time::begin(&self.device) {
             self.queue.submit([start]);
@@ -911,7 +920,7 @@ impl Window {
         self.raw.pre_present_notify();
         self.queue.present(surface);
         crate::ui::video::presented();
-        true
+        !reconfigure
     }
 
     /// Applies what the widgets asked for after an update: the cursor, redraws and the clipboard.
@@ -1222,6 +1231,61 @@ fn window_view(app: &App, pip: bool) -> iced_widget::Element<'_, Message> {
             .boxed();
     }
     app.view()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SurfaceAction {
+    Present { reconfigure: bool },
+    Reconfigure,
+}
+
+fn surface_action(
+    suboptimal: bool,
+    surface_size: wgpu::Extent3d,
+    frame_size: Option<wgpu::Extent3d>,
+    window_size: winit::dpi::PhysicalSize<u32>,
+) -> SurfaceAction {
+    if frame_size.is_some_and(|frame| frame != surface_size) {
+        return SurfaceAction::Reconfigure;
+    }
+    let dimensions_changed = window_size.width > 0
+        && window_size.height > 0
+        && (surface_size.width != window_size.width || surface_size.height != window_size.height);
+    SurfaceAction::Present { reconfigure: suboptimal && dimensions_changed }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    fn extent(width: u32, height: u32) -> wgpu::Extent3d {
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 }
+    }
+
+    #[test]
+    fn suboptimal_same_dimensions_presents_without_reconfigure() {
+        let size = extent(1280, 720);
+        let window = winit::dpi::PhysicalSize::new(1280, 720);
+        assert_eq!(surface_action(true, size, Some(size), window), SurfaceAction::Present { reconfigure: false });
+        assert_eq!(surface_action(true, size, None, window), SurfaceAction::Present { reconfigure: false });
+    }
+
+    #[test]
+    fn suboptimal_changed_dimensions_presents_and_requests_reconfigure() {
+        let size = extent(1280, 720);
+        let resized = winit::dpi::PhysicalSize::new(1440, 900);
+        assert_eq!(surface_action(true, size, Some(size), resized), SurfaceAction::Present { reconfigure: true });
+        assert_eq!(surface_action(true, size, None, resized), SurfaceAction::Present { reconfigure: true });
+    }
+
+    #[test]
+    fn mismatched_frame_and_surface_sizes_reconfigure_without_copy() {
+        let surface = extent(1440, 900);
+        let frame = extent(1280, 720);
+        let window = winit::dpi::PhysicalSize::new(1440, 900);
+        assert_eq!(surface_action(false, surface, Some(frame), window), SurfaceAction::Reconfigure);
+        assert_eq!(surface_action(true, surface, Some(frame), window), SurfaceAction::Reconfigure);
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
