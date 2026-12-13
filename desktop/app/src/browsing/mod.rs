@@ -116,7 +116,7 @@ pub enum Action {
 #[derive(Debug, Clone)]
 pub enum Message {
     Loaded(u64, Key, u64, Result<Arc<Document>, api::Error>),
-    Mutated(u64, Result<(), api::Error>),
+    Mutated(u64, Result<Option<String>, api::Error>),
     Picture(u64, String, Option<iced_widget::image::Handle>, bool),
     Retry(Key),
     WantImage(String),
@@ -502,9 +502,8 @@ impl Browsing {
                     api::events::ChangedList::USERS => self.invalidate(|_| true),
                     _ => {},
                 },
-                E::LibraryChanged(_) | E::ScanFinished(_) | E::MetadataChanged(_) | E::EpisodesImported(_) => {
-                    self.invalidate(|_| true)
-                },
+                E::MetadataChanged(_) => self.invalidate(|k| !matches!(k, Key::Subtitles(..) | Key::Releases(..))),
+                E::LibraryChanged(_) | E::ScanFinished(_) | E::EpisodesImported(_) => self.invalidate(|_| true),
                 E::SeriesChanged(_) => self.invalidate(|k| {
                     matches!(
                         k,
@@ -599,7 +598,7 @@ impl Browsing {
             Message::Mutated(generation, result) if generation == self.generation => {
                 self.busy = false;
                 match result {
-                    Ok(()) => {
+                    Ok(notice) => {
                         let action = self.pending_action.take();
                         match &action {
                             Some(Action::Grab(_, r)) => {
@@ -620,7 +619,8 @@ impl Browsing {
                             self.previous_dialog = None;
                         }
 
-                        self.notice = self.pending_notice.take();
+                        let fallback = self.pending_notice.take();
+                        self.notice = notice.or(fallback);
                         self.notice_at = Some(Instant::now());
                         self.error = None;
                         self.invalidate(|k| match action {
@@ -989,7 +989,7 @@ impl Browsing {
             let api = api.clone();
             let generation = self.generation;
             effects.push(Effect::Task(Box::pin(async move {
-                AppMessage::Browsing(generation, Message::InboxSettled(mutate(&api, action).await))
+                AppMessage::Browsing(generation, Message::InboxSettled(mutate(&api, action).await.map(|_| ())))
             })));
             return;
         }
@@ -1061,11 +1061,18 @@ where
     api.request_data::<Q, Document>(variables(value)?).await
 }
 
-async fn mutation<Q: GraphQLQuery>(api: &Api, value: Value) -> Result<(), api::Error>
+async fn mutation<Q: GraphQLQuery>(api: &Api, value: Value) -> Result<Option<String>, api::Error>
 where
     Q::Variables: DeserializeOwned,
 {
-    api.request::<Q>(variables(value)?).await.map(|_| ())
+    api.request::<Q>(variables(value)?).await.map(|_| None)
+}
+
+fn subtitle_saved_notice(filename: &str, remaining: Option<i64>) -> String {
+    match remaining {
+        Some(n) => format!("Saved {filename} · {n} remaining today"),
+        None => format!("Saved {filename}"),
+    }
 }
 
 async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
@@ -1131,17 +1138,17 @@ async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
     }
 }
 
-async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
+async fn mutate(api: &Api, action: Action) -> Result<Option<String>, api::Error> {
     use api::*;
     match action {
         Action::Watched(ids, watched) => mutation::<BrowseSetWatched>(api, json!({"videoIds":ids,"watched":watched})).await,
         Action::RestoreTitle(id,ids)=>{
             mutation::<BrowseSetTitleWatched>(api,json!({"id":id,"watched":false})).await?;
-            if !ids.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":ids,"watched":true})).await?;} Ok(())
+            if !ids.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":ids,"watched":true})).await?;} Ok(None)
         },
         Action::RestoreEpisodes(watched,unwatched)=>{
             if !watched.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":watched,"watched":true})).await?;}
-            if !unwatched.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":unwatched,"watched":false})).await?;}Ok(())
+            if !unwatched.is_empty(){mutation::<BrowseSetWatched>(api,json!({"videoIds":unwatched,"watched":false})).await?;}Ok(None)
         },
         Action::TitleWatched(id, watched) => mutation::<BrowseSetTitleWatched>(api, json!({"id":id,"watched":watched})).await,
         Action::Refresh(id) => mutation::<BrowseRefreshTitle>(api, json!({"id":id})).await,
@@ -1170,18 +1177,26 @@ async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
         Action::DeleteDownloaded(id, season) => {
             let variables=serde_json::from_value(json!({"seriesId":id,"season":season})).map_err(|e|Error::message(format!("Invalid request: {e}")))?;
             let data=api.request::<BrowseDeleteDownloaded>(variables).await?;
-            if data.delete_downloaded.problems.is_empty(){Ok(())}else{Err(Error::message(data.delete_downloaded.problems.join("\n")))}
+            if data.delete_downloaded.problems.is_empty(){Ok(None)}else{Err(Error::message(data.delete_downloaded.problems.join("\n")))}
         },
         Action::Grab(id, r) => mutation::<BrowseGrabRelease>(api, json!({"seriesId":id,"episodes":r.episodes.iter().map(|e|json!({"season":e.season,"episode":e.episode})).collect::<Vec<_>>(),"release":{"title":r.release.title,"source":r.release.source,"link":r.release.link,"infoHash":r.release.info_hash,"size":r.release.size,"seeders":r.release.seeders,"leechers":r.release.leechers,"published":r.release.published,"page":r.release.page}})).await,
         Action::DownloadSubtitle { video, file_id, language, hearing_impaired, foreign_parts_only } => {
-            mutation::<BrowseDownloadSubtitle>(
-                api,
-                json!({"input":{"videoId":video,"fileId":file_id,"language":language,"hearingImpaired":hearing_impaired,"foreignPartsOnly":foreign_parts_only}}),
-            )
-            .await
+            let data = api
+                .request::<BrowseDownloadSubtitle>(variables(json!({
+                    "input": {
+                        "videoId": video,
+                        "fileId": file_id,
+                        "language": language,
+                        "hearingImpaired": hearing_impaired,
+                        "foreignPartsOnly": foreign_parts_only,
+                    }
+                }))?)
+                .await?;
+            let saved = data.download_subtitle;
+            Ok(Some(subtitle_saved_notice(&saved.filename, saved.remaining)))
         },
         Action::Match(id, provider, provider_id) => mutation::<BrowseMatchTitle>(api, json!({"id":id,"provider":provider,"providerId":provider_id})).await,
-        Action::Artwork { id, kind, reset } => api.artwork(id, kind, reset).await,
+        Action::Artwork { id, kind, reset } => api.artwork(id, kind, reset).await.map(|()| None),
     }
 }
 
@@ -1254,7 +1269,7 @@ mod tests {
             &mut effects,
         );
         b.act(action, &api, &mut effects);
-        b.update(Message::Mutated(0, Ok(())), &api, &Route::Wanted, &mut effects);
+        b.update(Message::Mutated(0, Ok(None)), &api, &Route::Wanted, &mut effects);
         assert!(matches!(b.dialog, Some(Dialog::Releases { series: 1, .. })));
         assert_eq!(b.release_query, "query");
         assert!(b.grabbed.contains("release-link"));
@@ -1342,6 +1357,66 @@ mod tests {
         assert!(b.cache[&Key::Downloads].dirty);
         assert!(!b.cache[&Key::Home].dirty);
         assert!(!b.cache[&Key::Library("Shows".into())].dirty);
+    }
+
+    #[test]
+    fn metadata_changed_preserves_open_subtitle_and_release_searches() {
+        let mut b = Browsing::default();
+        let subtitles = Key::Subtitles(1, String::new(), String::new());
+        let releases = Key::Releases(1, 1, vec![1], String::new());
+        for key in [Key::Home, Key::Title(1), subtitles.clone(), releases.clone()] {
+            b.cache.insert(key, Entry::default());
+        }
+        b.live(&api::Live::Event(Arc::new(
+            serde_json::from_value(json!({"events":{"__typename":"MetadataChanged","titleId":1,"status":"DONE"}}))
+                .unwrap(),
+        )));
+        assert!(b.cache[&Key::Home].dirty);
+        assert!(b.cache[&Key::Title(1)].dirty);
+        assert!(!b.cache[&subtitles].dirty);
+        assert!(!b.cache[&releases].dirty);
+    }
+
+    #[test]
+    fn subtitle_download_reports_filename_and_remaining_quota() {
+        crate::test_support::run(async {
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            let (origin, server) = crate::test_support::http(2, move |body| {
+                assert_eq!(body["operationName"].as_str(), Some("BrowseDownloadSubtitle"));
+                if calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                    json!({"data":{"downloadSubtitle":{"filename":"Show.S01E01.en.srt","remaining":18}}})
+                } else {
+                    json!({"data":{"downloadSubtitle":{"filename":"Show.S01E01.es.srt","remaining":null}}})
+                }
+            })
+            .await;
+            let api = Api::new(origin, Some(api::Token("test-session".into()))).unwrap();
+            let action = Action::DownloadSubtitle {
+                video: 1,
+                file_id: 42,
+                language: "en".into(),
+                hearing_impaired: false,
+                foreign_parts_only: false,
+            };
+
+            let mut b = Browsing::default();
+            let subtitles = Key::Subtitles(1, String::new(), String::new());
+            b.cache.insert(Key::Title(1), Entry::default());
+            b.cache.insert(subtitles.clone(), Entry::default());
+            let mut effects = Vec::new();
+            b.act(action.clone(), &api, &mut effects);
+
+            let with_quota = mutate(&api, action.clone()).await;
+            b.update(Message::Mutated(0, with_quota), &api, &Route::Title(1), &mut effects);
+            assert_eq!(b.notice.as_deref(), Some("Saved Show.S01E01.en.srt · 18 remaining today"));
+            assert!(b.downloaded_subs.contains(&42));
+            assert!(b.cache[&Key::Title(1)].dirty);
+            assert!(!b.cache[&subtitles].dirty);
+
+            let without_quota = mutate(&api, action).await.unwrap();
+            assert_eq!(without_quota.as_deref(), Some("Saved Show.S01E01.es.srt"));
+            server.await.unwrap();
+        });
     }
 
     #[test]
