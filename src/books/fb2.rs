@@ -265,6 +265,22 @@ mod tests {
 <binary id="cover.jpg" content-type="image/jpeg">aGVsbG8=</binary></FictionBook>"##;
 
     #[test]
+    fn reads_paired_cover_and_nested_sequences() {
+        let paired =
+            BOOK.replace(r##"<image l:href="#cover.jpg"/>"##, r##"<image l:href="#cover.jpg"></image>"##).replace(
+                r#"<sequence name="Earthsea" number="1"/>"#,
+                r#"<sequence name="Earthsea" number="1"><sequence name="Nested" number="2"></sequence></sequence>"#,
+            );
+        let expected = parse(BOOK);
+        let book = parse(&paired);
+
+        assert_eq!(book.meta.series, expected.meta.series);
+        assert_eq!(book.meta.series_index, expected.meta.series_index);
+        assert_eq!(book.meta.cover, expected.meta.cover);
+        assert_eq!(book.pictures["cover.jpg"], expected.pictures["cover.jpg"]);
+    }
+
+    #[test]
     fn reads_a_fictionbook() {
         let book = parse(BOOK);
 
