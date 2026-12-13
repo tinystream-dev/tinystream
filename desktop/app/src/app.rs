@@ -830,6 +830,11 @@ impl App {
         }
         self.player = None;
         self.local_video = None;
+        if self.clips.pip() {
+            self.clips.open = None;
+            self.clips.expanded = false;
+            self.clips_ask(crate::clips::Out::Close, effects);
+        }
         self.hidden = true;
         effects.push(Effect::SaveWindow(self.window_state));
         effects.push(Effect::Hide);
@@ -1111,10 +1116,17 @@ impl App {
     }
 
     /// Whether something on screen moves without being asked to, so frames have to keep coming.
-    pub fn animating(&self) -> bool {
+    pub fn animating(&self, pip: bool) -> bool {
+        let clip = self.clips.open.as_ref().and_then(|open| open.player.as_ref());
+        if pip {
+            if let Some(clip) = clip.filter(|clip| clip.pip) {
+                return clip.animating();
+            }
+            return self.player.as_ref().is_some_and(|player| player.pip && player.animating());
+        }
         if self.books.animating()
-            || self.player.as_ref().is_some_and(|player| player.animating())
-            || self.clips.open.as_ref().and_then(|open| open.player.as_ref()).is_some_and(|player| player.animating())
+            || self.player.as_ref().is_some_and(|player| !player.pip && player.animating())
+            || clip.is_some_and(|clip| !clip.pip && clip.animating())
         {
             return true;
         }
@@ -1371,6 +1383,22 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_transition_keeps_animating_while_video_is_in_picture_in_picture() {
+        let mut app = App::new(Route::Home, WindowState::default());
+        app.player = Some(crate::player::tests::player());
+        let player = app.player.as_mut().unwrap();
+        player.pip = true;
+        player.started = false;
+        assert!(app.animating(true));
+        assert!(!app.animating(false));
+
+        app.transition = Some((Instant::now(), Route::Clips));
+        assert!(app.animating(false));
+        app.player = None;
+        assert!(!app.animating(true));
+    }
 
     fn key(key: &str, modifiers: keyboard::Modifiers) -> Event {
         Event::Keyboard(keyboard::Event::KeyPressed {

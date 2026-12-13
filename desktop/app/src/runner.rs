@@ -705,7 +705,7 @@ impl Runner {
     /// Feeds the window's pending events to the widgets with the redraw drawing them, and their
     /// messages to the app, then draws the frame: once a frame, however many events came in.
     fn redraw(&mut self, event_loop: &ActiveEventLoop, pip: bool) {
-        let animating = self.app.animating() && (pip || !self.app.player.as_ref().is_some_and(|player| player.pip));
+        let animating = self.app.animating(pip);
         let Some(window) = (if pip { &mut self.pip } else { &mut self.window }) else { return };
         let size = window.raw.inner_size();
         if size.width == 0 || size.height == 0 {
@@ -794,7 +794,7 @@ impl Runner {
             window.resized = true;
             window.raw.request_redraw();
         }
-        if self.app.animating() && (pip || !self.app.player.as_ref().is_some_and(|player| player.pip)) {
+        if self.app.animating(pip) {
             window.raw.request_redraw();
         }
 
@@ -1048,9 +1048,12 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
+            let now = Instant::now();
             for window in self.window.iter_mut().chain(self.pip.iter_mut()) {
-                window.redraw_at = None;
-                window.raw.request_redraw();
+                if take_due_redraw(&mut window.redraw_at, now) {
+                    window.ui_dirty = true;
+                    window.raw.request_redraw();
+                }
             }
         }
     }
@@ -1153,6 +1156,30 @@ impl ApplicationHandler<UserEvent> for Runner {
             None => event_loop.set_control_flow(ControlFlow::Wait),
         }
     }
+}
+
+fn take_due_redraw(deadline: &mut Option<Instant>, now: Instant) -> bool {
+    if deadline.is_some_and(|at| at <= now) {
+        *deadline = None;
+        true
+    } else {
+        false
+    }
+}
+
+#[test]
+fn redraw_timer_leaves_the_sibling_windows_later_deadline_pending() {
+    let now = Instant::now();
+    let later = now + std::time::Duration::from_secs(1);
+    let (mut main, mut pip) = (Some(now), Some(later));
+
+    assert!(take_due_redraw(&mut main, now));
+    assert!(!take_due_redraw(&mut pip, now));
+    assert_eq!(main, None);
+    assert_eq!(pip, Some(later));
+
+    assert!(take_due_redraw(&mut pip, later));
+    assert_eq!(pip, None);
 }
 
 /// Whether `message` leaves what's shown as it is: the page's scroll position is only kept for
