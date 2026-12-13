@@ -4,8 +4,8 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tinystream_decoder_core::sequence::{Event, Item, Sequencer};
-use tinystream_decoder_core::{RangeSource, Track};
+use cobia_decoder_core::sequence::{Event, Item, Sequencer};
+use cobia_decoder_core::{RangeSource, Track};
 
 struct File(Vec<u8>);
 

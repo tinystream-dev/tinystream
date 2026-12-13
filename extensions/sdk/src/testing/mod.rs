@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Testing extensions natively, with `cargo test`, against a fake tinystream with virtual time.
+//! Testing extensions natively, with `cargo test`, against a fake Cobia with virtual time.
 //!
 //! ```ignore
-//! use tinysdk::testing::TestHost;
+//! use cobia_sdk::testing::TestHost;
 //!
-//! #[tinysdk::test]
-//! async fn starts() -> tinysdk::Result<()> {
+//! #[cobia_sdk::test]
+//! async fn starts() -> cobia_sdk::Result<()> {
 //!     let host = TestHost::<Ntfy>::new();
 //!     host.start(Config { server: "https://ntfy.sh".parse()?, token: None }).await?;
 //!     assert!(host.logged("ready"));
@@ -42,7 +42,7 @@ use crate::view::{Reply, View};
 use crate::websocket::{Message, Socket, Sockets};
 use crate::{Extension, Library, Result, Settings};
 
-/// A fake tinystream to run an extension against in tests: it holds the extension's settings,
+/// A fake Cobia to run an extension against in tests: it holds the extension's settings,
 /// store and timers, answers its HTTP requests with the responses a test gives, and keeps what it
 /// did for the test to look at.
 ///
@@ -61,8 +61,8 @@ impl<T: Extension> Default for TestHost<T> {
 }
 
 impl<T: Extension> TestHost<T> {
-    /// A tinystream for the test running on this thread. Tests make one before anything calls into
-    /// tinystream.
+    /// A Cobia for the test running on this thread. Tests make one before anything calls into
+    /// Cobia.
     pub fn new() -> Self {
         let state = Rc::new(RefCell::new(State::new(T::MANIFEST)));
         host::install(state.clone());
@@ -73,7 +73,7 @@ impl<T: Extension> TestHost<T> {
         f(&mut self.state.borrow_mut())
     }
 
-    /// Starts the extension with `settings`, as tinystream does when it's installed and whenever
+    /// Starts the extension with `settings`, as Cobia does when it's installed and whenever
     /// its settings change. What it set up when it last started, like its timers, goes away.
     pub async fn start(&self, settings: T::Settings) -> Result<()> {
         self.with(|s| {
@@ -93,7 +93,7 @@ impl<T: Extension> TestHost<T> {
         Ok(())
     }
 
-    /// Starts the extension with settings as tinystream saves them, a JSON object, so reading them
+    /// Starts the extension with settings as Cobia saves them, a JSON object, so reading them
     /// is tested too.
     pub async fn start_with(&self, values: Value) -> Result<()> {
         let Value::Object(values) = values else { anyhow::bail!("settings are a JSON object") };
@@ -119,7 +119,7 @@ impl<T: Extension> TestHost<T> {
     /// its result given back, unless its kind is batched: then it waits for its batch, which
     /// [`advance`](TestHost::advance) hands over once its window closes.
     ///
-    /// Events that fail are handed over again as time passes, as tinystream does, waiting 10s
+    /// Events that fail are handed over again as time passes, as Cobia does, waiting 10s
     /// and then twice as long each time, up to an hour. Once they've failed for a day, they go on
     /// the [failed list](TestHost::failed_events).
     pub async fn emit(&self, event: Event) -> Result<()>
@@ -179,7 +179,7 @@ impl<T: Extension> TestHost<T> {
         T::Recipient::fields().await
     }
 
-    /// Hands the extension a notification to send `to` someone, as tinystream does for people who
+    /// Hands the extension a notification to send `to` someone, as Cobia does for people who
     /// turned it on. The notification says who it's for.
     pub async fn notify(&self, to: T::Recipient, notification: Notification) -> Result<()>
     where
@@ -331,7 +331,7 @@ impl<T: Extension> TestHost<T> {
         self.with(|s| s.titles.push((library.into(), title)));
     }
 
-    /// Adds a tinystream account, and gives it.
+    /// Adds a Cobia account, and gives it.
     pub fn add_user(&self, username: &str, admin: bool) -> User {
         self.with(|s| {
             let user = User::from_id(s.accounts.len() as i64 + 1);
@@ -373,7 +373,7 @@ impl<T: Extension> TestHost<T> {
         self.with(|s| s.title_requests.clone())
     }
 
-    /// Adds a pending request, as if someone asked for a title in tinystream, and gives its ID.
+    /// Adds a pending request, as if someone asked for a title in Cobia, and gives its ID.
     pub fn add_request(&self) -> i64 {
         self.with(|s| s.add_request())
     }
@@ -456,12 +456,12 @@ impl<T: Extension> TestHost<T> {
         self.with(|s| s.store.insert(key.into(), bytes));
     }
 
-    /// Sets the address people open tinystream at, which is `https://tinystream.test` until then.
+    /// Sets the address people open Cobia at, which is `https://cobia.test` until then.
     pub fn set_public_url(&self, url: Option<&str>) {
         self.with(|s| s.public_url = url.map(String::from));
     }
 
-    /// Sets tinystream's version, which is `0.0.0` until then.
+    /// Sets Cobia's version, which is `0.0.0` until then.
     pub fn set_version(&self, version: &str) {
         self.with(|s| s.version = version.into());
     }

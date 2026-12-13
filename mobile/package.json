@@ -1,5 +1,5 @@
 {
-  "name": "tinystream-mobile",
+  "name": "cobia-mobile",
   "version": "0.42.1",
   "license": "AGPL-3.0-or-later",
   "private": true,
@@ -17,7 +17,7 @@
     "@gorhom/bottom-sheet": "^5.2.14",
     "@shopify/react-native-skia": "2.6.2",
     "@tanstack/react-query": "^5.104.0",
-    "@tinystream/shared": "*",
+    "@cobia/shared": "*",
     "expo": "~57.0.26",
     "expo-background-task": "~57.0.21",
     "expo-blur": "~57.0.3",

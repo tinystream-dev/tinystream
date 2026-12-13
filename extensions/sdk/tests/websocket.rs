@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use tinysdk::testing::TestHost;
-use tinysdk::websocket::{self, Message, Socket};
-use tinysdk::{Extension, Result, Sockets, export};
+use cobia_sdk::testing::TestHost;
+use cobia_sdk::websocket::{self, Message, Socket};
+use cobia_sdk::{Extension, Result, Sockets, export};
 
 struct Echo {
     socket: Socket,
@@ -42,7 +42,7 @@ impl Sockets for Echo {
     }
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn talks_over_a_connection() -> Result<()> {
     let host = TestHost::<Echo>::new();
     host.start(()).await?;
@@ -63,7 +63,7 @@ async fn talks_over_a_connection() -> Result<()> {
     Ok(())
 }
 
-#[tinysdk::test]
+#[cobia_sdk::test]
 async fn hears_the_other_end_hang_up() -> Result<()> {
     let host = TestHost::<Echo>::new();
     host.start(()).await?;

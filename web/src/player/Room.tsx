@@ -4,7 +4,7 @@
 
 import { Check, Copy, Crown, Link2, Play } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { clock } from '@tinystream/shared/format'
+import { clock } from '@cobia/shared/format'
 import { Avatar } from '../components/Avatar'
 import { Squircle } from '../components/Squircle'
 import { Button, Panel, Popover, Segmented, Toggle } from '../components/ui'
@@ -51,7 +51,7 @@ export function useRoomSnapshot(ctx: RoomContext | undefined): SyncSnapshot | nu
 /** Rooms whose panel has opened by itself already (once is enough). */
 const opened = new Set<string>()
 
-const GUEST_NAME = 'tinystream.guestName'
+const GUEST_NAME = 'cobia.guestName'
 export const guestName = () => (typeof localStorage === 'undefined' ? null : localStorage.getItem(GUEST_NAME))
 
 const statusText: Record<Status, string | null> = {

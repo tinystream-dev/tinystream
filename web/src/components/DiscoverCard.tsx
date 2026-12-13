@@ -28,7 +28,7 @@ const CreateRequest = graphql(`
     }
   }
 `)
-import { mediaLabels } from '@tinystream/shared/media'
+import { mediaLabels } from '@cobia/shared/media'
 import { useMe } from '../lib/hooks'
 import { MonitorPicker } from './downloads'
 import { toast } from './feedback'

@@ -57,13 +57,13 @@ impl EmailMutation {
                 };
 
                 let body = format!(
-                    "Someone, hopefully you, asked to reset the password of {} on tinystream.\n\n\
+                    "Someone, hopefully you, asked to reset the password of {} on cobia.\n\n\
                      Pick a new one here:\n{link}\n\n\
                      The link works for an hour. If it wasn't you, ignore this email and your password stays as it is.\n",
                     r.username,
                 );
 
-                match mail::send(&config.smtp, &r.email, "Reset your tinystream password", body).await {
+                match mail::send(&config.smtp, &r.email, "Reset your Cobia password", body).await {
                     Ok(()) => tracing::info!("sent {} a password reset", r.username),
                     Err(e) => tracing::warn!("can't send {} a password reset: {e:#}", r.username),
                 }
@@ -132,11 +132,11 @@ impl EmailMutation {
         };
 
         let body = format!(
-            "{} sent this from tinystream's settings to check that email works. It does.\n\n{links}\n",
+            "{} sent this from Cobia's settings to check that email works. It does.\n\n{links}\n",
             admin.username,
         );
 
-        mail::send(&config.smtp, &to, "tinystream can send email", body).await?;
+        mail::send(&config.smtp, &to, "Cobia can send email", body).await?;
         Ok(true)
     }
 }

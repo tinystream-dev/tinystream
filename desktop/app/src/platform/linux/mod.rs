@@ -8,7 +8,7 @@ use super::{Desktop, VideoSurface};
 use crate::chrome::ButtonLayout;
 
 /// The Wayland app id and X11 class, matching the desktop entry (#96).
-const APP_ID: &str = "dev.tinystream.app";
+const APP_ID: &str = "org.getcobia.app";
 
 mod file_picker;
 mod idle;
@@ -79,7 +79,7 @@ impl Desktop for Linux {
 
     fn picture_in_picture_attributes() -> iced_winit::winit::window::WindowAttributes {
         use iced_winit::winit::platform::wayland::WindowAttributesExtWayland;
-        super::pip_attributes().with_name(pip::APP_ID, "tinystream-pip")
+        super::pip_attributes().with_name(pip::APP_ID, "cobia-pip")
     }
 
     fn picture_in_picture_opened() {

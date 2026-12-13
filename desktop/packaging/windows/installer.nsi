@@ -6,7 +6,7 @@
 ;   makensis -DVERSION=<version> -DSOURCE=<dir> -DICON=<ico> -DOUTFILE=<setup.exe> installer.nsi
 ;
 ; SOURCE is the portable zip's folder. Installing adds the app to the Start menu and to Installed
-; apps, and claims tinystream:// links the way the app's first start would; uninstalling takes all of
+; apps, and claims cobia:// links the way the app's first start would; uninstalling takes all of
 ; that away again, but leaves the servers, settings and sign-ins the app keeps elsewhere.
 
 Unicode true
@@ -18,33 +18,33 @@ RequestExecutionLevel user
 !include MUI2.nsh
 !include x64.nsh
 
-!define ID "dev.tinystream.app"
-!define EXE "tinystream-desktop.exe"
+!define ID "org.getcobia.app"
+!define EXE "cobia-desktop.exe"
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}"
-!define SCHEME "Software\Classes\tinystream"
+!define SCHEME "Software\Classes\cobia"
 
 ; VIProductVersion wants four numbers, so 0.42.0-abcdef0 becomes 0.42.0.0.
 !searchparse "${VERSION}" "" MAJOR "." MINOR "." PATCH
 !searchparse "${PATCH}-" "" PATCH "-"
 
-Name "tinystream"
+Name "Cobia"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Programs\tinystream"
+InstallDir "$LOCALAPPDATA\Programs\cobia"
 InstallDirRegKey HKCU "${UNINSTALL}" "InstallLocation"
-BrandingText "tinystream ${VERSION}"
+BrandingText "Cobia ${VERSION}"
 
 VIProductVersion "${MAJOR}.${MINOR}.${PATCH}.0"
-VIAddVersionKey "ProductName" "tinystream"
+VIAddVersionKey "ProductName" "Cobia"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "tinystream installer"
+VIAddVersionKey "FileDescription" "Cobia installer"
 VIAddVersionKey "LegalCopyright" "GNU Affero General Public License version 3 or later"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
-!define MUI_FINISHPAGE_RUN_TEXT "Open tinystream"
+!define MUI_FINISHPAGE_RUN_TEXT "Open cobia"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -57,16 +57,16 @@ VIAddVersionKey "LegalCopyright" "GNU Affero General Public License version 3 or
 ; The app's tray icon lives on a hidden window of this class while it runs.
 !macro Closed
     retry:
-    FindWindow $0 "tinystream-shell"
+    FindWindow $0 "cobia-shell"
     StrCmp $0 0 done
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "tinystream is running. Quit it from its tray icon, then retry." /SD IDCANCEL IDRETRY retry
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Cobia is running. Quit it from its tray icon, then retry." /SD IDCANCEL IDRETRY retry
     Abort
     done:
 !macroend
 
 Function .onInit
     ${IfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "tinystream needs 64-bit Windows." /SD IDOK
+        MessageBox MB_ICONSTOP "Cobia needs 64-bit Windows." /SD IDOK
         Abort
     ${EndIf}
     !insertmacro Closed
@@ -84,18 +84,18 @@ Section
     File "${SOURCE}\README.md"
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
-    CreateShortCut "$SMPROGRAMS\tinystream.lnk" "$INSTDIR\${EXE}"
+    CreateShortCut "$SMPROGRAMS\cobia.lnk" "$INSTDIR\${EXE}"
 
-    WriteRegStr HKCU "${SCHEME}" "" "URL:tinystream"
+    WriteRegStr HKCU "${SCHEME}" "" "URL:cobia"
     WriteRegStr HKCU "${SCHEME}" "URL Protocol" ""
     WriteRegStr HKCU "${SCHEME}\DefaultIcon" "" '"$INSTDIR\${EXE}",0'
     WriteRegStr HKCU "${SCHEME}\shell\open\command" "" '"$INSTDIR\${EXE}" "%1"'
 
-    WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "tinystream"
+    WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Cobia"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" '"$INSTDIR\${EXE}",0'
-    WriteRegStr HKCU "${UNINSTALL}" "Publisher" "tinystream"
-    WriteRegStr HKCU "${UNINSTALL}" "URLInfoAbout" "https://github.com/tinystream-dev/tinystream"
+    WriteRegStr HKCU "${UNINSTALL}" "Publisher" "Cobia"
+    WriteRegStr HKCU "${UNINSTALL}" "URLInfoAbout" "https://github.com/getcobia/cobia"
     WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\uninstall.exe"'
     WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
@@ -106,7 +106,7 @@ Section
 SectionEnd
 
 Section "Uninstall"
-    Delete "$SMPROGRAMS\tinystream.lnk"
+    Delete "$SMPROGRAMS\cobia.lnk"
 
     ; A portable copy started since then owns the links now; they stay its.
     ReadRegStr $0 HKCU "${SCHEME}\shell\open\command" ""

@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-decoder"
+name = "cobia-decoder"
 description = "The web player's decoder: files to PCM, in the browser"
 version.workspace = true
 edition.workspace = true
@@ -12,6 +12,6 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-tinystream-decoder-core = { path = "../../decoder/core" }
+cobia-decoder-core = { path = "../../decoder/core" }
 # Has to be the version of the wasm-bindgen CLI that builds it.
 wasm-bindgen = "=0.2.126"

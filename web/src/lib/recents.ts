@@ -3,7 +3,7 @@
 
 export type Recent = { id: number; title: string; poster: string | null; kind: 'show' | 'movie' }
 
-const KEY = 'tinystream.recents'
+const KEY = 'cobia.recents'
 
 export function recents(): Recent[] {
   try {

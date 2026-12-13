@@ -3,7 +3,7 @@
 // in as they are now (a new picture shows in the switcher too), or that no
 // one is anymore.
 
-import { type Tokens, toRecord } from '@tinystream/shared/theme'
+import { type Tokens, toRecord } from '@cobia/shared/theme'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { AppearanceQuery, useStatus } from '../queries'

@@ -108,4 +108,4 @@ export function cover(url: string | null | undefined, size: number): string | un
   return `${url}${url.includes('?') ? '&' : '?'}size=${px}`
 }
 
-export { duration, hiRes, length, quality } from '@tinystream/shared/music'
+export { duration, hiRes, length, quality } from '@cobia/shared/music'

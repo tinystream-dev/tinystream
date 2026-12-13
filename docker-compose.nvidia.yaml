@@ -2,7 +2,7 @@
 # Requires the NVIDIA Container Toolkit on the host.
 # docker compose -f docker-compose.yaml -f docker-compose.nvidia.yaml up -d
 services:
-  tinystream:
+  cobia:
     deploy:
       resources:
         reservations:

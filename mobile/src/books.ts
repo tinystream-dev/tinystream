@@ -3,7 +3,7 @@
 // the server, and keeping what they show in step as someone reads on.
 
 import { type QueryClient, useQuery } from '@tanstack/react-query'
-import type { BookDocument } from '@tinystream/shared/books'
+import type { BookDocument } from '@cobia/shared/books'
 import { graphql } from './gql'
 import type { BookCardFragment, BookDetailFragment } from './gql/graphql'
 import { resolve } from './lib/address'

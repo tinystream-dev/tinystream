@@ -320,7 +320,7 @@ mod tests {
     use super::*;
 
     fn video() -> (PathBuf, Vec<u8>) {
-        let path = std::env::temp_dir().join(format!("tinystream-file-{}", uuid::Uuid::new_v4())).join("Ça va.mkv");
+        let path = std::env::temp_dir().join(format!("cobia-file-{}", uuid::Uuid::new_v4())).join("Ça va.mkv");
         let data: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &data).unwrap();

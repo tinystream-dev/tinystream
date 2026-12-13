@@ -79,4 +79,4 @@ class Player extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('tinystream-music', Player)
+registerProcessor('cobia-music', Player)

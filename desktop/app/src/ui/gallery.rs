@@ -200,7 +200,7 @@ impl Gallery {
         let mut look = if self.custom {
             Look::from_code(CUSTOM, self.style).expect("a valid code")
         } else {
-            Look::new(&tinystream_theme::find_builtin("grey").expect("Grey").scheme.tokens(), self.style, false)
+            Look::new(&cobia_theme::find_builtin("grey").expect("Grey").scheme.tokens(), self.style, false)
         };
         look.reduce_motion = self.still.unwrap_or(system_still);
         look
@@ -323,7 +323,7 @@ impl Gallery {
     }
 
     fn swatches(&self, l: &Look) -> Element<'_, Message> {
-        let cells = tinystream_theme::TOKENS.iter().map(|&name| {
+        let cells = cobia_theme::TOKENS.iter().map(|&name| {
             let color = l.token(name).expect("a token");
             column![
                 squircle(space().width(Length::Fill).height(44), 10.0, l).fill(color).edge().width(Length::Fill),

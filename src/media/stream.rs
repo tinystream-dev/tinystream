@@ -68,7 +68,7 @@ pub fn spawn(req: StreamRequest, hw: Option<BufferRef>) -> mpsc::Receiver<Chunk>
     let (tx, rx) = mpsc::channel(4);
 
     std::thread::Builder::new()
-        .name("tinystream-stream".into())
+        .name("cobia-stream".into())
         .spawn(move || {
             let started = std::time::Instant::now();
             let mut sink = Sink { tx, sent: false };
@@ -966,9 +966,9 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    #[ignore = "transcodes TINYSTREAM_TEST_VIDEO (a short HDR fixture)"]
+    #[ignore = "transcodes COBIA_TEST_VIDEO (a short HDR fixture)"]
     async fn hdr_stream_is_encoded_as_sdr() {
-        let path = PathBuf::from(std::env::var("TINYSTREAM_TEST_VIDEO").unwrap());
+        let path = PathBuf::from(std::env::var("COBIA_TEST_VIDEO").unwrap());
         let output = std::env::temp_dir().join(format!("ts-hdr-{}.mp4", uuid::Uuid::new_v4()));
         let mut rx = spawn(
             StreamRequest {

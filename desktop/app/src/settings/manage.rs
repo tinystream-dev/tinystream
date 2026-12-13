@@ -374,7 +374,7 @@ impl Manage {
         let mut body = Column::new().spacing(12).push(
             row![
                 text(
-                    "Extensions add to tinystream, like a Discord bot or another place to get notifications. Each one \
+                    "Extensions add to Cobia, like a Discord bot or another place to get notifications. Each one \
                      only gets what you allow when you install it.",
                     type_::SM,
                     look.ink_3
@@ -899,9 +899,9 @@ mod render_tests {
     #[test]
     #[ignore = "requires Vulkan; renders the installed extensions, the install flow and an extension's page"]
     fn managing_extensions_renders() {
-        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
+        let output = std::env::var_os("COBIA_TEST_ARTIFACT_DIR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("tinystream-settings-qa"));
+            .unwrap_or_else(|| std::env::temp_dir().join("cobia-settings-qa"));
         std::fs::create_dir_all(&output).unwrap();
         let mut app = crate::app::App::new(crate::route::Route::Settings, crate::window_state::WindowState::default());
         crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));
@@ -911,7 +911,7 @@ mod render_tests {
         let author = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=";
         let list = json!({
             "installedExtensions": [
-                installed("dev.tinystream.discord", "Discord", "RUNNING",
+                installed("org.getcobia.discord", "Discord", "RUNNING",
                     json!({"author": author, "maintainers": ["Phrolova"], "pinned": author, "pinnedAt": 1})),
                 installed("dev.example.probe", "Probe", "CRASHED", json!({"author": null, "maintainers": [], "pinned": null})),
             ],

@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Installs the tinystream desktop app from this directory, for you alone by default:
+# Installs the Cobia desktop app from this directory, for you alone by default:
 #
 #   ./install.sh                     into ~/.local
 #   sudo ./install.sh --prefix /usr/local
@@ -11,7 +11,7 @@
 
 set -eu
 
-id=dev.tinystream.app
+id=org.getcobia.app
 prefix=$HOME/.local
 action=install
 
@@ -34,7 +34,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=${DESTDIR:-}$prefix
 bin=$root/bin
 share=$root/share
-docs=$share/doc/tinystream-desktop
+docs=$share/doc/cobia-desktop
 
 icons() {
     (cd "$here/icons" && find hicolor -type f)
@@ -47,7 +47,7 @@ refresh() {
     if command -v update-desktop-database > /dev/null; then
         update-desktop-database -q "$share/applications"
     elif [ "$action" = install ]; then
-        echo "update-desktop-database isn't installed (it comes with desktop-file-utils), so some desktops may not open tinystream:// links in the app until something else refreshes $share/applications." >&2
+        echo "update-desktop-database isn't installed (it comes with desktop-file-utils), so some desktops may not open cobia:// links in the app until something else refreshes $share/applications." >&2
     fi
     if command -v gtk-update-icon-cache > /dev/null && [ -f "$share/icons/hicolor/index.theme" ]; then
         gtk-update-icon-cache -q -t "$share/icons/hicolor" || true
@@ -55,19 +55,19 @@ refresh() {
 }
 
 if [ "$action" = uninstall ]; then
-    rm -f "$bin/tinystream-desktop" "$share/applications/$id.desktop" "$share/metainfo/$id.metainfo.xml"
+    rm -f "$bin/cobia-desktop" "$share/applications/$id.desktop" "$share/metainfo/$id.metainfo.xml"
     rm -rf "$docs"
     for icon in $(icons); do
         rm -f "$share/icons/$icon"
     done
     refresh
-    echo "Removed tinystream from $prefix. Your servers and settings are kept in ~/.config/tinystream and ~/.local/state/tinystream."
+    echo "Removed Cobia from $prefix. Your servers and settings are kept in ~/.config/cobia and ~/.local/state/cobia."
     exit 0
 fi
 
-install -Dm755 "$here/tinystream-desktop" "$bin/tinystream-desktop"
+install -Dm755 "$here/cobia-desktop" "$bin/cobia-desktop"
 install -d "$share/applications"
-sed "s|^Exec=tinystream-desktop|Exec=\"$prefix/bin/tinystream-desktop\"|" "$here/$id.desktop" > "$share/applications/$id.desktop"
+sed "s|^Exec=cobia-desktop|Exec=\"$prefix/bin/cobia-desktop\"|" "$here/$id.desktop" > "$share/applications/$id.desktop"
 chmod 644 "$share/applications/$id.desktop"
 install -Dm644 "$here/$id.metainfo.xml" "$share/metainfo/$id.metainfo.xml"
 for icon in $(icons); do
@@ -78,15 +78,15 @@ for doc in LICENSE README.md THIRD_PARTY_LICENSES; do
 done
 refresh
 
-echo "Installed tinystream into $prefix; it's in your applications menu."
+echo "Installed Cobia into $prefix; it's in your applications menu."
 if [ -n "${DESTDIR:-}" ]; then
     exit 0
 fi
 case ":${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${XDG_DATA_HOME:-$HOME/.local/share}:" in
     *":$prefix/share:"* | *":$prefix/share/:"*) ;;
-    *) echo "$prefix/share isn't in XDG_DATA_DIRS, so your desktop won't find the app's menu entry or tinystream:// links." >&2 ;;
+    *) echo "$prefix/share isn't in XDG_DATA_DIRS, so your desktop won't find the app's menu entry or cobia:// links." >&2 ;;
 esac
 case ":$PATH:" in
     *":$prefix/bin:"*) ;;
-    *) echo "To run tinystream-desktop from a terminal, add $prefix/bin to your PATH." >&2 ;;
+    *) echo "To run cobia-desktop from a terminal, add $prefix/bin to your PATH." >&2 ;;
 esac

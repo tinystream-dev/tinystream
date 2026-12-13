@@ -15,15 +15,15 @@ use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest, Sha256};
 
 /// The custom section each signature sits in, at the top level of the component.
-pub const SECTION: &str = "tinystream:signature";
+pub const SECTION: &str = "cobia:signature";
 
-const CONTEXT: &[u8] = b"tinystream extension\0";
+const CONTEXT: &[u8] = b"cobia extension\0";
 const VERSION: u8 = 1;
 const ED25519: u8 = 1;
 const KEY: usize = 32;
 const SIGNATURE: usize = 64;
 
-/// tinystream maintainers who review extensions, and their public keys. A release adds new keys
+/// Cobia maintainers who review extensions, and their public keys. A release adds new keys
 /// and drops revoked ones.
 const MAINTAINERS: &[(&str, &str)] = &[];
 
@@ -158,10 +158,10 @@ pub fn verify(wasm: &[u8]) -> Result<Vec<String>, String> {
     let mut keys = Vec::new();
     for data in signatures {
         let [VERSION, ED25519, rest @ ..] = data else {
-            return Err("it carries a signature this tinystream can't read".into());
+            return Err("it carries a signature this Cobia can't read".into());
         };
         if rest.len() != KEY + SIGNATURE {
-            return Err("it carries a signature this tinystream can't read".into());
+            return Err("it carries a signature this Cobia can't read".into());
         }
 
         let (key, signature) = rest.split_at(KEY);
@@ -269,7 +269,7 @@ mod tests {
         let (author, _) = key(1);
         let signed = sign(probe, &author);
 
-        let more = custom_section(&signed, "tinystream:manifest", b"{}");
+        let more = custom_section(&signed, "cobia:manifest", b"{}");
         assert!(verify(&more).unwrap_err().contains("changed after it was signed"));
 
         let mut flipped = signed.clone();

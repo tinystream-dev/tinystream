@@ -5,18 +5,18 @@ commands are independent of D-Bus. The existing video player publishes that stat
 Listen Together (#91) can use the same interface when implemented; they are not implemented by
 this issue.
 
-The application ID is `dev.tinystream.app`. The old Secret Service attribute is retained so
+The application ID is `org.getcobia.app`. The old Secret Service attribute is retained so
 existing credentials remain accessible. The desktop entry and SVG icon under `app/resources/`
 are inputs to `packaging/package.sh`, which builds the tarball and AppImage. The tray also embeds
 a raster of the existing favicon, so it has an icon when running from the checkout.
 
 ## Services
 
-- `dev.tinystream.app`, `/dev/tinystream/app`: a second process forwards its arguments and exits.
-  Opening an empty argument list raises the window. HTTP(S) and `tinystream://` routes preserve
+- `org.getcobia.app`, `/org/getcobia/app`: a second process forwards its arguments and exits.
+  Opening an empty argument list raises the window. HTTP(S) and `cobia://` routes preserve
   video timestamps. Saved servers are selected automatically; unknown servers ask to be added,
   and Together links offer a guest join. Invite/password-reset links retain the auth workflow.
-- `org.mpris.MediaPlayer2.tinystream`, `/org/mpris/MediaPlayer2`: metadata, playback state,
+- `org.mpris.MediaPlayer2.cobia`, `/org/mpris/MediaPlayer2`: metadata, playback state,
   microsecond position/length, speed, volume, capabilities and controls. Commands use the same
   player messages as the UI, including room control permissions. Stale SetPosition track IDs are
   ignored. mpv playback restarts emit Seeked, including seeks made by room synchronization.
@@ -52,13 +52,13 @@ Run Cargo with one job to avoid saturating the development machine:
 
 ```sh
 cargo clippy --locked -j 1 --all-targets
-cargo test --locked -j 1 --bin tinystream-desktop
+cargo test --locked -j 1 --bin cobia-desktop
 
-dbus-run-session -- cargo test --locked -j 1 --bin tinystream-desktop \
+dbus-run-session -- cargo test --locked -j 1 --bin cobia-desktop \
   services_export_controls_and_forward_a_second_launch -- --ignored --nocapture
-cargo test --locked -j 1 --bin tinystream-desktop \
+cargo test --locked -j 1 --bin cobia-desktop \
   inhibitor_uses_the_window_surface_and_releases_it -- --ignored --nocapture
-cargo test --locked -j 1 --bin tinystream-desktop \
+cargo test --locked -j 1 --bin cobia-desktop \
   tray_destroys_the_window_and_restores_it_on_the_same_device -- --ignored --nocapture
 ```
 

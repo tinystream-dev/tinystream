@@ -7,7 +7,7 @@ export function useTitle(title: string | null | undefined) {
   useEffect(() => {
     if (!title) return
     const before = document.title
-    document.title = `${title} · tinystream`
+    document.title = `${title} · Cobia`
     return () => {
       document.title = before
     }

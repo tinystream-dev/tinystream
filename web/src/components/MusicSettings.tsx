@@ -35,7 +35,7 @@ export function MusicSettings() {
   return (
     <Card
       title="Music"
-      description="How music plays everywhere: in tinystream and in every music app."
+      description="How music plays everywhere: in Cobia and in every music app."
       aside={
         <Button variant="primary" disabled={!changed || save.isPending} onClick={() => save.mutate()}>
           Save

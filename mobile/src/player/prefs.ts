@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // What the player remembers on the device, as web keeps it in localStorage
-// (`tinystream.<key>`): the tracks picked last and the speed.
+// (`cobia.<key>`): the tracks picked last and the speed.
 
 import { read, write } from '../storage'
 

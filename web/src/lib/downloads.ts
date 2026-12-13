@@ -16,7 +16,7 @@ export {
   speed,
   startOfDay,
   stateLabels,
-} from '@tinystream/shared/downloads'
+} from '@cobia/shared/downloads'
 
 export type Features = {
   canRequest: boolean

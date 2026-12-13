@@ -161,8 +161,7 @@ impl Service {
 
     async fn items(&self, id: u64) -> Result<Vec<OwnedObjectPath>> {
         let proxy = self.proxy(ROOT, "org.freedesktop.Secret.Service").await?;
-        let attributes =
-            HashMap::from([("application", "dev.tinystream.Tinystream".to_string()), ("server", id.to_string())]);
+        let attributes = HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
         let (mut unlocked, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
             proxy.call("SearchItems", &(attributes,)).await?;
         if !locked.is_empty() {
@@ -196,7 +195,7 @@ impl Service {
         let service = self.proxy(ROOT, "org.freedesktop.Secret.Service").await?;
         let mut collection: OwnedObjectPath = service.call("ReadAlias", &("default",)).await?;
         if collection.as_str() == "/" {
-            let properties = HashMap::from([("org.freedesktop.Secret.Collection.Label", Value::from("tinystream"))]);
+            let properties = HashMap::from([("org.freedesktop.Secret.Collection.Label", Value::from("Cobia"))]);
             let (path, prompt): (OwnedObjectPath, OwnedObjectPath) =
                 service.call("CreateCollection", &(properties, "default")).await?;
             collection = if prompt.as_str() == "/" { path } else { self.prompt(prompt).await?.try_into()? };
@@ -207,10 +206,9 @@ impl Service {
             self.prompt(prompt).await?;
         }
         let proxy = self.proxy(collection.as_str(), "org.freedesktop.Secret.Collection").await?;
-        let attributes =
-            HashMap::from([("application", "dev.tinystream.Tinystream".to_string()), ("server", id.to_string())]);
+        let attributes = HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
         let properties = HashMap::from([
-            ("org.freedesktop.Secret.Item.Label", Value::from("tinystream sign-in")),
+            ("org.freedesktop.Secret.Item.Label", Value::from("Cobia sign-in")),
             ("org.freedesktop.Secret.Item.Attributes", Value::from(attributes)),
         ]);
         let secret: Secret = (self.session.clone(), vec![], token.0.into_bytes(), "text/plain; charset=utf8".into());
@@ -245,13 +243,13 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires isolated XDG directories; run with a private keyring or TINYSTREAM_TEST_FILE_SECRETS=1 and no session bus"]
+    #[ignore = "requires isolated XDG directories; run with a private keyring or COBIA_TEST_FILE_SECRETS=1 and no session bus"]
     fn secret_service_round_trip() {
         run(async {
             let store = LinuxSecrets::default();
             let id = u64::MAX;
             let fallback = store.set(id, Some(Token("first-test-credential".into()))).await.unwrap();
-            assert_eq!(fallback, std::env::var("TINYSTREAM_TEST_FILE_SECRETS").is_ok());
+            assert_eq!(fallback, std::env::var("COBIA_TEST_FILE_SECRETS").is_ok());
             let restarted = LinuxSecrets::default();
             assert_eq!(restarted.get(id).await.unwrap().token.unwrap().0, "first-test-credential");
             restarted.set(id, Some(Token("replacement-test-credential".into()))).await.unwrap();

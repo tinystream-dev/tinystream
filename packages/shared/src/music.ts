@@ -150,8 +150,8 @@ export type RoomControl<T extends MusicTrack = MusicTrack> = {
   move: (from: number, to: number) => void
 }
 
-const SETTINGS = 'tinystream.music'
-const DISMISSED = 'tinystream.music.dismissed'
+const SETTINGS = 'cobia.music'
+const DISMISSED = 'cobia.music.dismissed'
 
 /** Codecs the decoder reads; anything else comes from the server as FLAC. */
 export const DECODES = new Set(['flac', 'mp3', 'aac', 'alac', 'vorbis', 'pcm'])

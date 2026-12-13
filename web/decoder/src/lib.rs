@@ -4,8 +4,8 @@
 use std::io;
 use std::sync::Arc;
 
-use tinystream_decoder_core::sequence::{self, Event as CoreEvent};
-use tinystream_decoder_core::{self as core, RangeSource};
+use cobia_decoder_core::sequence::{self, Event as CoreEvent};
+use cobia_decoder_core::{self as core, RangeSource};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]

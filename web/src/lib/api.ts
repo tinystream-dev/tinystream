@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The pieces of tinystream's GraphQL API the UI shares: the types of the
+// The pieces of Cobia's GraphQL API the UI shares: the types of the
 // fragments for what shows up in several places (packages/shared/fragments.graphql).
 // Each page keeps its own queries next to it; `bun run codegen` types them all
 // from packages/shared/schema.graphql.

@@ -102,13 +102,13 @@ impl Session {
             Option<Element<'_, AppMessage>>,
         ) = match self.screen {
             Screen::Connect => (
-                Some(if self.config.servers.is_empty() { "Welcome to tinystream" } else { "Add a server" }),
+                Some(if self.config.servers.is_empty() { "Welcome to cobia" } else { "Add a server" }),
                 Subtitle::None,
                 self.connect(l),
                 self.config.active.map(|_| back("Back", Message::Cancel, !self.busy, l)),
             ),
             Screen::Login if setup => (
-                Some("Welcome to tinystream"),
+                Some("Welcome to cobia"),
                 Subtitle::Text("Create the admin account."),
                 self.username_form(true, l),
                 None,
@@ -134,7 +134,7 @@ impl Session {
             ),
             Screen::Invite => (
                 Some(if self.link_valid {
-                    "Join tinystream"
+                    "Join cobia"
                 } else if self.busy {
                     "Checking your invite…"
                 } else {
@@ -230,10 +230,10 @@ impl Session {
         let address = self.address.trim();
         let mut form = vec![field(
             "Server address",
-            input("auth-address", &self.address, "tinystream.lan:3000", |v| session(Message::Address(v)), l)
+            input("auth-address", &self.address, "cobia.lan:3000", |v| session(Message::Address(v)), l)
                 .on_submit(session(Message::Submit))
                 .boxed(),
-            Some("Like tinystream.lan:3000 or https://tv.example.com"),
+            Some("Like cobia.lan:3000 or https://tv.example.com"),
             l,
         )];
         if address.starts_with("http://") {
@@ -771,7 +771,7 @@ impl Session {
             "About",
             None,
             column![
-                text(format!("tinystream {}", updates::VERSION), type_::SM, l.ink),
+                text(format!("Cobia {}", updates::VERSION), type_::SM, l.ink),
                 text("Geist Variable · SIL Open Font License 1.1", type_::XS, l.ink_2),
                 text("Lucide 1.48.0 · ISC and MIT", type_::XS, l.ink_2),
                 button("Licenses", l).on_press(AppMessage::Overlay(Some(crate::app::Overlay::Credits))).boxed(),
