@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { Check, Plus, X } from 'lucide-react'
+import { Check, CircleAlert, Plus, RotateCcw, X } from 'lucide-react'
 import { Avatar } from '../components/Avatar'
 import { toast, toastError } from '../components/feedback'
 import { Empty, Page, PageTitle, Section } from '../components/Page'
@@ -68,28 +68,70 @@ const Delete = graphql(`
 
 type MediaRequest = RequestsQuery['requests'][number]
 
-function RequestsPage() {
+export const requestsQuery = {
+  queryKey: ['requests'] as const,
+  queryFn: async () => (await request(RequestsQueryDoc)).requests,
+}
+
+export function RequestsPage() {
   const me = useMe()
   useTitle('Requests')
-  const { data } = useQuery({ queryKey: ['requests'], queryFn: async () => (await request(RequestsQueryDoc)).requests, refetchInterval: 15_000 })
+  const { data, error, isError, isFetching, refetch } = useQuery({
+    ...requestsQuery,
+    refetchInterval: 15_000,
+  })
   const arrived = useArrived(!!data)
-  if (!data) return <ListSkeleton rows={3} />
-  const pending = data?.filter((r) => r.state === 'PENDING') ?? []
-  const decided = data?.filter((r) => r.state !== 'PENDING') ?? []
+  const titleAside =
+    (me?.permissions.manageShows || me?.permissions.request) && (
+      <ButtonLink to="/discover" variant="primary" className="mb-0.5">
+        <Plus className="size-4" /> {me?.permissions.manageShows ? 'Browse titles' : 'Request a title'}
+      </ButtonLink>
+    )
+  const errorMessage = error instanceof Error ? error.message : error ? String(error) : null
+
+  if (!data) {
+    if (isError) {
+      return (
+        <Page>
+          <PageTitle aside={titleAside}>Requests</PageTitle>
+          <Empty title="Couldn’t load requests">
+            {errorMessage && <p className="text-danger">{errorMessage}</p>}
+            <div className="mt-4">
+              <Button size="sm" variant="primary" onClick={() => void refetch()} disabled={isFetching}>
+                <RotateCcw className="size-3.5" /> Retry
+              </Button>
+            </div>
+          </Empty>
+        </Page>
+      )
+    }
+    return <ListSkeleton rows={3} />
+  }
+
+  const pending = data.filter((r) => r.state === 'PENDING')
+  const decided = data.filter((r) => r.state !== 'PENDING')
   return (
     <Page arrive={arrived}>
-      <PageTitle
-        aside={
-          (me?.permissions.manageShows || me?.permissions.request) && (
-            <ButtonLink to="/discover" variant="primary" className="mb-0.5">
-              <Plus className="size-4" /> {me?.permissions.manageShows ? 'Browse titles' : 'Request a title'}
-            </ButtonLink>
-          )
-        }
-      >
-        Requests
-      </PageTitle>
-      {data?.length === 0 && (
+      <PageTitle aside={titleAside}>Requests</PageTitle>
+      {isError && (
+        <Squircle
+          radius={16}
+          edge
+          role="alert"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 bg-raised px-4 py-3 text-sm"
+        >
+          <div className="flex min-w-0 items-center gap-2.5 text-danger">
+            <CircleAlert className="size-4 shrink-0" />
+            <span className="min-w-0">
+              Couldn’t refresh requests{errorMessage ? `: ${errorMessage}` : '.'}
+            </span>
+          </div>
+          <Button size="sm" variant="plain" onClick={() => void refetch()} disabled={isFetching}>
+            <RotateCcw className="size-3.5" /> Retry
+          </Button>
+        </Squircle>
+      )}
+      {data.length === 0 && (
         <Empty title="No requests yet" />
       )}
       {pending.length > 0 && (
