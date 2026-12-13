@@ -866,13 +866,16 @@ pub async fn playlist_paths(db: &SqlitePool, id: i64) -> sqlx::Result<Vec<String
         .await
 }
 
-pub async fn set_playlist_paths(tx: &mut sqlx::SqliteConnection, id: i64, paths: &[String]) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM playlist_tracks WHERE playlist_id = ?").bind(id).execute(&mut *tx).await?;
-
+pub async fn append_playlist_paths(tx: &mut sqlx::SqliteConnection, id: i64, paths: &[String]) -> sqlx::Result<()> {
+    let start: i64 =
+        sqlx::query_scalar("SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_tracks WHERE playlist_id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     for (i, p) in paths.iter().enumerate() {
         sqlx::query("INSERT INTO playlist_tracks (playlist_id, position, track_path) VALUES (?, ?, ?)")
             .bind(id)
-            .bind(i as i64)
+            .bind(start + i as i64)
             .bind(p)
             .execute(&mut *tx)
             .await?;
@@ -880,6 +883,11 @@ pub async fn set_playlist_paths(tx: &mut sqlx::SqliteConnection, id: i64, paths:
 
     sqlx::query("UPDATE playlists SET updated_at = ? WHERE id = ?").bind(now()).bind(id).execute(&mut *tx).await?;
     Ok(())
+}
+
+pub async fn set_playlist_paths(tx: &mut sqlx::SqliteConnection, id: i64, paths: &[String]) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM playlist_tracks WHERE playlist_id = ?").bind(id).execute(&mut *tx).await?;
+    append_playlist_paths(tx, id, paths).await
 }
 
 pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[String]) -> sqlx::Result<i64> {
@@ -898,4 +906,43 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     set_playlist_paths(&mut tx, id, paths).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod playlist_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn concurrent_playlist_appends_keep_both_songs_and_the_comment() {
+        let path = std::env::temp_dir().join(format!("playlist-{}.db", uuid::Uuid::new_v4()));
+        let db =
+            SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true))
+                .await
+                .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0)")
+            .execute(&db)
+            .await
+            .unwrap();
+        let id = create_playlist(&db, 1, "songs", &["first".into()]).await.unwrap();
+        let barrier = tokio::sync::Barrier::new(3);
+        let append = async |song: &'static str| {
+            barrier.wait().await;
+            let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+            append_playlist_paths(&mut tx, id, &[song.into()]).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        let comment = async {
+            barrier.wait().await;
+            sqlx::query("UPDATE playlists SET comment = 'edited' WHERE id = ?").bind(id).execute(&db).await.unwrap();
+        };
+        tokio::join!(append("a"), append("b"), comment);
+        let mut paths = playlist_paths(&db, id).await.unwrap();
+        assert_eq!(paths[0], "first");
+        paths[1..].sort();
+        assert_eq!(paths, ["first", "a", "b"]);
+        assert_eq!(playlist(&db, 1, id).await.unwrap().unwrap().comment.as_deref(), Some("edited"));
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
 }
