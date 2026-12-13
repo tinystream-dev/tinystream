@@ -20,7 +20,7 @@ use crate::state::AppState;
 struct Planned {
     from: PathBuf,
     to: PathBuf,
-    episode: Option<(u32, u32)>,
+    episodes: Vec<(u32, u32)>,
 
     extras: Vec<(PathBuf, PathBuf)>,
 }
@@ -260,7 +260,7 @@ async fn place_files(
                 out.used = Some(mode);
                 if previous.is_none() {
                     out.new_video = true;
-                    out.episodes.extend(p.episode);
+                    out.episodes.extend_from_slice(&p.episodes);
                 }
                 for (from, to) in &p.extras {
                     if recorded(db, batch, from, to).await?.is_none() {
@@ -273,6 +273,8 @@ async fn place_files(
             Err(error) => out.problems.push(format!("{}: {error:#}", p.from.display())),
         }
     }
+    out.episodes.sort_unstable();
+    out.episodes.dedup();
     Ok(out)
 }
 
@@ -357,19 +359,22 @@ async fn plan(
 
     for f in &videos {
         let file_name = Path::new(&f.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let hit = file_episodes(&matcher, &file_name, videos.len(), grabbed_for);
-
-        let Some(&(season, episode)) = hit.as_ref().and_then(|h| h.first()) else {
+        let Some(mut episodes) = file_episodes(&matcher, &file_name, videos.len(), grabbed_for) else {
             tracing::info!("{file_name}: can't tell which episode this is; leaving it in the download folder");
             continue;
         };
+        let (season, episode) = episodes[0];
+        let end = episodes.last().map(|&(_, e)| e).filter(|&e| e > episode);
 
         let previously_placed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file_ops WHERE batch = ? AND src = ? AND kind IN ('hardlink', 'copy', 'move') AND undone_at IS NULL)")
             .bind(format!("import-{download}"))
             .bind(save_path.join(&f.path).to_string_lossy().as_ref()).fetch_one(&state.db).await?;
-        if !previously_placed && already_have(state, &show.path, season, episode).await? {
-            tracing::info!("{file_name}: the library already has S{season:02}E{episode:02}; skipping");
-            continue;
+        if !previously_placed {
+            retain_missing(&state.db, &show.path, &mut episodes).await?;
+            if episodes.is_empty() {
+                tracing::info!("{file_name}: the library already has these episodes; skipping");
+                continue;
+            }
         }
 
         let title: Option<String> =
@@ -404,12 +409,12 @@ async fn plan(
         let ext =
             Path::new(&f.path).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "mkv".into());
 
-        let new_stem = naming::render(&style.file, &values);
+        let new_stem = naming::render_range(&style.file, &values, end);
         let to = folder.join(&season_dir).join(format!("{new_stem}.{ext}"));
         let from = save_path.join(&f.path);
 
         let extras = sidecars(&f.path, files, save_path, &folder.join(&season_dir), &new_stem);
-        plan.push(Planned { from, to, episode: Some((season, episode)), extras });
+        plan.push(Planned { from, to, episodes, extras });
     }
 
     Ok(plan)
@@ -457,7 +462,7 @@ fn movie_plan(
     Ok(Planned {
         from: save_path.join(video),
         to,
-        episode: None,
+        episodes: vec![],
         extras: sidecars(&file.path, files, save_path, folder, stem),
     })
 }
@@ -485,30 +490,34 @@ fn sidecars(
     extras
 }
 
+async fn retain_missing(db: &sqlx::SqlitePool, show_path: &str, episodes: &mut Vec<(u32, u32)>) -> anyhow::Result<()> {
+    let Some(&(season, episode)) = episodes.first() else { return Ok(()) };
+    let last = episodes.last().unwrap().1;
+    let existing: Vec<(u32, u32)> = sqlx::query_as(
+        "SELECT m.episode, COALESCE(m.episode_end, m.episode) FROM media m JOIN items i ON i.id = m.item_id
+         WHERE i.path = ? AND m.season = ? AND m.episode <= ? AND COALESCE(m.episode_end, m.episode) >= ?",
+    )
+    .bind(show_path)
+    .bind(season)
+    .bind(last)
+    .bind(episode)
+    .fetch_all(db)
+    .await?;
+    episodes.retain(|&(_, e)| !existing.iter().any(|&(first, last)| (first..=last).contains(&e)));
+    Ok(())
+}
+
 fn file_episodes(matcher: &Matcher, name: &str, videos: usize, grabbed_for: &[(u32, u32)]) -> Option<Vec<(u32, u32)>> {
-    if videos == 1 && grabbed_for.len() == 1 {
+    let matched = matcher.matches_file(name).map(|m| m.episodes).unwrap_or_default();
+    if videos == 1 && grabbed_for.len() == 1 && !matched.contains(&grabbed_for[0]) {
         return Some(grabbed_for.to_vec());
     }
-    matcher.matches_file(name).map(|m| m.episodes)
+    let &(season, first) = matched.first()?;
+    matched.iter().enumerate().all(|(i, &ep)| ep == (season, first + i as u32)).then_some(matched)
 }
 
 fn file_stem(path: &str) -> String {
     Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
-}
-
-async fn already_have(state: &AppState, show_path: &str, season: u32, episode: u32) -> anyhow::Result<bool> {
-    let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM media m JOIN items i ON i.id = m.item_id
-         WHERE i.path = ? AND m.season = ? AND ? BETWEEN m.episode AND COALESCE(m.episode_end, m.episode)",
-    )
-    .bind(show_path)
-    .bind(season)
-    .bind(episode)
-    .fetch_one(&state.db)
-    .await
-    .context("checking the library")?;
-
-    Ok(n > 0)
 }
 
 #[cfg(test)]
@@ -530,7 +539,7 @@ mod tests {
         let plan = movie_plan(&folder, root, download, &files).unwrap();
         assert_eq!(plan.from, download.join("Release/Quiet.Forest.mkv"));
         assert_eq!(plan.to, folder.join("Quiet Forest (2024).mkv"));
-        assert_eq!(plan.episode, None);
+        assert!(plan.episodes.is_empty());
         assert_eq!(
             plan.extras,
             vec![(download.join("Release/Quiet.Forest.en.srt"), folder.join("Quiet Forest (2024).en.srt"))]
@@ -552,7 +561,7 @@ mod tests {
             plan.push(Planned {
                 from,
                 to: dir.join(format!("dest-{episode}")),
-                episode: Some((1, episode)),
+                episodes: vec![(1, episode)],
                 extras: vec![],
             });
         }
