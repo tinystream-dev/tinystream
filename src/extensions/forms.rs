@@ -130,6 +130,50 @@ pub fn check(fields: &[Field], given: &Map<String, Value>, saved: &[&str], libra
     Ok(())
 }
 
+/// Normalizes validated values against the form, turning whole-number floats in integer fields
+/// into integer JSON numbers.
+pub fn normalize(fields: &[Field], values: &Map<String, Value>) -> Map<String, Value> {
+    values
+        .iter()
+        .map(|(name, value)| {
+            let value = match fields.iter().find(|f| &f.name == name) {
+                Some(field) if !value.is_null() => normalize_value(field, value),
+                _ => value.clone(),
+            };
+            (name.clone(), value)
+        })
+        .collect()
+}
+
+fn normalize_value(field: &Field, value: &Value) -> Value {
+    match &field.kind {
+        Kind::Number(range) if range.integer => normalize_integer(value),
+        Kind::LibraryMap(PerLibrary::Number(range)) if range.integer => match value.as_object() {
+            Some(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), normalize_integer(v))).collect()),
+            None => value.clone(),
+        },
+        _ => value.clone(),
+    }
+}
+
+fn normalize_integer(value: &Value) -> Value {
+    if value.is_i64() || value.is_u64() {
+        return value.clone();
+    }
+    if let Some(f) = value.as_f64()
+        && f.is_finite()
+        && f.fract() == 0.0
+    {
+        if f >= 0.0 && f < (u64::MAX as f64) {
+            return Value::from(f as u64);
+        }
+        if f >= (i64::MIN as f64) && f < 0.0 {
+            return Value::from(f as i64);
+        }
+    }
+    value.clone()
+}
+
 /// Checks one value against its field.
 pub fn check_value(field: &Field, value: &Value, libraries: &[String]) -> Result<(), String> {
     let label = &field.label;
@@ -184,6 +228,9 @@ fn number(label: &str, value: &Value, range: &Range) -> Result<(), String> {
     match (range.min, range.max) {
         (Some(min), _) if n < min => Err(format!("{label} should be at least {min}")),
         (_, Some(max)) if n > max => Err(format!("{label} should be at most {max}")),
+        _ if range.integer && !value.is_i64() && !value.is_u64() && (n < i64::MIN as f64 || n >= u64::MAX as f64) => {
+            Err(format!("{label} is out of range"))
+        },
         _ => Ok(()),
     }
 }
@@ -267,5 +314,58 @@ mod tests {
 
         let secret_default = vec![Field { default: Some(json!("x")), ..field("a", Kind::Secret) }];
         assert!(check_form(&secret_default, &[]).is_err());
+    }
+
+    #[test]
+    fn normalizes_whole_number_floats() {
+        let fields = vec![
+            field("count", Kind::Number(Range { min: None, max: None, integer: true })),
+            field("offset", Kind::Number(Range { min: None, max: None, integer: true })),
+            field("zero", Kind::Number(Range { min: None, max: None, integer: true })),
+            field("ratio", Kind::Number(Range { min: None, max: None, integer: false })),
+            field("per_lib", Kind::LibraryMap(PerLibrary::Number(Range { min: None, max: None, integer: true }))),
+        ];
+        let given = json!({
+            "count": 5.0,
+            "offset": -3.0,
+            "zero": -0.0,
+            "ratio": 5.0,
+            "per_lib": {"Anime": 5.0, "Movies": -3.0},
+        });
+        let map = given.as_object().unwrap();
+        check(&fields, map, &[], &libraries()).unwrap();
+
+        let normalized = normalize(&fields, map);
+        assert_eq!(normalized["count"].as_u64(), Some(5));
+        assert_eq!(normalized["count"].to_string(), "5");
+        assert_eq!(normalized["offset"].as_i64(), Some(-3));
+        assert_eq!(normalized["offset"].to_string(), "-3");
+        assert_eq!(normalized["zero"].as_u64(), Some(0));
+        assert_eq!(normalized["zero"].to_string(), "0");
+        assert!(normalized["ratio"].is_f64());
+        assert_eq!(normalized["per_lib"]["Anime"].as_u64(), Some(5));
+        assert_eq!(normalized["per_lib"]["Movies"].as_i64(), Some(-3));
+
+        assert!(
+            check(&fields, json!({"count": 5.5}).as_object().unwrap(), &[], &libraries())
+                .unwrap_err()
+                .contains("whole number")
+        );
+        assert!(
+            check(&fields, json!({"count": 1e30}).as_object().unwrap(), &[], &libraries())
+                .unwrap_err()
+                .contains("out of range")
+        );
+        assert!(
+            check(&fields, json!({"count": -1e30}).as_object().unwrap(), &[], &libraries())
+                .unwrap_err()
+                .contains("out of range")
+        );
+        assert!(
+            check(&fields, json!({"count": 18446744073709551616.0}).as_object().unwrap(), &[], &libraries())
+                .unwrap_err()
+                .contains("out of range")
+        );
+        check(&fields, json!({"count": u64::MAX}).as_object().unwrap(), &[], &libraries()).unwrap();
     }
 }

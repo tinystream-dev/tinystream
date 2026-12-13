@@ -558,7 +558,8 @@ impl Runtime {
         let saved: Vec<&str> = shown.values.keys().chain(set).map(String::as_str).collect();
 
         forms::check(&form, values, &saved, &self.libraries()).map_err(SaveError::Refused)?;
-        settings::save(&self.env.db, &self.env.secrets, id, values, &forms::secrets(&form)).await?;
+        let values = forms::normalize(&form, values);
+        settings::save(&self.env.db, &self.env.secrets, id, &values, &forms::secrets(&form)).await?;
         self.restart(id).await;
         Ok(())
     }
@@ -585,6 +586,7 @@ impl Runtime {
         let recipient: Map<String, Value> =
             recipient.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
         forms::check(&form, &recipient, &[], &self.libraries()).map_err(SaveError::Refused)?;
+        let recipient = forms::normalize(&form, &recipient);
         channels::save(&self.env.db, id, user, &recipient, kinds).await?;
         Ok(())
     }
