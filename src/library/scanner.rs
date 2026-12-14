@@ -123,13 +123,13 @@ fn is_hidden(entry: &std::fs::DirEntry) -> bool {
     entry.file_name().to_string_lossy().starts_with('.')
 }
 
+fn meta_info(m: &std::fs::Metadata) -> (i64, i64) {
+    let mtime = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+    (m.len() as i64, mtime.map(|d| d.as_secs() as i64).unwrap_or(0))
+}
+
 pub(super) fn file_info(path: &Path) -> (i64, i64) {
-    std::fs::metadata(path)
-        .map(|m| {
-            let mtime = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            (m.len() as i64, mtime.map(|d| d.as_secs() as i64).unwrap_or(0))
-        })
-        .unwrap_or((0, 0))
+    std::fs::metadata(path).map(|m| meta_info(&m)).unwrap_or((0, 0))
 }
 
 #[cfg(feature = "torrent")]
@@ -143,12 +143,16 @@ fn download_dirs(_state: &AppState, _config: &crate::config::Config) -> Vec<Path
 }
 
 fn is_download_dir(path: &Path, download_dirs: &[PathBuf]) -> bool {
+    if download_dirs.is_empty() {
+        return false;
+    }
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     download_dirs.iter().any(|d| d == &path)
 }
 
 fn walk(root: &Path, download_dirs: &[PathBuf]) -> std::io::Result<Walk> {
     let mut walk = Walk { download_dirs: download_dirs.to_vec(), ..Default::default() };
+    let mut title_dirs = Vec::new();
 
     for entry in sorted_entries(root)? {
         let path = entry.path();
@@ -161,11 +165,18 @@ fn walk(root: &Path, download_dirs: &[PathBuf]) -> std::io::Result<Walk> {
             walk.unreadable(&path);
             continue;
         };
-        if ft.is_symlink() && std::fs::metadata(&path).is_err() {
-            walk.unreadable(&path);
-            continue;
-        }
-        let is_dir = ft.is_dir() || (ft.is_symlink() && path.is_dir());
+
+        let is_dir = if ft.is_dir() {
+            true
+        } else if ft.is_symlink() {
+            let Ok(meta) = std::fs::metadata(&path) else {
+                walk.unreadable(&path);
+                continue;
+            };
+            meta.is_dir()
+        } else {
+            false
+        };
 
         if !is_dir {
             if matches!(parse::file_kind(&path), FileKind::Video) {
@@ -175,7 +186,38 @@ fn walk(root: &Path, download_dirs: &[PathBuf]) -> std::io::Result<Walk> {
             continue;
         }
 
-        walk_title_folder(&path, &mut walk);
+        title_dirs.push(path);
+    }
+
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    if title_dirs.len() < 4 || threads <= 1 {
+        for dir in &title_dirs {
+            walk_title_folder(dir, &mut walk);
+        }
+        return Ok(walk);
+    }
+
+    let chunk_size = title_dirs.len().div_ceil(threads).max(1);
+    let partials: Vec<Walk> = std::thread::scope(|s| {
+        let handles: Vec<_> = title_dirs
+            .chunks(chunk_size)
+            .map(|chunk| {
+                s.spawn(move || {
+                    let mut sub = Walk { download_dirs: download_dirs.to_vec(), ..Default::default() };
+                    for dir in chunk {
+                        walk_title_folder(dir, &mut sub);
+                    }
+                    sub
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().expect("walk worker")).collect()
+    });
+
+    for sub in partials {
+        walk.items.extend(sub.items);
+        walk.skipped.extend(sub.skipped);
+        walk.failures.extend(sub.failures);
     }
 
     Ok(walk)
@@ -191,7 +233,7 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
 
     let mut seasons = Vec::new();
     let mut other_dirs = Vec::new();
-    let mut videos = Vec::new();
+    let mut videos: Vec<(PathBuf, (i64, i64))> = Vec::new();
 
     for entry in entries {
         if is_hidden(&entry) {
@@ -215,12 +257,12 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
                 None => other_dirs.push(path),
             }
         } else if matches!(parse::file_kind(&path), FileKind::Video) {
-            videos.push(path);
+            videos.push((path, meta_info(&metadata)));
         }
     }
 
     if !seasons.is_empty() {
-        for v in &videos {
+        for (v, _) in &videos {
             walk.skip(v, "video outside a season folder; move it into e.g. `Season 01`");
         }
 
@@ -242,7 +284,7 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
         walk.items.push(FoundItem { path: dir.to_path_buf(), kind: Kind::Show, title, year, media });
     } else if videos
         .iter()
-        .filter(|v| parse::episode_number(&v.file_stem().unwrap_or_default().to_string_lossy()).is_some())
+        .filter(|(v, _)| parse::episode_number(&v.file_stem().unwrap_or_default().to_string_lossy()).is_some())
         .count()
         >= 2
     {
@@ -252,9 +294,9 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
         );
     } else if !videos.is_empty() {
         let (samples, mut mains): (Vec<_>, Vec<_>) =
-            videos.into_iter().partition(|v| parse::is_sample(&v.file_stem().unwrap_or_default().to_string_lossy()));
+            videos.into_iter().partition(|(v, _)| parse::is_sample(&v.file_stem().unwrap_or_default().to_string_lossy()));
 
-        for s in &samples {
+        for (s, _) in &samples {
             walk.skip(s, "sample file");
         }
 
@@ -262,10 +304,10 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             return walk.skip(dir, "movie folder only contains samples");
         }
 
-        mains.sort_by_key(|p| std::cmp::Reverse(file_info(p).0));
-        let main = mains.remove(0);
+        mains.sort_by_key(|(_, (size, _))| std::cmp::Reverse(*size));
+        let (main, (size, mtime)) = mains.remove(0);
 
-        for extra in &mains {
+        for (extra, _) in &mains {
             walk.skip(
                 extra,
                 format!(
@@ -278,8 +320,6 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
         for d in &other_dirs {
             walk.skip(d, "folders inside a movie folder are ignored");
         }
-
-        let (size, mtime) = file_info(&main);
 
         walk.items.push(FoundItem {
             path: dir.to_path_buf(),
@@ -344,7 +384,7 @@ fn walk_season_folder(
 
         let Some(mut ep) = parse::episode_number(&stem) else {
             if folder_season == 0 {
-                let (size, mtime) = file_info(&path);
+                let (size, mtime) = meta_info(&metadata);
                 media.push(FoundMedia { path, ep: None, season: Some(0), size, mtime });
                 continue;
             }
@@ -379,7 +419,7 @@ fn walk_season_folder(
         }
 
         seen.insert((ep.season, ep.episode), path.clone());
-        let (size, mtime) = file_info(&path);
+        let (size, mtime) = meta_info(&metadata);
         media.push(FoundMedia { path, ep: Some(ep), season: Some(folder_season), size, mtime });
     }
 }
@@ -413,7 +453,7 @@ fn walk_extras(dir: &Path, season: u32, media: &mut Vec<FoundMedia>, walk: &mut 
                 continue;
             }
 
-            let (size, mtime) = file_info(&path);
+            let (size, mtime) = meta_info(&metadata);
             media.push(FoundMedia { path, ep: None, season: Some(season), size, mtime });
         }
     }
