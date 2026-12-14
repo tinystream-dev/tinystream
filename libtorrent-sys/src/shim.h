@@ -43,6 +43,7 @@ private:
   mutable lt::session session_;
   mutable std::mutex mutex_;
   mutable std::unordered_map<std::string, lt::torrent_handle> handles_;
+  mutable std::mutex poll_mutex_;
 };
 
 std::unique_ptr<Session> new_session(const Settings &settings);
