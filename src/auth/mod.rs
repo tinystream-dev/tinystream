@@ -95,7 +95,10 @@ pub async fn verify_nobody(password: String) {
 
 pub fn validate_credentials(username: &str, password: &str) -> ApiResult<()> {
     validate_username(username)?;
+    validate_password(password)
+}
 
+pub fn validate_password(password: &str) -> ApiResult<()> {
     if password.chars().count() < 4 {
         return Err(ApiError::bad_request("passwords need at least 4 characters"));
     }
