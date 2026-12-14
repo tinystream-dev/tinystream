@@ -14,7 +14,9 @@ use crate::auth::User;
 use crate::config::{LibraryKind, Provider};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
-use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_still, local_version, validate_image};
+use crate::library::{
+    BACKDROP_NAMES, POSTER_NAMES, local_art_with_version, local_still_with_version, validate_image,
+};
 use crate::media::probe::MediaInfo;
 use crate::metadata::{Candidate, ItemKind};
 use crate::state::AppState;
@@ -219,8 +221,8 @@ impl Title {
     }
 
     fn art(&self, kind: &str, names: &[&str], remote: &Option<String>) -> Option<String> {
-        let local = local_art(FsPath::new(&self.row.path), names);
-        let version = local_version(local.as_deref());
+        let local = local_art_with_version(FsPath::new(&self.row.path), names);
+        let version = local.as_ref().map_or("0", |(_, v)| v.as_str());
 
         ((if kind == "poster" { self.row.custom_poster } else { self.row.custom_backdrop })
             || remote.is_some()
@@ -627,8 +629,8 @@ impl Video {
     }
 
     async fn still(&self) -> String {
-        let local = local_still(FsPath::new(&self.ep.path));
-        let version = local_version(local.as_deref());
+        let local = local_still_with_version(FsPath::new(&self.ep.path));
+        let version = local.as_ref().map_or("0", |(_, v)| v.as_str());
 
         match self.access.room() {
             Some(code) => {
