@@ -23,6 +23,11 @@ const HASH_CHUNK_BYTES: usize = 65_536;
 const MIN_HASH_FILE_BYTES: u64 = (HASH_CHUNK_BYTES as u64) * 2;
 const MAX_SUBTITLE_BYTES: usize = 10 * 1024 * 1024;
 const SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
+const MAX_RATE_LIMIT_RETRIES: u32 = 3;
+const RATE_LIMIT_BASE_DELAY: Duration = Duration::from_secs(1);
+const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(30);
+#[cfg_attr(not(feature = "torrent"), allow(dead_code))]
+const AUTO_DOWNLOAD_PACE: Duration = Duration::from_millis(300);
 
 #[derive(Debug)]
 struct QuotaReached(String);
@@ -34,6 +39,20 @@ impl std::fmt::Display for QuotaReached {
 }
 
 impl std::error::Error for QuotaReached {}
+
+#[derive(Debug)]
+struct RateLimited {
+    message: String,
+    retry_after: Option<Duration>,
+}
+
+impl std::fmt::Display for RateLimited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for RateLimited {}
 
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
 pub struct SubtitleCandidate {
@@ -90,12 +109,23 @@ struct Session {
 #[derive(Default)]
 pub struct SubtitlesService {
     base_override: Option<String>,
+    retry_base_override: Option<Duration>,
     session: tokio::sync::Mutex<Option<Session>>,
 }
 
 impl SubtitlesService {
     fn default_base(&self) -> &str {
         self.base_override.as_deref().unwrap_or(DEFAULT_API)
+    }
+
+    fn rate_limit_backoff(&self, err: &anyhow::Error, attempt: u32) -> Option<Duration> {
+        let rl = err.downcast_ref::<RateLimited>()?;
+        if attempt >= MAX_RATE_LIMIT_RETRIES {
+            return None;
+        }
+        let base = self.retry_base_override.unwrap_or(RATE_LIMIT_BASE_DELAY);
+        let delay = rl.retry_after.unwrap_or_else(|| base.saturating_mul(1u32 << attempt));
+        Some(delay.min(MAX_RATE_LIMIT_DELAY))
     }
 
     async fn clear_session(&self) {
@@ -127,21 +157,34 @@ impl SubtitlesService {
         }
 
         let login_url = format!("{}/login", self.default_base().trim_end_matches('/'));
-        let response = http
-            .post(&login_url)
-            .header("Api-Key", api_key)
-            .header(header::USER_AGENT, user_agent())
-            .header(header::ACCEPT, "application/json")
-            .json(&serde_json::json!({ "username": username, "password": password }))
-            .send()
-            .await
-            .context("couldn't reach OpenSubtitles to sign in")?;
+        let mut rate_limit_retries = 0u32;
+        let response = loop {
+            let response = http
+                .post(&login_url)
+                .header("Api-Key", api_key)
+                .header(header::USER_AGENT, user_agent())
+                .header(header::ACCEPT, "application/json")
+                .json(&serde_json::json!({ "username": username, "password": password }))
+                .send()
+                .await
+                .context("couldn't reach OpenSubtitles to sign in")?;
 
-        if response.status() == StatusCode::UNAUTHORIZED {
-            bail!("OpenSubtitles rejected the username or password in [subtitles]");
-        }
+            if response.status() == StatusCode::UNAUTHORIZED {
+                bail!("OpenSubtitles rejected the username or password in [subtitles]");
+            }
 
-        let response = check_error_response(response, "OpenSubtitles sign-in failed").await?;
+            match check_error_response(response, "OpenSubtitles sign-in failed").await {
+                Ok(r) => break r,
+                Err(e) => {
+                    if let Some(wait) = self.rate_limit_backoff(&e, rate_limit_retries) {
+                        rate_limit_retries += 1;
+                        tokio::time::sleep(wait).await;
+                        continue;
+                    }
+                    return Err(e);
+                },
+            }
+        };
         let parsed: LoginResponse = response.json().await.context("unexpected OpenSubtitles login response")?;
         let base_url =
             normalize_base_url(self.default_base(), parsed.base_url.as_deref(), self.base_override.is_none());
@@ -173,6 +216,7 @@ impl SubtitlesService {
         let params = build_search_params(cfg, target, languages, query).await;
 
         let mut retried = false;
+        let mut rate_limit_retries = 0u32;
         loop {
             let (base, token, fresh_login) = self.ensure_session(http, cfg).await?;
             let url = format!("{}/subtitles", base.trim_end_matches('/'));
@@ -196,7 +240,17 @@ impl SubtitlesService {
                 bail!("OpenSubtitles rejected the API key or credentials");
             }
 
-            let response = check_error_response(response, "OpenSubtitles search failed").await?;
+            let response = match check_error_response(response, "OpenSubtitles search failed").await {
+                Ok(r) => r,
+                Err(e) => {
+                    if let Some(wait) = self.rate_limit_backoff(&e, rate_limit_retries) {
+                        rate_limit_retries += 1;
+                        tokio::time::sleep(wait).await;
+                        continue;
+                    }
+                    return Err(e);
+                },
+            };
             let body: SearchResponse = response.json().await.context("unexpected OpenSubtitles search response")?;
             let mut candidates: Vec<SubtitleCandidate> = body
                 .data
@@ -247,6 +301,7 @@ impl SubtitlesService {
         let api_key = api_key.to_string();
 
         let mut retried = false;
+        let mut rate_limit_retries = 0u32;
         let dl: DownloadResponse = loop {
             let (base, token, fresh_login) = self.ensure_session(http, cfg).await?;
             let url = format!("{}/download", base.trim_end_matches('/'));
@@ -270,7 +325,17 @@ impl SubtitlesService {
                 bail!("OpenSubtitles rejected the API key or credentials");
             }
 
-            let response = check_error_response(response, "OpenSubtitles download failed").await?;
+            let response = match check_error_response(response, "OpenSubtitles download failed").await {
+                Ok(r) => r,
+                Err(e) => {
+                    if let Some(wait) = self.rate_limit_backoff(&e, rate_limit_retries) {
+                        rate_limit_retries += 1;
+                        tokio::time::sleep(wait).await;
+                        continue;
+                    }
+                    return Err(e);
+                },
+            };
             break response.json().await.context("unexpected OpenSubtitles download response")?;
         };
 
@@ -347,6 +412,7 @@ impl SubtitlesService {
 
         let this = self.clone();
         tokio::spawn(async move {
+            let mut made_request = false;
             'outer: for target in targets {
                 let info = match state.media.probe(&target.path).await {
                     Ok(info) => info,
@@ -368,6 +434,11 @@ impl SubtitlesService {
                     if existing_langs.iter().any(|have| same_language(lang, have)) {
                         continue;
                     }
+
+                    if made_request {
+                        tokio::time::sleep(AUTO_DOWNLOAD_PACE).await;
+                    }
+                    made_request = true;
 
                     let one_lang = std::slice::from_ref(lang);
                     let candidates = match this.search(&state.http, &cfg, &target, Some(one_lang), None).await {
@@ -395,6 +466,7 @@ impl SubtitlesService {
                         foreign_parts_only: pick.foreign_parts_only,
                     };
 
+                    tokio::time::sleep(AUTO_DOWNLOAD_PACE).await;
                     match this.download(&state.http, &cfg, &req).await {
                         Ok(done) => {
                             tracing::info!("downloaded subtitle {} for {}", done.filename, target.path.display());
@@ -468,12 +540,18 @@ fn is_quota_error(err: &anyhow::Error) -> bool {
     err.downcast_ref::<QuotaReached>().is_some()
 }
 
+fn parse_retry_after(headers: &header::HeaderMap) -> Option<Duration> {
+    let raw = headers.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
+    raw.parse::<u64>().ok().map(Duration::from_secs)
+}
+
 async fn check_error_response(response: reqwest::Response, prefix: &str) -> anyhow::Result<reqwest::Response> {
     let status = response.status();
     if status.is_success() {
         return Ok(response);
     }
 
+    let retry_after = parse_retry_after(response.headers());
     let text = response.text().await.unwrap_or_default();
     let parsed: Option<ErrorBody> = serde_json::from_str(&text).ok();
     let msg = parsed.as_ref().and_then(|e| e.message.as_deref()).map(str::trim).filter(|s| !s.is_empty());
@@ -483,12 +561,19 @@ async fn check_error_response(response: reqwest::Response, prefix: &str) -> anyh
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    if matches!(status, StatusCode::NOT_ACCEPTABLE | StatusCode::TOO_MANY_REQUESTS) {
-        let base = if status == StatusCode::TOO_MANY_REQUESTS {
-            "OpenSubtitles rate limit reached"
-        } else {
-            "OpenSubtitles daily download limit reached"
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let base = "OpenSubtitles rate limit reached";
+        let message = match (msg, reset) {
+            (Some(m), Some(r)) => format!("{base}: {m} (resets {r})"),
+            (Some(m), None) => format!("{base}: {m}"),
+            (None, Some(r)) => format!("{base} (resets {r})"),
+            (None, None) => base.to_string(),
         };
+        return Err(anyhow::Error::new(RateLimited { message, retry_after }));
+    }
+
+    if status == StatusCode::NOT_ACCEPTABLE {
+        let base = "OpenSubtitles daily download limit reached";
         let detail = match (msg, reset) {
             (Some(m), Some(r)) => format!("{base}: {m} (resets {r})"),
             (Some(m), None) => format!("{base}: {m}"),
@@ -1006,6 +1091,215 @@ mod tests {
             .unwrap_err();
         assert!(is_quota_error(&quota_err));
         assert!(quota_err.to_string().contains("2026-12-13T00:00:00Z"));
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parse_retry_after_handles_seconds_and_ignores_invalid() {
+        let mut headers = header::HeaderMap::new();
+        assert_eq!(parse_retry_after(&headers), None);
+
+        headers.insert(header::RETRY_AFTER, "0".parse().unwrap());
+        assert_eq!(parse_retry_after(&headers), Some(Duration::ZERO));
+
+        headers.insert(header::RETRY_AFTER, " 5 ".parse().unwrap());
+        assert_eq!(parse_retry_after(&headers), Some(Duration::from_secs(5)));
+
+        headers.insert(header::RETRY_AFTER, "not-a-number".parse().unwrap());
+        assert_eq!(parse_retry_after(&headers), None);
+    }
+
+    struct RateLimitMock {
+        base: String,
+        search_calls: AtomicUsize,
+        transient_download_calls: AtomicUsize,
+        persistent_429_calls: AtomicUsize,
+        quota_406_calls: AtomicUsize,
+    }
+
+    #[tokio::test]
+    async fn rate_limit_retries_transient_429_and_separates_from_quota() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}/api/v1");
+        let mock = Arc::new(RateLimitMock {
+            base: base.clone(),
+            search_calls: AtomicUsize::new(0),
+            transient_download_calls: AtomicUsize::new(0),
+            persistent_429_calls: AtomicUsize::new(0),
+            quota_406_calls: AtomicUsize::new(0),
+        });
+
+        let app = Router::new()
+            .route(
+                "/api/v1/subtitles",
+                get(|State(m): State<Arc<RateLimitMock>>| async move {
+                    let n = m.search_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                    if n == 1 {
+                        return (
+                            StatusCode::TOO_MANY_REQUESTS,
+                            [(header::RETRY_AFTER, "0")],
+                            Json(json!({ "message": "slow down" })),
+                        );
+                    }
+                    if n == 2 {
+                        return (
+                            StatusCode::TOO_MANY_REQUESTS,
+                            [(header::RETRY_AFTER, "invalid")],
+                            Json(json!({ "message": "still busy" })),
+                        );
+                    }
+                    (
+                        StatusCode::OK,
+                        [(header::RETRY_AFTER, "")],
+                        Json(json!({
+                            "data": [{
+                                "attributes": {
+                                    "language": "en",
+                                    "download_count": 10,
+                                    "files": [{ "file_id": 100, "file_name": "Ep1.srt" }]
+                                }
+                            }]
+                        })),
+                    )
+                }),
+            )
+            .route(
+                "/api/v1/download",
+                post(|State(m): State<Arc<RateLimitMock>>, Json(body): Json<Value>| async move {
+                    let file_id = body["file_id"].as_i64().unwrap();
+                    match file_id {
+                        100 => {
+                            let n = m.transient_download_calls.fetch_add(1, Ordering::SeqCst) + 1;
+                            if n == 1 {
+                                return (
+                                    StatusCode::TOO_MANY_REQUESTS,
+                                    [(header::RETRY_AFTER, "0")],
+                                    Json(json!({ "message": "burst limit" })),
+                                );
+                            }
+                            (
+                                StatusCode::OK,
+                                [(header::RETRY_AFTER, "")],
+                                Json(json!({
+                                    "link": format!("{}/cdn/ep1.srt", m.base),
+                                    "file_name": "Ep1.srt",
+                                    "remaining": 18
+                                })),
+                            )
+                        },
+                        429 => {
+                            m.persistent_429_calls.fetch_add(1, Ordering::SeqCst);
+                            (
+                                StatusCode::TOO_MANY_REQUESTS,
+                                [(header::RETRY_AFTER, "0")],
+                                Json(json!({ "message": "rate limited" })),
+                            )
+                        },
+                        406 => {
+                            m.quota_406_calls.fetch_add(1, Ordering::SeqCst);
+                            (
+                                StatusCode::NOT_ACCEPTABLE,
+                                [(header::RETRY_AFTER, "")],
+                                Json(json!({ "message": "0 remaining" })),
+                            )
+                        },
+                        _ => unreachable!(),
+                    }
+                }),
+            )
+            .route("/api/v1/cdn/ep1.srt", get(|| async { "1\n00:00:01,000 --> 00:00:02,000\nHi\n" }))
+            .with_state(mock.clone());
+
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let dir = std::env::temp_dir().join(format!("cobia-os-429-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("Show S01E01.mkv");
+        std::fs::write(&video, b"short").unwrap();
+
+        let service = SubtitlesService {
+            base_override: Some(base),
+            retry_base_override: Some(Duration::from_millis(1)),
+            ..Default::default()
+        };
+        let http = reqwest::Client::new();
+        let cfg = Subtitles {
+            api_key: Some("test-key".into()),
+            username: None,
+            password: None,
+            languages: vec!["en".into()],
+            auto_download: true,
+        };
+        let target = SearchTarget {
+            path: video.clone(),
+            kind: "show".into(),
+            title: "Show".into(),
+            year: None,
+            provider: None,
+            provider_id: None,
+            season: Some(1),
+            episode: Some(1),
+        };
+
+        let results = service.search(&http, &cfg, &target, None, None).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(mock.search_calls.load(Ordering::SeqCst), 3);
+
+        let done = service
+            .download(
+                &http,
+                &cfg,
+                &DownloadRequest {
+                    video_path: video.clone(),
+                    file_id: 100,
+                    language: "en".into(),
+                    hearing_impaired: false,
+                    foreign_parts_only: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(done.filename, "Show S01E01.en.srt");
+        assert_eq!(mock.transient_download_calls.load(Ordering::SeqCst), 2);
+
+        let rl_err = service
+            .download(
+                &http,
+                &cfg,
+                &DownloadRequest {
+                    video_path: video.clone(),
+                    file_id: 429,
+                    language: "en".into(),
+                    hearing_impaired: false,
+                    foreign_parts_only: false,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(!is_quota_error(&rl_err));
+        assert!(rl_err.downcast_ref::<RateLimited>().is_some());
+        assert_eq!(mock.persistent_429_calls.load(Ordering::SeqCst), (MAX_RATE_LIMIT_RETRIES + 1) as usize);
+
+        let quota_err = service
+            .download(
+                &http,
+                &cfg,
+                &DownloadRequest {
+                    video_path: video,
+                    file_id: 406,
+                    language: "en".into(),
+                    hearing_impaired: false,
+                    foreign_parts_only: false,
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(is_quota_error(&quota_err));
+        assert_eq!(mock.quota_406_calls.load(Ordering::SeqCst), 1);
 
         std::fs::remove_dir_all(dir).unwrap();
     }

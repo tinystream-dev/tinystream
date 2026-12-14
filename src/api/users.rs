@@ -7,12 +7,14 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
+use sqlx::{SqliteConnection, SqlitePool};
 use webauthn_rs::prelude::Uuid;
 
 use super::auth::{Passkey, passkeys};
 use super::schema::Ctx;
 use crate::auth::permissions::{self, Overrides, Permissions};
 use crate::auth::{self, User};
+use crate::clips;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -145,8 +147,81 @@ pub struct UserPatch {
     permissions: Option<Overrides>,
 }
 
-async fn admin_count(state: &AppState) -> ApiResult<i64> {
-    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = 1").fetch_one(&state.db).await?)
+async fn admin_count(conn: &mut SqliteConnection) -> ApiResult<i64> {
+    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = 1").fetch_one(conn).await?)
+}
+
+async fn apply_user_patch(
+    db: &SqlitePool,
+    actor_id: i64,
+    id: i64,
+    input: UserPatch,
+) -> ApiResult<Option<(String, String)>> {
+    let new_username = input.username.as_deref().map(str::trim);
+
+    if let Some(new) = new_username {
+        auth::validate_username(new)?;
+    }
+
+    let password_hash = match input.password {
+        Some(password) => {
+            auth::validate_password(&password)?;
+            Some(auth::hash_password(password).await?)
+        },
+        None => None,
+    };
+
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+
+    let (old_username, was_admin): (String, bool) = sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::not_found("account"))?;
+
+    let rename = new_username.filter(|n| *n != old_username);
+
+    if let Some(is_admin) = input.is_admin {
+        if was_admin && !is_admin && admin_count(&mut tx).await? <= 1 {
+            return Err(ApiError::bad_request("there has to be at least one admin"));
+        }
+
+        if id == actor_id && !is_admin {
+            return Err(ApiError::bad_request("ask another admin to take away your admin rights"));
+        }
+    }
+
+    if let Some(new) = rename {
+        sqlx::query("UPDATE users SET username = ? WHERE id = ?").bind(new).bind(id).execute(&mut *tx).await.map_err(
+            |e| match e.as_database_error() {
+                Some(db) if db.is_unique_violation() => ApiError::conflict(format!("{new:?} is taken")),
+                _ => e.into(),
+            },
+        )?;
+    }
+
+    if let Some(is_admin) = input.is_admin {
+        sqlx::query("UPDATE users SET is_admin = ? WHERE id = ?").bind(is_admin).bind(id).execute(&mut *tx).await?;
+    }
+
+    if let Some(overrides) = input.permissions {
+        sqlx::query("UPDATE users SET permissions = ? WHERE id = ?")
+            .bind(overrides.to_json())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+
+    if let Some(hash) = password_hash {
+        auth::resets::set_password(&mut tx, id, &hash).await?;
+
+        if id != actor_id {
+            sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&mut *tx).await?;
+        }
+    }
+
+    tx.commit().await?;
+    Ok(rename.map(|new| (old_username, new.to_string())))
 }
 
 const AVATAR_MAX: usize = 512 * 1024;
@@ -205,67 +280,8 @@ impl UserMutation {
     async fn update_user(&self, ctx: &Context<'_>, id: i64, input: UserPatch) -> ApiResult<User> {
         let (state, admin) = (ctx.state(), ctx.admin()?);
 
-        let (mut username, was_admin): (String, bool) =
-            sqlx::query_as("SELECT username, is_admin FROM users WHERE id = ?")
-                .bind(id)
-                .fetch_optional(&state.db)
-                .await?
-                .ok_or_else(|| ApiError::not_found("account"))?;
-
-        if let Some(new) = input.username.as_deref().map(str::trim).filter(|n| *n != username) {
-            auth::validate_username(new)?;
-
-            sqlx::query("UPDATE users SET username = ? WHERE id = ?")
-                .bind(new)
-                .bind(id)
-                .execute(&state.db)
-                .await
-                .map_err(|e| match e.as_database_error() {
-                    Some(db) if db.is_unique_violation() => ApiError::conflict(format!("{new:?} is taken")),
-                    _ => e.into(),
-                })?;
-
-            tracing::info!("{} renamed {username:?} to {new:?}", admin.username);
-            username = new.to_string();
-        }
-
-        if let Some(is_admin) = input.is_admin {
-            if was_admin && !is_admin && admin_count(state).await? <= 1 {
-                return Err(ApiError::bad_request("there has to be at least one admin"));
-            }
-
-            if id == admin.id && !is_admin {
-                return Err(ApiError::bad_request("ask another admin to take away your admin rights"));
-            }
-
-            sqlx::query("UPDATE users SET is_admin = ? WHERE id = ?")
-                .bind(is_admin)
-                .bind(id)
-                .execute(&state.db)
-                .await?;
-        }
-
-        if let Some(overrides) = input.permissions {
-            sqlx::query("UPDATE users SET permissions = ? WHERE id = ?")
-                .bind(overrides.to_json())
-                .bind(id)
-                .execute(&state.db)
-                .await?;
-        }
-
-        if let Some(password) = input.password {
-            auth::validate_credentials(&username, &password)?;
-            let hash = auth::hash_password(password).await?;
-
-            sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-                .bind(hash)
-                .bind(id)
-                .execute(&state.db)
-                .await?;
-
-            if id != admin.id {
-                sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&state.db).await?;
-            }
+        if let Some((old, new)) = apply_user_patch(&state.db, admin.id, id, input).await? {
+            tracing::info!("{} renamed {old:?} to {new:?}", admin.username);
         }
 
         state.events.send(Event::UsersChanged);
@@ -279,10 +295,30 @@ impl UserMutation {
             return Err(ApiError::bad_request("you can't delete your own account"));
         }
 
-        sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&state.db).await?;
-        sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&state.db).await?;
+        let mut tx = state.db.begin().await?;
+        let clip_ids: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM clips WHERE owner_id = ?").bind(id).fetch_all(&mut *tx).await?;
+        sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&mut *tx).await?;
+        let deleted = sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
+
+        if deleted == 0 {
+            return Err(ApiError::not_found("user"));
+        }
+
+        tx.commit().await?;
+
         state.passkeys.revoke_for_user(id);
         state.together.forget_host(id);
+        state.music.listen.forget_host(id);
+
+        for clip_id in clip_ids {
+            state.clips.cancel(clip_id);
+
+            if let Ok(f) = clips::file(state, id, clip_id) {
+                clips::remove_files(&f);
+            }
+        }
+
         state.events.send(Event::UsersChanged);
         Ok(id)
     }
@@ -352,4 +388,179 @@ pub(super) async fn avatar_image(state: &AppState, id: i64, headers: &HeaderMap)
 
     Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    use super::*;
+
+    async fn database() -> SqlitePool {
+        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+
+        sqlx::raw_sql(
+            "CREATE TABLE users (
+                id INTEGER PRIMARY KEY,
+                handle TEXT NOT NULL UNIQUE,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                is_admin INTEGER NOT NULL DEFAULT 0,
+                permissions TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL
+             );
+             INSERT INTO users (id, handle, username, password_hash, is_admin, permissions) VALUES
+                (1, 'h1', 'Admin', 'hash-1', 1, '{}'),
+                (2, 'h2', 'Guest', 'hash-2', 0, '{}');
+             INSERT INTO sessions VALUES ('s1', 1), ('s2', 2);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        sqlx::raw_sql(include_str!("../../migrations/0017_password_resets.sql")).execute(&db).await.unwrap();
+        sqlx::query("UPDATE users SET email = 'home@example.com'").execute(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn invalid_password_leaves_user_unchanged() {
+        let db = database().await;
+
+        let err = apply_user_patch(
+            &db,
+            1,
+            2,
+            UserPatch {
+                username: Some("Renamed".into()),
+                is_admin: Some(true),
+                password: Some("abc".into()),
+                permissions: Some(Overrides { clip: Some(true), ..Default::default() }),
+            },
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+
+        let row: (String, bool, String, String) =
+            sqlx::query_as("SELECT username, is_admin, permissions, password_hash FROM users WHERE id = 2")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(row, ("Guest".into(), false, "{}".into(), "hash-2".into()));
+
+        let sessions: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 2").fetch_one(&db).await.unwrap();
+        assert_eq!(sessions, 1);
+    }
+
+    #[tokio::test]
+    async fn demoting_last_admin_leaves_username_unchanged() {
+        let db = database().await;
+
+        let err = apply_user_patch(
+            &db,
+            2,
+            1,
+            UserPatch {
+                username: Some("RenamedAdmin".into()),
+                is_admin: Some(false),
+                password: None,
+                permissions: None,
+            },
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.message, "there has to be at least one admin");
+
+        let row: (String, bool) =
+            sqlx::query_as("SELECT username, is_admin FROM users WHERE id = 1").fetch_one(&db).await.unwrap();
+        assert_eq!(row, ("Admin".into(), true));
+    }
+
+    #[tokio::test]
+    async fn taken_username_rolls_back_all_fields() {
+        let db = database().await;
+
+        let err = apply_user_patch(
+            &db,
+            1,
+            2,
+            UserPatch {
+                username: Some("admin".into()),
+                is_admin: Some(true),
+                password: Some("validpass".into()),
+                permissions: Some(Overrides { clip: Some(true), ..Default::default() }),
+            },
+        )
+        .await
+        .unwrap_err();
+
+        assert_eq!(err.status, StatusCode::CONFLICT);
+
+        let row: (String, bool, String, String) =
+            sqlx::query_as("SELECT username, is_admin, permissions, password_hash FROM users WHERE id = 2")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(row, ("Guest".into(), false, "{}".into(), "hash-2".into()));
+
+        let sessions: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 2").fetch_one(&db).await.unwrap();
+        assert_eq!(sessions, 1);
+    }
+
+    #[tokio::test]
+    async fn admin_password_change_revokes_the_accounts_reset_links() {
+        let db = database().await;
+        let admin = auth::resets::create(&db, 1, "home@example.com").await.unwrap().unwrap();
+        let guest = auth::resets::create(&db, 2, "home@example.com").await.unwrap().unwrap();
+        let input =
+            UserPatch { username: None, is_admin: None, password: Some("new password".into()), permissions: None };
+        apply_user_patch(&db, 1, 2, input).await.unwrap();
+
+        assert!(auth::resets::available(&db, &guest).await.unwrap().is_none());
+        assert_eq!(auth::resets::available(&db, &admin).await.unwrap().as_deref(), Some("Admin"));
+    }
+
+    #[tokio::test]
+    async fn concurrent_mutual_demotion_keeps_one_admin() {
+        let dir = std::env::temp_dir().join(format!("tinystream-users-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("tinystream.db");
+        let db = crate::db::open(&file).await.unwrap();
+
+        sqlx::raw_sql(
+            "INSERT INTO users (id, handle, username, password_hash, is_admin, created_at) VALUES
+                (1, 'h1', 'Admin1', 'hash-1', 1, 0),
+                (2, 'h2', 'Admin2', 'hash-2', 1, 0);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let demote = || UserPatch { username: None, is_admin: Some(false), password: None, permissions: None };
+        let (first, second) =
+            tokio::join!(apply_user_patch(&db, 1, 2, demote()), apply_user_patch(&db, 2, 1, demote()));
+
+        let (ok, err) = match (first, second) {
+            (Ok(_), Err(e)) | (Err(e), Ok(_)) => ((), e),
+            other => panic!("expected one demotion to succeed and one to fail, got {other:?}"),
+        };
+        let () = ok;
+        assert_eq!(err.message, "there has to be at least one admin");
+
+        let admins: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = 1").fetch_one(&db).await.unwrap();
+        assert_eq!(admins, 1);
+
+        db.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
