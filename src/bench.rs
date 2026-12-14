@@ -18,12 +18,13 @@ use axum::http::{HeaderMap, HeaderValue, header};
 
 use crate::api::schema::{self, AppSchema, Session};
 use crate::auth::{self, User};
+use crate::cli::Cli;
 use crate::config::ConfigStore;
 use crate::db::{self, now};
 use crate::events::Events;
 use crate::library::{self, POSTER_NAMES, local_art_cached, local_still_cached};
 use crate::media;
-use crate::paths::{Paths, Source};
+use crate::paths::Paths;
 use crate::state::AppState;
 
 struct BenchEnv {
@@ -58,17 +59,17 @@ async fn setup_env(title_count: usize, episodes_per_title: usize) -> BenchEnv {
     );
     std::fs::write(&config_file, config_toml).unwrap();
 
-    let paths = Paths {
-        config_file: config_file.clone(),
-        config_source: Source::Flag,
-        data_dir: data_dir.clone(),
-        data_source: Source::Flag,
-        secret_key: data_dir.join("secret.key"),
-    };
+    let paths = Paths::resolve(&Cli {
+        config: Some(config_file.clone()),
+        data_dir: Some(data_dir.clone()),
+        secret_key_file: Some(data_dir.join("secret.key")),
+        command: None,
+    })
+    .unwrap();
 
     let events = Events::new();
     let config = ConfigStore::load(&paths.config_file, events.clone()).unwrap();
-    let db = db::open(&paths.database()).await.unwrap();
+    let db = db::open(paths.database()).await.unwrap();
     let secrets = Arc::new(crate::secrets::Secrets::open(&paths.secret_key, &db).await.unwrap());
     let http = reqwest::Client::new();
     let (scanner, _rx) = library::Scanner::new();
@@ -217,6 +218,7 @@ fn gql_req(query: &str, user: &User, token: &str) -> async_graphql::Request {
         token: Some(token.to_string()),
         headers: HeaderMap::new(),
         ip: None,
+        secure: false,
     })
 }
 
