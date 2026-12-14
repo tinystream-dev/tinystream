@@ -1017,4 +1017,59 @@ mod tests {
         std::os::unix::fs::symlink(&extras, extras.join("loop")).unwrap();
         assert_eq!(library.scan().items[0].media.len(), 1);
     }
+
+    #[tokio::test]
+    #[ignore]
+    async fn bench_video_scan() {
+        let shows = 300usize;
+        let eps = 12usize;
+        let root = std::env::temp_dir().join(format!("cobia-bench-scan-{}", uuid::Uuid::new_v4()));
+        let lib_dir = root.join("Anime");
+        std::fs::create_dir_all(&lib_dir).unwrap();
+
+        for s in 0..shows {
+            let sdir = lib_dir.join(format!("Show {s:04} (2024)")).join("Season 01");
+            std::fs::create_dir_all(&sdir).unwrap();
+            for e in 1..=eps {
+                std::fs::write(sdir.join(format!("Show {s:04} - S01E{e:02}.mkv")), b"").unwrap();
+            }
+        }
+
+        let db_path = root.join("cobia.db");
+        let db = crate::db::open(&db_path).await.unwrap();
+        let events = crate::events::Events::new();
+
+        // 1. Walk benchmark (filesystem traversal)
+        let t0 = std::time::Instant::now();
+        let w1 = walk(&lib_dir, &[]).unwrap();
+        let d_walk = t0.elapsed();
+        assert_eq!(w1.items.len(), shows);
+
+        // 2. Initial apply_scan (insert 300 shows, 3,600 episodes)
+        let t0 = std::time::Instant::now();
+        apply_scan(&db, &events, "Anime", &w1, t0).await.unwrap();
+        let d_initial = t0.elapsed();
+
+        // 3. No-op rescan (0 files changed)
+        let t0 = std::time::Instant::now();
+        let w2 = walk(&lib_dir, &[]).unwrap();
+        apply_scan(&db, &events, "Anime", &w2, t0).await.unwrap();
+        let d_noop = t0.elapsed();
+
+        // 4. Incremental rescan (1 new episode added)
+        std::fs::write(lib_dir.join("Show 0000 (2024)/Season 01/Show 0000 - S01E13.mkv"), b"").unwrap();
+        let t0 = std::time::Instant::now();
+        let w3 = walk(&lib_dir, &[]).unwrap();
+        apply_scan(&db, &events, "Anime", &w3, t0).await.unwrap();
+        let d_inc = t0.elapsed();
+
+        println!("\n=== Video Library Scan Benchmarks ({shows} shows, {} episodes) ===", shows * eps);
+        println!("1. walk() filesystem traversal:    {:.2}ms", d_walk.as_secs_f64() * 1000.0);
+        println!("2. initial apply_scan (3,600 eps): {:.2}ms", d_initial.as_secs_f64() * 1000.0);
+        println!("3. no-op full rescan (0 changed):  {:.2}ms", d_noop.as_secs_f64() * 1000.0);
+        println!("4. incremental rescan (+1 ep):     {:.2}ms", d_inc.as_secs_f64() * 1000.0);
+
+        db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
