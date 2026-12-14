@@ -234,24 +234,28 @@
   }
 
 
-  query BrowseWanted {
-    wanted {
-      seriesId
-      title {
-        id
-        poster
-        backdrop
+  query BrowseWanted($offset: Int!) {
+    wantedPage(offset: $offset) {
+      previousOffset
+      nextOffset
+      episodes {
+        seriesId
+        title {
+          id
+          poster
+          backdrop
+        }
+        show
+        season
+        episode
+        name
+        airAt
+        aired
+        state
+        attempts
+        searchedAt
+        nextSearch
       }
-      show
-      season
-      episode
-      name
-      airAt
-      aired
-      state
-      attempts
-      searchedAt
-      nextSearch
     }
   }
 

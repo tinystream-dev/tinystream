@@ -44,7 +44,7 @@ type Documents = {
     "\n  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {\n    setTitleWatched(id: $id, watched: $watched) {\n      id\n    }\n  }\n": typeof types.SetTitleWatchedDocument,
     "\n  mutation RefreshTitle($id: Int!) {\n    refreshTitle(id: $id) {\n      id\n    }\n  }\n": typeof types.RefreshTitleDocument,
     "\n  mutation MatchTitle($id: Int!, $provider: Provider!, $providerId: String!) {\n    matchTitle(id: $id, provider: $provider, providerId: $providerId) {\n      id\n    }\n  }\n": typeof types.MatchTitleDocument,
-    "\n  query Wanted {\n    wanted {\n      seriesId\n      title {\n        id\n      }\n      show\n      season\n      episode\n      name\n      airAt\n      aired\n      state\n      attempts\n      searchedAt\n      nextSearch\n    }\n  }\n": typeof types.WantedDocument,
+    "\n  query Wanted($offset: Int!) {\n    wantedPage(offset: $offset) {\n      previousOffset\n      nextOffset\n      episodes {\n        seriesId\n        title {\n          id\n        }\n        show\n        season\n        episode\n        name\n        airAt\n        aired\n        state\n        attempts\n        searchedAt\n        nextSearch\n      }\n    }\n  }\n": typeof types.WantedDocument,
     "\n  query Attention($requests: Boolean!, $downloads: Boolean!) {\n    requests @include(if: $requests) {\n      id\n      state\n    }\n    downloads @include(if: $downloads) {\n      id\n      state\n      importState\n    }\n  }\n": typeof types.AttentionDocument,
     "\n  query SignInServer {\n    server {\n      setupRequired\n      signInStyle\n    }\n  }\n": typeof types.SignInServerDocument,
     "\n  query SignInProfiles {\n    signInProfiles {\n      key\n      avatar\n      passkey\n    }\n  }\n": typeof types.SignInProfilesDocument,
@@ -221,7 +221,7 @@ const documents: Documents = {
     "\n  mutation SetTitleWatched($id: Int!, $watched: Boolean!) {\n    setTitleWatched(id: $id, watched: $watched) {\n      id\n    }\n  }\n": types.SetTitleWatchedDocument,
     "\n  mutation RefreshTitle($id: Int!) {\n    refreshTitle(id: $id) {\n      id\n    }\n  }\n": types.RefreshTitleDocument,
     "\n  mutation MatchTitle($id: Int!, $provider: Provider!, $providerId: String!) {\n    matchTitle(id: $id, provider: $provider, providerId: $providerId) {\n      id\n    }\n  }\n": types.MatchTitleDocument,
-    "\n  query Wanted {\n    wanted {\n      seriesId\n      title {\n        id\n      }\n      show\n      season\n      episode\n      name\n      airAt\n      aired\n      state\n      attempts\n      searchedAt\n      nextSearch\n    }\n  }\n": types.WantedDocument,
+    "\n  query Wanted($offset: Int!) {\n    wantedPage(offset: $offset) {\n      previousOffset\n      nextOffset\n      episodes {\n        seriesId\n        title {\n          id\n        }\n        show\n        season\n        episode\n        name\n        airAt\n        aired\n        state\n        attempts\n        searchedAt\n        nextSearch\n      }\n    }\n  }\n": types.WantedDocument,
     "\n  query Attention($requests: Boolean!, $downloads: Boolean!) {\n    requests @include(if: $requests) {\n      id\n      state\n    }\n    downloads @include(if: $downloads) {\n      id\n      state\n      importState\n    }\n  }\n": types.AttentionDocument,
     "\n  query SignInServer {\n    server {\n      setupRequired\n      signInStyle\n    }\n  }\n": types.SignInServerDocument,
     "\n  query SignInProfiles {\n    signInProfiles {\n      key\n      avatar\n      passkey\n    }\n  }\n": types.SignInProfilesDocument,
@@ -488,7 +488,7 @@ export function graphql(source: "\n  mutation MatchTitle($id: Int!, $provider: P
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Wanted {\n    wanted {\n      seriesId\n      title {\n        id\n      }\n      show\n      season\n      episode\n      name\n      airAt\n      aired\n      state\n      attempts\n      searchedAt\n      nextSearch\n    }\n  }\n"): typeof import('./graphql').WantedDocument;
+export function graphql(source: "\n  query Wanted($offset: Int!) {\n    wantedPage(offset: $offset) {\n      previousOffset\n      nextOffset\n      episodes {\n        seriesId\n        title {\n          id\n        }\n        show\n        season\n        episode\n        name\n        airAt\n        aired\n        state\n        attempts\n        searchedAt\n        nextSearch\n      }\n    }\n  }\n"): typeof import('./graphql').WantedDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

@@ -2313,10 +2313,12 @@ export type DownloadSubtitleMutationVariables = Exact<{
 
 export type DownloadSubtitleMutation = { downloadSubtitle: { filename: string, remaining: number | null, resetTime: string | null } };
 
-export type WantedQueryVariables = Exact<{ [key: string]: never; }>;
+export type WantedQueryVariables = Exact<{
+  offset: number;
+}>;
 
 
-export type WantedQuery = { wanted: Array<{ seriesId: number, show: string, season: number, episode: number, name: string | null, airAt: number | null, aired: boolean, state: EpisodeState, attempts: number, searchedAt: number | null, nextSearch: number | null, title: { id: number, poster: string | null, backdrop: string | null } | null }> };
+export type WantedQuery = { wantedPage: { previousOffset: number | null, nextOffset: number | null, episodes: Array<{ seriesId: number, show: string, season: number, episode: number, name: string | null, airAt: number | null, aired: boolean, state: EpisodeState, attempts: number, searchedAt: number | null, nextSearch: number | null, title: { id: number, poster: string | null, backdrop: string | null } | null }> } };
 
 export class TypedDocumentString<TResult, TVariables>
   extends String
@@ -8733,24 +8735,28 @@ export const DownloadSubtitleDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<DownloadSubtitleMutation, DownloadSubtitleMutationVariables>;
 export const WantedDocument = new TypedDocumentString(`
-    query Wanted {
-  wanted {
-    seriesId
-    title {
-      id
-      poster
-      backdrop
+    query Wanted($offset: Int!) {
+  wantedPage(offset: $offset) {
+    previousOffset
+    nextOffset
+    episodes {
+      seriesId
+      title {
+        id
+        poster
+        backdrop
+      }
+      show
+      season
+      episode
+      name
+      airAt
+      aired
+      state
+      attempts
+      searchedAt
+      nextSearch
     }
-    show
-    season
-    episode
-    name
-    airAt
-    aired
-    state
-    attempts
-    searchedAt
-    nextSearch
   }
 }
     `) as unknown as TypedDocumentString<WantedQuery, WantedQueryVariables>;

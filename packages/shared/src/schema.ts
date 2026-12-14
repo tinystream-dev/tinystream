@@ -2496,6 +2496,7 @@ export type Query = {
   video?: Maybe<Video>;
   viewer?: Maybe<User>;
   wanted: Array<WantedEpisode>;
+  wantedPage: WantedPage;
 };
 
 
@@ -2741,6 +2742,11 @@ export type QueryUserArgs = {
 
 export type QueryVideoArgs = {
   id: Scalars['Int']['input'];
+};
+
+
+export type QueryWantedPageArgs = {
+  offset?: Scalars['Int']['input'];
 };
 
 export type QueueChanged = {
@@ -3628,4 +3634,10 @@ export type WantedEpisode = {
   show: Scalars['String']['output'];
   state: EpisodeState;
   title?: Maybe<Title>;
+};
+
+export type WantedPage = {
+  episodes: Array<WantedEpisode>;
+  nextOffset?: Maybe<Scalars['Int']['output']>;
+  previousOffset?: Maybe<Scalars['Int']['output']>;
 };

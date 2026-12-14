@@ -853,10 +853,12 @@ export type MatchTitleMutationVariables = Exact<{
 
 export type MatchTitleMutation = { matchTitle: { id: number } };
 
-export type WantedQueryVariables = Exact<{ [key: string]: never; }>;
+export type WantedQueryVariables = Exact<{
+  offset: number;
+}>;
 
 
-export type WantedQuery = { wanted: Array<{ seriesId: number, show: string, season: number, episode: number, name: string | null, airAt: number | null, aired: boolean, state: EpisodeState, attempts: number, searchedAt: number | null, nextSearch: number | null, title: { id: number } | null }> };
+export type WantedQuery = { wantedPage: { previousOffset: number | null, nextOffset: number | null, episodes: Array<{ seriesId: number, show: string, season: number, episode: number, name: string | null, airAt: number | null, aired: boolean, state: EpisodeState, attempts: number, searchedAt: number | null, nextSearch: number | null, title: { id: number } | null }> } };
 
 export type AttentionQueryVariables = Exact<{
   requests: boolean;
@@ -3725,22 +3727,26 @@ export const MatchTitleDocument = new TypedDocumentString(`
 }
     `) as unknown as TypedDocumentString<MatchTitleMutation, MatchTitleMutationVariables>;
 export const WantedDocument = new TypedDocumentString(`
-    query Wanted {
-  wanted {
-    seriesId
-    title {
-      id
+    query Wanted($offset: Int!) {
+  wantedPage(offset: $offset) {
+    previousOffset
+    nextOffset
+    episodes {
+      seriesId
+      title {
+        id
+      }
+      show
+      season
+      episode
+      name
+      airAt
+      aired
+      state
+      attempts
+      searchedAt
+      nextSearch
     }
-    show
-    season
-    episode
-    name
-    airAt
-    aired
-    state
-    attempts
-    searchedAt
-    nextSearch
   }
 }
     `) as unknown as TypedDocumentString<WantedQuery, WantedQueryVariables>;

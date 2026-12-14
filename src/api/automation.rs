@@ -1242,6 +1242,80 @@ async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Resul
     .await;
 }
 
+const WANTED_PAGE_SIZE: i64 = 500;
+
+#[derive(SimpleObject)]
+struct WantedPage {
+    episodes: Vec<WantedEpisode>,
+    previous_offset: Option<i64>,
+    next_offset: Option<i64>,
+}
+
+type WantedRow =
+    (i64, String, String, i64, i64, Option<String>, Option<i64>, String, i64, Option<i64>, Option<i64>, bool);
+
+async fn wanted_rows(
+    db: &sqlx::SqlitePool,
+    libraries: &[String],
+    offset: i64,
+    t: i64,
+) -> ApiResult<(Vec<WantedRow>, Option<i64>)> {
+    let mut rows: Vec<WantedRow> = sqlx::query_as(
+        "SELECT s.id, s.title, s.path, e.season, e.episode, e.title, e.air_at, e.state, e.attempts, e.searched_at, e.next_search,
+                (e.aired = 1 OR COALESCE(e.air_at <= ?, 0)) AS aired
+         FROM episodes e JOIN series s ON s.id = e.series_id
+         WHERE e.state IN ('wanted', 'missing', 'grabbed') AND s.monitor != 'none'
+           AND s.library IN (SELECT value FROM json_each(?))
+         ORDER BY CASE e.state WHEN 'grabbed' THEN 0 WHEN 'wanted' THEN 1 ELSE 2 END,
+                   e.air_at DESC, s.id, e.season, e.episode LIMIT ? OFFSET ?",
+    )
+    .bind(t)
+    .bind(serde_json::json!(libraries).to_string())
+    .bind(WANTED_PAGE_SIZE + 1)
+    .bind(offset)
+    .fetch_all(db)
+    .await?;
+    let next_offset = (rows.len() > WANTED_PAGE_SIZE as usize).then_some(offset.saturating_add(WANTED_PAGE_SIZE));
+    rows.truncate(WANTED_PAGE_SIZE as usize);
+    Ok((rows, next_offset))
+}
+
+async fn load_wanted(ctx: &Context<'_>, offset: i64) -> ApiResult<WantedPage> {
+    let state = ctx.state();
+    let user = ctx.allowed(|p| p.manage_shows)?;
+    let access = ctx.access()?;
+    let libraries = user.libraries(state).await?;
+    let offset = offset.max(0);
+    let (rows, next_offset) = wanted_rows(&state.db, &libraries, offset, now()).await?;
+    let previous_offset = (offset > 0).then_some((offset - WANTED_PAGE_SIZE).max(0));
+
+    let mut episodes = Vec::with_capacity(rows.len());
+
+    for (id, show, path, season, episode, name, air_at, st, attempts, searched_at, next_search, aired) in rows {
+        let title = match series::item_id(state, &path).await? {
+            Some(i) => Title::load(state, &access, i).await?,
+            None => None,
+        };
+
+        episodes.push(WantedEpisode {
+            series_id: id,
+            title,
+            show,
+            season,
+            episode,
+            name,
+            air_at,
+            aired,
+            state: EpisodeState::parse(&st),
+            attempts,
+            searched_at,
+            next_search,
+        });
+    }
+
+    Ok(WantedPage { episodes, previous_offset, next_offset })
+}
+
 #[derive(Default)]
 pub struct AutomationQuery;
 
@@ -1382,69 +1456,12 @@ impl AutomationQuery {
     }
 
     async fn wanted(&self, ctx: &Context<'_>) -> ApiResult<Vec<WantedEpisode>> {
-        let state = ctx.state();
-        let user = ctx.allowed(|p| p.manage_shows)?;
-        let access = ctx.access()?;
-        let libraries = user.libraries(state).await?;
+        Ok(load_wanted(ctx, 0).await?.episodes)
+    }
 
-        type Row = (
-            i64,
-            String,
-            String,
-            String,
-            i64,
-            i64,
-            Option<String>,
-            Option<i64>,
-            String,
-            i64,
-            Option<i64>,
-            Option<i64>,
-            bool,
-        );
-
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT s.id, s.library, s.title, s.path, e.season, e.episode, e.title, e.air_at, e.state, e.attempts, e.searched_at, e.next_search,
-                    (e.aired = 1 OR COALESCE(e.air_at <= ?, 0)) AS aired
-             FROM episodes e JOIN series s ON s.id = e.series_id
-             WHERE e.state IN ('wanted', 'missing', 'grabbed') AND s.monitor != 'none'
-             ORDER BY CASE e.state WHEN 'grabbed' THEN 0 WHEN 'wanted' THEN 1 ELSE 2 END, e.air_at DESC LIMIT 500",
-        )
-        .bind(now())
-        .fetch_all(&state.db)
-        .await?;
-
-        let mut out = Vec::new();
-
-        for (id, library, show, path, season, episode, name, air_at, st, attempts, searched_at, next_search, aired) in
-            rows
-        {
-            if !libraries.contains(&library) {
-                continue;
-            }
-
-            let title = match series::item_id(state, &path).await? {
-                Some(i) => Title::load(state, &access, i).await?,
-                None => None,
-            };
-
-            out.push(WantedEpisode {
-                series_id: id,
-                title,
-                show,
-                season,
-                episode,
-                name,
-                air_at,
-                aired,
-                state: EpisodeState::parse(&st),
-                attempts,
-                searched_at,
-                next_search,
-            });
-        }
-
-        Ok(out)
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
+    async fn wanted_page(&self, ctx: &Context<'_>, #[graphql(default)] offset: i64) -> ApiResult<WantedPage> {
+        load_wanted(ctx, offset).await
     }
 
     async fn all_series(&self, ctx: &Context<'_>) -> ApiResult<Vec<Series>> {
@@ -2098,4 +2115,47 @@ async fn changed(ctx: &Context<'_>, ids: Vec<i64>) -> ApiResult<Vec<Download>> {
     }
 
     Ok(out)
+}
+
+#[cfg(test)]
+mod wanted_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn wanted_pages_limit_results_after_scoping_to_visible_libraries() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO series (id, library, path, title, monitor, added_at)
+             VALUES (1, 'A', 'a', 'A', 'missing', 0), (2, 'B', 'b', 'B', 'missing', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+             INSERT INTO episodes (series_id, season, episode, state)
+             SELECT 2, 1, i, 'grabbed' FROM n
+             UNION ALL SELECT 1, 1, 1, 'wanted'",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let a = "A".to_string();
+        let b = "B".to_string();
+        let (rows, next) = wanted_rows(&db, std::slice::from_ref(&a), 0, 1000).await.unwrap();
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(next, None);
+
+        let libraries = [a, b];
+        let (rows, next) = wanted_rows(&db, &libraries, 0, 1000).await.unwrap();
+        assert_eq!(rows.len(), 500);
+        assert!(rows.iter().all(|r| r.0 == 2));
+        assert_eq!(next, Some(500));
+
+        let (rows, next) = wanted_rows(&db, &libraries, next.unwrap(), 1000).await.unwrap();
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(next, None);
+    }
 }

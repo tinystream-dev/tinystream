@@ -15,8 +15,9 @@ pub(super) fn wanted<'a>(b: &'a Browsing, route: &Route, look: &Look) -> View<'a
 }
 
 fn page<'a>(b: &'a Browsing, route: &Route, wide: bool, look: &Look) -> View<'a> {
-    let Some(d) = b.data(&Key::Wanted) else {
-        return column![heading("Wanted", look), pending(b, &Key::Wanted, look)].width(Fill).boxed();
+    let key = Key::Wanted(b.wanted_offset);
+    let Some(d) = b.data(&key).and_then(|d| d.wanted_page.as_ref()) else {
+        return column![heading("Wanted", look), pending(b, &key, look)].width(Fill).boxed();
     };
     let filter = b.filter.get(route).map_or("all", String::as_str);
     let filter_of =
@@ -29,7 +30,7 @@ fn page<'a>(b: &'a Browsing, route: &Route, wide: bool, look: &Look) -> View<'a>
         ("missing", "Missing"),
     ]
     .map(|(v, l)| {
-        let n = d.wanted.iter().filter(|e| v == "all" || filter_of(e) == v).count();
+        let n = d.episodes.iter().filter(|e| v == "all" || filter_of(e) == v).count();
         (v, if n > 0 { format!("{l} {n}") } else { l.to_owned() })
     });
     let switcher = segmented(filter, &filters, move |v| msg(b, Message::Filter(v.into())), look);
@@ -41,19 +42,36 @@ fn page<'a>(b: &'a Browsing, route: &Route, wide: bool, look: &Look) -> View<'a>
             .boxed()
     };
     let mut page = column![title].width(Fill);
+    if d.previous_offset.is_some() || d.next_offset.is_some() {
+        let buttons = row![
+            button("Previous page", look)
+                .small()
+                .on_press_maybe(d.previous_offset.map(|offset| msg(b, Message::WantedPage(offset))))
+                .boxed(),
+            button("Next page", look)
+                .small()
+                .on_press_maybe(d.next_offset.map(|offset| msg(b, Message::WantedPage(offset))))
+                .boxed(),
+        ]
+        .spacing(8);
+        page = page.push(container(buttons).width(Fill).align_x(iced_core::alignment::Horizontal::Right).boxed());
+    }
+
     let mut groups: std::collections::BTreeMap<(i64, i64), Vec<&Wanted>> = Default::default();
-    for e in &d.wanted {
+    for e in &d.episodes {
         if filter == "all" || filter_of(e) == filter {
             groups.entry((e.series_id, e.season)).or_default().push(e);
         }
     }
     if groups.is_empty() {
-        return page
-            .push(
-                (layout::empty(if filter == "all" { "Nothing is missing" } else { "Nothing here" }, None, look))
-                    .boxed(),
-            )
-            .boxed();
+        let title = if d.previous_offset.is_some() || d.next_offset.is_some() {
+            "Nothing on this page"
+        } else if filter == "all" {
+            "Nothing is missing"
+        } else {
+            "Nothing here"
+        };
+        return page.push(layout::empty(title, None, look).boxed()).boxed();
     }
     for ((series, season), mut episodes) in groups {
         episodes.sort_by_key(|e| e.episode);

@@ -2142,6 +2142,7 @@ type Query {
 	downloadEngine: DownloadEngine!
 	calendar(from: Int, to: Int): [CalendarEntry!]!
 	wanted: [WantedEpisode!]!
+	wantedPage(offset: Int! = 0): WantedPage!
 	allSeries: [Series!]!
 	series(id: Int!): Series
 	detectSource(url: String!, apiKey: String): DetectedSource!
@@ -3107,6 +3108,12 @@ type WantedEpisode {
 	attempts: Int!
 	searchedAt: Int
 	nextSearch: Int
+}
+
+type WantedPage {
+	episodes: [WantedEpisode!]!
+	previousOffset: Int
+	nextOffset: Int
 }
 
 """
