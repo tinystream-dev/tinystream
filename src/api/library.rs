@@ -16,9 +16,7 @@ use crate::auth::User;
 use crate::config::{LibraryKind, Provider};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
-use crate::library::{
-    BACKDROP_NAMES, POSTER_NAMES, local_art_with_version, local_still_with_version, validate_image,
-};
+use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art_cached, local_still_cached, validate_image};
 use crate::media::probe::MediaInfo;
 use crate::metadata::{Candidate, ItemKind};
 use crate::state::AppState;
@@ -75,8 +73,8 @@ pub(super) async fn item_rows_by_ids(db: &sqlx::SqlitePool, ids: &[i64]) -> Resu
 pub(super) struct ItemRowLoader(pub sqlx::SqlitePool);
 
 impl Loader<i64> for ItemRowLoader {
-    type Value = ItemRow;
     type Error = Arc<sqlx::Error>;
+    type Value = ItemRow;
 
     async fn load(&self, keys: &[i64]) -> Result<HashMap<i64, Self::Value>, Self::Error> {
         item_rows_by_ids(&self.0, keys).await.map_err(Arc::new)
@@ -86,8 +84,8 @@ impl Loader<i64> for ItemRowLoader {
 pub(super) struct StatsLoader(pub sqlx::SqlitePool);
 
 impl Loader<(i64, i64)> for StatsLoader {
-    type Value = Stats;
     type Error = Arc<sqlx::Error>;
+    type Value = Stats;
 
     async fn load(&self, keys: &[(i64, i64)]) -> Result<HashMap<(i64, i64), Self::Value>, Self::Error> {
         let mut by_user: HashMap<i64, Vec<i64>> = HashMap::new();
@@ -265,10 +263,8 @@ impl Title {
         self.stats
             .get_or_try_init(|| async {
                 let loader = ctx.data_unchecked::<DataLoader<StatsLoader>>();
-                let loaded = loader
-                    .load_one((person, self.row.id))
-                    .await
-                    .map_err(|e| ApiError::from(anyhow::anyhow!("{e}")))?;
+                let loaded =
+                    loader.load_one((person, self.row.id)).await.map_err(|e| ApiError::from(anyhow::anyhow!("{e}")))?;
                 Ok::<_, ApiError>(loaded.unwrap_or_default())
             })
             .await
@@ -284,7 +280,7 @@ impl Title {
     }
 
     fn art(&self, kind: &str, names: &[&str], remote: &Option<String>) -> Option<String> {
-        let local = local_art_with_version(FsPath::new(&self.row.path), names);
+        let local = local_art_cached(FsPath::new(&self.row.path), names);
         let version = local.as_ref().map_or("0", |(_, v)| v.as_str());
 
         ((if kind == "poster" { self.row.custom_poster } else { self.row.custom_backdrop })
@@ -718,7 +714,7 @@ impl Video {
     }
 
     async fn still(&self) -> String {
-        let local = local_still_with_version(FsPath::new(&self.ep.path));
+        let local = local_still_cached(FsPath::new(&self.ep.path));
         let version = local.as_ref().map_or("0", |(_, v)| v.as_str());
 
         match self.access.room() {

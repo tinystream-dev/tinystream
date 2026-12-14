@@ -138,11 +138,9 @@ fn limited() -> SchemaBuilder<Query, Mutation, Subscription> {
 
 pub fn build(state: Arc<AppState>) -> AppSchema {
     let stats_loader =
-        async_graphql::dataloader::DataLoader::new(super::library::StatsLoader(state.db.clone()), tokio::spawn)
-            .delay(std::time::Duration::ZERO);
+        async_graphql::dataloader::DataLoader::new(super::library::StatsLoader(state.db.clone()), tokio::spawn);
     let item_loader =
-        async_graphql::dataloader::DataLoader::new(super::library::ItemRowLoader(state.db.clone()), tokio::spawn)
-            .delay(std::time::Duration::ZERO);
+        async_graphql::dataloader::DataLoader::new(super::library::ItemRowLoader(state.db.clone()), tokio::spawn);
     limited().data(state).data(stats_loader).data(item_loader).finish()
 }
 

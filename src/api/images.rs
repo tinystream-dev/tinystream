@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
-use crate::library::{BACKDROP_NAMES, POSTER_NAMES, image_type, local_art, local_still, served_type};
+use crate::library::{BACKDROP_NAMES, POSTER_NAMES, image_type, local_art_cached, local_still_cached, served_type};
 use crate::state::AppState;
 use crate::tint::Source;
 
@@ -131,7 +131,7 @@ pub(super) fn item_source(
         return Some(Source::Upload { id, kind, version });
     }
 
-    if let Some(local) = local_art(FsPath::new(path), names) {
+    if let Some((local, _)) = local_art_cached(FsPath::new(path), names) {
         return Some(Source::File(local));
     }
 
@@ -203,10 +203,8 @@ async fn serve_item_meta(
         let etag = format!("\"item-{id}-{kind}-v{artwork_version}-s{}\"", size.unwrap_or(0));
 
         if size.is_none() && super::etag_matches(headers, &etag) {
-            return Ok(
-                (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())])
-                    .into_response(),
-            );
+            return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())])
+                .into_response());
         }
 
         let sql = format!("SELECT {col} FROM items WHERE id = ?");
@@ -218,7 +216,7 @@ async fn serve_item_meta(
         }
     }
 
-    if let Some(local) = local_art(FsPath::new(path), names) {
+    if let Some((local, _)) = local_art_cached(FsPath::new(path), names) {
         return serve_file(state, &local, size, headers).await;
     }
 
@@ -271,13 +269,12 @@ pub(super) async fn episode_still(
     size: Option<u32>,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {
-    let row: (String, Option<String>, i64, bool) = sqlx::query_as(
-        "SELECT path, still, artwork_version, still_override IS NOT NULL FROM media WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or_else(|| ApiError::not_found("image"))?;
+    let row: (String, Option<String>, i64, bool) =
+        sqlx::query_as("SELECT path, still, artwork_version, still_override IS NOT NULL FROM media WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| ApiError::not_found("image"))?;
 
     serve_still_meta(state, id, &row.0, row.1, row.2, row.3, size, headers).await
 }
@@ -297,10 +294,8 @@ async fn serve_still_meta(
         let etag = format!("\"still-{id}-v{artwork_version}-s{}\"", size.unwrap_or(0));
 
         if size.is_none() && super::etag_matches(headers, &etag) {
-            return Ok(
-                (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())])
-                    .into_response(),
-            );
+            return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())])
+                .into_response());
         }
 
         let data: Option<Vec<u8>> = sqlx::query_scalar("SELECT still_override FROM media WHERE id = ?")
@@ -314,7 +309,7 @@ async fn serve_still_meta(
         }
     }
 
-    if let Some(local) = local_still(FsPath::new(path)) {
+    if let Some((local, _)) = local_still_cached(FsPath::new(path)) {
         return serve_file(state, &local, size, headers).await;
     }
 

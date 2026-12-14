@@ -61,7 +61,11 @@ fn scan_dir_images(dir: &Path) -> HashMap<String, (PathBuf, String)> {
             continue;
         }
 
-        let version = entry.metadata().or_else(|_| std::fs::metadata(&path)).map(|m| format_version(&m)).unwrap_or_else(|_| "0".into());
+        let version = entry
+            .metadata()
+            .or_else(|_| std::fs::metadata(&path))
+            .map(|m| format_version(&m))
+            .unwrap_or_else(|_| "0".into());
         files.insert(name_str.to_string(), (path, version));
     }
 
@@ -85,7 +89,7 @@ fn find_in_map(files: &HashMap<String, (PathBuf, String)>, names: &[&str]) -> Op
     None
 }
 
-pub fn local_art_with_version(dir: &Path, names: &[&str]) -> Option<(PathBuf, String)> {
+pub fn local_art_cached(dir: &Path, names: &[&str]) -> Option<(PathBuf, String)> {
     let now = Instant::now();
 
     if let Ok(guard) = DIR_ART_CACHE.read()
@@ -108,17 +112,27 @@ pub fn local_art_with_version(dir: &Path, names: &[&str]) -> Option<(PathBuf, St
     hit
 }
 
-pub fn local_art(dir: &Path, names: &[&str]) -> Option<PathBuf> {
-    local_art_with_version(dir, names).map(|(p, _)| p)
+pub fn local_still_cached(video: &Path) -> Option<(PathBuf, String)> {
+    let stem = video.file_stem()?.to_str()?;
+    local_art_cached(video.parent()?, &[&format!("{stem}.thumbnail"), stem])
 }
 
-pub fn local_still_with_version(video: &Path) -> Option<(PathBuf, String)> {
-    let stem = video.file_stem()?.to_str()?;
-    local_art_with_version(video.parent()?, &[&format!("{stem}.thumbnail"), stem])
+pub fn local_art(dir: &Path, names: &[&str]) -> Option<PathBuf> {
+    for name in names {
+        for ext in IMAGE_EXTENSIONS {
+            let p = dir.join(format!("{name}.{ext}"));
+
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
 }
 
 pub fn local_still(video: &Path) -> Option<PathBuf> {
-    local_still_with_version(video).map(|(p, _)| p)
+    let stem = video.file_stem()?.to_str()?;
+    local_art(video.parent()?, &[&format!("{stem}.thumbnail"), stem])
 }
 
 pub fn local_version(path: Option<&Path>) -> String {

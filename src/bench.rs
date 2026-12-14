@@ -21,7 +21,7 @@ use crate::auth::{self, User};
 use crate::config::ConfigStore;
 use crate::db::{self, now};
 use crate::events::Events;
-use crate::library::{self, POSTER_NAMES, local_art, local_still};
+use crate::library::{self, POSTER_NAMES, local_art_cached, local_still_cached};
 use crate::media;
 use crate::paths::{Paths, Source};
 use crate::state::AppState;
@@ -299,12 +299,12 @@ async fn server_hot_paths() {
     let t0 = Instant::now();
     let mut found = 0usize;
     for dir in &env.title_dirs {
-        if local_art(dir, POSTER_NAMES).is_some() {
+        if local_art_cached(dir, POSTER_NAMES).is_some() {
             found += 1;
         }
     }
     for ep in &env.episode_paths {
-        if local_still(ep).is_some() {
+        if local_still_cached(ep).is_some() {
             found += 1;
         }
     }
