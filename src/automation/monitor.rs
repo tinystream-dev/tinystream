@@ -665,7 +665,7 @@ mod tests {
         .await
         .unwrap();
 
-        sqlx::raw_sql(include_str!("../../migrations/0025_reschedule_first_episode_search.sql"))
+        sqlx::raw_sql(include_str!("../../migrations/0026_reschedule_first_episode_search.sql"))
             .execute(&db)
             .await
             .unwrap();
