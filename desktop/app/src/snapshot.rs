@@ -213,6 +213,50 @@ mod tests {
     static RENDER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
+    #[ignore = "requires a Vulkan adapter; checks narrow settings navigation"]
+    fn narrow_admin_settings() {
+        let _render = RENDER_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let dir = crate::test_support::Directory::new("settings-render");
+        let output =
+            std::env::var_os("COBIA_TEST_ARTIFACT_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| dir.0.clone());
+        std::fs::create_dir_all(&output).unwrap();
+        let mut app = App::new(crate::route::Route::Home, crate::window_state::WindowState::default());
+        crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));
+        app.session.online = true;
+        app.overlay = Some(crate::app::Overlay::Administration);
+        let size = Size::new(768, 600);
+        snapshot(&mut app, size, 1.0, None, &output.join("admin.png"), &[]).unwrap();
+        let click = [
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ];
+        snapshot(
+            &mut app,
+            size,
+            1.0,
+            Some(iced_core::Point::new(150.0, 178.0)),
+            &output.join("settings-narrow.png"),
+            &click,
+        )
+        .unwrap();
+        assert_eq!(app.settings.tab, crate::settings::Tab::Libraries);
+        assert_eq!(app.history.current().route, crate::route::Route::Settings);
+        assert_eq!(app.overlay, None);
+
+        // Hit the first button on the second row, regardless of the system font's metrics.
+        let messages = snapshot(
+            &mut app,
+            size,
+            1.0,
+            Some(iced_core::Point::new(310.0, 166.0)),
+            &output.join("settings-wrapped.png"),
+            &click,
+        )
+        .unwrap();
+        assert!(messages.iter().any(|message| matches!(message, Message::Settings(crate::settings::Message::Tab(_)))));
+    }
+
+    #[test]
     #[ignore = "requires a Vulkan adapter; checks the hovered window control for seams"]
     fn hovered_window_control_has_a_uniform_fill() {
         let _render = RENDER_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
