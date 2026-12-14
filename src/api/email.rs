@@ -46,7 +46,7 @@ impl EmailMutation {
             };
 
             for r in recipients {
-                let token = match resets::create(&state.db, r.id).await {
+                let token = match resets::create(&state.db, r.id, &r.email).await {
                     Ok(Some(token)) => token,
                     Ok(None) => continue,
                     Err(e) => return tracing::warn!("can't make a password reset: {}", e.message),
@@ -113,7 +113,7 @@ impl EmailMutation {
 
         right(ctx);
 
-        sqlx::query("UPDATE users SET email = ? WHERE id = ?").bind(&email).bind(user.id).execute(&state.db).await?;
+        resets::set_email(&state.db, user.id, email.as_deref()).await?;
         Ok(email)
     }
 
