@@ -645,9 +645,14 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
         const rest = shuffledCopy(state.queue.filter((x) => x !== e))
         set({ queue: [e, ...rest], index: 0, shuffled: true, unshuffled: state.queue })
       } else {
-        const back = state.unshuffled?.filter((x) => state.queue.includes(x)) ?? state.queue
-        const extra = state.queue.filter((x) => !back.includes(x))
-        const queue = [...back, ...extra]
+        const remaining = new Map(state.queue.map((x) => [x.uid, x]))
+        const queue: Entry<T>[] = []
+        for (const { uid } of state.unshuffled ?? []) {
+          const live = remaining.get(uid)
+          if (live) queue.push(live)
+          remaining.delete(uid)
+        }
+        queue.push(...remaining.values())
         set({ queue, index: queue.indexOf(e), shuffled: false, unshuffled: null })
       }
       lineUp()
