@@ -400,8 +400,8 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
 
   const saver = useMemo(
     () =>
-      createProgressSaver(async (p) => {
-        const r = await request(SaveReading, { id: book.id, position: p })
+      createProgressSaver(async (p, at) => {
+        const r = await request(SaveReading, { id: book.id, position: p, at })
         patchReading(qc, book.id, r.saveReading.reading ?? null)
         void qc.invalidateQueries({ queryKey: ['books', 'home'] })
       }),
