@@ -77,6 +77,7 @@ export class ListenClient {
   private watchers = new Set<() => void>()
   private syncGeneration = 0
   private ws: WebSocket | null = null
+  private entry: AbortController | null = null
   private closed = false
   private retry = 0
   private offset = 0
@@ -121,6 +122,9 @@ export class ListenClient {
   }
 
   async join() {
+    if (this.entry) return
+    const entry = new AbortController()
+    this.entry = entry
     this.closed = false
     await music.enterRoom(this.code, {
       play: () => this.send({ type: 'play', position: position()?.time ?? 0 }),
@@ -130,7 +134,8 @@ export class ListenClient {
       add: (tracks, next) => this.send({ type: 'add', tracks: tracks.map((t) => t.id), next }),
       remove: (index) => this.send({ type: 'remove', index }),
       move: (from, to) => this.send({ type: 'move', from, to }),
-    })
+    }, entry.signal)
+    if (entry.signal.aborted) return
     this.connect()
     this.timers.push(setInterval(() => this.sync(), 1000))
     this.timers.push(setInterval(() => this.measure(), 5000))
@@ -143,7 +148,12 @@ export class ListenClient {
     this.timers.forEach(clearInterval)
     this.timers = []
     this.ws?.close()
-    void music.leaveRoom()
+    const entry = this.entry
+    this.entry = null
+    if (entry) {
+      entry.abort()
+      void music.leaveRoom(entry.signal)
+    }
   }
 
   private connect() {

@@ -239,6 +239,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
   let engine: AudioEngine | null = null
   let room: RoomControl<T> | null = null
+  let roomSignal: AbortSignal | undefined
 
   let timers: ReturnType<typeof setInterval>[] = []
 
@@ -433,7 +434,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     if (restored) return
     restored = true
     const q = await host.queue().catch(() => null)
-    if (!q || state.queue.length || !q.tracks.length) return
+    if (!q || state.room || state.queue.length || !q.tracks.length) return
     set({
       queue: q.tracks.map(entry),
       index: q.current,
@@ -702,16 +703,20 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     },
 
     /** Hands the controls to a room; the personal queue waits on the server meanwhile. */
-    async enterRoom(code: string, control: RoomControl<T>) {
+    async enterRoom(code: string, control: RoomControl<T>, signal?: AbortSignal) {
       if (state.queue.length && !room) await save(0)
+      if (signal?.aborted) return
       engine?.stop()
       room = control
+      roomSignal = signal
       set({ room: code, queue: [], index: 0, playing: false, resumeAt: 0, dismissed: false, suspended: false, remote: null })
     },
 
     /** Back to your own queue, paused where you left it. */
-    async leaveRoom() {
+    async leaveRoom(signal?: AbortSignal) {
+      if (signal && signal !== roomSignal) return
       room = null
+      roomSignal = undefined
       engine?.stop()
       host.playing?.(false)
       set({ room: null, queue: [], index: 0, playing: false, remote: null })

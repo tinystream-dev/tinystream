@@ -3,10 +3,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Check, Globe, Headphones, Link2, LogOut, Lock, Power, UserPlus } from 'lucide-react'
-import { type CSSProperties, useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import { Login } from '../components/Login'
-import { toast } from '../components/feedback'
+import { toast, toastError } from '../components/feedback'
 import { Button, ButtonLink, Panel, Popover, Spinner } from '../components/ui'
 import { graphql } from '../gql'
 import { ApiError, request } from '../lib/api'
@@ -57,8 +57,12 @@ function ListenRoom({ code }: { code: string }) {
     staleTime: Infinity,
   })
   const [client, setClient] = useState<ListenClient | null>(null)
+  const active = useRef<ListenClient | null>(null)
   useTitle(info ? `Listening with ${info.hostName}` : 'Listening together')
-  useEffect(() => () => client?.leave(), [client])
+  useEffect(() => () => {
+    active.current?.leave()
+    active.current = null
+  }, [])
 
   if (error) {
     const kind = error instanceof ApiError ? error.code : ''
@@ -81,10 +85,18 @@ function ListenRoom({ code }: { code: string }) {
             variant="primary"
             size="lg"
             className="mt-6"
-            onClick={async () => {
+            onClick={() => {
+              if (active.current) return
               const c = new ListenClient(code, (ids) => roomTracks(code, ids), info.signedIn ? undefined : (guestName() ?? undefined))
-              await c.join()
+              active.current = c
               setClient(c)
+              void c.join().catch((error) => {
+                if (active.current !== c) return
+                c.leave()
+                active.current = null
+                setClient(null)
+                toastError(error)
+              })
             }}
           >
             <Headphones className="size-4.5" /> {info.isHost ? 'Start listening' : 'Join'}
