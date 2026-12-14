@@ -2,9 +2,9 @@
 
 use async_graphql::SimpleObject;
 use rand::RngCore;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
-use super::permissions::Overrides;
+use super::permissions::{self, Overrides};
 use super::{User, token_hash};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
@@ -36,7 +36,7 @@ pub async fn list(db: &SqlitePool, creator: Option<i64>) -> ApiResult<Vec<Invite
 }
 
 /// Everyone who isn't an admin needs the `invite` permission, stays under their `invite_limit`,
-/// and can only give what they have themselves (`Overrides::within`).
+/// and can only give what they have themselves.
 pub async fn create(
     db: &SqlitePool,
     creator: &User,
@@ -52,11 +52,14 @@ pub async fn create(
     if !(1..=1000).contains(&max_uses) || !(1..=8760).contains(&hours) {
         return Err(ApiError::bad_request("invites need 1–1000 uses and a lifetime of 1–8760 hours"));
     }
-    if !creator.is_admin {
+    let scope = if creator.is_admin {
+        scope.clone()
+    } else {
         if !creator.permissions.invite {
             return Err(ApiError::forbidden());
         }
-        scope.within(&creator.permissions).map_err(ApiError::bad_request)?;
+        let defaults = permissions::stored_defaults(db).await?.unwrap_or_default();
+        let scope = scope.delegated(&defaults, &creator.permissions).map_err(ApiError::bad_request)?;
         let limit = creator.permissions.invite_limit;
         if limit > 0 && open(db, creator.id).await? >= i64::from(limit) {
             return Err(ApiError::bad_request(format!(
@@ -64,7 +67,8 @@ pub async fn create(
                 if limit == 1 { "invite" } else { "invites" }
             )));
         }
-    }
+        scope
+    };
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     let token = hex::encode(bytes);
@@ -90,15 +94,34 @@ pub async fn available(db: &SqlitePool, token: &str) -> ApiResult<Option<(i64, i
     if token.len() != 64 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Ok(None);
     }
-    let row: Option<(i64, i64, String)> = sqlx::query_as(
-        "SELECT expires_at, max_uses - uses, scope FROM invites
-         WHERE token_hash = ? AND revoked = 0 AND expires_at > ? AND uses < max_uses",
+    let mut db = db.acquire().await?;
+    Ok(working(&mut db, token).await?.map(|(expires_at, remaining, scope, _)| (expires_at, remaining, scope)))
+}
+
+async fn working(db: &mut SqliteConnection, token: &str) -> ApiResult<Option<(i64, i64, Overrides, i64)>> {
+    let row: Option<(i64, i64, String, i64, bool, String)> = sqlx::query_as(
+        "SELECT i.expires_at, i.max_uses - i.uses, i.scope, i.id, u.is_admin, u.permissions
+         FROM invites i JOIN users u ON u.id = i.created_by
+         WHERE i.token_hash = ? AND i.revoked = 0 AND i.expires_at > ? AND i.uses < i.max_uses",
     )
     .bind(token_hash(token))
     .bind(now())
-    .fetch_optional(db)
+    .fetch_optional(&mut *db)
     .await?;
-    Ok(row.map(|(expires_at, remaining, scope)| (expires_at, remaining, Overrides::parse(&scope))))
+    let Some((expires_at, remaining, scope, id, is_admin, creator)) = row else { return Ok(None) };
+    let scope = Overrides::parse(&scope);
+    let scope = if is_admin {
+        scope
+    } else {
+        let defaults = permissions::stored_defaults(db).await?.unwrap_or_default();
+        let own = Overrides::parse(&creator).apply(&defaults);
+        if !own.invite {
+            return Ok(None);
+        }
+        let Ok(scope) = scope.delegated(&defaults, &own) else { return Ok(None) };
+        scope
+    };
+    Ok(Some((expires_at, remaining, scope, id)))
 }
 
 /// Invites that can still make accounts.
@@ -165,18 +188,26 @@ async fn edit_libraries(db: &SqlitePool, edit: impl Fn(&mut Vec<String>) -> bool
     Ok(())
 }
 
+fn username_taken(username: &str) -> ApiError {
+    ApiError::conflict(format!("{:?} is taken", username.trim()))
+}
+
+pub async fn check_username(db: &SqlitePool, username: &str) -> ApiResult<()> {
+    let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE username = ?)")
+        .bind(username.trim())
+        .fetch_one(db)
+        .await?;
+    if taken {
+        return Err(username_taken(username));
+    }
+    Ok(())
+}
+
 pub async fn redeem(db: &SqlitePool, token: &str, username: &str, hash: &str, handle: &str) -> ApiResult<i64> {
-    let mut tx = db.begin().await?;
-    let scope: String = sqlx::query_scalar(
-        "UPDATE invites SET uses = uses + 1
-         WHERE token_hash = ? AND revoked = 0 AND expires_at > ? AND uses < max_uses
-         RETURNING scope",
-    )
-    .bind(token_hash(token))
-    .bind(now())
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| ApiError::bad_request("this invite doesn't work anymore"))?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let (_, _, scope, invite_id) =
+        working(&mut tx, token).await?.ok_or_else(|| ApiError::bad_request("this invite doesn't work anymore"))?;
+    sqlx::query("UPDATE invites SET uses = uses + 1 WHERE id = ?").bind(invite_id).execute(&mut *tx).await?;
     let id = sqlx::query_scalar(
         "INSERT INTO users (handle, username, password_hash, is_admin, permissions, created_at) VALUES (?, ?, ?, 0, ?, ?)
          ON CONFLICT(username) DO NOTHING RETURNING id",
@@ -184,11 +215,11 @@ pub async fn redeem(db: &SqlitePool, token: &str, username: &str, hash: &str, ha
     .bind(handle)
     .bind(username.trim())
     .bind(hash)
-    .bind(Overrides::parse(&scope).to_json())
+    .bind(scope.to_json())
     .bind(now())
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| ApiError::conflict(format!("{:?} is taken", username.trim())))?;
+    .ok_or_else(|| username_taken(username))?;
     tx.commit().await?;
     Ok(id)
 }
@@ -217,7 +248,8 @@ mod tests {
     async fn initialize(db: SqlitePool) -> SqlitePool {
         sqlx::raw_sql(
             "CREATE TABLE users (id INTEGER PRIMARY KEY, handle TEXT UNIQUE, username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT, is_admin INTEGER, permissions TEXT, created_at INTEGER);
-             INSERT INTO users VALUES (1, 'admin', 'Admin', 'hash', 1, '{}', 0);"
+             INSERT INTO users VALUES (1, 'admin', 'Admin', 'hash', 1, '{}', 0);
+             CREATE TABLE server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
         ).execute(&db).await.unwrap();
         sqlx::raw_sql(include_str!("../../migrations/0016_invites.sql")).execute(&db).await.unwrap();
         sqlx::raw_sql(include_str!("../../migrations/0018_invite_scopes.sql")).execute(&db).await.unwrap();
@@ -270,6 +302,14 @@ mod tests {
         assert!(redeem(&db, &token, " admin ", "hash", "other").await.is_err());
         assert_eq!(available(&db, &token).await.unwrap().unwrap().1, 1);
         redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn check_username_uses_the_same_normalization_as_redemption() {
+        let db = database().await;
+        let error = check_username(&db, " admin ").await.unwrap_err();
+        assert_eq!(error.status, axum::http::StatusCode::CONFLICT);
+        assert!(check_username(&db, "Guest").await.is_ok());
     }
 
     #[tokio::test]
@@ -383,6 +423,60 @@ mod tests {
         let more = Overrides { downloads: Some(true), ..Default::default() };
         assert!(create(&db, &inviter, "Too much", 1, 1, &more).await.is_err());
         create(&db, &admin(), "Admins can", 1, 1, &more).await.unwrap();
+    }
+
+    async fn set_defaults(db: &SqlitePool, defaults: &Permissions) {
+        sqlx::query("INSERT OR REPLACE INTO server_settings VALUES ('permission-defaults', ?)")
+            .bind(serde_json::to_string(defaults).unwrap())
+            .execute(db)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn delegated_invites_keep_their_grants_when_defaults_expand() {
+        let db = with_friend().await;
+        let ceiling = Overrides {
+            all_libraries: Some(false),
+            libraries: Some(vec!["Anime".into()]),
+            request_limit: Some(5),
+            downloads: Some(false),
+            invite: Some(true),
+            ..Default::default()
+        };
+        sqlx::query("UPDATE users SET permissions = ? WHERE id = 2")
+            .bind(ceiling.to_json())
+            .execute(&db)
+            .await
+            .unwrap();
+        let initial = Permissions { request: true, request_limit: 3, ..Permissions::default() };
+        set_defaults(&db, &initial).await;
+        let inviter = friend(ceiling.apply(&initial));
+        let (_, token) = create(&db, &inviter, "Friends", 1, 1, &Overrides::default()).await.unwrap();
+
+        let expanded = Permissions { request: true, downloads: true, invite: true, ..Permissions::default() };
+        set_defaults(&db, &expanded).await;
+        let (_, _, scope) = available(&db, &token).await.unwrap().unwrap();
+        let granted = scope.apply(&expanded);
+        assert!(granted.can_see("Anime"));
+        assert!(!granted.can_see("Movies"));
+        assert_eq!(granted.request_limit, 3);
+        assert!(!granted.downloads);
+        assert!(!granted.invite);
+
+        redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
+        assert_eq!(permissions_of(&db, "Guest").await, scope);
+    }
+
+    #[tokio::test]
+    async fn existing_invites_resolve_omitted_values_at_redemption() {
+        let db = with_friend().await;
+        let (_, token) = create(&db, &admin(), "Existing", 1, 1, &Overrides::default()).await.unwrap();
+        sqlx::query("UPDATE invites SET created_by = 2").execute(&db).await.unwrap();
+        let defaults = Permissions { invite: true, ..Permissions::default() };
+        set_defaults(&db, &defaults).await;
+        redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
+        assert!(!permissions_of(&db, "Guest").await.apply(&defaults).invite);
     }
 
     #[tokio::test]

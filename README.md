@@ -51,6 +51,32 @@ docker compose up -d
 
 Open <http://localhost:3000> and create the admin account. If you'd rather skip Docker, the releases page has the server for Linux (x86_64 and arm64) and Apple silicon Macs, and for Windows as a zip or an installer.
 
+### Health checks
+
+After startup, `GET /healthz` returns 204 while the HTTP server responds. `GET /readyz` also
+checks that the database file exists, is not marked read-only and answers a query within two
+seconds. It returns 503 on failure. Both endpoints are public and have empty responses.
+
+For the supplied Debian image, add this under the `cobia` service in Compose. Adjust the
+address if you change the server's listen address or port.
+
+```yaml
+healthcheck:
+  test:
+    - CMD
+    - bash
+    - -ec
+    - |
+      exec 3<>/dev/tcp/127.0.0.1/3000
+      printf 'GET /readyz HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+      read -r protocol status rest <&3
+      test "$$status" = 204
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 30s
+```
+
 ## License
 
 Released under the [AGPL-3.0-or-later](./LICENSE) open-source license. Subtitles are drawn by [rustyass](https://github.com/getcobia/rustyass), our pure-Rust take on libass, under the LGPL. The logos are by [hctr](mailto:hctr@hctr.xyz), under [CC BY-NC-ND 4.0](assets/logos/LICENSE.md).
