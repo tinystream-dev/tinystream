@@ -170,6 +170,14 @@ pub fn download_dirs(state: &AppState, config: &Config) -> Vec<PathBuf> {
     dirs
 }
 
+fn complete(status: &lt::Status, files: &[lt::FileEntry]) -> bool {
+    matches!(status.state, 4 | 5)
+        && status.has_metadata
+        && status.error.is_empty()
+        && !files.is_empty()
+        && files.iter().all(|f| f.done == f.size)
+}
+
 impl Engine {
     pub fn start(config: &Config) -> anyhow::Result<Self> {
         let s = settings(config);
@@ -218,6 +226,14 @@ impl Engine {
 
     pub fn files(&self, hash: &str) -> Vec<lt::FileEntry> {
         self.session.files(hash)
+    }
+
+    pub(super) fn completed_files(&self, hash: &str) -> Option<Vec<lt::FileEntry>> {
+        let files = self.files(hash);
+        // The polling cache can still show seeding immediately after a forced recheck.
+        let statuses = self.session.statuses();
+        let status = statuses.iter().find(|s| s.hash == hash)?;
+        complete(status, &files).then_some(files)
     }
 
     pub fn status(&self, hash: &str) -> Option<lt::Status> {
@@ -277,11 +293,19 @@ struct Stored {
     state: String,
     torrent: Option<Vec<u8>>,
     resume: Option<Vec<u8>>,
+    recover_import: bool,
 }
 
-async fn restore(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
+async fn restore(
+    state: &Arc<AppState>,
+    engine: &Engine,
+    pending_imports: &mut HashMap<String, i64>,
+) -> anyhow::Result<()> {
     let rows: Vec<Stored> = sqlx::query_as(
-        "SELECT id, hash, link, save_path, state, torrent, resume FROM downloads WHERE state IN ('downloading', 'seeding', 'paused')",
+        "SELECT id, hash, link, save_path, state, torrent, resume,
+                (import_state = 'pending' AND (series_id IS NOT NULL OR movie_id IS NOT NULL OR target_library IS NOT NULL)
+                 AND (state = 'seeding' OR (state = 'paused' AND finished_at IS NOT NULL))) AS recover_import
+         FROM downloads WHERE state IN ('downloading', 'seeding', 'paused')",
     )
     .fetch_all(&state.db)
     .await?;
@@ -311,6 +335,9 @@ async fn restore(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
                         .execute(&state.db)
                         .await?;
                 }
+                if row.recover_import {
+                    pending_imports.insert(hash, row.id);
+                }
             },
             Err(e) => {
                 tracing::warn!("can't restore download {}: {e:#}", row.id);
@@ -325,6 +352,32 @@ async fn restore(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+fn queue_import(state: &Arc<AppState>, id: i64, verification_error: Option<String>) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        if let Err(err) = super::import::run_pending(&state, id, verification_error.as_deref()).await {
+            tracing::error!("importing download {id}: {err:#}");
+        }
+    });
+}
+
+fn recover_imports(state: &Arc<AppState>, engine: &Engine, pending_imports: &mut HashMap<String, i64>) {
+    pending_imports.retain(|hash, id| {
+        let Some(status) = engine.status(hash) else { return false };
+        let error = if !status.error.is_empty() {
+            Some(format!("couldn't verify downloaded files after restart: {}", status.error))
+        } else {
+            match status.state {
+                4 | 5 => None,
+                3 if status.has_metadata => Some("downloaded files are missing or incomplete after restart".into()),
+                _ => return true,
+            }
+        };
+        queue_import(state, *id, error);
+        false
+    });
 }
 
 fn rules(json: Option<&str>, config: &Config) -> Seeding {
@@ -451,13 +504,7 @@ async fn handle_events(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result
                         .await?;
 
                     if let Some(id) = id {
-                        let state = state.clone();
-
-                        tokio::spawn(async move {
-                            if let Err(err) = super::import::run(&state, id).await {
-                                tracing::error!("importing download {id}: {err:#}");
-                            }
-                        });
+                        queue_import(state, id, None);
                     }
                 }
             },
@@ -500,8 +547,9 @@ async fn handle_events(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result
 pub fn spawn(state: Arc<AppState>) {
     tokio::spawn(async move {
         let engine = &state.automation.engine;
+        let mut pending_imports = HashMap::new();
 
-        if let Err(e) = restore(&state, engine).await {
+        if let Err(e) = restore(&state, engine, &mut pending_imports).await {
             tracing::error!("restoring downloads: {e:#}");
         }
 
@@ -531,6 +579,8 @@ pub fn spawn(state: Arc<AppState>) {
             if let Err(e) = handle_events(&state, engine).await {
                 tracing::error!("torrent events: {e:#}");
             }
+
+            recover_imports(&state, engine, &mut pending_imports);
 
             if last_rules.elapsed() > Duration::from_secs(30) {
                 last_rules = Instant::now();
@@ -605,6 +655,20 @@ pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_import_requires_verified_files_and_a_finished_torrent() {
+        let mut status = lt::Status { paused: true, state: 5, has_metadata: true, ..Default::default() };
+        let mut files = [lt::FileEntry { path: "Movie.mkv".into(), size: 12, done: 6 }];
+        assert!(!complete(&status, &files));
+        files[0].done = 12;
+        assert!(complete(&status, &files));
+        assert!(!complete(&status, &[]));
+        for state in [1, 3, 7] {
+            status.state = state;
+            assert!(!complete(&status, &files));
+        }
+    }
 
     #[test]
     fn seeding_outcome_keeps_pending_and_partial_imports_alive() {

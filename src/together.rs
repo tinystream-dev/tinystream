@@ -645,6 +645,30 @@ impl Together {
         });
     }
 
+    async fn cleanup(&self, db: &SqlitePool) -> sqlx::Result<()> {
+        let active: Vec<String> = {
+            let mut map = self.map();
+            map.retain(|_, r| !r.is_empty());
+            map.keys().cloned().collect()
+        };
+
+        let t = now();
+        let mut tx = db.begin().await?;
+
+        for code in &active {
+            sqlx::query("UPDATE watch_rooms SET last_active = ? WHERE code = ?")
+                .bind(t)
+                .bind(code)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        sqlx::query("DELETE FROM watch_rooms WHERE last_active < ?").bind(t - EXPIRY_SECS).execute(&mut *tx).await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub fn spawn(self: Arc<Self>, db: SqlitePool) {
         tokio::spawn(async move {
             let mut ticks = 0u64;
@@ -660,16 +684,10 @@ impl Together {
 
                 ticks += 1;
 
-                if ticks % 7200 == 1 {
-                    self.map().retain(|_, r| !r.is_empty());
-
-                    if let Err(e) = sqlx::query("DELETE FROM watch_rooms WHERE last_active < ?")
-                        .bind(now() - EXPIRY_SECS)
-                        .execute(&db)
-                        .await
-                    {
-                        tracing::warn!("can't clean up old rooms: {e}");
-                    }
+                if ticks % 7200 == 1
+                    && let Err(e) = self.cleanup(&db).await
+                {
+                    tracing::warn!("can't clean up old rooms: {e}");
                 }
             }
         });
@@ -729,5 +747,69 @@ mod tests {
         assert!(room.invite(0));
         assert!(!room.invite(MAX_INVITED as i64));
         assert_eq!(room.info().invited.len(), MAX_INVITED);
+    }
+
+    #[tokio::test]
+    async fn cleanup_keeps_occupied_rooms_and_refreshes_last_active() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let stale = now() - EXPIRY_SECS - 3600;
+
+        sqlx::raw_sql(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL);
+             CREATE TABLE items (id INTEGER PRIMARY KEY, library TEXT NOT NULL);
+             CREATE TABLE media (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL);
+             CREATE TABLE watch_rooms (
+                code TEXT PRIMARY KEY,
+                host_id INTEGER NOT NULL,
+                media_id INTEGER NOT NULL,
+                public INTEGER NOT NULL DEFAULT 0,
+                invited TEXT NOT NULL DEFAULT '[]',
+                settings TEXT NOT NULL DEFAULT '{}',
+                tracks TEXT NOT NULL DEFAULT '{}',
+                position REAL NOT NULL DEFAULT 0,
+                paused INTEGER NOT NULL DEFAULT 0,
+                rate REAL NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                last_active INTEGER NOT NULL
+             );
+             INSERT INTO users VALUES (1, 'host');
+             INSERT INTO items VALUES (1, 'Anime');
+             INSERT INTO media VALUES (2, 1);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for code in ["occupied", "empty", "abandoned"] {
+            sqlx::query(
+                "INSERT INTO watch_rooms (code, host_id, media_id, created_at, last_active) VALUES (?, 1, 2, ?, ?)",
+            )
+            .bind(code)
+            .bind(stale)
+            .bind(now())
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+
+        let together = Together::default();
+        let occupied = together.open(&db, "occupied").await.unwrap().unwrap();
+        occupied.join("host".into(), Some(1), None);
+        together.open(&db, "empty").await.unwrap().unwrap();
+
+        sqlx::query("UPDATE watch_rooms SET last_active = ?").bind(stale).execute(&db).await.unwrap();
+
+        together.cleanup(&db).await.unwrap();
+
+        assert!(together.map().contains_key("occupied"));
+        assert!(!together.map().contains_key("empty"));
+
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT code, last_active FROM watch_rooms").fetch_all(&db).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "occupied");
+        assert!(rows[0].1 >= now() - 60);
+
+        assert!(Together::default().open(&db, "occupied").await.unwrap().is_some());
     }
 }

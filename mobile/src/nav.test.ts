@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, mock, test } from 'bun:test'
+import './mockReactNative'
 
-mock.module('react-native', () => ({ Linking: {} }))
 mock.module('./components/Feedback', () => ({ ask: mock(), toastError: mock() }))
 mock.module('expo-router', () => ({ useRouter: () => null }))
 mock.module('expo-router/react-navigation', () => ({ NavigationContext: null }))

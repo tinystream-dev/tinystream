@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Every picture from a server: images, artwork and covers need the token,
-// so they're fetched with it, and kept on disk and, while they fit, in memory.
+// Only artwork on the connected server receives the session token.
 
 import { Image, type ImageProps } from 'expo-image'
 import { useMemo } from 'react'
 import { PixelRatio } from 'react-native'
-import { resolve } from '../lib/address'
+import { resolve, sameOrigin } from '../lib/address'
 import { authHeaders } from '../lib/graphql'
 import { useConnection } from '../session'
 
@@ -40,7 +39,10 @@ function remember(uri: string) {
 export function Img({ src, transition = 200, onDisplay, ...rest }: ImgProps) {
   const connection = useConnection()
   const uri = src && connection ? resolve(connection.origin, src) : null
-  const source = useMemo(() => (uri && connection ? { uri, headers: authHeaders(connection.token) } : null), [uri, connection])
+  const source = useMemo(() => {
+    if (!uri || !connection) return null
+    return sameOrigin(connection.origin, uri) ? { uri, headers: authHeaders(connection.token) } : { uri }
+  }, [uri, connection])
   return (
     <Image
       source={source}

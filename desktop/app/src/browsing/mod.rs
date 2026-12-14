@@ -48,13 +48,13 @@ pub enum Key {
     Downloads,
     Engine,
     Inbox,
-    Discover(String, String),
-    ForYou(String),
+    AddMedia(String, String, String),
     Search(String),
     Recents(Vec<i64>),
     Options,
     Aired(String, String),
     Releases(i64, i64, Vec<i64>, String),
+    Subtitles(i64, String, String),
     Match(i64, String, String),
     Naming(i64, String),
 }
@@ -73,7 +73,9 @@ struct Entry {
 #[derive(Debug, Clone)]
 pub enum Dialog {
     Pick(Arc<Discover>),
+    AddMedia(Arc<AddMediaItem>),
     Releases { series: i64, season: i64, episodes: Vec<i64>, name: String },
+    Subtitles { video: i64, name: String },
     Match(i64),
     Confirm { title: String, body: String, action: Arc<Action> },
     SeriesSettings(Arc<Series>),
@@ -99,6 +101,7 @@ pub enum Action {
     DeleteNotice(Option<i64>),
     Add(Arc<Discover>, String, String, String),
     Request(Arc<Discover>, String),
+    AddMediaDownload(Arc<AddMediaItem>, String),
     Manage(i64),
     UpdateSeries(i64, Value),
     RefreshSchedule(i64),
@@ -106,6 +109,7 @@ pub enum Action {
     LookAgain(i64, Option<i64>, Option<i64>),
     DeleteDownloaded(i64, Option<i64>),
     Grab(i64, Arc<ReleaseCandidate>),
+    DownloadSubtitle { video: i64, file_id: i64, language: String, hearing_impaired: bool, foreign_parts_only: bool },
     Match(i64, String, String),
     Artwork { id: i64, kind: Option<String>, reset: bool },
 }
@@ -119,8 +123,8 @@ pub enum Message {
     WantImage(String),
     Query(String),
     FindShows(String),
-    Library(String),
-    Category(String),
+    MediaSource(String),
+    MediaKind(String),
     Filter(String),
     Sort(bool),
     BookSort(String),
@@ -134,6 +138,9 @@ pub enum Message {
     PickLibrary(String),
     ReleaseQuery(String),
     ReleaseSubmit,
+    SubtitleQuery(String),
+    SubtitleLangs(String),
+    SubtitleSubmit,
     ShowRejected,
     ManualRelease(Option<Arc<ReleaseCandidate>>),
     ManualSeason(String),
@@ -155,6 +162,8 @@ pub enum Message {
     RecentSaved,
     InboxSettled(Result<(), api::Error>),
     DiscoverReady(u64, String),
+    OpenPage(String),
+    Opened,
 }
 
 #[derive(Default)]
@@ -167,8 +176,8 @@ pub struct Browsing {
     pub query: String,
     pub discover_input: String,
     pub previous_discover: Option<Key>,
-    pub library: String,
-    pub category: String,
+    pub media_source: String,
+    pub media_kind: String,
     pub filter: HashMap<Route, String>,
     pub newest: HashSet<Route>,
     pub book_sort: HashMap<Route, String>,
@@ -191,6 +200,11 @@ pub struct Browsing {
     pub manual_season: String,
     pub manual_episode: String,
     pub grabbed: HashSet<String>,
+    pub subtitle_input: String,
+    pub subtitle_query: String,
+    pub subtitle_langs_input: String,
+    pub subtitle_langs: String,
+    pub downloaded_subs: HashSet<i64>,
     pending_action: Option<Action>,
     previous_dialog: Option<Dialog>,
     pub match_input: String,
@@ -253,6 +267,10 @@ impl Browsing {
         self.data(&Key::Shell).and_then(|d| d.viewer.as_ref()).map(|v| v.permissions.clone()).unwrap_or_default()
     }
 
+    pub fn subtitles(&self) -> bool {
+        self.data(&Key::Shell).and_then(|d| d.server.as_ref()).is_some_and(|s| s.subtitles)
+    }
+
     pub fn chosen_monitor(&self) -> &str {
         if !self.monitor.is_empty() {
             &self.monitor
@@ -269,6 +287,27 @@ impl Browsing {
 
     pub fn libraries(&self) -> &[Library] {
         self.data(&Key::Shell).map_or(&[], |d| &d.libraries)
+    }
+
+    pub fn add_media_key(&self) -> Key {
+        Key::AddMedia(self.query.clone(), self.media_kind.clone(), self.media_source.clone())
+    }
+
+    /// Libraries an Add media item can go into, managed ones first.
+    pub fn media_libraries(&self, kind: &str) -> Vec<AddMediaLibrary> {
+        let wanted = match kind {
+            "BOOK" => "BOOKS",
+            "MUSIC" => "MUSIC",
+            _ => "VIDEO",
+        };
+        let mut libraries: Vec<_> = self
+            .data(&self.add_media_key())
+            .or_else(|| self.previous_discover.as_ref().and_then(|k| self.data(k)))
+            .and_then(|d| d.add_media.as_ref())
+            .map(|c| c.libraries.iter().filter(|l| l.kind == wanted).cloned().collect())
+            .unwrap_or_default();
+        libraries.sort_by_key(|l| !l.managed);
+        libraries
     }
 
     pub fn features(&self) -> bool {
@@ -380,13 +419,11 @@ impl Browsing {
                 self.ensure(Key::Downloads, api, effects);
                 self.ensure(Key::Engine, api, effects);
             },
-            Route::Discover if self.can().manage_shows || self.can().request => {
-                if self.query.chars().count() != 1 {
-                    self.ensure(Key::Discover(self.library.clone(), self.query.clone()), api, effects);
-                }
-                if self.query.is_empty() {
-                    self.ensure(Key::ForYou(self.library.clone()), api, effects);
-                }
+            Route::Discover
+                if (self.can().manage_shows || self.can().downloads || self.can().request)
+                    && self.query.chars().count() != 1 =>
+            {
+                self.ensure(self.add_media_key(), api, effects)
             },
             _ => {},
         }
@@ -398,6 +435,11 @@ impl Browsing {
             Some(Dialog::Releases { series, season, episodes, .. }) => {
                 self.ensure(Key::Releases(series, season, episodes, self.release_query.clone()), api, effects)
             },
+            Some(Dialog::Subtitles { video, .. }) => self.ensure(
+                Key::Subtitles(video, self.subtitle_query.clone(), self.subtitle_langs.clone()),
+                api,
+                effects,
+            ),
             Some(Dialog::SeriesSettings(s)) => {
                 self.ensure(Key::Options, api, effects);
                 self.ensure(Key::Naming(s.id, self.draft.naming.clone()), api, effects);
@@ -465,20 +507,13 @@ impl Browsing {
                                 | Key::Calendar(_)
                                 | Key::Soon
                                 | Key::Series(_)
+                                | Key::AddMedia(..)
                         )
                     }),
                     api::events::ChangedList::NOTIFICATIONS => self.invalidate(|k| matches!(k, Key::Inbox)),
-                    api::events::ChangedList::REQUESTS => self.invalidate(|k| {
-                        matches!(
-                            k,
-                            Key::Requests
-                                | Key::Discover(..)
-                                | Key::ForYou(_)
-                                | Key::Coming
-                                | Key::Calendar(_)
-                                | Key::Soon
-                        )
-                    }),
+                    api::events::ChangedList::REQUESTS => {
+                        self.invalidate(|k| matches!(k, Key::Requests | Key::Coming | Key::Calendar(_) | Key::Soon))
+                    },
                     api::events::ChangedList::USERS => self.invalidate(|_| true),
                     _ => {},
                 },
@@ -488,13 +523,7 @@ impl Browsing {
                 E::SeriesChanged(_) => self.invalidate(|k| {
                     matches!(
                         k,
-                        Key::Series(_)
-                            | Key::Schedule(_)
-                            | Key::Wanted
-                            | Key::Calendar(_)
-                            | Key::Soon
-                            | Key::Coming
-                            | Key::Discover(..)
+                        Key::Series(_) | Key::Schedule(_) | Key::Wanted | Key::Calendar(_) | Key::Soon | Key::Coming
                     )
                 }),
                 _ => {},
@@ -580,15 +609,18 @@ impl Browsing {
                 self.busy = false;
                 match result {
                     Ok(()) => {
-                        let grabbed = match self.pending_action.take() {
+                        let action = self.pending_action.take();
+                        match &action {
                             Some(Action::Grab(_, r)) => {
                                 self.grabbed.insert(r.release.link.clone());
                                 self.manual_release = None;
-                                true
                             },
-                            _ => false,
-                        };
-                        if grabbed {
+                            Some(Action::DownloadSubtitle { file_id, .. }) => {
+                                self.downloaded_subs.insert(*file_id);
+                            },
+                            _ => {},
+                        }
+                        if matches!(action, Some(Action::Grab(..) | Action::DownloadSubtitle { .. })) {
                             if self.previous_dialog.is_some() {
                                 self.dialog = self.previous_dialog.take();
                             }
@@ -600,7 +632,11 @@ impl Browsing {
                         self.notice = self.pending_notice.take();
                         self.notice_at = Some(Instant::now());
                         self.error = None;
-                        self.invalidate(|k| !grabbed || !matches!(k, Key::Releases(..)));
+                        self.invalidate(|k| match action {
+                            Some(Action::Grab(..)) => !matches!(k, Key::Releases(..)),
+                            Some(Action::DownloadSubtitle { .. }) => !matches!(k, Key::Subtitles(..)),
+                            _ => true,
+                        });
                     },
                     Err(error) => {
                         self.error = Some(error.message);
@@ -653,12 +689,28 @@ impl Browsing {
                 })));
             },
             Message::DiscoverReady(serial, query) if serial == self.discover_serial => {
-                self.previous_discover = Some(Key::Discover(self.library.clone(), self.query.clone()));
+                self.previous_discover = Some(self.add_media_key());
                 self.query = query;
             },
             Message::SearchReady(serial, query) if serial == self.search_serial => self.search_query = query,
-            Message::Library(library) => self.library = library,
-            Message::Category(category) => self.category = category,
+            Message::OpenPage(page) => {
+                if url::Url::parse(&page).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                    let generation = self.generation;
+                    effects.push(Effect::Task(Box::pin(async move {
+                        use crate::platform::{Current, Desktop};
+                        let _ = Current::open_url(page).await;
+                        AppMessage::Browsing(generation, Message::Opened)
+                    })));
+                }
+            },
+            Message::MediaSource(source) => {
+                self.previous_discover = Some(self.add_media_key());
+                self.media_source = source;
+            },
+            Message::MediaKind(kind) => {
+                self.previous_discover = Some(self.add_media_key());
+                self.media_kind = kind;
+            },
             Message::Filter(filter) => {
                 self.filter.insert(route.clone(), filter);
             },
@@ -709,9 +761,18 @@ impl Browsing {
                 self.manual_release = None;
                 self.show_rejected = false;
                 self.grabbed.clear();
+                self.subtitle_input.clear();
+                self.subtitle_query.clear();
+                self.subtitle_langs_input.clear();
+                self.subtitle_langs.clear();
+                self.downloaded_subs.clear();
                 if let Some(Dialog::Pick(r)) = &dialog {
                     self.pick_library = r.library.clone();
                     self.monitor.clear();
+                }
+                if let Some(Dialog::AddMedia(item)) = &dialog {
+                    self.pick_library =
+                        self.media_libraries(&item.kind).first().map(|l| l.name.clone()).unwrap_or_default();
                 }
                 if let Some(Dialog::SeriesSettings(s)) = &dialog {
                     self.draft = SeriesDraft {
@@ -745,6 +806,19 @@ impl Browsing {
                 self.manual_release = None;
                 if let Some(Dialog::Releases { series, season, episodes, .. }) = &self.dialog {
                     let key = Key::Releases(*series, *season, episodes.clone(), self.release_query.clone());
+                    if let Some(entry) = self.cache.get_mut(&key) {
+                        entry.dirty = true;
+                        entry.data = None;
+                    }
+                }
+            },
+            Message::SubtitleQuery(query) => self.subtitle_input = query,
+            Message::SubtitleLangs(langs) => self.subtitle_langs_input = langs,
+            Message::SubtitleSubmit => {
+                self.subtitle_query = self.subtitle_input.trim().to_owned();
+                self.subtitle_langs = self.subtitle_langs_input.trim().to_owned();
+                if let Some(Dialog::Subtitles { video, .. }) = &self.dialog {
+                    let key = Key::Subtitles(*video, self.subtitle_query.clone(), self.subtitle_langs.clone());
                     if let Some(entry) = self.cache.get_mut(&key) {
                         entry.dirty = true;
                         entry.data = None;
@@ -992,6 +1066,8 @@ impl Browsing {
             Action::Read(_) | Action::DeleteNotice(_) | Action::Artwork { .. } => None,
             Action::TitleWatched(_, true) | Action::Watched(_, true) => Some("Marked watched".into()),
             Action::TitleWatched(_, false) | Action::Watched(_, false) => Some("Marked unwatched".into()),
+            Action::DownloadSubtitle { .. } => Some("Subtitle saved".into()),
+            Action::AddMediaDownload(ref item, _) => Some(format!("Downloading {}", item.title)),
             _ => Some("Saved".into()),
         };
         self.pending_action = Some(action.clone());
@@ -1047,10 +1123,13 @@ async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
         Key::Downloads => query::<BrowseDownloads>(api, json!({})).await,
         Key::Engine => query::<BrowseEngine>(api, json!({})).await,
         Key::Inbox => query::<BrowseInbox>(api, json!({})).await,
-        Key::Discover(library, q) => {
-            query::<BrowseDiscover>(api, json!({"library":null_string(library),"query":q})).await
+        Key::AddMedia(q, kind, source) => {
+            query::<BrowseAddMedia>(
+                api,
+                json!({"query":null_string(q),"kind":null_string(kind),"source":null_string(source)}),
+            )
+            .await
         },
-        Key::ForYou(library) => query::<BrowseForYou>(api, json!({"library":null_string(library)})).await,
         Key::Recents(ids) => query::<BrowseRecents>(api, json!({"ids":ids})).await,
         Key::Search(q) => query::<BrowseSearch>(api, json!({"query":q})).await,
         Key::Naming(id, file) => query::<BrowseNamingPreview>(api, json!({"id":id,"file":file})).await,
@@ -1060,6 +1139,18 @@ async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
             query::<BrowseReleases>(
                 api,
                 json!({"seriesId":id,"season":season,"episodes":episodes,"query":null_string(q)}),
+            )
+            .await
+        },
+        Key::Subtitles(id, q, langs) => {
+            let langs: Vec<String> = langs
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            query::<BrowseSubtitles>(
+                api,
+                json!({"videoId":id,"languages":(!langs.is_empty()).then_some(langs),"query":null_string(q)}),
             )
             .await
         },
@@ -1104,6 +1195,7 @@ async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
         Action::DeleteNotice(id) => mutation::<BrowseDeleteNotifications>(api, json!({"id":id})).await,
         Action::Add(r, library, monitor, profile) => mutation::<BrowseAddSeries>(api, json!({"input":{"library":library,"provider":r.provider,"providerId":r.id,"name":r.name,"year":r.year,"poster":r.poster,"overview":r.overview,"monitor":monitor,"profile":if profile.is_empty(){None}else{Some(profile)}}})).await,
         Action::Request(r, note) => mutation::<BrowseCreateRequest>(api, json!({"input":{"library":r.library,"providerId":r.id,"name":r.name,"year":r.year,"poster":r.poster,"overview":r.overview,"note":if note.is_empty(){None}else{Some(note)}}})).await,
+        Action::AddMediaDownload(item, library) => mutation::<BrowseAddMediaDownload>(api, json!({"input":{"library":library,"kind":item.kind,"title":item.title,"poster":item.poster,"release":{"title":item.raw_title,"source":item.source,"link":item.link,"infoHash":item.info_hash,"size":item.size,"seeders":item.seeders,"leechers":item.leechers,"published":item.published,"page":item.page,"categories":[]}}})).await,
         Action::Manage(id) => mutation::<BrowseManageTitle>(api, json!({"titleId":id})).await,
         Action::UpdateSeries(id, patch) => mutation::<BrowseUpdateSeries>(api, json!({"id":id,"patch":patch})).await,
         Action::RefreshSchedule(id) => mutation::<BrowseRefreshSeriesSchedule>(api, json!({"id":id})).await,
@@ -1114,7 +1206,14 @@ async fn mutate(api: &Api, action: Action) -> Result<(), api::Error> {
             let data=api.request::<BrowseDeleteDownloaded>(variables).await?;
             if data.delete_downloaded.problems.is_empty(){Ok(())}else{Err(Error::message(data.delete_downloaded.problems.join("\n")))}
         },
-        Action::Grab(id, r) => mutation::<BrowseGrabRelease>(api, json!({"seriesId":id,"episodes":r.episodes.iter().map(|e|json!({"season":e.season,"episode":e.episode})).collect::<Vec<_>>(),"release":{"title":r.release.title,"source":r.release.source,"link":r.release.link,"infoHash":r.release.info_hash,"size":r.release.size,"seeders":r.release.seeders,"leechers":r.release.leechers,"published":r.release.published,"page":r.release.page}})).await,
+        Action::Grab(id, r) => mutation::<BrowseGrabRelease>(api, json!({"seriesId":id,"episodes":r.episodes.iter().map(|e|json!({"season":e.season,"episode":e.episode})).collect::<Vec<_>>(),"release":{"title":r.release.title,"source":r.release.source,"link":r.release.link,"infoHash":r.release.info_hash,"size":r.release.size,"seeders":r.release.seeders,"leechers":r.release.leechers,"published":r.release.published,"page":r.release.page,"categories":r.release.categories}})).await,
+        Action::DownloadSubtitle { video, file_id, language, hearing_impaired, foreign_parts_only } => {
+            mutation::<BrowseDownloadSubtitle>(
+                api,
+                json!({"input":{"videoId":video,"fileId":file_id,"language":language,"hearingImpaired":hearing_impaired,"foreignPartsOnly":foreign_parts_only}}),
+            )
+            .await
+        },
         Action::Match(id, provider, provider_id) => mutation::<BrowseMatchTitle>(api, json!({"id":id,"provider":provider,"providerId":provider_id})).await,
         Action::Artwork { id, kind, reset } => api.artwork(id, kind, reset).await,
     }
@@ -1369,14 +1468,14 @@ mod tests {
             Key::Downloads,
             Key::Engine,
             Key::Inbox,
-            Key::Discover(String::new(), String::new()),
-            Key::Discover("Shows".into(), "orbit".into()),
-            Key::ForYou(String::new()),
+            Key::AddMedia(String::new(), String::new(), String::new()),
+            Key::AddMedia("orbit".into(), "BOOK".into(), "Nyaa".into()),
             Key::Search("orbit".into()),
             Key::Recents(vec![1]),
             Key::Options,
             Key::Aired("TMDB".into(), "1".into()),
             Key::Releases(1, 1, vec![1], String::new()),
+            Key::Subtitles(1, String::new(), String::new()),
             Key::Match(1, String::new(), String::new()),
             Key::Naming(1, "a.mkv".into()),
         ];
@@ -1402,6 +1501,10 @@ mod tests {
             Action::DeleteNotice(Some(1)),
             Action::Add(found.clone(), "Shows".into(), "MISSING".into(), String::new()),
             Action::Request(found, String::new()),
+            Action::AddMediaDownload(
+                Arc::new(AddMediaItem { kind: "BOOK".into(), ..Default::default() }),
+                "Books".into(),
+            ),
             Action::Manage(1),
             Action::UpdateSeries(1, json!({"monitor":"MISSING"})),
             Action::RefreshSchedule(1),
@@ -1409,6 +1512,13 @@ mod tests {
             Action::LookAgain(1, Some(1), None),
             Action::DeleteDownloaded(1, None),
             Action::Grab(1, Arc::new(ReleaseCandidate::default())),
+            Action::DownloadSubtitle {
+                video: 1,
+                file_id: 2,
+                language: "en".into(),
+                hearing_impaired: false,
+                foreign_parts_only: false,
+            },
             Action::Match(1, "TMDB".into(), "1".into()),
         ];
         crate::test_support::run(async move {
