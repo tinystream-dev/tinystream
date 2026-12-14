@@ -837,6 +837,11 @@ impl Session {
                 return;
             },
         };
+        if self.api.as_ref().is_some_and(|api| api.token.is_some()) {
+            self.pending_link = None;
+            effects.push(Effect::Task(Box::pin(async { AppMessage::AccountLinkBlocked })));
+            return;
+        }
         let matches = |origin: &url::Url| {
             if url.scheme() == "cobia" {
                 origin.host_str() == url.host_str() && origin.port() == url.port()
@@ -863,11 +868,6 @@ impl Session {
                     url.origin().ascii_serialization()
                 };
             }
-            return;
-        }
-        if self.api.as_ref().is_some_and(|api| api.token.is_some()) {
-            self.error = Some("Sign out to use this link.".into());
-            self.pending_link = Some(link.to_string());
             return;
         }
         self.clear_form();
@@ -1130,6 +1130,30 @@ mod tests {
             assert_eq!(unknown.screen, Screen::Connect);
             assert_eq!(unknown.address, "https://other.example");
             assert!(unknown.pending_link.is_some());
+        });
+    }
+
+    #[test]
+    fn account_links_show_a_toast_without_arming_a_link_while_signed_in() {
+        run(async {
+            let mut app = crate::app::App::new(crate::route::Route::Home, Default::default());
+            app.session = Session {
+                api: Some(Api::new("https://example.com/".parse().unwrap(), Some(Token("test-token".into()))).unwrap()),
+                screen: Screen::Ready,
+                busy: false,
+                ..Session::default()
+            };
+            for link in ["https://example.com/invite#test", "cobia://other.example/reset#test"] {
+                let mut effects = vec![];
+                app.session.update(Message::Link(link.into()), &mut effects);
+                assert!(app.session.pending_link.is_none());
+                assert_eq!(app.session.screen, Screen::Ready);
+                assert_eq!(app.session.api.as_ref().unwrap().origin.host_str(), Some("example.com"));
+                assert_eq!(effects.len(), 1);
+                let Effect::Task(message) = effects.pop().unwrap() else { panic!("expected a toast message") };
+                app.update(message.await, &mut effects);
+                assert_eq!(app.toasts.last().unwrap().title, "Sign out to use this link.");
+            }
         });
     }
 

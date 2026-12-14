@@ -93,6 +93,7 @@ pub enum Message {
     CloseRequested,
     Quit,
     OpenLink(String),
+    AccountLinkBlocked,
     LinkChoice(u8),
     Shown,
     HideRequested,
@@ -602,6 +603,9 @@ impl App {
                 }
             },
             Message::OpenLink(link) => self.pending_link = Some(link),
+            Message::AccountLinkBlocked => {
+                self.toast("Sign out to use this link.".into(), None, crate::ui::overlay::Tone::Quiet, effects);
+            },
             Message::HideRequested if self.tray_available && self.session.config.show_tray => self.hide(effects),
             Message::HideRequested => {},
             Message::CloseRequested
