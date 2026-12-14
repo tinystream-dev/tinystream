@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping polish tinystream!
+        Thanks for helping polish Cobia!
         Something broken? Use the bug report. Something that doesn't exist yet? Use the feature request.
   - type: dropdown
     id: area
@@ -65,8 +65,8 @@ body:
     id: version
     attributes:
       label: Version
-      description: Paste the output of `tinystream --version`.
-      placeholder: e.g. tinystream 0.28.3 (a1b2c3d)
+      description: Paste the output of `cobia --version`.
+      placeholder: e.g. Cobia 0.28.3 (a1b2c3d)
   - type: checkboxes
     id: checks
     attributes:

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! # tinystream desktop
+//! # Cobia desktop
 //!
-//! The native tinystream client: the web UI's desktop layout in iced, with video through libmpv and
+//! The native Cobia client: the web UI's desktop layout in iced, with video through libmpv and
 //! subtitles through rustyass.
 
 #![recursion_limit = "256"]
@@ -58,6 +58,11 @@ fn main() -> ExitCode {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,wgpu=warn,naga=warn")),
         )
         .init();
+
+    if let Err(error) = paths::migrate() {
+        tracing::error!("can't migrate desktop files from tinystream: {error}");
+        return ExitCode::FAILURE;
+    }
 
     tracing::debug!(config = ?paths::config_dir(), state = ?paths::state_dir(), cache = ?paths::cache_dir(), "paths");
 

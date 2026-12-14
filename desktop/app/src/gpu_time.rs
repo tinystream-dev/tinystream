@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! How long the GPU spends on each frame and on the passes that ask to be timed, logged once a
-//! second. Only in debug builds started with `TINYSTREAM_GPU_TIMES=1`: otherwise the device isn't
+//! second. Only in debug builds started with `COBIA_GPU_TIMES=1`: otherwise the device isn't
 //! even asked for timestamps, and every call here does nothing.
 
 use std::collections::BTreeMap;
@@ -25,7 +25,7 @@ fn timer() -> MutexGuard<'static, Option<Timer>> {
 
 /// Whether timings were asked for.
 pub fn requested() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("TINYSTREAM_GPU_TIMES").is_some_and(|value| value != "0")
+    cfg!(debug_assertions) && std::env::var_os("COBIA_GPU_TIMES").is_some_and(|value| value != "0")
 }
 
 /// What the device needs for timings, when they were asked for and the adapter has it.
@@ -45,18 +45,18 @@ pub fn start(device: &wgpu::Device, queue: &wgpu::Queue) {
     let size = u64::from(MOST) * 8;
     *timer() = Some(Timer {
         set: device.create_query_set(&wgpu::QuerySetDescriptor {
-            label: Some("tinystream timings"),
+            label: Some("Cobia timings"),
             ty: wgpu::QueryType::Timestamp,
             count: MOST,
         }),
         resolve: device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("tinystream timings"),
+            label: Some("Cobia timings"),
             size,
             usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         }),
         readback: device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("tinystream timings readback"),
+            label: Some("Cobia timings readback"),
             size,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -153,10 +153,9 @@ pub fn begin(device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
     timer.recording = timer.reading.is_none();
     timer.spans.clear();
     let (start, _) = timer.take("frame")?;
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tinystream timings") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia timings") });
     drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-        label: Some("tinystream frame start"),
+        label: Some("Cobia frame start"),
         timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
             query_set: &timer.set,
             beginning_of_pass_write_index: Some(start),
@@ -176,10 +175,9 @@ pub fn end(device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
     }
     timer.recording = false;
     let &(_, _, end) = timer.spans.first()?;
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tinystream timings") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia timings") });
     drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-        label: Some("tinystream frame end"),
+        label: Some("Cobia frame end"),
         timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
             query_set: &timer.set,
             beginning_of_pass_write_index: None,

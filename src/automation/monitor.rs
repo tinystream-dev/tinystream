@@ -193,6 +193,10 @@ async fn grab_picks(
                 movie_id: None,
                 episodes: episodes.clone(),
                 requested_by: None,
+                target_library: None,
+                media_kind: None,
+                media_title: None,
+                media_poster: None,
             },
         )
         .await

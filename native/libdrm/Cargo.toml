@@ -6,7 +6,7 @@ edition = "2024"
 description = "A static libdrm, without the drivers' libraries, for mpv's VA-API and DRM support"
 license = "AGPL-3.0-or-later"
 authors = ["Phrolova <me@phrolova.moe>"]
-repository = "https://github.com/phrolova/tinystream"
+repository = "https://github.com/getcobia/cobia"
 publish = false
 links = "drm"
 

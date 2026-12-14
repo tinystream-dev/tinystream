@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! An extension built with the SDK, which plugs into every registry, for the server's tests to
-//! check that what the SDK builds works in tinystream. It writes what happened to its log.
+//! check that what the SDK builds works in Cobia. It writes what happened to its log.
 //!
 //! The tests run `../sdk.wasm`, which `../build.sh` builds. After changing this or the SDK, run it
 //! again.
@@ -12,8 +12,8 @@ use std::rc::Rc;
 use std::task::{Context as Cx, Poll, Waker};
 use std::time::Duration;
 
-use tinysdk::prelude::*;
-use tinysdk::websocket::{Message, Socket};
+use cobia_sdk::prelude::*;
+use cobia_sdk::websocket::{Message, Socket};
 
 #[derive(Settings)]
 struct Config {

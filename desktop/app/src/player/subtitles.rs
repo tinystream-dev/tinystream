@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use tinystream_subtitle_renderer::{Frame, Subtitles};
+use cobia_subtitle_renderer::{Frame, Subtitles};
 
 use crate::api::Api;
 

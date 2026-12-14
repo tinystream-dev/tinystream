@@ -9,6 +9,7 @@ const StatusQuery = graphql(`
     server {
       setupRequired
       clips
+      subtitles
       downloads
       sources
       smtp
@@ -37,6 +38,11 @@ export function useCanClip(): boolean {
 /** Whether clipping is on here at all (clips sent to you still show if you can't make them). */
 export function useClipsOn(): boolean {
   return !!useStatus().data?.server.clips
+}
+
+/** Whether OpenSubtitles is configured on this server. */
+export function useSubtitlesOn(): boolean {
+  return !!useStatus().data?.server.subtitles
 }
 
 /** Whether this server can send email: invite links, and password resets for people who gave an address. */

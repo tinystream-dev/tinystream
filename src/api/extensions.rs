@@ -33,14 +33,14 @@ pub struct LinkedAccount {
     linked_at: i64,
 }
 
-/// A page or section an extension adds to tinystream.
+/// A page or section an extension adds to Cobia.
 #[derive(SimpleObject)]
 pub struct Contribution {
     extension: String,
     extension_name: String,
 }
 
-/// What extensions add to tinystream for you.
+/// What extensions add to Cobia for you.
 #[derive(SimpleObject)]
 pub struct Contributions {
     /// Extensions' settings pages, for people who manage extensions.
@@ -182,7 +182,7 @@ impl ExtensionQuery {
         Ok(ExtensionView::new(extension, extension_name, view, &me.libraries(state).await?))
     }
 
-    /// The extensions you can get notifications through, besides tinystream's own inbox.
+    /// The extensions you can get notifications through, besides Cobia's own inbox.
     async fn notification_channels(&self, ctx: &Context<'_>) -> ApiResult<Vec<NotificationChannel>> {
         let state = ctx.state();
         let me = ctx.user()?;

@@ -18,6 +18,64 @@ type AccountLink {
 	expiresAt: Int!
 }
 
+type AddMediaCatalog {
+	hasSources: Boolean!
+	sources: [String!]!
+	libraries: [AddMediaLibrary!]!
+	recommendations: [AddMediaItem!]!
+	shows: [AddMediaItem!]!
+	movies: [AddMediaItem!]!
+	books: [AddMediaItem!]!
+	music: [AddMediaItem!]!
+	errors: [String!]!
+}
+
+input AddMediaDownloadInput {
+	library: String!
+	kind: AddMediaKind!
+	title: String!
+	poster: String
+	release: ReleaseInput!
+}
+
+type AddMediaItem {
+	id: String!
+	kind: AddMediaKind!
+	title: String!
+	rawTitle: String!
+	subtitle: String
+	year: Int
+	poster: String
+	overview: String
+	genres: [String!]!
+	format: String
+	source: String!
+	size: Int
+	seeders: Int
+	leechers: Int
+	published: Int
+	page: String
+	link: String!
+	infoHash: String
+	because: String
+	similarityScore: Float
+	inLibrary: Boolean!
+	downloading: Boolean!
+}
+
+enum AddMediaKind {
+	SHOW
+	MOVIE
+	BOOK
+	MUSIC
+}
+
+type AddMediaLibrary {
+	name: String!
+	kind: LibraryKind!
+	managed: Boolean!
+}
+
 type Album {
 	id: Int!
 	name: String!
@@ -73,7 +131,7 @@ type AppPassword {
 }
 
 """
-How tinystream looks for whoever's asking.
+How Cobia looks for whoever's asking.
 """
 type Appearance {
 	mode: SchemeMode!
@@ -485,6 +543,7 @@ input ConfigPatch {
 	log: LogConfigInput
 	scan: ScanConfigInput
 	metadata: MetadataConfigInput
+	subtitles: SubtitlesConfigInput
 	transcode: TranscodeConfigInput
 	clips: ClipsConfigInput
 	music: MusicConfigInput
@@ -527,7 +586,7 @@ type ContrastWarning {
 }
 
 """
-A page or section an extension adds to tinystream.
+A page or section an extension adds to Cobia.
 """
 type Contribution {
 	extension: String!
@@ -535,7 +594,7 @@ type Contribution {
 }
 
 """
-What extensions add to tinystream for you.
+What extensions add to Cobia for you.
 """
 type Contributions {
 	"""
@@ -642,6 +701,21 @@ enum DownloadState {
 	REMOVED
 }
 
+input DownloadSubtitleInput {
+	videoId: Int!
+	fileId: Int!
+	language: String!
+	hearingImpaired: Boolean! = false
+	foreignPartsOnly: Boolean! = false
+}
+
+type DownloadedSubtitle {
+	track: SubtitleTrack!
+	filename: String!
+	remaining: Int
+	resetTime: String
+}
+
 type DownloadsConfig {
 	path: String
 	import: ImportMode!
@@ -731,7 +805,7 @@ enum Expose {
 	"""
 	MANUAL
 	"""
-	Serve puts tinystream behind HTTPS on the tailnet.
+	Serve puts Cobia behind HTTPS on the tailnet.
 	"""
 	TAILNET
 	"""
@@ -815,7 +889,7 @@ enum ExtensionReplyKind {
 	"""
 	REPLACE
 	"""
-	Open `to`: a tinystream path like `/requests`, or an absolute URL.
+	Open `to`: a Cobia path like `/requests`, or an absolute URL.
 	"""
 	NAVIGATE
 	"""
@@ -850,7 +924,7 @@ type ExtensionSigning {
 	"""
 	author: String
 	"""
-	The tinystream maintainers who reviewed it and signed it.
+	The Cobia maintainers who reviewed it and signed it.
 	"""
 	maintainers: [String!]!
 	"""
@@ -1438,12 +1512,12 @@ type Mutation {
 	"""
 	played(trackId: Int!, at: Int): Boolean!
 	"""
-	What's playing in tinystream's own player right now (the web's, or `client`, the app's), so
+	What's playing in Cobia's own player right now (the web's, or `client`, the app's), so
 	other apps see it; no track means it stopped.
 	"""
 	nowPlaying(trackId: Int, position: Float! = 0.0, paused: Boolean! = false, client: String): Boolean!
 	"""
-	Saves the queue of tinystream's own player: the web's, or `client`, the app's.
+	Saves the queue of Cobia's own player: the web's, or `client`, the app's.
 	"""
 	savePlayQueue(input: QueueInput!, client: String): PlayQueue!
 	"""
@@ -1481,6 +1555,7 @@ type Mutation {
 	unshareClip(id: Int!, userId: Int!): Clip!
 	hideClip(id: Int!): Int!
 	dropClipRenders: Int!
+	downloadSubtitle(input: DownloadSubtitleInput!): DownloadedSubtitle!
 	markNotificationsRead(ids: [Int!]): Inbox!
 	deleteNotifications(id: Int): Inbox!
 	updateSettings(patch: ConfigPatch!): Settings!
@@ -1509,6 +1584,7 @@ type Mutation {
 	"""
 	setServerAppearance(input: ServerAppearanceInput!): ServerAppearance!
 	grabRelease(release: ReleaseInput!, seriesId: Int, episodes: [EpisodeNumberInput!]! = []): Download!
+	addMediaDownload(input: AddMediaDownloadInput!): Download!
 	pauseDownloads(ids: [Int!]!): [Download!]!
 	resumeDownloads(ids: [Int!]!): [Download!]!
 	recheckDownloads(ids: [Int!]!): [Download!]!
@@ -1961,7 +2037,7 @@ type Query {
 	"""
 	extensionView(extension: String!): ExtensionView!
 	"""
-	The extensions you can get notifications through, besides tinystream's own inbox.
+	The extensions you can get notifications through, besides Cobia's own inbox.
 	"""
 	notificationChannels: [NotificationChannel!]!
 	"""
@@ -2040,12 +2116,13 @@ type Query {
 	clip(id: Int!): Clip
 	clipAllowance: ClipAllowance!
 	clipStorage: ClipStorage!
+	searchSubtitles(videoId: Int!, languages: [String!], query: String): [SubtitleCandidate!]!
 	notifications(limit: Int! = 60): Inbox!
 	settings: Settings!
 	folders(path: String): FolderListing!
 	skippedFiles: [SkippedFile!]!
 	"""
-	How tinystream should look right now. Works signed out too, with the server's defaults.
+	How Cobia should look right now. Works signed out too, with the server's defaults.
 	"""
 	appearance: Appearance!
 	appearanceSettings: AppearanceSettings!
@@ -2059,6 +2136,7 @@ type Query {
 	What a code holds, to look at before importing it.
 	"""
 	decodeScheme(code: String!): DecodedScheme!
+	addMedia(query: String, kind: AddMediaKind, source: String): AddMediaCatalog!
 	downloads: [Download!]!
 	download(id: Int!): Download
 	downloadEngine: DownloadEngine!
@@ -2121,6 +2199,7 @@ type Release {
 	leechers: Int
 	published: Int
 	page: String
+	categories: [String!]!
 }
 
 type ReleaseAttributes {
@@ -2152,6 +2231,7 @@ input ReleaseInput {
 	leechers: Int
 	published: Int
 	page: String
+	categories: [String!]! = []
 }
 
 type RenameSuggestion {
@@ -2412,6 +2492,7 @@ type Server {
 	version: String!
 	signInStyle: SignInStyle!
 	clips: Boolean!
+	subtitles: Boolean!
 	downloads: Boolean!
 	smtp: Boolean!
 	email: Boolean!
@@ -2445,6 +2526,7 @@ type Settings {
 	log: LogConfig!
 	scan: ScanConfig!
 	metadata: MetadataConfig!
+	subtitles: SubtitlesConfig!
 	transcode: TranscodeConfig!
 	clips: ClipsConfig!
 	music: MusicConfig!
@@ -2475,7 +2557,7 @@ type Shelf {
 type SignInConfig {
 	style: SignInStyle!
 	"""
-	Keeps showing profile pictures while Funnel has tinystream open to the internet.
+	Keeps showing profile pictures while Funnel has Cobia open to the internet.
 	"""
 	publicProfiles: Boolean!
 }
@@ -2483,7 +2565,7 @@ type SignInConfig {
 input SignInConfigInput {
 	style: SignInStyle!
 	"""
-	Keeps showing profile pictures while Funnel has tinystream open to the internet.
+	Keeps showing profile pictures while Funnel has Cobia open to the internet.
 	"""
 	publicProfiles: Boolean!
 }
@@ -2578,6 +2660,22 @@ type Subscription {
 	events: Event!
 }
 
+type SubtitleCandidate {
+	fileId: Int!
+	fileName: String!
+	language: String!
+	release: String
+	fps: Float
+	downloadCount: Int!
+	hearingImpaired: Boolean!
+	foreignPartsOnly: Boolean!
+	aiTranslated: Boolean!
+	machineTranslated: Boolean!
+	fromTrusted: Boolean!
+	moviehashMatch: Boolean!
+	uploader: String
+}
+
 type SubtitleTrack {
 	id: String!
 	codec: String!
@@ -2587,6 +2685,22 @@ type SubtitleTrack {
 	forced: Boolean!
 	supported: Boolean!
 	image: Boolean!
+}
+
+type SubtitlesConfig {
+	apiKey: String
+	username: String
+	password: String
+	languages: [String!]!
+	autoDownload: Boolean!
+}
+
+input SubtitlesConfigInput {
+	apiKey: String
+	username: String
+	password: String
+	languages: [String!]!
+	autoDownload: Boolean!
 }
 
 type TailscaleConfig {
@@ -2625,7 +2739,7 @@ type TailscaleStatus {
 	dnsName: String
 	ips: [String!]!
 	"""
-	Tailscale Serve puts tinystream behind HTTPS.
+	Tailscale Serve puts Cobia behind HTTPS.
 	"""
 	https: Boolean!
 	"""
@@ -2633,7 +2747,7 @@ type TailscaleStatus {
 	"""
 	funnel: Boolean!
 	"""
-	Where the tailnet reaches tinystream, when it can.
+	Where the tailnet reaches Cobia, when it can.
 	"""
 	url: String
 	warning: String
@@ -2911,7 +3025,7 @@ enum ViewButtonStyle {
 }
 
 """
-tinystream's components extensions build their views from.
+Cobia's components extensions build their views from.
 """
 union ViewComponent = ViewSection | ViewList | ViewRow | ViewText | ViewNotice | ViewButton | ViewInput
 

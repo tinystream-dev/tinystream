@@ -13,9 +13,22 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  verify:
+    name: Verify release versions
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.versions.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: versions
+        run: python3 .github/verify-versions.py >> "$GITHUB_OUTPUT"
+
   # Every target embeds the same web UI, so it's built once.
   web:
     name: Build the web UI
+    needs: verify
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +42,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.126,cargo-about
-      - run: bun install --frozen-lockfile --filter tinystream-web --filter @tinystream/shared
+      - run: bun install --frozen-lockfile --filter cobia-web --filter @cobia/shared
       - run: bun run build
         working-directory: web
       - uses: actions/upload-artifact@v4
@@ -44,7 +57,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
-      TINYSTREAM_SKIP_WEB_BUILD: "1"
+      COBIA_SKIP_WEB_BUILD: "1"
     permissions:
       contents: read
       packages: write
@@ -88,10 +101,10 @@ jobs:
         id: package
         run: |
           version="${GITHUB_REF_NAME#v}"
-          name="tinystream-${version}-${{ matrix.target }}"
+          name="cobia-${version}-${{ matrix.target }}"
           mkdir -p "dist/$name"
           licenses/collect.sh .native "${{ matrix.target }}" > "dist/$name/THIRD_PARTY_LICENSES"
-          cp "target/${{ matrix.target }}/release/tinystream${{ matrix.exe }}" LICENSE README.md "dist/$name/"
+          cp "target/${{ matrix.target }}/release/cobia${{ matrix.exe }}" LICENSE README.md "dist/$name/"
           if [ -n "${{ matrix.exe }}" ]; then
             archive="$name.zip"
             (cd dist && zip -qr "$archive" "$name")
@@ -104,7 +117,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tinystream-${{ matrix.target }}
+          name: cobia-${{ matrix.target }}
           path: ${{ steps.package.outputs.archive }}
 
       # The same files as the zip.
@@ -113,21 +126,21 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends nsis icoutils librsvg2-bin
           for size in 16 24 32 48 64 128 256; do
-            rsvg-convert -w $size -h $size desktop/app/resources/dev.tinystream.app.svg -o "$RUNNER_TEMP/icon-$size.png"
+            rsvg-convert -w $size -h $size desktop/app/resources/org.getcobia.app.svg -o "$RUNNER_TEMP/icon-$size.png"
           done
-          icotool -c -o "$RUNNER_TEMP/tinystream.ico" "$RUNNER_TEMP"/icon-*.png
+          icotool -c -o "$RUNNER_TEMP/cobia.ico" "$RUNNER_TEMP"/icon-*.png
           # The installer's own version needs numbers, which a manual run's branch name isn't.
           version="${GITHUB_REF_NAME#v}"
           if [ "$GITHUB_REF_TYPE" != tag ]; then
             version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)-${GITHUB_SHA::7}"
           fi
           dir="$PWD/${{ steps.package.outputs.dir }}"
-          makensis -V2 -WX -DVERSION="$version" -DSOURCE="$dir" -DICON="$RUNNER_TEMP/tinystream.ico" \
+          makensis -V2 -WX -DVERSION="$version" -DSOURCE="$dir" -DICON="$RUNNER_TEMP/cobia.ico" \
             -DOUTFILE="$dir-setup.exe" packaging/windows/installer.nsi
       - uses: actions/upload-artifact@v4
         if: matrix.exe
         with:
-          name: tinystream-${{ matrix.target }}-installer
+          name: cobia-${{ matrix.target }}-installer
           path: ${{ steps.package.outputs.dir }}-setup.exe
 
       # Each architecture's image is pushed by digest; the docker job below puts them under one tag.
@@ -150,7 +163,7 @@ jobs:
           platforms: ${{ matrix.docker }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
         env:
-          # The record's artifact name starts with the owner, `tinystream-dev`, so Publish's `tinystream-*` would pick it up.
+          # The record's artifact name starts with the owner, `getcobia`, so Publish's `cobia-*` would pick it up.
           DOCKER_BUILD_RECORD_UPLOAD: false
       - name: Save the image's digest
         if: matrix.docker && startsWith(github.ref, 'refs/tags/v')
@@ -168,6 +181,7 @@ jobs:
 
   android:
     name: Build Android app
+    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -189,34 +203,32 @@ jobs:
           rm "$ANDROID_KEYSTORE_FILE"
       - name: Package
         id: package
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          version="$(sed -n 's/^  "version": "\(.*\)",/\1/p' mobile/package.json)"
-          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "mobile/package.json is $version, but the tag is $GITHUB_REF_NAME" >&2
-            exit 1
-          fi
           apk="mobile/android/app/build/outputs/apk/release/app-release.apk"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > /dev/null
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          name="tinystream-${version}-android-arm64.apk"
+          name="cobia-${VERSION}-android-arm64.apk"
           mkdir -p dist
           cp "$apk" "dist/$name"
           echo "apk=dist/$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: tinystream-android
+          name: cobia-android
           path: ${{ steps.package.outputs.apk }}
 
   desktop:
     name: Build desktop app
+    needs: verify
     uses: ./.github/workflows/desktop.yml
 
   # Publishes whatever got built after all targets finish or reach their timeout; when one of them
   # failed, as a draft, so a release missing a platform never goes out by itself.
   release:
     name: Publish
-    needs: [build, android, desktop]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [verify, build, android, desktop]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -227,7 +239,7 @@ jobs:
           sparse-checkout: .github/releases
       - uses: actions/download-artifact@v4
         with:
-          pattern: tinystream-*
+          pattern: cobia-*
           path: dist
           merge-multiple: true
       - name: Checksums
@@ -243,8 +255,8 @@ jobs:
   # Unlike the release, the image needs both architectures: `latest` without one would stop working there.
   docker:
     name: Publish Docker image
-    needs: build
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [verify, build]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -286,6 +298,7 @@ jobs:
   # crates.io doesn't have yet; releases that leave it alone skip them.
   crates:
     name: Publish crates
+    needs: verify
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     defaults:
@@ -300,10 +313,10 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
-          # The macros first: tinysdk asks for their exact version.
-          for crate in tinysdk-macros tinysdk cargo-tinystream; do
+          # The macros first: cobia-sdk asks for their exact version.
+          for crate in cobia-sdk-macros cobia-sdk cargo-cobia; do
             version="$(cargo metadata --locked --no-deps --format-version 1 | jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .version')"
-            if curl -sf -A "tinystream releases (https://github.com/tinystream-dev/tinystream)" "https://crates.io/api/v1/crates/$crate/$version" > /dev/null; then
+            if curl -sf -A "Cobia releases (https://github.com/getcobia/cobia)" "https://crates.io/api/v1/crates/$crate/$version" > /dev/null; then
               echo "$crate $version is on crates.io already"
               continue
             fi

@@ -68,7 +68,7 @@ impl Future for Settle {
 
 /// Runs a test's future to the end, on this thread, along with what it spawns. Time is virtual:
 /// when everything waits on a sleep, the clock jumps to the first one's end.
-/// [`#[tinysdk::test]`](crate::test) uses it.
+/// [`#[cobia_sdk::test]`](crate::test) uses it.
 pub fn run<F: Future>(future: F) -> F::Output {
     SPAWNED.with(|s| s.borrow_mut().clear());
     SETTLING.with(|s| s.borrow_mut().clear());
@@ -113,7 +113,7 @@ pub fn run<F: Future>(future: F) -> F::Output {
             continue;
         }
         if !super::host::wake_next_sleeper() {
-            panic!("the test waits for something that never happens: nothing it waits on is up to tinystream");
+            panic!("the test waits for something that never happens: nothing it waits on is up to cobia");
         }
     }
 }

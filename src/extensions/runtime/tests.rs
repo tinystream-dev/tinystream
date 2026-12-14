@@ -16,9 +16,9 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
-use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
-use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
+use super::bindings::cobia::ext::library::{LibraryInfo, Title};
+use super::bindings::cobia::ext::types::Error;
+use super::bindings::cobia::ext::users::{Invite, NewInvite, NewRequest, Request};
 use super::*;
 use crate::extensions::fixtures::fixture;
 use crate::extensions::{data, links, logs, queue, settings, store};
@@ -36,7 +36,7 @@ struct Fake {
 
 impl Backend for Fake {
     fn public_url(&self) -> Option<String> {
-        Some("https://tiny.example".into())
+        Some("https://cobia.example".into())
     }
 
     fn libraries(&self) -> Vec<LibraryInfo> {
@@ -452,7 +452,7 @@ async fn links_accounts() {
     let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "link"})).await;
 
-    let url = t.logged("test.probe", "https://tiny.example/link#").await;
+    let url = t.logged("test.probe", "https://cobia.example/link#").await;
     let code = url.rsplit('#').next().unwrap();
     let user: i64 = sqlx::query_scalar(
         "INSERT INTO users (handle, username, password_hash, created_at) VALUES ('h', 'alice', '', 0) RETURNING id",
@@ -704,7 +704,7 @@ async fn sends_notifications_through_the_channels_people_turned_on() {
 
     t.logged("test.ntfy", "a notification failed, and will be tried again: asked to, once").await;
     let line = t.logged("test.ntfy", "sent NotificationKind::Aired to alice").await;
-    assert!(line.ends_with(&format!("for {alice}: Frieren aired https://tiny.example/watch/1")), "{line}");
+    assert!(line.ends_with(&format!("for {alice}: Frieren aired https://cobia.example/watch/1")), "{line}");
     t.logged("test.other", "to elsewhere").await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(t.count("test.ntfy", "to bob").await, 0);
@@ -1052,4 +1052,53 @@ async fn runs_an_extension_built_with_the_sdk() {
 
     t.rerun("test.sdk", json!({"mode": "loud"})).await;
     t.logged("test.sdk", "started 2 with a token: true, mode Some(\"loud\")").await;
+}
+
+#[test]
+fn concurrent_write_atomically_leaves_no_partial_files() {
+    use std::sync::Barrier;
+
+    let dir = std::env::temp_dir().join(format!("tinystream-atomic-write-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("ext@0123456789abcdef@0123456789abcdef.cwasm");
+
+    let threads = 8;
+    let barrier = Arc::new(Barrier::new(threads));
+    let payloads: Vec<Vec<u8>> = (0..threads).map(|i| vec![b'a' + (i as u8); 4096]).collect();
+
+    std::thread::scope(|s| {
+        for payload in &payloads {
+            let barrier = Arc::clone(&barrier);
+            let target = target.clone();
+            s.spawn(move || {
+                barrier.wait();
+                for _ in 0..20 {
+                    write_atomically(&target, payload).unwrap();
+                }
+            });
+        }
+    });
+
+    let written = std::fs::read(&target).unwrap();
+    assert!(payloads.contains(&written));
+
+    let mut entries: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+    assert_eq!(entries, ["ext@0123456789abcdef@0123456789abcdef.cwasm"]);
+
+    let blocker = dir.join("blocked");
+    std::fs::create_dir(&blocker).unwrap();
+    assert!(write_atomically(&blocker, b"data").is_err());
+
+    let leftover_partials: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".partial"))
+        .collect();
+    assert!(leftover_partials.is_empty(), "leftover partial files: {leftover_partials:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

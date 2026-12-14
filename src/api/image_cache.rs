@@ -122,7 +122,7 @@ mod tests {
 
     fn dir(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
-            "tinystream-image-cache-{name}-{}-{}",
+            "cobia-image-cache-{name}-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ))

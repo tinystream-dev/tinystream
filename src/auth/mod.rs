@@ -25,7 +25,7 @@ use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-pub const COOKIE: &str = "tinystream_session";
+pub const COOKIE: &str = "cobia_session";
 const SESSION_DAYS: i64 = 365;
 
 #[derive(Debug, Clone, Serialize)]

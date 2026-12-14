@@ -33,7 +33,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
 
 impl vulkan::Context for Wgl {
     fn open(uuid: &[u8; 16]) -> Result<Self, String> {
-        let class = w!("tinystream-gl");
+        let class = w!("cobia-gl");
         let instance = unsafe { GetModuleHandleW(None) }.map_err(|e| format!("GetModuleHandleW: {e}"))?;
         let description = WNDCLASSW {
             style: CS_OWNDC,
@@ -48,7 +48,7 @@ impl vulkan::Context for Wgl {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class,
-                w!("tinystream video"),
+                w!("Cobia video"),
                 WS_OVERLAPPEDWINDOW,
                 0,
                 0,

@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use tinysdk::prelude::*;
+use cobia_sdk::prelude::*;
 
 #[derive(Settings)]
 struct Config {
@@ -70,7 +70,7 @@ impl Timers for Uptime {
 
 #[cfg(test)]
 mod tests {
-    use tinysdk::testing::TestHost;
+    use cobia_sdk::testing::TestHost;
 
     use super::*;
 
@@ -86,10 +86,10 @@ mod tests {
 
     fn alerts(host: &TestHost<Uptime>) -> Vec<String> {
         let posts = host.requests().into_iter().filter(|r| r.method == "POST");
-        posts.map(|r| r.json::<tinysdk::Value>().unwrap()["text"].as_str().unwrap().into()).collect()
+        posts.map(|r| r.json::<cobia_sdk::Value>().unwrap()["text"].as_str().unwrap().into()).collect()
     }
 
-    #[tinysdk::test]
+    #[cobia_sdk::test]
     async fn says_when_the_site_goes_down_and_comes_back() -> Result<()> {
         let host = started().await;
         host.advance(5 * MINUTE).await;
@@ -108,7 +108,7 @@ mod tests {
         Ok(())
     }
 
-    #[tinysdk::test]
+    #[cobia_sdk::test]
     async fn checks_as_often_as_its_told() -> Result<()> {
         let host = started().await;
         assert_eq!(host.timers(), [("check".to_string(), 5 * MINUTE)]);

@@ -37,7 +37,7 @@ pub enum ExtensionStatus {
 pub struct ExtensionSigning {
     /// The author key it's signed with, in base64.
     author: Option<String>,
-    /// The tinystream maintainers who reviewed it and signed it.
+    /// The Cobia maintainers who reviewed it and signed it.
     maintainers: Vec<String>,
     /// The author key its updates have to be signed with.
     pinned: Option<String>,

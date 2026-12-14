@@ -3,12 +3,12 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
-group = 'dev.tinystream.player'
+group = 'org.getcobia.player'
 
 def media3 = '1.11.1'
 
 android {
-  namespace 'dev.tinystream.player'
+  namespace 'org.getcobia.player'
   defaultConfig {
     versionCode 1
     versionName '1.0'
@@ -24,4 +24,4 @@ dependencies {
 }
 
 apply from: '../../../gradle/rust.gradle'
-rust.jni('tinystream-subtitles')
+rust.jni('cobia-subtitles')

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Search: a field pinned at the top, results grouped as web's command palette
 // groups them (titles, episodes, music, places, actions), and, with nothing
-// typed, Discover (web/src/routes/discover.tsx): shows to add or request.
+// typed, Add media (web/src/routes/discover.tsx): releases from the RSS and
+// Torznab sources to download.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { mediaOptions, ofMediaType } from '@tinystream/shared/media'
 import { useScrollToTop } from 'expo-router/react-navigation'
 import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import {
@@ -33,7 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, Text, TextInput, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { DiscoverShelf, PickSheet, ResultCard, useAction } from '../../../src/components/Discover'
+import { AddMediaQuery, MEDIA_KINDS, MediaCard, MediaLane, type MediaItem, MediaSheet } from '../../../src/components/AddMedia'
 import { toast, toastError } from '../../../src/components/Feedback'
 import { Img } from '../../../src/components/Img'
 import { BAR, TopFade } from '../../../src/components/Page'
@@ -45,7 +45,8 @@ import { Squircle } from '../../../src/effects/Squircle'
 import { useMotion } from '../../../src/effects/motion'
 import { graphql } from '../../../src/gql'
 import { useGo, useWatch } from '../../../src/nav'
-import { type DiscoverResult, useClipsOn, useFeatures, useLibraries, useMe } from '../../../src/queries'
+import type { AddMediaKind } from '../../../src/gql/graphql'
+import { useClipsOn, useFeatures, useLibraries, useMe } from '../../../src/queries'
 import { prune, recents } from '../../../src/recents'
 import { useApi, useSession } from '../../../src/session'
 import { GUTTER, STACK } from '../../../src/theme/layout'
@@ -124,32 +125,6 @@ const ResumeDownloads = graphql(`
   }
 `)
 
-const DiscoverQuery = graphql(`
-  query Discover($library: String, $query: String) {
-    discover(library: $library, query: $query) {
-      library
-      results {
-        ...DiscoverResultFields
-      }
-    }
-  }
-`)
-
-const ForYouQuery = graphql(`
-  query ForYou($library: String) {
-    forYou(library: $library) {
-      library
-      shelves {
-        key
-        name
-        results {
-          ...DiscoverResultFields
-        }
-      }
-    }
-  }
-`)
-
 /** The side padding of a result row; the row bleeds out by it so its text lines up with the page. */
 const ROW = 12
 const GAP = 12
@@ -176,7 +151,7 @@ export default function Search() {
   useScrollToTop(scroll)
   const [q, setQ] = useState(params.q ?? '')
   const [debounced, setDebounced] = useState(q)
-  // Searching AniList or TMDB for what's typed, rather than what's here.
+  // Searching the RSS and Torznab sources for what's typed, rather than what's here.
   const [discover, setDiscover] = useState(!!params.q)
 
   useEffect(() => {
@@ -269,7 +244,7 @@ export default function Search() {
   )
 }
 
-/** What's here that matches, grouped, then places and actions, then asking AniList or TMDB. */
+/** What's here that matches, grouped, then places and actions, then asking the sources. */
 function Results({ q, onDiscover }: { q: string; onDiscover: () => void }) {
   const api = useApi()
   const go = useGo()
@@ -338,8 +313,8 @@ function Results({ q, onDiscover }: { q: string; onDiscover: () => void }) {
       go: music,
     })),
     ...commands.filter(matches),
-    ...(features && (can?.request || can?.manageShows)
-      ? [{ key: 'discover', group: 'Elsewhere', title: `${can.manageShows ? 'Add' : 'Request'} “${q}”`, meta: 'Search AniList or TMDB', icon: Plus, go: onDiscover }]
+    ...(features && (can?.request || can?.manageShows || can?.downloads)
+      ? [{ key: 'discover', group: 'Elsewhere', title: `${can.manageShows || can.downloads ? 'Add' : 'Request'} “${q}”`, meta: 'Search RSS & Torznab sources', icon: Plus, go: onDiscover }]
       : []),
   ]
   if (!data && isFetching)
@@ -436,34 +411,34 @@ function CommandList({ commands }: { commands: Command[] }) {
   )
 }
 
-/** Discover: recommendations and what's popular, or what AniList and TMDB have for `query`. */
+const KINDS: { value: AddMediaKind | ''; label: string }[] = [
+  { value: '', label: 'All media' },
+  { value: 'SHOW', label: 'Shows' },
+  { value: 'MOVIE', label: 'Movies' },
+  { value: 'BOOK', label: 'Books' },
+  { value: 'MUSIC', label: 'Music' },
+]
+
+/** Add media: lanes of what the sources have, or what they have for `query`. */
 function Browse({ query }: { query: string }) {
   const api = useApi()
   const me = useMe()
   const go = useGo()
   const { server } = useSession()
   const column = useColumnWidth(3, GUTTER, GAP)
-  const { data: libraries } = useLibraries()
-  const [library, setLibrary] = useState('')
-  const [category, setCategory] = useState('')
-  const [picked, setPicked] = useState<DiscoverResult | null>(null)
+  const [kind, setKind] = useState<AddMediaKind | ''>('')
+  const [source, setSource] = useState('')
+  const [picked, setPicked] = useState<MediaItem | null>(null)
   const features = useFeatures()
-  const manage = !!me?.permissions.manageShows
-  const action = useAction()
-  const allowed = !!features && (manage || !!me?.permissions.request)
+  const canDownload = !!(me?.permissions.manageShows || me?.permissions.downloads)
+  const allowed = !!features && (canDownload || !!me?.permissions.request)
 
   const { data, error } = useQuery({
-    queryKey: ['discover', query, library],
-    queryFn: async () => (await api.request(DiscoverQuery, { query, library: library || null })).discover,
+    queryKey: ['addMedia', query, kind, source],
+    queryFn: async () => (await api.request(AddMediaQuery, { query: query || null, kind: kind || null, source: source || null })).addMedia,
     enabled: allowed,
     placeholderData: (p) => p,
-  })
-  const forYou = useQuery({
-    queryKey: ['discover', 'for-you', library],
-    queryFn: async () => (await api.request(ForYouQuery, { library: library || null })).forYou,
-    enabled: !query && !!action && allowed,
-    placeholderData: (p) => p,
-    staleTime: 5 * 60_000,
+    staleTime: 60_000,
   })
   const [stored] = useState(() => recents(server.id))
   const { data: recent } = useQuery({
@@ -473,8 +448,20 @@ function Browse({ query }: { query: string }) {
     gcTime: 0,
   })
 
-  const results = ofMediaType(data?.results ?? [], category)
-  const videoLibraries = (libraries ?? []).filter((l) => l.kind === 'VIDEO')
+  const browsing = !query && !kind
+  const results: MediaItem[] = !data
+    ? []
+    : kind === 'SHOW'
+      ? data.shows
+      : kind === 'MOVIE'
+        ? data.movies
+        : kind === 'BOOK'
+          ? data.books
+          : kind === 'MUSIC'
+            ? data.music
+            : [...data.shows, ...data.movies, ...data.books, ...data.music]
+  const total = data ? data.shows.length + data.movies.length + data.books.length + data.music.length : 0
+  const plural = kind ? MEDIA_KINDS[kind].plural.toLowerCase() : 'media'
   return (
     <>
       {!query && (
@@ -486,49 +473,61 @@ function Browse({ query }: { query: string }) {
         <>
           <View>
             <Text className="font-sans text-[28px] font-semibold text-ink" style={{ lineHeight: 35, letterSpacing: -0.56 }}>
-              {manage ? 'Add shows' : 'Request shows'}
+              {canDownload ? 'Add media' : 'Request media'}
             </Text>
             <View className="mt-4 flex-row gap-2">
-              {videoLibraries.length > 1 && (
+              {data && data.sources.length > 1 && (
                 <View className="flex-1">
-                  <Select
-                    title="Library"
-                    value={library || data?.library || ''}
-                    options={videoLibraries.map((l) => ({ value: l.name, label: l.name }))}
-                    onChange={setLibrary}
-                  />
+                  <Select title="Source" value={source} options={[{ value: '', label: 'All sources' }, ...data.sources.map((s) => ({ value: s, label: s }))]} onChange={setSource} />
                 </View>
               )}
               <View className="flex-1">
-                <Select title="Type" value={category} options={mediaOptions} onChange={setCategory} />
+                <Select title="Type" value={kind} options={KINDS} onChange={setKind} />
               </View>
             </View>
           </View>
           {error && <ErrorText>{(error as Error).message}</ErrorText>}
-          {!query &&
-            action &&
-            (forYou.data
-              ? forYou.data.shelves
-                  .filter((row) => ofMediaType(row.results, category).length > 0)
-                  .map((row) => <DiscoverShelf key={row.key} title={row.name} results={ofMediaType(row.results, category)} />)
-              : forYou.isPending && <RowSkeleton />)}
-          {!data && !error && <PosterGridSkeleton count={9} />}
-          {data && results.length === 0 && <Empty title={query ? `Nothing called “${query}”${category ? ' of this type' : ''}` : 'No titles of this type'} />}
-          {data && (
-            <View>
-              {!query && results.length > 0 && <Text className="font-sans mb-4 text-[15px] font-semibold tracking-tight text-ink">Popular right now</Text>}
+          {data && data.errors.length > 0 && <Text className="font-sans text-xs text-warn">Some sources couldn't be reached: {data.errors.join(' · ')}</Text>}
+          {!data && !error && (
+            <>
+              <RowSkeleton />
+              <PosterGridSkeleton count={9} />
+            </>
+          )}
+          {data && !data.hasSources && (
+            <Empty title="No RSS or Torznab sources yet">Add an RSS feed or Torznab indexer in Settings to browse and download media here.</Empty>
+          )}
+          {data &&
+            data.hasSources &&
+            browsing &&
+            (total === 0 ? (
+              <Empty title="No items returned from your sources">Your configured RSS or Torznab feeds didn't return any releases right now.</Empty>
+            ) : (
+              <>
+                <MediaLane title="Recommended for you" items={data.recommendations} canDownload={canDownload} showKind onPick={setPicked} />
+                <MediaLane title="Shows" items={data.shows} canDownload={canDownload} onPick={setPicked} />
+                <MediaLane title="Movies" items={data.movies} canDownload={canDownload} onPick={setPicked} />
+                <MediaLane title="Books" items={data.books} canDownload={canDownload} onPick={setPicked} />
+                <MediaLane title="Music" items={data.music} canDownload={canDownload} square onPick={setPicked} />
+              </>
+            ))}
+          {data &&
+            data.hasSources &&
+            !browsing &&
+            (results.length === 0 ? (
+              <Empty title={query ? `Nothing called “${query}”${kind ? ` in ${plural}` : ''}` : `No ${plural} found`} />
+            ) : (
               <View className="flex-row flex-wrap" style={{ gap: GAP, rowGap: 20 }}>
-                {results.map((r) => (
-                  <ResultCard key={`${r.provider}${r.category}${r.id}`} r={r} width={column} action={action} onPick={() => setPicked(r)} />
+                {results.map((item) => (
+                  <MediaCard key={item.id} item={item} width={column} canDownload={canDownload} square={kind === 'MUSIC'} showKind={!kind} onPick={() => setPicked(item)} />
                 ))}
               </View>
-            </View>
-          )}
-          <PickSheet r={picked} action={action} onClose={() => setPicked(null)} />
+            ))}
+          <MediaSheet item={picked} libraries={data?.libraries ?? []} canDownload={canDownload} onClose={() => setPicked(null)} />
         </>
       )}
       {!allowed && !query && !recent?.length && (
-        <Empty title="Search your libraries">{features && me ? "You can't request shows" : 'Titles, episodes and music, as you type.'}</Empty>
+        <Empty title="Search your libraries">{features && me ? "You can't add or request media" : 'Titles, episodes and music, as you type.'}</Empty>
       )}
     </>
   )

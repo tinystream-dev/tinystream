@@ -1605,7 +1605,7 @@ async fn public_clip(state: &AppState, code: &str) -> Option<Row> {
 }
 
 async fn revive(state: &Arc<AppState>, r: &Row) {
-    if r.quote.is_none() && r.state == "evicted" || (r.state == "ready" && on_disk(state, r).is_none()) {
+    if r.quote.is_none() && (r.state == "evicted" || (r.state == "ready" && on_disk(state, r).is_none())) {
         let can = auth::load_user(state, r.owner_id).await.ok().flatten().is_some_and(|u| u.permissions.clip);
 
         if can
@@ -1694,7 +1694,7 @@ pub async fn page(
 
     let meta = format!(
         r##"<meta name="robots" content="noindex">
-<meta property="og:site_name" content="tinystream">
+<meta property="og:site_name" content="Cobia">
 <meta property="og:type" content="video.other">
 <meta property="og:url" content="{page}">
 <meta property="og:title" content="{title}">
@@ -1762,7 +1762,7 @@ fn screenshot_page(r: &Row, base: &str, code: &str, title: &str, about: &str, re
 
     let meta = format!(
         r##"<meta name="robots" content="noindex">
-<meta property="og:site_name" content="tinystream">
+<meta property="og:site_name" content="Cobia">
 <meta property="og:type" content="website">
 <meta property="og:url" content="{page}">
 <meta property="og:title" content="{title}">
@@ -1834,7 +1834,7 @@ fn quote_page(r: &Row, quote: &str, base: &str, code: &str, cover: bool, theme: 
 
     let meta = format!(
         r##"<meta name="robots" content="noindex">
-<meta property="og:site_name" content="tinystream">
+<meta property="og:site_name" content="Cobia">
 <meta property="og:type" content="article">
 <meta property="og:url" content="{page}">
 <meta property="og:title" content="{title}">

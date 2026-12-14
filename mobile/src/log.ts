@@ -11,7 +11,7 @@ const lines: string[] = []
 /** Takes out what shouldn't be in a log someone pastes into an issue. */
 export function redact(text: string) {
   return text
-    .replace(/\b((?:https?|wss?|tinystream):\/\/[^\s?#"'<>]*)\?[^\s#"'<>]*/gi, '$1?…')
+    .replace(/\b((?:https?|wss?|cobia):\/\/[^\s?#"'<>]*)\?[^\s#"'<>]*/gi, '$1?…')
     .replace(/\b(bearer\s+)[\w\-.~+/]+=*/gi, '$1…')
     .replace(/("?(?:token|password|secret)"?\s*[:=]\s*"?)[^"\s,}]+/gi, '$1…')
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Finding the server someone typed in: each origin in turn, until one
-// answers as a tinystream server would.
+// answers as a Cobia server would.
 
 import type { SignInStyle } from '../gql/graphql'
 import { type Origin, origins } from './address'
 
 export type Found = { origin: Origin; version: string; setupRequired: boolean; signInStyle: SignInStyle }
 
-export type ProbeFailure = 'address' | 'unreachable' | 'tls' | 'not-tinystream'
+export type ProbeFailure = 'address' | 'unreachable' | 'tls' | 'not-cobia'
 
 export class ProbeError extends Error {
   constructor(
@@ -55,14 +55,14 @@ function server(body: string): Omit<Found, 'origin'> | null {
 
 export async function probe(input: string): Promise<Found> {
   const tries = origins(input)
-  if (!tries.length) throw new ProbeError('address', 'That doesn’t look like an address. Try something like tinystream.lan:3000.')
+  if (!tries.length) throw new ProbeError('address', 'That doesn’t look like an address. Try something like cobia.lan:3000.')
   let failure: ProbeError | null = null
   for (const origin of tries) {
     const answer = await post(`${origin}/api/graphql`, JSON.stringify({ query: QUERY }))
     if (answer.ok) {
       const found = server(answer.body)
       if (found) return { origin, ...found }
-      failure ??= new ProbeError('not-tinystream', `Something answered at ${origin}, but it isn’t a tinystream server.`)
+      failure ??= new ProbeError('not-cobia', `Something answered at ${origin}, but it isn’t a Cobia server.`)
       continue
     }
     console.info(`probe ${origin}:`, answer.timedOut ? 'timed out' : answer.error)

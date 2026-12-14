@@ -174,7 +174,7 @@ impl Stream for FileStream {
     }
 }
 
-/// Plays the clip from a `tinystream://` stream, rendering what mpv has, until a frame with
+/// Plays the clip from a `cobia://` stream, rendering what mpv has, until a frame with
 /// something on it arrives; returns the decoder mpv used.
 fn play(hwdec: &str, render_node: Option<&File>) -> String {
     // llvmpipe renders every frame of a run black about half the time through mpv's default
@@ -182,8 +182,8 @@ fn play(hwdec: &str, render_node: Option<&File>) -> String {
     let mpv =
         Mpv::new(&[("vo", "libmpv"), ("ao", "null"), ("hwdec", hwdec), ("keep-open", "yes"), ("fbo-format", "rgba8")])
             .unwrap();
-    mpv.add_protocol("tinystream", |uri| {
-        assert_eq!(uri, "tinystream://testsrc");
+    mpv.add_protocol("cobia", |uri| {
+        assert_eq!(uri, "cobia://testsrc");
         Some(Box::new(FileStream(File::open(CLIP).ok()?)) as Box<dyn Stream>)
     })
     .unwrap();
@@ -194,7 +194,7 @@ fn play(hwdec: &str, render_node: Option<&File>) -> String {
     let render = RenderContext::new_gl(&mpv, init).unwrap();
     let target = Target::new(&egl, 64, 36);
 
-    mpv.command(&["loadfile", "tinystream://testsrc"]).unwrap();
+    mpv.command(&["loadfile", "cobia://testsrc"]).unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut decoder = String::new();
@@ -287,4 +287,23 @@ fn reads_nodes() {
     }
 
     panic!("the clip never loaded");
+}
+
+#[test]
+fn observes_video_params_as_a_node() {
+    let mpv = Mpv::new(&[("vo", "null"), ("ao", "null"), ("pause", "yes")]).unwrap();
+    mpv.observe_property(1, "video-params", mpv::Format::Node).unwrap();
+    mpv.command(&["loadfile", CLIP]).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        if let Some(Event::PropertyChange { id: 1, value: mpv::Value::Node(params), .. }) = mpv.wait_event(0.1)
+            && let Some(width) = params.get("w")
+        {
+            assert_eq!(width.as_i64(), Some(320));
+            assert_eq!(params.get("h").and_then(mpv::Node::as_i64), Some(180));
+            return;
+        }
+    }
+    panic!("mpv never reported the video's dimensions");
 }

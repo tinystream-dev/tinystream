@@ -66,7 +66,7 @@
 
 /*
  * Component styles: material and motion only, never layout. Layered is how
- * tinystream always looked. Squircle corners are scaled in lib/theme.ts.
+ * Cobia always looked. Squircle corners are scaled in lib/theme.ts.
  */
 :root {
   --lift: drop-shadow(0 1px 1px color-mix(in srgb, var(--color-shade) 35%, transparent))

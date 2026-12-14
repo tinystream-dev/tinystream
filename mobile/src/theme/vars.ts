@@ -2,7 +2,7 @@
 // A scheme's tokens as the variables tailwind.config.ts reads: each colour
 // as the scheme has it, and its channels for opacity modifiers.
 
-import { TOKENS, type Tokens, parseColor } from '@tinystream/shared/theme'
+import { TOKENS, type Tokens, parseColor } from '@cobia/shared/theme'
 
 /** Over artwork and video: neutral, unless the look asks for the scheme there too. */
 export const MEDIA = ['media-ink', 'media-shade', 'media-panel', 'media-canvas'] as const

@@ -40,14 +40,14 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             })?;
         }
 
-        choices.push(quote!(::tinysdk::form::Choice::new(#value, #label)));
+        choices.push(quote!(::cobia_sdk::form::Choice::new(#value, #label)));
         values.push(quote!(Self::#ident => #value));
         parse.push(quote!(#value => ::std::option::Option::Some(Self::#ident)));
     }
 
     Ok(quote! {
-        impl ::tinysdk::Choices for #name {
-            fn choices() -> ::std::vec::Vec<::tinysdk::form::Choice> {
+        impl ::cobia_sdk::Choices for #name {
+            fn choices() -> ::std::vec::Vec<::cobia_sdk::form::Choice> {
                 ::std::vec![#(#choices),*]
             }
 
@@ -63,25 +63,25 @@ pub fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
         }
 
-        impl ::tinysdk::Setting for #name {
-            fn kind() -> ::tinysdk::form::Kind {
-                ::tinysdk::__private::choices_kind::<Self>()
+        impl ::cobia_sdk::Setting for #name {
+            fn kind() -> ::cobia_sdk::form::Kind {
+                ::cobia_sdk::__private::choices_kind::<Self>()
             }
 
             fn parse(
-                value: ::std::option::Option<&::tinysdk::__private::Value>,
+                value: ::std::option::Option<&::cobia_sdk::__private::Value>,
             ) -> ::std::result::Result<Self, ::std::string::String> {
-                ::tinysdk::__private::choices_parse(value)
+                ::cobia_sdk::__private::choices_parse(value)
             }
 
-            fn to_value(&self) -> ::std::option::Option<::tinysdk::__private::Value> {
-                ::tinysdk::__private::choices_value(self)
+            fn to_value(&self) -> ::std::option::Option<::cobia_sdk::__private::Value> {
+                ::cobia_sdk::__private::choices_value(self)
             }
         }
 
-        impl ::tinysdk::PerLibrary for #name {
-            fn each() -> ::tinysdk::form::Each {
-                ::tinysdk::__private::choices_each::<Self>()
+        impl ::cobia_sdk::PerLibrary for #name {
+            fn each() -> ::cobia_sdk::form::Each {
+                ::cobia_sdk::__private::choices_each::<Self>()
             }
         }
     })

@@ -12,7 +12,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "announcer"
 version = "0.1.0"
 dependencies = [
- "tinysdk",
+ "cobia-sdk",
 ]
 
 [[package]]
@@ -46,7 +46,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "cargo-tinystream"
+name = "cargo-cobia"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -71,6 +71,29 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "cobia-sdk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cobia-sdk-macros",
+ "serde",
+ "serde_json",
+ "url",
+ "wit-bindgen",
+]
+
+[[package]]
+name = "cobia-sdk-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn",
+ "toml",
+]
 
 [[package]]
 name = "crc32fast"
@@ -418,14 +441,14 @@ dependencies = [
 name = "nickname"
 version = "0.1.0"
 dependencies = [
- "tinysdk",
+ "cobia-sdk",
 ]
 
 [[package]]
 name = "ntfy"
 version = "0.1.0"
 dependencies = [
- "tinysdk",
+ "cobia-sdk",
 ]
 
 [[package]]
@@ -543,7 +566,7 @@ dependencies = [
 name = "sdk-probe"
 version = "0.1.0"
 dependencies = [
- "tinysdk",
+ "cobia-sdk",
 ]
 
 [[package]]
@@ -663,29 +686,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tinysdk"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "tinysdk-macros",
- "url",
- "wit-bindgen",
-]
-
-[[package]]
-name = "tinysdk-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "serde_json",
- "syn",
- "toml",
-]
-
-[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -750,7 +750,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 name = "uptime"
 version = "0.1.0"
 dependencies = [
- "tinysdk",
+ "cobia-sdk",
 ]
 
 [[package]]

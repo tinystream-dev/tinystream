@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-squircle"
+name = "cobia-squircle"
 description = "Continuous-curvature corners, the same as packages/shared/src/squircle.ts"
 version.workspace = true
 edition.workspace = true

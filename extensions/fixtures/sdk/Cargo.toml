@@ -10,9 +10,9 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-tinysdk = { path = "../../sdk" }
+cobia-sdk = { path = "../../sdk" }
 
-[package.metadata.tinystream]
+[package.metadata.cobia]
 id = "test.sdk"
 name = "SDK probe"
 http = ["setting:server"]

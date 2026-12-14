@@ -139,6 +139,8 @@ pub trait VideoSurface: Send + Sync {
     /// Replaces the text overlay without reloading or seeking the video.
     fn subtitles(&self, _document: Option<Arc<crate::player::subtitles::Document>>) {}
 
+    fn subtitle_frame(&self, frame: SubtitleFrame);
+
     /// The newest finished frame. It's not drawn into again until a newer one has been taken.
     fn frame(&self) -> Option<VideoFrame>;
 
@@ -149,12 +151,21 @@ pub trait VideoSurface: Send + Sync {
     fn failure(&self) -> Option<String>;
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SubtitleFrame {
+    pub paused: bool,
+    pub time: Option<f64>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub margins: [i32; 4],
+}
+
 #[derive(Debug, Clone)]
 pub struct VideoFrame {
     pub texture: wgpu::Texture,
     /// Counts up with each frame mpv renders.
     pub id: u64,
-    pub subtitles: Option<Arc<tinystream_subtitle_renderer::Frame>>,
+    pub subtitles: Option<Arc<cobia_subtitle_renderer::Frame>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -197,7 +208,7 @@ fn pip_attributes() -> iced_winit::winit::window::WindowAttributes {
     use iced_winit::winit::dpi::LogicalSize;
     use iced_winit::winit::window::{Window, WindowLevel};
     Window::default_attributes()
-        .with_title("Picture in picture — tinystream")
+        .with_title("Picture in picture — Cobia")
         .with_inner_size(LogicalSize::new(480.0, 270.0))
         .with_min_inner_size(LogicalSize::new(240.0, 135.0))
         .with_decorations(false)

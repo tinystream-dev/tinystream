@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Whether to show system notifications for new episodes, per browser.
 
-const KEY = 'tinystream.notify'
+const KEY = 'cobia.notify'
 
 export function notifyEnabled() {
   return typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem(KEY) !== 'off'

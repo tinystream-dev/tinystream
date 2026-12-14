@@ -9,7 +9,7 @@ use security_framework::passwords::{delete_generic_password, get_generic_passwor
 use crate::api::Token;
 use crate::secrets::{Secrets, Stored};
 
-const SERVICE: &str = "tinystream";
+const SERVICE: &str = "cobia";
 /// `errSecItemNotFound`.
 const NOT_FOUND: i32 = -25300;
 
@@ -22,8 +22,8 @@ fn account(id: u64) -> String {
     format!("server-{id}")
 }
 
-fn read(id: u64) -> Result<Option<Token>> {
-    match get_generic_password(SERVICE, &account(id)) {
+fn read(service: &str, id: u64) -> Result<Option<Token>> {
+    match get_generic_password(service, &account(id)) {
         Ok(bytes) => {
             let token = String::from_utf8(bytes).map_err(|_| anyhow!("Invalid saved credential."))?;
             Ok(Some(Token(token)))
@@ -33,11 +33,11 @@ fn read(id: u64) -> Result<Option<Token>> {
     }
 }
 
-fn write(id: u64, token: Option<Token>) -> Result<()> {
+fn write(service: &str, id: u64, token: Option<Token>) -> Result<()> {
     match token {
-        Some(token) => set_generic_password(SERVICE, &account(id), token.0.as_bytes())
+        Some(token) => set_generic_password(service, &account(id), token.0.as_bytes())
             .map_err(|_| anyhow!("Can't save the credential.")),
-        None => match delete_generic_password(SERVICE, &account(id)) {
+        None => match delete_generic_password(service, &account(id)) {
             Err(error) if error.code() != NOT_FOUND => Err(anyhow!("Can't remove the saved credential.")),
             _ => Ok(()),
         },
@@ -48,7 +48,11 @@ impl Secrets for MacSecrets {
     fn get(&self, id: u64) -> BoxFuture<'_, Result<Stored>> {
         Box::pin(async move {
             let _guard = self.lock.lock().await;
-            let token = tokio::task::spawn_blocking(move || read(id)).await??;
+            let token = tokio::task::spawn_blocking(move || match read(SERVICE, id)? {
+                None => read("tinystream", id),
+                token => Ok(token),
+            })
+            .await??;
             Ok(Stored { token, fallback: false })
         })
     }
@@ -56,7 +60,13 @@ impl Secrets for MacSecrets {
     fn set(&self, id: u64, token: Option<Token>) -> BoxFuture<'_, Result<bool>> {
         Box::pin(async move {
             let _guard = self.lock.lock().await;
-            tokio::task::spawn_blocking(move || write(id, token)).await??;
+            tokio::task::spawn_blocking(move || {
+                if token.is_none() {
+                    write("tinystream", id, None)?;
+                }
+                write(SERVICE, id, token)
+            })
+            .await??;
             Ok(false)
         })
     }

@@ -1,5 +1,5 @@
 [package]
-name = "tinystream-subtitles"
+name = "cobia-subtitles"
 description = "The web player's subtitles: rustyass, in the browser"
 version.workspace = true
 edition.workspace = true
@@ -12,6 +12,6 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-tinystream-subtitle-renderer = { path = "../../subtitles" }
+cobia-subtitle-renderer = { path = "../../subtitles" }
 # Has to be the version of the wasm-bindgen CLI that builds it.
 wasm-bindgen = "=0.2.126"

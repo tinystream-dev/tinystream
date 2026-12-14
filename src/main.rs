@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! # tinystream
+//! # Cobia
 //!
-//! <img src="https://raw.githubusercontent.com/tinystream-dev/tinystream/main/assets/logos/logo.svg" alt="tinystream logo" width="128">
+//! <img src="https://raw.githubusercontent.com/getcobia/cobia/main/assets/logos/cobia-compact-white.svg" alt="Cobia" width="320">
 //!
 //! A small self-hosted media server for your shows, movies and music.
 //!
-//! [![CI](https://github.com/tinystream-dev/tinystream/actions/workflows/ci.yml/badge.svg)](https://github.com/tinystream-dev/tinystream/actions/workflows/ci.yml)
-//! [![Release](https://github.com/tinystream-dev/tinystream/actions/workflows/release.yml/badge.svg)](https://github.com/tinystream-dev/tinystream/actions/workflows/release.yml)
-//! [![Latest release](https://img.shields.io/github/v/release/tinystream-dev/tinystream?sort=semver)](https://github.com/tinystream-dev/tinystream/releases/latest)
-//! [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](https://github.com/tinystream-dev/tinystream/blob/main/LICENSE)
+//! [![CI](https://github.com/getcobia/cobia/actions/workflows/ci.yml/badge.svg)](https://github.com/getcobia/cobia/actions/workflows/ci.yml)
+//! [![Release](https://github.com/getcobia/cobia/actions/workflows/release.yml/badge.svg)](https://github.com/getcobia/cobia/actions/workflows/release.yml)
+//! [![Latest release](https://img.shields.io/github/v/release/getcobia/cobia?sort=semver)](https://github.com/getcobia/cobia/releases/latest)
+//! [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](https://github.com/getcobia/cobia/blob/main/LICENSE)
 //! [![Rust 1.94+](https://img.shields.io/badge/rust-1.94%2B-orange.svg)](https://www.rust-lang.org)
 //!
 //! ## License
 //!
-//! Released under the [AGPL-3.0-or-later](https://github.com/tinystream-dev/tinystream/blob/main/LICENSE) open-source license.
+//! Released under the [AGPL-3.0-or-later](https://github.com/getcobia/cobia/blob/main/LICENSE) open-source license.
 
 #![cfg_attr(not(feature = "torrent"), allow(dead_code, unused_imports))]
 #![recursion_limit = "256"]
@@ -41,6 +41,7 @@ mod notifications;
 mod paths;
 mod secrets;
 mod state;
+mod subtitles;
 mod tailscale;
 mod tint;
 mod together;
@@ -52,7 +53,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::serve::ListenerExt;
 use clap::Parser;
-use tinystream_theme as theme;
+use cobia_theme as theme;
 use tokio::net::TcpListener;
 
 use crate::cli::{Cli, Command};
@@ -74,6 +75,10 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         },
     };
+
+    for other in &paths.other_databases {
+        eprintln!("Using database {}; also found {}.", paths.database().display(), other.display());
+    }
 
     match cli.command.unwrap_or(Command::Serve) {
         Command::Paths => {
@@ -162,7 +167,7 @@ async fn reset_password(paths: Paths, username: String, password: Option<String>
     };
 
     auth::validate_credentials(&username, &password).map_err(|e| anyhow::anyhow!(e.message))?;
-    let db = db::open(&paths.database()).await?;
+    let db = db::open(paths.database()).await?;
     let hash = auth::hash_password(password).await?;
 
     let updated = sqlx::query("UPDATE users SET password_hash = ? WHERE username = ?")
@@ -184,7 +189,7 @@ async fn reset_password(paths: Paths, username: String, password: Option<String>
 }
 
 async fn rotate_secret_key(paths: Paths) -> anyhow::Result<()> {
-    let db = db::open(&paths.database()).await?;
+    let db = db::open(paths.database()).await?;
     let secrets = secrets::Secrets::open(&paths.secret_key, &db).await?;
     let count = secrets.rotate(&db).await?;
 
@@ -204,18 +209,19 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         .unwrap_or_else(|| "info".into());
 
     let log = logging::init(&paths, &level)?;
-    tracing::info!("tinystream {}", env!("TINYSTREAM_VERSION"));
+    tracing::info!("Cobia {}", env!("COBIA_VERSION"));
     tracing::info!("config: {} ({})", paths.config_file.display(), paths.config_source);
     tracing::info!("data:   {} ({})", paths.data_dir.display(), paths.data_source);
+    tracing::info!("database: {}", paths.database().display());
 
     let events = Events::new();
     let config = ConfigStore::load(&paths.config_file, events.clone())?;
     config.watch().context("can't watch config.toml for changes")?;
-    let db = db::open(&paths.database()).await.context("can't open the database")?;
+    let db = db::open(paths.database()).await.context("can't open the database")?;
     let secrets = Arc::new(secrets::Secrets::open(&paths.secret_key, &db).await?);
 
     let http = reqwest::Client::builder()
-        .user_agent(concat!("tinystream/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("cobia/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
 
@@ -237,6 +243,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         log,
         scanner,
         metadata: metadata::MetadataService::new(http.clone()),
+        subtitles: Default::default(),
         media,
         passkeys: Default::default(),
         throttle: Default::default(),

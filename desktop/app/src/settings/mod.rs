@@ -552,7 +552,7 @@ impl Settings {
                 let Some(editor) = &mut self.editor else { return };
                 let parsed = match kind {
                     "Int" => value.parse::<i32>().ok().map(|n| json!(n)),
-                    "Color" => tinystream_theme::Color::parse(&value).filter(|c| c.opaque()).map(|_| json!(value)),
+                    "Color" => cobia_theme::Color::parse(&value).filter(|c| c.opaque()).map(|_| json!(value)),
                     "Float" => value.parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| json!(n)),
                     _ => Some(json!(value)),
                 };
@@ -952,9 +952,9 @@ mod render_tests {
     #[ignore = "requires Vulkan; renders settings and verifies the save control"]
     fn settings_editor_renders_and_saves() {
         use iced_core::{Event, Point, Size, mouse};
-        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
+        let output = std::env::var_os("COBIA_TEST_ARTIFACT_DIR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("tinystream-settings-qa"));
+            .unwrap_or_else(|| std::env::temp_dir().join("cobia-settings-qa"));
         std::fs::create_dir_all(&output).unwrap();
         let mut app = crate::app::App::new(crate::route::Route::Settings, crate::window_state::WindowState::default());
         crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));
@@ -983,8 +983,8 @@ mod render_tests {
             ],
         );
         assert!(messages.iter().any(|m| matches!(m, AppMessage::Settings(Message::Save))));
-        let grey = tinystream_theme::find_builtin("grey").unwrap();
-        let seeds: Vec<_> = tinystream_theme::SEEDS
+        let grey = cobia_theme::find_builtin("grey").unwrap();
+        let seeds: Vec<_> = cobia_theme::SEEDS
             .iter()
             .zip(grey.scheme.seeds)
             .map(|(name, c)| json!({"name":name,"value":format!("#{:02x}{:02x}{:02x}",c.r,c.g,c.b)}))

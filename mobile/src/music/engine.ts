@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { AudioEngine, EngineEvents, Item } from '@tinystream/shared/music'
+import type { AudioEngine, EngineEvents, Item } from '@cobia/shared/music'
 import { Audio, type Metadata } from '../../modules/audio'
 import { resolve } from '../lib/address'
 import type { Connection } from '../session'

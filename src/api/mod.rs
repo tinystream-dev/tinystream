@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#[cfg(feature = "torrent")]
+mod add_media;
 mod appearance;
 mod auth;
 #[cfg(feature = "torrent")]
@@ -23,6 +25,7 @@ mod notifications;
 mod schema;
 mod settings;
 mod subsonic;
+mod subtitles;
 mod together;
 mod upload;
 mod users;
@@ -123,7 +126,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     #[cfg(not(feature = "web-ui"))]
     let app = app.route(
         "/",
-        get(|| async { "tinystream is running. This build has no web UI (built without the `web-ui` feature)." }),
+        get(|| async { "Cobia is running. This build has no web UI (built without the `web-ui` feature)." }),
     );
 
     let compression = CompressionLayer::new().compress_when(SizeAbove::new(256).and(compressible));
@@ -215,12 +218,13 @@ async fn graphql_post(State(api): State<Api>, headers: HeaderMap, req: Request) 
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let ip = throttle::client(&req, &api.state.config.current().network);
 
-    let req = match upload::graphql_request(req).await {
+    let session = session(&api.state, headers, ip, peer).await;
+
+    let req = match upload::graphql_request(req, session.user.as_ref()).await {
         Ok(r) => r,
         Err(e) => return e,
     };
 
-    let session = session(&api.state, headers, ip, peer).await;
     GraphQLResponse::from(api.schema.execute(req.data(session)).await).into_response()
 }
 

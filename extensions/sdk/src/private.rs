@@ -19,7 +19,7 @@ use crate::websocket::{Socket, Sockets};
 #[diagnostic::on_unimplemented(
     message = "`{Self}` isn't exported",
     label = "add `#[export]` to its `impl Extension`",
-    note = "`#[export]` embeds the manifest from `Cargo.toml` and plugs the extension into tinystream"
+    note = "`#[export]` embeds the manifest from `Cargo.toml` and plugs the extension into cobia"
 )]
 pub trait Exported {
     /// The manifest, as JSON.
@@ -262,7 +262,19 @@ impl<C: Into<Choice>, E: std::fmt::Display> IntoChoices for Result<Vec<C>, E> {
 
 /// Narrows a number field to `min` and `max`.
 pub fn ranged(kind: Kind, min: Option<f64>, max: Option<f64>) -> Kind {
-    let narrow = |range: Range| Range { min: min.or(range.min), max: max.or(range.max), ..range };
+    let narrow = |range: Range| Range {
+        min: match (range.min, min) {
+            (Some(a), Some(b)) if b.is_finite() => Some(a.max(b)),
+            (_, Some(b)) => Some(b),
+            (a, None) => a,
+        },
+        max: match (range.max, max) {
+            (Some(a), Some(b)) if b.is_finite() => Some(a.min(b)),
+            (_, Some(b)) => Some(b),
+            (a, None) => a,
+        },
+        ..range
+    };
     match kind {
         Kind::Number(range) => Kind::Number(narrow(range)),
         Kind::LibraryMap(Each::Number(range)) => Kind::LibraryMap(Each::Number(narrow(range))),
@@ -298,4 +310,47 @@ pub fn action_values<T: serde::de::DeserializeOwned>(json: &str) -> Option<T> {
 /// Writes the values an action holds after its name and a colon.
 pub fn action_with<T: serde::Serialize>(name: &str, values: &T) -> String {
     format!("{name}:{}", serde_json::to_string(values).expect("actions' values write as JSON"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranged_narrows_without_widening() {
+        let u8_kind = Kind::Number(Range { min: Some(0.0), max: Some(255.0), integer: true });
+        assert_eq!(
+            ranged(u8_kind.clone(), Some(-10.0), Some(300.0)),
+            Kind::Number(Range { min: Some(0.0), max: Some(255.0), integer: true })
+        );
+        assert_eq!(
+            ranged(u8_kind.clone(), Some(5.0), Some(100.0)),
+            Kind::Number(Range { min: Some(5.0), max: Some(100.0), integer: true })
+        );
+        assert_eq!(
+            ranged(u8_kind, Some(-5.0), Some(100.0)),
+            Kind::Number(Range { min: Some(0.0), max: Some(100.0), integer: true })
+        );
+
+        let invalid = ranged(
+            Kind::Number(Range { min: Some(0.0), max: Some(255.0), integer: true }),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+        );
+        let Kind::Number(invalid) = invalid else { panic!("expected a number range") };
+        assert!(invalid.min.unwrap().is_nan());
+        assert_eq!(invalid.max, Some(f64::INFINITY));
+
+        let open = Kind::Number(Range { min: None, max: None, integer: false });
+        assert_eq!(
+            ranged(open, Some(-1.5), Some(2.5)),
+            Kind::Number(Range { min: Some(-1.5), max: Some(2.5), integer: false })
+        );
+
+        let per_library = Kind::LibraryMap(Each::Number(Range { min: Some(0.0), max: Some(10.0), integer: true }));
+        assert_eq!(
+            ranged(per_library, Some(-5.0), Some(20.0)),
+            Kind::LibraryMap(Each::Number(Range { min: Some(0.0), max: Some(10.0), integer: true }))
+        );
+    }
 }

@@ -57,6 +57,8 @@ fn label(name: &str) -> String {
         "downloadLimit" | "slowDownloadLimit" => "Download limit (KB/s)".into(),
         "uploadLimit" | "slowUploadLimit" => "Upload limit (KB/s)".into(),
         "tmdbApiKey" => "TMDB API key".into(),
+        "apiKey" => "API key".into(),
+        "autoDownload" => "Download automatically on import".into(),
         "cudaDevice" => "CUDA device index".into(),
         "vaapiDevice" => "GPU device".into(),
         "cors" => "Allowed origins (CORS)".into(),
@@ -574,7 +576,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
         Tab::Credits => card(
             "Credits",
             column![
-                text(format!("tinystream {} · AGPL-3.0-or-later", crate::updates::VERSION), type_::SM, look.ink),
+                text(format!("Cobia {} · AGPL-3.0-or-later", crate::updates::VERSION), type_::SM, look.ink),
                 button("Third-party licenses", look).on_press(AppMessage::Overlay(Some(Overlay::Credits))).boxed()
             ]
             .spacing(12),
@@ -700,6 +702,7 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                     ("smtp", "SmtpConfigInput"),
                     ("scan", "ScanConfigInput"),
                     ("metadata", "MetadataConfigInput"),
+                    ("subtitles", "SubtitlesConfigInput"),
                     ("transcode", "TranscodeConfigInput"),
                     ("log", "LogConfigInput"),
                 ],
@@ -1445,8 +1448,8 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
                 schemes.push((column![text(name(scheme), type_::SM, look.ink), controls.wrap()].spacing(8)).boxed());
         }
     }
-    let builtin = tinystream_theme::find_builtin("grey").expect("built-in Grey");
-    let seeds: Vec<Value> = tinystream_theme::SEEDS
+    let builtin = cobia_theme::find_builtin("grey").expect("built-in Grey");
+    let seeds: Vec<Value> = cobia_theme::SEEDS
         .iter()
         .zip(builtin.scheme.seeds)
         .map(|(name, color)| json!({"name":name,"value":format!("#{:02x}{:02x}{:02x}",color.r,color.g,color.b)}))
@@ -1478,13 +1481,13 @@ fn appearance<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     cards.push((card("Color schemes", schemes, look)).boxed()).boxed()
 }
 fn scheme_preview<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
-    let mut scheme = tinystream_theme::find_builtin("grey").expect("built-in Grey").scheme;
+    let mut scheme = cobia_theme::find_builtin("grey").expect("built-in Grey").scheme;
     let mut errors = Vec::new();
     for seed in array(value, "seeds") {
         let name = seed["name"].as_str().unwrap_or_default();
         match (
-            tinystream_theme::SEEDS.iter().position(|s| *s == name),
-            seed["value"].as_str().and_then(tinystream_theme::Color::parse),
+            cobia_theme::SEEDS.iter().position(|s| *s == name),
+            seed["value"].as_str().and_then(cobia_theme::Color::parse),
         ) {
             (Some(i), Some(color)) if color.opaque() => scheme.seeds[i] = color,
             _ => errors.push(format!("Invalid seed: {name}")),
@@ -1492,7 +1495,7 @@ fn scheme_preview<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
     }
     for token in array(value, "overrides") {
         let name = token["name"].as_str().unwrap_or_default();
-        match (tinystream_theme::token_index(name), token["value"].as_str().and_then(tinystream_theme::Color::parse)) {
+        match (cobia_theme::token_index(name), token["value"].as_str().and_then(cobia_theme::Color::parse)) {
             (Some(i), Some(color)) => {
                 scheme.overrides.insert(i, color);
             },
@@ -1513,7 +1516,7 @@ fn scheme_preview<'a>(value: &Value, look: &Look) -> Element<'a, AppMessage> {
         .spacing(8)
     ]
     .spacing(16);
-    for warning in tinystream_theme::contrast_warnings(&tokens) {
+    for warning in cobia_theme::contrast_warnings(&tokens) {
         body = body.push(
             (text(
                 format!(

@@ -3,10 +3,10 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
-group = 'dev.tinystream.haptics'
+group = 'org.getcobia.haptics'
 
 android {
-  namespace 'dev.tinystream.haptics'
+  namespace 'org.getcobia.haptics'
   defaultConfig {
     versionCode 1
     versionName '1.0'

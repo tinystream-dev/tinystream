@@ -26,6 +26,7 @@ export class Engine {
   private node: AudioWorkletNode | null = null
   private worker: Worker | null = null
   private starting: Promise<void> | null = null
+  private requestedRate: number | undefined = undefined
   private generation = 0
   private marks: Mark[] = []
   private end: number | null = null
@@ -62,13 +63,22 @@ export class Engine {
    */
   start(rate?: number): Promise<void> {
     const wanted = rate ? Math.max(8000, Math.min(192000, rate)) : undefined
-    if (this.starting && wanted && this.ctx && this.ctx.sampleRate !== wanted) {
+    if (this.starting && wanted && this.ctx && this.ctx.sampleRate !== wanted && this.requestedRate !== wanted) {
+      if (this.node) this.node.port.onmessage = null
+      if (this.worker) this.worker.onmessage = null
       this.ctx.close().catch(() => {})
       this.worker?.terminate()
       this.ctx = null
       this.node = null
       this.worker = null
       this.starting = null
+      this.requestedRate = undefined
+      this.generation = 0
+      this.read = 0
+      this.readAt = 0
+      this.marks = []
+      this.end = null
+      this.current = null
     }
     this.starting ??= (async () => {
       let ctx: AudioContext
@@ -82,7 +92,7 @@ export class Engine {
       try {
         await ctx.audioWorklet.addModule(workletUrl)
         const sab = makeRing(ctx.sampleRate)
-        node = new AudioWorkletNode(ctx, 'tinystream-music', { numberOfInputs: 0, outputChannelCount: [2] })
+        node = new AudioWorkletNode(ctx, 'cobia-music', { numberOfInputs: 0, outputChannelCount: [2] })
         node.connect(ctx.destination)
         node.port.onmessage = (e: MessageEvent<FromWorklet>) => this.played(e.data)
         node.port.postMessage({ sab } satisfies ToWorklet)
@@ -115,6 +125,7 @@ export class Engine {
         this.ctx = ctx
         this.node = node
         this.worker = worker
+        this.requestedRate = wanted
       } catch (error) {
         worker?.terminate()
         node?.disconnect()

@@ -23,6 +23,19 @@ pub fn snapshot(
     path: &Path,
     input: &[Event],
 ) -> anyhow::Result<Vec<Message>> {
+    snapshot_frames(app, size, scale, cursor, path, input, 3)
+}
+
+/// Capture the input frame itself with zero extra frames, or let the UI settle afterwards.
+pub fn snapshot_frames(
+    app: &mut App,
+    size: Size<u32>,
+    scale: f32,
+    cursor: Option<iced_core::Point>,
+    path: &Path,
+    input: &[Event],
+    frames_after_input: u32,
+) -> anyhow::Result<Vec<Message>> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY),
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -36,7 +49,7 @@ pub fn snapshot(
     .context("no GPU adapter")?;
     let (device, queue) = futures::executor::block_on(
         adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("tinystream snapshot"),
+            label: Some("Cobia snapshot"),
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits { max_non_sampler_bindings: 2048, ..wgpu::Limits::default() }
                 .using_resolution(adapter.limits()),
@@ -63,7 +76,7 @@ pub fn snapshot(
         Viewport::with_physical_size(size, renderer::Scale { window: scale, application: app.ui_scale() });
     let extent = wgpu::Extent3d { width: size.width, height: size.height, depth_or_array_layers: 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("tinystream snapshot"),
+        label: Some("Cobia snapshot"),
         size: extent,
         mip_level_count: 1,
         sample_count: 1,
@@ -85,7 +98,7 @@ pub fn snapshot(
     let mut emitted = Vec::new();
     let mut operations: Vec<Box<dyn iced_core::widget::Operation>> = Vec::new();
     // A few frames, far enough apart that entrances finish and pictures are uploaded.
-    for frame in 0..6u32 {
+    for frame in 0..=2 + frames_after_input {
         let next = Viewport::with_physical_size(size, renderer::Scale { window: scale, application: app.ui_scale() });
         if let mouse::Cursor::Available(point) = cursor {
             let ratio = viewport.scale_factor() / next.scale_factor();
@@ -127,27 +140,20 @@ pub fn snapshot(
             );
             interface.operate(&renderer, &mut scroll);
         }
-        let mut events =
-            vec![Event::Window(window::Event::RedrawRequested(start + Duration::from_secs(2 * frame as u64 + 2)))];
-        if let mouse::Cursor::Available(position) = cursor {
-            events.insert(0, Event::Mouse(mouse::Event::CursorMoved { position }));
-        }
-        // A cursor move in the input drags the cursor there from the next frame on.
         let moved = |event: &&Event| matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }));
-        if frame == 2 {
-            events.extend(input.iter().filter(|event| !moved(event)).cloned());
-        }
         if frame == 3
             && let Some(Event::Mouse(mouse::Event::CursorMoved { position })) = input.iter().find(moved)
         {
-            let there = Event::Mouse(mouse::Event::CursorMoved { position: *position });
-            if matches!(cursor, mouse::Cursor::Available(_)) {
-                events[0] = there;
-            } else {
-                events.insert(0, there);
-            }
             cursor = mouse::Cursor::Available(*position);
         }
+        let mut events = Vec::new();
+        if let mouse::Cursor::Available(position) = cursor {
+            events.push(Event::Mouse(mouse::Event::CursorMoved { position }));
+        }
+        if frame == 2 {
+            events.extend(input.iter().filter(|event| !moved(event)).cloned());
+        }
+        events.push(Event::Window(window::Event::RedrawRequested(start + Duration::from_secs(2 * frame as u64 + 2))));
         let (_, statuses) = interface.update(&window::Headless, &waker, &events, cursor, &mut renderer, &mut messages);
         interface.draw(&mut renderer, &theme, &renderer::Style { text_color: look.ink }, cursor);
         cache = interface.into_cache();
@@ -173,13 +179,12 @@ pub fn snapshot(
 
     let row = (size.width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("tinystream snapshot"),
+        label: Some("Cobia snapshot"),
         size: (row * size.height) as u64,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let mut encoder =
-        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tinystream snapshot") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia snapshot") });
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
         wgpu::TexelCopyBufferInfo {

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react'
 
-const KEY = 'tinystream.themeSongs'
+const KEY = 'cobia.themeSongs'
 
 const listeners = new Set<() => void>()
 
