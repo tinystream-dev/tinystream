@@ -98,3 +98,9 @@ pub fn init(paths: &Paths, initial_level: &str) -> anyhow::Result<LogHandle> {
 
     Ok(LogHandle { reload, env_override })
 }
+
+#[cfg(test)]
+pub fn noop() -> LogHandle {
+    let (_, reload) = reload::Layer::new(EnvFilter::new("off"));
+    LogHandle { reload, env_override: true }
+}

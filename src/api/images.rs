@@ -18,7 +18,7 @@ use crate::tint::Source;
 const CACHE: &str = "private, max-age=604800, immutable";
 
 #[derive(Deserialize, Default)]
-pub(super) struct SizeQuery {
+pub(crate) struct SizeQuery {
     pub size: Option<u32>,
 }
 

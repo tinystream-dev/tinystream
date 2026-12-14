@@ -23,6 +23,8 @@ mod api;
 mod auth;
 #[cfg(feature = "torrent")]
 mod automation;
+#[cfg(test)]
+mod bench;
 mod books;
 mod cli;
 mod clips;
