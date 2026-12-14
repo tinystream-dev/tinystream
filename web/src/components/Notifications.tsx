@@ -326,6 +326,7 @@ export function PriorityPill() {
       <div
         role="status"
         aria-live="polite"
+        inert={!visible}
         onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(true)}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(false)}
         className={`lift origin-top transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${
