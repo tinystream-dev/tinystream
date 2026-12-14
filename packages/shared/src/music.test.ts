@@ -148,6 +148,19 @@ test('repeating one track plays it again', async () => {
   expect(player.getState().playing).toBe(true)
 })
 
+test('joining near zero loads the room track before playing', async () => {
+  for (const time of [0, 0.2]) {
+    const { player, engine } = setup()
+    await player.music.play([track(1)])
+    await player.music.enterRoom('room', { play() {}, pause() {}, seek() {}, skip() {}, add() {}, remove() {}, move() {} })
+    await player.music.follow([track(4)], 0, time, true)
+    expect(engine.loaded.at(-1)!.items[0].url).toBe('/file/4')
+    expect(engine.position()).toEqual({ key: player.current()!.uid, time })
+    await player.music.follow([track(4)], 0, time + 0.1, true)
+    expect(engine.loaded).toHaveLength(2)
+  }
+})
+
 test('falls back to FLAC when the decoder can’t read a file', async () => {
   const { engine, player } = setup()
   await player.music.play([track(1, { codec: 'mp3', suffix: 'mp3' })], 0)
