@@ -92,14 +92,18 @@ afterEach(() => {
   players = []
 })
 
-function setup(queue: MusicTrack[] = []) {
+function setup(queue: MusicTrack[] = [], persisted?: QueueInput[]) {
   const engine = new FakeEngine()
   const store = new Map<string, string>()
   const saved: QueueInput[] = []
   const player = createPlayer<MusicTrack>({
     engine: () => engine,
     storage: { get: (k) => store.get(k) ?? null, set: (k, v) => (v == null ? store.delete(k) : store.set(k, v)) },
-    queue: async () => ({ tracks: queue, current: 1, position: 42, shuffled: false, repeat: 'OFF' }),
+    queue: async () => {
+      const latest = persisted?.at(-1)
+      if (latest) return { ...latest, tracks: latest.tracks.map((id) => track(id)) }
+      return { tracks: queue, current: 1, position: 42, shuffled: false, repeat: 'OFF' }
+    },
     track: async (id) => track(id),
     measure: async (id) => track(id),
     save: async (input) => saved.push(input),
@@ -156,6 +160,20 @@ test('falls back to FLAC when the decoder can’t read a file', async () => {
   expect(engine.loaded[1].items[0]).toMatchObject({ url: '/flac/1', ext: 'flac' })
   engine.emit('error', engine.loaded[1].items[0].key, 'bad')
   expect(player.getState().error).toContain('Track 1')
+})
+
+test('clearing a mirrored queue saves an empty personal queue for the next restore', async () => {
+  const { player, saved } = setup()
+  await player.restore()
+  await player.music.play([track(1)])
+  await player.followRemote('B', 1, 42, false)
+  player.music.clear()
+  expect(player.getState().remote).toBeNull()
+  await Bun.sleep(10)
+  expect(saved).toEqual([{ tracks: [], current: 0, position: 0, shuffled: false, repeat: 'OFF' }])
+  const next = setup([track(8), track(1)], saved)
+  await next.player.restore()
+  expect(next.player.current()).toBeNull()
 })
 
 test('lines up again when the queue changes', async () => {

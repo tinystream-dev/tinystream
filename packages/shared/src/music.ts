@@ -633,7 +633,8 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     clear() {
       engine?.stop()
       host.playing?.(false)
-      set({ queue: [], index: 0, playing: false, resumeAt: 0, unshuffled: null, shuffled: false })
+      following++
+      set({ queue: [], index: 0, playing: false, waiting: false, resumeAt: 0, unshuffled: null, shuffled: false, remote: null })
       void host.nowPlaying(null, 0, true).catch(() => {})
       void save(0)
     },
