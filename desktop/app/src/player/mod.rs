@@ -17,7 +17,7 @@ use crate::ui::video::Screen;
 
 mod clip;
 pub mod clip_player;
-mod engine;
+pub(crate) mod engine;
 pub mod local;
 pub mod room;
 pub mod stream;
@@ -398,7 +398,7 @@ impl Player {
         player.apply_volume();
         if let Some(engine) = &player.engine {
             engine.set("speed", player.rate);
-            let listener = engine.listener();
+            let listener = engine.listener(player.screen.as_ref());
             let alive = engine.alive();
             effects.push(Effect::Listen(Box::new(move |send| {
                 let updates = send.clone();

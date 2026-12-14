@@ -113,7 +113,7 @@ impl ClipPlayer {
         if let Some(engine) = &player.engine {
             // A clip plays once, and stays on its last frame.
             engine.load(path.trim_start_matches('/'), 0.0, false);
-            let listener = engine.listener();
+            let listener = engine.listener(player.screen.as_ref());
             let alive = engine.alive();
             effects.push(Effect::Listen(Box::new(move |send| {
                 let updates = (send.clone(), wrap.clone());

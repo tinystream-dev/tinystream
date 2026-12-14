@@ -58,25 +58,54 @@
   }
 
 
-  query BrowseDiscover($library: String, $query: String) {
-    discover(library: $library, query: $query) {
-      library
-      results {
-        ...DiscoverResultFields
-      }
-    }
+  fragment AddMediaItemFields on AddMediaItem {
+    id
+    kind
+    title
+    rawTitle
+    subtitle
+    year
+    poster
+    overview
+    format
+    source
+    size
+    seeders
+    leechers
+    published
+    page
+    link
+    infoHash
+    because
+    inLibrary
+    downloading
   }
 
 
-  query BrowseForYou($library: String) {
-    forYou(library: $library) {
-      library
-      shelves {
-        key
+  query BrowseAddMedia($query: String, $kind: AddMediaKind, $source: String) {
+    addMedia(query: $query, kind: $kind, source: $source) {
+      hasSources
+      sources
+      errors
+      libraries {
         name
-        results {
-          ...DiscoverResultFields
-        }
+        kind
+        managed
+      }
+      recommendations {
+        ...AddMediaItemFields
+      }
+      shows {
+        ...AddMediaItemFields
+      }
+      movies {
+        ...AddMediaItemFields
+      }
+      books {
+        ...AddMediaItemFields
+      }
+      music {
+        ...AddMediaItemFields
       }
     }
   }
@@ -357,6 +386,13 @@
       releases(season: $season, episodes: $episodes, query: $query) {
         ...ReleaseCandidateFields
       }
+    }
+  }
+
+
+  mutation BrowseAddMediaDownload($input: AddMediaDownloadInput!) {
+    addMediaDownload(input: $input) {
+      id
     }
   }
 

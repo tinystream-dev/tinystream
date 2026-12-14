@@ -12,6 +12,8 @@ use mpv::{Event, Format, Mpv, Node, Value};
 
 use super::stream::{self, Opener};
 use crate::api::Api;
+use crate::platform::SubtitleFrame;
+use crate::ui::video::Screen;
 
 /// What the app controls, set again after `mpv.conf` so it can't be overridden.
 const FORCED: &[(&str, &str)] = &[
@@ -115,6 +117,42 @@ const CACHED: u64 = 6;
 const WIDTH: u64 = 7;
 const HEIGHT: u64 = 8;
 const DURATION: u64 = 9;
+const PARAMS: u64 = 10;
+const DIMENSIONS: u64 = 11;
+
+#[derive(Default)]
+struct Observations {
+    seeking: bool,
+    waiting: bool,
+    frame: SubtitleFrame,
+}
+
+impl Observations {
+    fn property(&mut self, id: u64, value: &Value) {
+        let number = |key| match value {
+            Value::Node(node) => node.get(key)?.as_i64()?.try_into().ok(),
+            _ => None,
+        };
+        match id {
+            PAUSE => self.frame.paused = *value == Value::Flag(true),
+            SEEKING => self.seeking = *value == Value::Flag(true),
+            WAITING => self.waiting = *value == Value::Flag(true),
+            // During a seek mpv reports the target while still drawing the old picture.
+            TIME if !self.seeking => {
+                self.frame.time = match value {
+                    Value::Double(at) if at.is_finite() => Some(*at),
+                    _ => None,
+                };
+            },
+            PARAMS => {
+                self.frame.width = number("w");
+                self.frame.height = number("h");
+            },
+            DIMENSIONS => self.frame.margins = ["mt", "mb", "ml", "mr"].map(|key| number(key).unwrap_or(0)),
+            _ => {},
+        }
+    }
+}
 
 pub struct Engine {
     pub mpv: Mpv,
@@ -140,7 +178,7 @@ impl Engine {
         Ok(Self { mpv, opener: Some(opener), alive: Arc::new(AtomicBool::new(true)) })
     }
 
-    pub(super) fn local() -> Result<Self, String> {
+    pub(crate) fn local() -> Result<Self, String> {
         Ok(Self { mpv: Self::configured(config_file())?, opener: None, alive: Arc::new(AtomicBool::new(true)) })
     }
 
@@ -162,10 +200,12 @@ impl Engine {
         }
 
         for (id, name, format) in [
+            (SEEKING, "seeking", Format::Flag),
+            (PARAMS, "video-params", Format::Node),
+            (DIMENSIONS, "osd-dimensions", Format::Node),
             (TIME, "time-pos", Format::Double),
             (PAUSE, "pause", Format::Flag),
             (WAITING, "paused-for-cache", Format::Flag),
-            (SEEKING, "seeking", Format::Flag),
             (EOF, "eof-reached", Format::Flag),
             (CACHED, "demuxer-cache-time", Format::Double),
             (WIDTH, "dwidth", Format::Int64),
@@ -185,10 +225,14 @@ impl Engine {
     }
 
     /// What sends mpv's news to `send`, from a thread of its own, until the engine is dropped.
-    pub fn listener(&self) -> impl FnOnce(Box<dyn Fn(Update) + Send>) + Send + 'static + use<> {
+    pub fn listener(
+        &self,
+        screen: Option<&Arc<Screen>>,
+    ) -> impl FnOnce(Box<dyn Fn(Update) + Send>) + Send + 'static + use<> {
         let failure = self.opener.as_ref().map(|opener| opener.failure.clone()).unwrap_or_default();
         let (mpv, alive) = (self.mpv.clone(), self.alive.clone());
-        move |send| listen(mpv, alive, failure, send)
+        let screen = screen.map(Arc::downgrade).unwrap_or_default();
+        move |send| listen(mpv, alive, failure, screen, send)
     }
 
     /// Plays `path` on the server from `start` seconds.
@@ -260,12 +304,14 @@ fn listen(
     mpv: Mpv,
     alive: Arc<AtomicBool>,
     failure: Arc<std::sync::Mutex<Option<String>>>,
+    screen: std::sync::Weak<Screen>,
     send: Box<dyn Fn(Update) + Send>,
 ) {
     let spawned = std::thread::Builder::new().name("mpv events".into()).spawn(move || {
         let (mut width, mut height) = (0, 0);
         let mut time = None;
         let mut sent = Instant::now();
+        let mut observed = Observations::default();
         while alive.load(Ordering::Relaxed) {
             let Some(event) = mpv.wait_event(0.25) else {
                 // Time moves on its own; it's sent a few times a second rather than every frame.
@@ -274,6 +320,13 @@ fn listen(
                 }
                 continue;
             };
+            let previous = observed.frame;
+            match &event {
+                Event::PropertyChange { id, value, .. } => observed.property(*id, value),
+                Event::Seek => observed.seeking = true,
+                Event::StartFile => observed.frame.time = None,
+                _ => {},
+            }
             match event {
                 Event::Shutdown => break,
                 Event::PropertyChange { id: TIME, value: Value::Double(at), .. } => {
@@ -286,9 +339,7 @@ fn listen(
                 },
                 Event::PropertyChange { id: PAUSE, value: Value::Flag(paused), .. } => send(Update::Paused(paused)),
                 Event::PropertyChange { id: WAITING | SEEKING, .. } => {
-                    let waiting = mpv.get_property::<bool>("paused-for-cache").unwrap_or(false)
-                        || mpv.get_property::<bool>("seeking").unwrap_or(false);
-                    send(Update::Waiting(waiting));
+                    send(Update::Waiting(observed.waiting || observed.seeking));
                 },
                 Event::PropertyChange { id: EOF, value, .. } => send(Update::Eof(value == Value::Flag(true))),
                 Event::PropertyChange { id: CACHED, value: Value::Double(at), .. } => send(Update::Cached(at)),
@@ -315,6 +366,8 @@ fn listen(
                         tracing::debug!("decoding with {decoder}");
                     }
                     if let Ok(at) = mpv.get_property::<f64>("time-pos") {
+                        observed.seeking = mpv.get_property::<bool>("seeking").unwrap_or(false);
+                        observed.property(TIME, &Value::Double(at));
                         send(Update::Time(at));
                     }
                     send(Update::Restarted);
@@ -331,6 +384,11 @@ fn listen(
                     }
                 },
                 _ => {},
+            }
+            if observed.frame != previous
+                && let Some(screen) = screen.upgrade()
+            {
+                screen.subtitle_frame(observed.frame);
             }
         }
     });
@@ -353,6 +411,36 @@ fn audio_tracks(mpv: &Mpv) -> Vec<(i64, i64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitle_clock_holds_the_picture_during_a_seek() {
+        let mut state = Observations::default();
+        state.property(TIME, &Value::Double(3.0));
+        state.property(SEEKING, &Value::Flag(true));
+        state.property(TIME, &Value::Double(10.0));
+        state.property(TIME, &Value::None);
+        assert_eq!(state.frame.time, Some(3.0));
+        state.property(SEEKING, &Value::Flag(false));
+        state.property(TIME, &Value::Double(10.04));
+        assert_eq!(state.frame.time, Some(10.04));
+        state.property(TIME, &Value::Double(f64::NAN));
+        assert_eq!(state.frame.time, None);
+    }
+
+    #[test]
+    fn subtitle_layout_drops_missing_or_invalid_dimensions() {
+        let mut state = Observations::default();
+        let map = |fields: &[(&str, i64)]| {
+            Value::Node(Node::Map(fields.iter().map(|&(key, n)| (key.to_owned(), Node::Int64(n))).collect()))
+        };
+        state.property(PARAMS, &map(&[("w", 640), ("h", 360)]));
+        state.property(DIMENSIONS, &map(&[("mt", 4), ("ml", 2), ("mb", 6), ("mr", 8)]));
+        assert_eq!((state.frame.width, state.frame.height), (Some(640), Some(360)));
+        assert_eq!(state.frame.margins, [4, 6, 2, 8]);
+        state.property(PARAMS, &map(&[("w", i64::MAX)]));
+        state.property(DIMENSIONS, &Value::None);
+        assert_eq!(state.frame, SubtitleFrame::default());
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -380,7 +468,7 @@ mod tests {
         let surface = Current::video(&device, &engine.mpv, Arc::new(|| {})).unwrap();
         surface.resize(320, 180);
         let (send, recv) = std::sync::mpsc::channel();
-        engine.listener()(Box::new(move |update| {
+        engine.listener(None)(Box::new(move |update| {
             let _ = send.send(update);
         }));
         let mut player = crate::player::tests::player();

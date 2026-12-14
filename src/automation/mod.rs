@@ -4,6 +4,7 @@ pub mod engine;
 pub mod fsops;
 pub mod import;
 pub mod matching;
+pub mod media;
 pub mod monitor;
 pub mod movies;
 pub mod naming;
@@ -304,6 +305,14 @@ pub struct Grab {
     pub episodes: Vec<(u32, u32)>,
     #[serde(skip)]
     pub requested_by: Option<i64>,
+    #[serde(skip)]
+    pub target_library: Option<String>,
+    #[serde(skip)]
+    pub media_kind: Option<media::AddMediaKind>,
+    #[serde(skip)]
+    pub media_title: Option<String>,
+    #[serde(skip)]
+    pub media_poster: Option<String>,
 }
 
 pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
@@ -323,6 +332,7 @@ pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
         .as_ref()
         .map(|s| s.library.as_str())
         .or_else(|| movie.as_ref().map(|m| m.library.as_str()))
+        .or(g.target_library.as_deref())
         .and_then(|name| config.library(name));
 
     let save_path = source
@@ -394,8 +404,8 @@ pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
     sqlx::query("DELETE FROM downloads WHERE hash = ?").bind(&hash).execute(&state.db).await?;
 
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO downloads (hash, name, series_id, movie_id, episodes, source, link, size, save_path, torrent, seeding, requested_by, added_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO downloads (hash, name, series_id, movie_id, episodes, source, link, size, save_path, torrent, seeding, requested_by, added_at, target_library, media_kind, media_title, media_poster)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&hash)
     .bind(&g.release.title)
@@ -410,6 +420,10 @@ pub async fn grab(state: &Arc<AppState>, g: Grab) -> anyhow::Result<i64> {
     .bind(serde_json::to_string(&seeding)?)
     .bind(g.requested_by)
     .bind(now())
+    .bind(&g.target_library)
+    .bind(g.media_kind.map(media::AddMediaKind::as_str))
+    .bind(&g.media_title)
+    .bind(&g.media_poster)
     .fetch_one(&state.db)
     .await?;
 
@@ -467,6 +481,7 @@ mod tests {
             leechers: None,
             published: None,
             page: None,
+            categories: Vec::new(),
         }
     }
 

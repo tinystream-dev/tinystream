@@ -26,6 +26,63 @@ export type AccountLink = {
   identity: Scalars['String']['output'];
 };
 
+export type AddMediaCatalog = {
+  books: Array<AddMediaItem>;
+  errors: Array<Scalars['String']['output']>;
+  hasSources: Scalars['Boolean']['output'];
+  libraries: Array<AddMediaLibrary>;
+  movies: Array<AddMediaItem>;
+  music: Array<AddMediaItem>;
+  recommendations: Array<AddMediaItem>;
+  shows: Array<AddMediaItem>;
+  sources: Array<Scalars['String']['output']>;
+};
+
+export type AddMediaDownloadInput = {
+  kind: AddMediaKind;
+  library: Scalars['String']['input'];
+  poster?: InputMaybe<Scalars['String']['input']>;
+  release: ReleaseInput;
+  title: Scalars['String']['input'];
+};
+
+export type AddMediaItem = {
+  because?: Maybe<Scalars['String']['output']>;
+  downloading: Scalars['Boolean']['output'];
+  format?: Maybe<Scalars['String']['output']>;
+  genres: Array<Scalars['String']['output']>;
+  id: Scalars['String']['output'];
+  inLibrary: Scalars['Boolean']['output'];
+  infoHash?: Maybe<Scalars['String']['output']>;
+  kind: AddMediaKind;
+  leechers?: Maybe<Scalars['Int']['output']>;
+  link: Scalars['String']['output'];
+  overview?: Maybe<Scalars['String']['output']>;
+  page?: Maybe<Scalars['String']['output']>;
+  poster?: Maybe<Scalars['String']['output']>;
+  published?: Maybe<Scalars['Int']['output']>;
+  rawTitle: Scalars['String']['output'];
+  seeders?: Maybe<Scalars['Int']['output']>;
+  similarityScore?: Maybe<Scalars['Float']['output']>;
+  size?: Maybe<Scalars['Int']['output']>;
+  source: Scalars['String']['output'];
+  subtitle?: Maybe<Scalars['String']['output']>;
+  title: Scalars['String']['output'];
+  year?: Maybe<Scalars['Int']['output']>;
+};
+
+export type AddMediaKind =
+  | 'BOOK'
+  | 'MOVIE'
+  | 'MUSIC'
+  | 'SHOW';
+
+export type AddMediaLibrary = {
+  kind: LibraryKind;
+  managed: Scalars['Boolean']['output'];
+  name: Scalars['String']['output'];
+};
+
 export type Album = {
   addedAt: Scalars['Int']['output'];
   artist: Scalars['String']['output'];
@@ -1157,6 +1214,7 @@ export type MusicSearch = {
 export type Mutation = {
   acceptInvite: SignedIn;
   addLibrary: Settings;
+  addMediaDownload: Download;
   addProfile: Settings;
   addSeries: Series;
   addSource: Settings;
@@ -1346,6 +1404,11 @@ export type MutationAcceptInviteArgs = {
 
 export type MutationAddLibraryArgs = {
   input: LibraryInput;
+};
+
+
+export type MutationAddMediaDownloadArgs = {
+  input: AddMediaDownloadInput;
 };
 
 
@@ -2338,6 +2401,7 @@ export type ProviderTitle = {
 
 export type Query = {
   accountLink?: Maybe<AccountLink>;
+  addMedia: AddMediaCatalog;
   airedEpisodes: Scalars['Int']['output'];
   album?: Maybe<Album>;
   albums: Array<Album>;
@@ -2437,6 +2501,13 @@ export type Query = {
 
 export type QueryAccountLinkArgs = {
   code: Scalars['String']['input'];
+};
+
+
+export type QueryAddMediaArgs = {
+  kind?: InputMaybe<AddMediaKind>;
+  query?: InputMaybe<Scalars['String']['input']>;
+  source?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -2708,6 +2779,7 @@ export type RecipeInput = {
 };
 
 export type Release = {
+  categories: Array<Scalars['String']['output']>;
   infoHash?: Maybe<Scalars['String']['output']>;
   leechers?: Maybe<Scalars['Int']['output']>;
   link: Scalars['String']['output'];
@@ -2739,6 +2811,7 @@ export type ReleaseCandidate = {
 };
 
 export type ReleaseInput = {
+  categories?: Array<Scalars['String']['input']>;
   infoHash?: InputMaybe<Scalars['String']['input']>;
   leechers?: InputMaybe<Scalars['Int']['input']>;
   link: Scalars['String']['input'];

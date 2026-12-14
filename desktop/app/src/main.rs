@@ -59,6 +59,11 @@ fn main() -> ExitCode {
         )
         .init();
 
+    if let Err(error) = paths::migrate() {
+        tracing::error!("can't migrate desktop files from tinystream: {error}");
+        return ExitCode::FAILURE;
+    }
+
     tracing::debug!(config = ?paths::config_dir(), state = ?paths::state_dir(), cache = ?paths::cache_dir(), "paths");
 
     let mut fonts = iced_wgpu::graphics::text::font_system().write().expect("font system");

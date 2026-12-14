@@ -287,7 +287,7 @@ async fn restore(
 ) -> anyhow::Result<()> {
     let rows: Vec<Stored> = sqlx::query_as(
         "SELECT id, hash, link, save_path, state, torrent, resume,
-                (import_state = 'pending' AND (series_id IS NOT NULL OR movie_id IS NOT NULL)
+                (import_state = 'pending' AND (series_id IS NOT NULL OR movie_id IS NOT NULL OR target_library IS NOT NULL)
                  AND (state = 'seeding' OR (state = 'paused' AND finished_at IS NOT NULL))) AS recover_import
          FROM downloads WHERE state IN ('downloading', 'seeding', 'paused')",
     )
