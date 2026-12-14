@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
 use serde_json::Value;
 use sqlx::SqlitePool;
-use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential, SecurityKey, Uuid};
+use webauthn_rs::prelude::{Passkey as WebauthnPasskey, PublicKeyCredential, RegisterPublicKeyCredential, Uuid};
 
 use super::schema::Ctx;
 use crate::auth::{self, User, passkeys};
@@ -66,7 +66,7 @@ async fn account(
         .await?)
 }
 
-async fn keys_of(db: &sqlx::SqlitePool, user_id: i64) -> ApiResult<Vec<(i64, SecurityKey)>> {
+async fn keys_of(db: &sqlx::SqlitePool, user_id: i64) -> ApiResult<Vec<(i64, WebauthnPasskey)>> {
     let rows: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, credential FROM passkeys WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
 
@@ -77,7 +77,7 @@ async fn update_used_passkey(
     db: &sqlx::SqlitePool,
     user_id: i64,
     cred_id: &[u8],
-    mut update: impl FnMut(&mut SecurityKey),
+    mut update: impl FnMut(&mut WebauthnPasskey),
 ) -> ApiResult<bool> {
     for (id, mut key) in keys_of(db, user_id).await? {
         if key.cred_id().as_ref() == cred_id {
@@ -341,7 +341,7 @@ impl AuthMutation {
 
         let (challenge, options) = match user_id {
             Some(user_id) if !keys.is_empty() => {
-                let keys: Vec<SecurityKey> = keys.into_iter().map(|(_, k)| k).collect();
+                let keys: Vec<WebauthnPasskey> = keys.into_iter().map(|(_, k)| k).collect();
                 passkeys::start_login(&state.passkeys, &wa, user_id, &keys)?
             },
             _ => passkeys::start_decoy_login(&state.passkeys, headers, &who)?,

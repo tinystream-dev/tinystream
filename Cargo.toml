@@ -159,9 +159,7 @@ tokio-tungstenite = { version = "0.29", optional = true, default-features = fals
 ring = { version = "0.17", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = { version = "1", optional = true }
-webauthn-rs = { version = "0.5", features = [
-    "danger-user-presence-only-security-keys",
-] }
+webauthn-rs = "0.5"
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 async-graphql = { version = "7.2.1", default-features = false, features = [
