@@ -84,10 +84,6 @@ pub(super) async fn run_pending(
 
 pub async fn retry(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let _import = start(state, id).context("this download is already being imported")?;
-    sqlx::query("UPDATE downloads SET import_state = 'pending', import_error = NULL WHERE id = ?")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
     run(state, id).await
 }
 
@@ -110,6 +106,13 @@ async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     .bind(id)
     .fetch_one(&state.db)
     .await?;
+
+    let files = state.automation.engine.completed_files(&hash).context("the download isn't fully verified yet")?;
+
+    sqlx::query("UPDATE downloads SET import_state = 'pending', import_error = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
 
     let direct_kind = media_kind.as_deref().and_then(AddMediaKind::parse);
 
@@ -146,12 +149,6 @@ async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
 
     if !library.managed {
         return fail(state, id, &format!("{} isn't a managed library, so Cobia won't write to it; turn on “Managed” in its settings, then import again", library.name)).await;
-    }
-
-    let files = state.automation.engine.files(&hash);
-
-    if files.is_empty() {
-        return fail(state, id, "the torrent engine doesn't know this download's files").await;
     }
 
     let save_path = Path::new(&save_path);
