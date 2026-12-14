@@ -52,28 +52,31 @@ impl Loader {
                 async {
                     let path = format!("{base}/subtitles/{track}");
                     let script = bytes(&api, &path);
-                    let fonts = cached.get_or_init(|| async {
+                    let fonts = cached.get_or_try_init(|| async {
                         let fonts = futures::future::join_all(fonts.into_iter().map(|index| {
                             let api = &api;
                             let base = &base;
                             async move { bytes(api, &format!("{base}/fonts/{index}")).await }
                         }))
                         .await;
-                        Arc::new(
+                        let mut complete = true;
+                        let loaded = Arc::new(
                             fonts
                                 .into_iter()
                                 .filter_map(|font| match font {
                                     Ok(font) => Some(font),
                                     Err(error) => {
+                                        complete = false;
                                         tracing::warn!("subtitle font: {error}");
                                         None
                                     },
                                 })
                                 .collect(),
-                        )
+                        );
+                        if complete { Ok(loaded) } else { Err(loaded) }
                     });
                     let (script, fonts) = futures::future::join(script, fonts).await;
-                    Ok(Arc::new(Document { script: script?, fonts: fonts.clone() }))
+                    Ok(Arc::new(Document { script: script?, fonts: fonts.cloned().unwrap_or_else(|partial| partial) }))
                 },
                 registration,
             )
@@ -199,14 +202,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn loads_authenticated_room_assets_and_cancels_obsolete_requests() {
+    fn retries_missing_room_fonts_and_caches_the_complete_set() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         crate::test_support::run(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let origin = format!("http://{}/", listener.local_addr().unwrap());
             let server = tokio::spawn(async move {
                 let mut paths = Vec::new();
-                for _ in 0..4 {
+                for _ in 0..7 {
                     let (mut socket, _) = listener.accept().await.unwrap();
                     let mut request = Vec::new();
                     loop {
@@ -222,10 +225,10 @@ pub(crate) mod tests {
                     assert!(request.to_lowercase().contains("authorization: bearer subtitle-test"));
                     let path = request.split_whitespace().nth(1).unwrap().to_owned();
                     assert!(path.starts_with("/api/together/room/media/7/"));
-                    let (status, body) = if path.ends_with("fonts/3") {
+                    let (status, body) = if path.ends_with("fonts/4") && !paths.contains(&path) {
+                        ("503 Service Unavailable", &b""[..])
+                    } else if path.contains("/fonts/") {
                         ("200 OK", DEFAULT_FONT)
-                    } else if path.ends_with("fonts/4") {
-                        ("404 Not Found", &b""[..])
                     } else {
                         ("200 OK", SCRIPT)
                     };
@@ -248,15 +251,21 @@ pub(crate) mod tests {
             let first = loader.load(api.clone(), base.clone(), "s2".into(), vec![3, 4]);
             assert!(matches!(cancelled.await, super::super::Message::SubtitleLoaded(_, Err(_))));
             let super::super::Message::SubtitleLoaded(_, Ok(a)) = first.await else { panic!("first track failed") };
-            let super::super::Message::SubtitleLoaded(_, Ok(b)) = loader.load(api, base, "x5".into(), vec![3, 4]).await
+            let super::super::Message::SubtitleLoaded(_, Ok(b)) =
+                loader.load(api.clone(), base.clone(), "x5".into(), vec![3, 4]).await
             else {
                 panic!("second track failed")
             };
             assert_eq!(a.script, SCRIPT);
             assert_eq!(a.fonts.len(), 1);
-            assert!(Arc::ptr_eq(&a.fonts, &b.fonts));
+            assert_eq!(b.fonts.len(), 2);
+            let super::super::Message::SubtitleLoaded(_, Ok(c)) = loader.load(api, base, "s3".into(), vec![3, 4]).await
+            else {
+                panic!("third track failed")
+            };
+            assert!(Arc::ptr_eq(&b.fonts, &c.fonts));
             let paths = server.await.unwrap();
-            assert_eq!(paths.iter().filter(|path| path.contains("/fonts/")).count(), 2);
+            assert_eq!(paths.iter().filter(|path| path.contains("/fonts/")).count(), 4);
             assert!(paths.iter().all(|path| !path.ends_with("s9")));
         });
     }
