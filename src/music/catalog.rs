@@ -702,10 +702,11 @@ pub async fn top_tracks(db: &SqlitePool, libraries: &[String], artist_id: i64, c
 }
 
 pub async fn artist_by_name(db: &SqlitePool, libraries: &[String], name: &str) -> sqlx::Result<Option<i64>> {
-    let mut q = QueryBuilder::new("SELECT id FROM artists r WHERE r.key = ");
-    q.push_bind(name.to_lowercase()).push(" AND ");
+    let lower = name.to_lowercase();
+    let mut q = QueryBuilder::new("SELECT id FROM artists r WHERE (r.key = ");
+    q.push_bind(lower.clone()).push(" OR lower(r.name) = ").push_bind(lower).push(") AND ");
     in_libraries(&mut q, "r.library", libraries);
-    q.push(" LIMIT 1");
+    q.push(" ORDER BY r.id LIMIT 1");
     q.build_query_scalar().fetch_optional(db).await
 }
 
