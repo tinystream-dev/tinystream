@@ -170,6 +170,7 @@ pub enum Format {
     Flag = MPV_FORMAT_FLAG,
     Int64 = MPV_FORMAT_INT64,
     Double = MPV_FORMAT_DOUBLE,
+    Node = MPV_FORMAT_NODE,
 }
 
 /// A value a property can be set to.
@@ -340,6 +341,7 @@ pub enum Value {
     Flag(bool),
     Int64(i64),
     Double(f64),
+    Node(Node),
 }
 
 impl Value {
@@ -352,6 +354,7 @@ impl Value {
                 MPV_FORMAT_FLAG => Value::Flag(*(data as *const c_int) != 0),
                 MPV_FORMAT_INT64 => Value::Int64(*(data as *const i64)),
                 MPV_FORMAT_DOUBLE => Value::Double(*(data as *const f64)),
+                MPV_FORMAT_NODE => Value::Node(Node::from_raw(&*data.cast::<mpv_node>())),
                 _ => Value::None,
             }
         }

@@ -41,7 +41,7 @@ const PAGES: &[(&str, Route, &str, Icon)] = &[
     ("Home", Route::Home, "G H", Icon::House),
     ("Clips", Route::Clips, "G X", Icon::Scissors),
     ("Calendar", Route::Calendar, "G C", Icon::CalendarDays),
-    ("Add shows", Route::Discover, "G A", Icon::Plus),
+    ("Add media", Route::Discover, "G A", Icon::Plus),
     ("Downloads", Route::Downloads, "G D", Icon::ArrowDownToLine),
     ("Wanted", Route::Wanted, "G W", Icon::ListTodo),
     ("Requests", Route::Requests, "G R", Icon::Inbox),
@@ -329,14 +329,18 @@ fn sidebar<'a>(app: &'a App, route: &Route, look: &Look) -> Element<'a, Message>
         );
         for (label, to, glyph) in [
             ("Calendar", Route::Calendar, Icon::CalendarDays),
-            ("Add shows", Route::Discover, Icon::Plus),
+            ("Add media", Route::Discover, Icon::Plus),
             ("Requests", Route::Requests, Icon::Inbox),
             ("Downloads", Route::Downloads, Icon::ArrowDownToLine),
             ("Wanted", Route::Wanted, Icon::ListTodo),
         ] {
             if crate::browsing::allowed(&app.browsing, &to) {
                 nav = nav.push(nav_link(
-                    if to == Route::Discover && !app.browsing.can().manage_shows { "Request shows" } else { label },
+                    if to == Route::Discover && !app.browsing.can().manage_shows && !app.browsing.can().downloads {
+                        "Request media"
+                    } else {
+                        label
+                    },
                     glyph,
                     to,
                     route,
@@ -607,7 +611,7 @@ fn route_title(route: &Route) -> String {
         Route::Home => "Home".into(),
         Route::Calendar => "Calendar".into(),
         Route::Clips | Route::Clip(_) => "Clips".into(),
-        Route::Discover => "Add shows".into(),
+        Route::Discover => "Add media".into(),
         Route::Downloads => "Downloads".into(),
         Route::Offline => "Downloaded".into(),
         Route::Requests => "Requests".into(),

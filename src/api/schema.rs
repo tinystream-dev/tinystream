@@ -22,6 +22,7 @@ use super::listen::{ListenMutation, ListenQuery};
 use super::music::{MusicMutation, MusicQuery};
 use super::notifications::{NotificationMutation, NotificationQuery};
 use super::settings::{SettingsMutation, SettingsQuery};
+use super::subtitles::{SubtitleMutation, SubtitleQuery};
 use super::together::{RoomMutation, RoomQuery};
 use super::users::{UserMutation, UserQuery};
 use crate::auth::User;
@@ -45,6 +46,7 @@ pub struct Query(
     RoomQuery,
     ListenQuery,
     ClipQuery,
+    SubtitleQuery,
     NotificationQuery,
     SettingsQuery,
     AppearanceQuery,
@@ -67,6 +69,7 @@ pub struct Query(
     RoomQuery,
     ListenQuery,
     ClipQuery,
+    SubtitleQuery,
     NotificationQuery,
     SettingsQuery,
     AppearanceQuery,
@@ -87,6 +90,7 @@ pub struct Mutation(
     RoomMutation,
     ListenMutation,
     ClipMutation,
+    SubtitleMutation,
     NotificationMutation,
     SettingsMutation,
     AppearanceMutation,
@@ -108,6 +112,7 @@ pub struct Mutation(
     RoomMutation,
     ListenMutation,
     ClipMutation,
+    SubtitleMutation,
     NotificationMutation,
     SettingsMutation,
     AppearanceMutation,
@@ -145,6 +150,7 @@ pub struct Session {
     pub token: Option<String>,
     pub headers: HeaderMap,
     pub ip: Option<std::net::IpAddr>,
+    pub secure: bool,
 }
 
 pub trait Ctx {

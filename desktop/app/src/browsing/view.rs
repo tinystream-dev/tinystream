@@ -329,7 +329,7 @@ pub fn view<'a>(app: &'a App, route: &'a Route, look: &Look) -> Option<View<'a>>
         Route::Library(name) | Route::Series { library: name, .. } => {
             b.data(&Key::Library(name.clone())).or_else(|| b.data(&Key::Books(name.clone()))).is_some()
         },
-        Route::Discover => b.data(&Key::Discover(b.library.clone(), b.query.clone())).is_some(),
+        Route::Discover => b.data(&b.add_media_key()).is_some(),
         Route::Calendar => b.data(&Key::Calendar(calendar_start(b.week))).is_some(),
         Route::Requests => b.data(&Key::Requests).is_some(),
         Route::Wanted => b.data(&Key::Wanted).is_some(),
@@ -521,7 +521,7 @@ fn confirm(b: &Browsing, title: &str, body: &str, action: Action) -> AppMessage 
 pub fn allowed(b: &Browsing, route: &Route) -> bool {
     let can = b.can();
     match route {
-        Route::Discover => b.features() && (can.manage_shows || can.request),
+        Route::Discover => b.features() && (can.manage_shows || can.downloads || can.request),
         Route::Wanted => b.features() && can.manage_shows,
         Route::Requests => b.features() && (can.manage_requests || can.request),
         Route::Downloads => b.features() && can.downloads,

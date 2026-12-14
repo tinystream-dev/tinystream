@@ -3,9 +3,9 @@
 //! What books don't say about themselves, looked up once each: Apple Books
 //! first (blurbs and large covers, no key needed), then Open Library.
 
-use std::collections::HashSet;
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tokio::sync::Notify;
@@ -19,16 +19,18 @@ use crate::state::AppState;
 #[derive(Default)]
 pub struct Lookups {
     wake: Notify,
+    cache: Mutex<HashMap<String, (Instant, Option<Found>)>>,
 }
 
 pub fn wake(state: &AppState) {
     state.books.online.wake.notify_one();
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Found {
     pub provider: &'static str,
     pub id: String,
+    pub author: Option<String>,
     pub overview: Option<String>,
     pub subjects: Vec<String>,
     pub cover: Option<String>,
@@ -114,6 +116,7 @@ impl AppleBook {
         Found {
             provider: "apple-books",
             id: self.track_id.to_string(),
+            author: self.artist_name.filter(|a| !a.trim().is_empty()),
             overview: self.description.map(|d| plain(&d)).filter(|d| !d.is_empty()),
             subjects: self.genres.into_iter().filter(|g| g != "Books").take(6).collect(),
             cover: self.artwork_url100.map(|u| u.replace("100x100bb", "1000x1500bb")),
@@ -242,6 +245,7 @@ async fn open_library(state: &AppState, book: &BookRow) -> anyhow::Result<Option
     Ok(Some(Found {
         provider: "open-library",
         id: d.key.trim_start_matches("/works/").to_string(),
+        author: d.author_name.into_iter().next(),
         overview: overview.map(|o| strip_links(&o)).filter(|o| !o.is_empty()),
         subjects: super::genres(&d.subject),
         cover: d.cover_i.map(|c| format!("https://covers.openlibrary.org/b/id/{c}-L.jpg")),
@@ -256,6 +260,120 @@ fn strip_links(s: &str) -> String {
     let s = s.split("\r\n----------").next().unwrap_or(s).split("\n----------").next().unwrap_or(s);
     let link = regex::Regex::new(r"\[([^\]]+)\]\([^)]+\)").unwrap();
     link.replace_all(s, "$1").trim().to_string()
+}
+
+pub async fn lookup_query(state: &AppState, title: &str, author: Option<&str>) -> Option<Found> {
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        return None;
+    }
+
+    let key =
+        format!("{}::{}", clean_title.to_ascii_lowercase(), author.unwrap_or_default().trim().to_ascii_lowercase());
+    let ttl = Duration::from_secs(3600);
+    if let Ok(cache) = state.books.online.cache.lock()
+        && let Some((at, cached)) = cache.get(&key)
+        && at.elapsed() < ttl
+    {
+        return cached.clone();
+    }
+
+    let authors: Vec<String> = author.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).into_iter().collect();
+    let country = country(state);
+
+    let mut found = None;
+    if let Ok(mut url) = url::Url::parse("https://itunes.apple.com/search") {
+        let term = if let Some(a) = authors.first() { format!("{clean_title} {a}") } else { clean_title.to_string() };
+        url.query_pairs_mut()
+            .append_pair("term", term.trim())
+            .append_pair("media", "ebook")
+            .append_pair("entity", "ebook")
+            .append_pair("country", &country)
+            .append_pair("limit", "10");
+
+        if let Ok(resp) = state.http.get(url).timeout(Duration::from_secs(6)).send().await
+            && let Ok(ok) = resp.error_for_status()
+            && let Ok(r) = ok.json::<AppleResults>().await
+        {
+            found = r
+                .results
+                .into_iter()
+                .filter_map(|b| {
+                    let s = score(
+                        clean_title,
+                        &authors,
+                        &b.track_name,
+                        &b.artist_name.iter().cloned().collect::<Vec<_>>(),
+                    )?;
+                    Some((s, b))
+                })
+                .max_by_key(|(s, _)| *s)
+                .map(|(_, b)| b.found());
+        }
+    }
+
+    if found.as_ref().is_none_or(|f| f.cover.is_none() || f.overview.is_none())
+        && let Ok(mut url) = url::Url::parse("https://openlibrary.org/search.json")
+    {
+        url.query_pairs_mut().append_pair("title", clean_title);
+        if let Some(a) = authors.first() {
+            url.query_pairs_mut().append_pair("author", a);
+        }
+        url.query_pairs_mut()
+            .append_pair("limit", "8")
+            .append_pair("fields", "key,title,author_name,first_publish_year,cover_i,subject,number_of_pages_median,ratings_average,ratings_count");
+
+        if let Ok(resp) = state.http.get(url).timeout(Duration::from_secs(6)).send().await
+            && let Ok(ok) = resp.error_for_status()
+            && let Ok(r) = ok.json::<OpenLibraryResults>().await
+            && let Some(d) = r
+                .docs
+                .into_iter()
+                .filter_map(|d| Some((score(clean_title, &authors, &d.title, &d.author_name)?, d)))
+                .max_by_key(|(s, _)| *s)
+                .map(|(_, d)| d)
+        {
+            let ol_cover = d.cover_i.map(|c| format!("https://covers.openlibrary.org/b/id/{c}-L.jpg"));
+            let ol_author = d.author_name.into_iter().next();
+            let ol_subjects = super::genres(&d.subject);
+            let ol_date = d.first_publish_year.map(|y| y.to_string());
+            let ol_rating = d.ratings_average.filter(|_| d.ratings_count.unwrap_or(0) >= 3).map(|r| r * 2.0);
+
+            found = Some(match found {
+                Some(mut apple) => {
+                    apple.cover = apple.cover.or(ol_cover);
+                    apple.author = apple.author.or(ol_author);
+                    if apple.subjects.is_empty() {
+                        apple.subjects = ol_subjects;
+                    }
+                    apple.date = apple.date.or(ol_date);
+                    apple.rating = apple.rating.or(ol_rating);
+                    apple.pages = apple.pages.or(d.number_of_pages_median);
+                    apple
+                },
+                None => Found {
+                    provider: "open-library",
+                    id: d.key.trim_start_matches("/works/").to_string(),
+                    author: ol_author,
+                    overview: None,
+                    subjects: ol_subjects,
+                    cover: ol_cover,
+                    date: ol_date,
+                    rating: ol_rating,
+                    pages: d.number_of_pages_median,
+                },
+            });
+        }
+    }
+
+    if let Ok(mut cache) = state.books.online.cache.lock() {
+        if cache.len() > 1000 {
+            cache.retain(|_, (at, _)| at.elapsed() < ttl);
+        }
+        cache.insert(key, (Instant::now(), found.clone()));
+    }
+
+    found
 }
 
 pub async fn lookup(state: &AppState, book: &BookRow) -> anyhow::Result<Option<Found>> {

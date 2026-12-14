@@ -207,8 +207,8 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
     let rows: Vec<DownloadRow> = sqlx::query_as(
         "SELECT d.id, d.hash, d.name, d.series_id, d.episodes, d.source, d.size, d.save_path, d.state, d.import_state,
                 d.import_error, d.import_mode, d.error, d.added_at, d.finished_at, d.imported_at, d.seeding,
-                COALESCE(s.title, m.title) AS series_title, COALESCE(s.path, m.path) AS series_path,
-                COALESCE(s.poster, m.poster) AS series_poster, d.requested_by, d.movie_id
+                COALESCE(s.title, m.title, d.media_title) AS series_title, COALESCE(s.path, m.path) AS series_path,
+                COALESCE(s.poster, m.poster, d.media_poster) AS series_poster, d.requested_by, d.movie_id
          FROM downloads d LEFT JOIN series s ON s.id = d.series_id LEFT JOIN movies m ON m.id = d.movie_id
          WHERE (?1 IS NULL AND (d.state IN ('downloading', 'seeding', 'paused') OR d.added_at > ?2)) OR d.id = ?1
          ORDER BY d.added_at DESC LIMIT 300",
@@ -1247,6 +1247,17 @@ pub struct AutomationQuery;
 
 #[Object]
 impl AutomationQuery {
+    #[graphql(complexity = "super::schema::SLOW + child_complexity")]
+    async fn add_media(
+        &self,
+        ctx: &Context<'_>,
+        query: Option<String>,
+        kind: Option<crate::automation::media::AddMediaKind>,
+        source: Option<String>,
+    ) -> ApiResult<super::add_media::AddMediaCatalog> {
+        super::add_media::browse(ctx.state(), ctx.user()?, query, kind, source).await
+    }
+
     async fn downloads(&self, ctx: &Context<'_>) -> ApiResult<Vec<Download>> {
         ctx.allowed(|p| p.downloads)?;
         downloads(ctx, None).await
@@ -1572,6 +1583,51 @@ impl AutomationMutation {
             series_id,
             episodes: episodes.into_iter().map(Into::into).collect(),
             requested_by: Some(user.id),
+            target_library: None,
+            media_kind: None,
+            media_title: None,
+            media_poster: None,
+        };
+
+        let id = automation::grab(state, grab).await.map_err(bad)?;
+        downloads(ctx, Some(id)).await?.pop().ok_or_else(|| ApiError::not_found("download"))
+    }
+
+    async fn add_media_download(
+        &self,
+        ctx: &Context<'_>,
+        input: super::add_media::AddMediaDownloadInput,
+    ) -> ApiResult<Download> {
+        let state = ctx.state();
+        let user = ctx.allowed(|p| p.manage_shows || p.downloads)?;
+        let allowed = user.libraries(state).await?;
+        if !allowed.contains(&input.library) {
+            return Err(ApiError::not_found("library"));
+        }
+
+        let config = state.config.current();
+        let lib = config.library(&input.library).ok_or_else(|| ApiError::not_found("library"))?;
+        let kind_ok = match input.kind {
+            crate::automation::media::AddMediaKind::Book => lib.kind == crate::config::LibraryKind::Books,
+            crate::automation::media::AddMediaKind::Music => lib.kind == crate::config::LibraryKind::Music,
+            crate::automation::media::AddMediaKind::Show | crate::automation::media::AddMediaKind::Movie => {
+                lib.kind == crate::config::LibraryKind::Video
+            },
+        };
+        if !kind_ok {
+            return Err(ApiError::bad_request(format!("{} doesn't match this media type", lib.name)));
+        }
+
+        let grab = Grab {
+            release: input.release,
+            series_id: None,
+            movie_id: None,
+            episodes: Vec::new(),
+            requested_by: Some(user.id),
+            target_library: Some(input.library),
+            media_kind: Some(input.kind),
+            media_title: Some(input.title),
+            media_poster: input.poster,
         };
 
         let id = automation::grab(state, grab).await.map_err(bad)?;
@@ -1657,7 +1713,7 @@ impl AutomationMutation {
             return Err(ApiError::bad_request("it hasn't finished downloading yet"));
         }
 
-        automation::import::run(state, id).await.map_err(bad)?;
+        automation::import::retry(state, id).await.map_err(bad)?;
         state.events.send(Event::DownloadsChanged);
         changed(ctx, vec![id]).await?.pop().ok_or_else(|| ApiError::not_found("download"))
     }

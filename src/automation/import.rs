@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, bail};
 
 use super::fsops::{Batch, Transfer};
 use super::matching::Matcher;
+use super::media::AddMediaKind;
 use super::naming::{self, Values};
 use super::{movies, release, series};
+use crate::books::Format as BookFormat;
 use crate::config::{ImportMode, Seeding};
 use crate::db::now;
 use crate::events::Event;
+use crate::library::music::{COVER_NAMES, is_audio};
 use crate::library::parse::{self, FileKind};
 use crate::notifications;
 use crate::state::AppState;
@@ -38,8 +42,53 @@ async fn fail(state: &AppState, id: i64, why: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
-    let (hash, name, series_id, movie_id, episodes, save_path, seeding): (
+struct ImportGuard<'a> {
+    importing: &'a Mutex<HashSet<i64>>,
+    id: i64,
+}
+
+impl Drop for ImportGuard<'_> {
+    fn drop(&mut self) {
+        self.importing.lock().unwrap().remove(&self.id);
+    }
+}
+
+fn start(state: &AppState, id: i64) -> Option<ImportGuard<'_>> {
+    let importing = &state.automation.importing;
+    if importing.lock().unwrap().insert(id) { Some(ImportGuard { importing, id }) } else { None }
+}
+
+pub(super) async fn run_pending(
+    state: &Arc<AppState>,
+    id: i64,
+    verification_error: Option<&str>,
+) -> anyhow::Result<()> {
+    let Some(_import) = start(state, id) else { return Ok(()) };
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM downloads WHERE id = ? AND import_state = 'pending'
+         AND (state = 'seeding' OR (state = 'paused' AND finished_at IS NOT NULL)))",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?;
+
+    if !pending {
+        return Ok(());
+    }
+
+    match verification_error {
+        Some(why) => fail(state, id, why).await,
+        None => run(state, id).await,
+    }
+}
+
+pub async fn retry(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
+    let _import = start(state, id).context("this download is already being imported")?;
+    run(state, id).await
+}
+
+async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
+    let (hash, name, series_id, movie_id, episodes, save_path, seeding, target_library, media_kind, media_title, media_poster): (
         String,
         String,
         Option<i64>,
@@ -47,8 +96,12 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
         String,
         String,
         Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
     ) = sqlx::query_as(
-        "SELECT hash, name, series_id, movie_id, episodes, save_path, seeding FROM downloads WHERE id = ?",
+        "SELECT hash, name, series_id, movie_id, episodes, save_path, seeding, target_library, media_kind, media_title, media_poster FROM downloads WHERE id = ?",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -61,9 +114,11 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
         .execute(&state.db)
         .await?;
 
-    if series_id.is_none() && movie_id.is_none() {
+    let direct_kind = media_kind.as_deref().and_then(AddMediaKind::parse);
+
+    if series_id.is_none() && movie_id.is_none() && target_library.is_none() {
         sqlx::query(
-            "UPDATE downloads SET import_state = 'skipped', import_error = 'not for a show in a library' WHERE id = ?",
+            "UPDATE downloads SET import_state = 'skipped', import_error = 'not for a title in a library' WHERE id = ?",
         )
         .bind(id)
         .execute(&state.db)
@@ -81,7 +136,11 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
         Some(movie_id) => Some(movies::get(state, movie_id).await?),
         None => None,
     };
-    let library_name = show.as_ref().map(|s| s.library.as_str()).or_else(|| movie.as_ref().map(|m| m.library.as_str()));
+    let library_name = show
+        .as_ref()
+        .map(|s| s.library.as_str())
+        .or_else(|| movie.as_ref().map(|m| m.library.as_str()))
+        .or(target_library.as_deref());
     let library_name = library_name.context("download has no library")?;
 
     let Some(library) = config.library(library_name) else {
@@ -93,15 +152,59 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     }
 
     let save_path = Path::new(&save_path);
+    let direct_title = media_title.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&name);
+
+    // Book archives (.zip containing epub/fb2/txt) are extracted directly into the library folder.
+    if series_id.is_none() && movie_id.is_none() && direct_kind == Some(AddMediaKind::Book) {
+        let root = match library.resolved_path(state.config.config_dir()) {
+            Ok(r) => r,
+            Err(e) => return fail(state, id, &format!("{e:#}")).await,
+        };
+        let has_direct_books = files.iter().any(|f| BookFormat::of(Path::new(&f.path)).is_some());
+        if !has_direct_books {
+            let folder = match target_folder(&root, direct_title) {
+                Ok(f) => f,
+                Err(e) => return fail(state, id, &format!("{e:#}")).await,
+            };
+            match extract_book_archives(save_path, &files, &folder) {
+                Ok(extracted) if extracted > 0 => {
+                    sqlx::query(
+                        "UPDATE downloads SET import_state = 'done', import_mode = 'copy', imported_at = ?, import_error = NULL WHERE id = ?",
+                    )
+                    .bind(now())
+                    .bind(id)
+                    .execute(&state.db)
+                    .await?;
+                    state.scanner.request(library_name);
+                    state.events.send(Event::DownloadsChanged);
+                    announce_direct_ready(state, library_name, direct_title, media_poster.as_deref()).await;
+                    return Ok(());
+                },
+                Ok(_) => return fail(state, id, "it has no supported book files (.epub, .fb2, .txt)").await,
+                Err(e) => return fail(state, id, &format!("{e:#}")).await,
+            }
+        }
+    }
+
     let planned = if let Some(movie) = &movie {
         library
             .resolved_path(state.config.config_dir())
             .and_then(|root| movie_plan(Path::new(&movie.path), &root, save_path, &files))
             .map(|p| vec![p])
-    } else {
-        let show = show.as_ref().context("missing show for download")?;
+    } else if let Some(show) = &show {
         let grabbed_for = serde_json::from_str::<Vec<(u32, u32)>>(&episodes).unwrap_or_default();
         plan(state, id, show, &name, save_path, &files, &grabbed_for).await
+    } else {
+        let kind = direct_kind.unwrap_or_else(|| match library.kind {
+            crate::config::LibraryKind::Books => AddMediaKind::Book,
+            crate::config::LibraryKind::Music => AddMediaKind::Music,
+            crate::config::LibraryKind::Video => AddMediaKind::Movie,
+        });
+        library.resolved_path(state.config.config_dir()).and_then(|root| match kind {
+            AddMediaKind::Book => book_plan(&root, direct_title, save_path, &files),
+            AddMediaKind::Music => music_plan(&root, direct_title, save_path, &files),
+            AddMediaKind::Show | AddMediaKind::Movie => direct_video_plan(&root, direct_title, save_path, &files),
+        })
     };
     let plan = match planned {
         Ok(p) => p,
@@ -132,24 +235,12 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let imported = placed.completed;
     let problems = placed.problems;
     let used = placed.used;
-    if let Some(series_id) = series_id {
-        for &(season, episode) in &placed.episodes {
-            sqlx::query(
-                "UPDATE episodes SET state = 'done', next_search = NULL WHERE series_id = ? AND season = ? AND episode = ?",
-            )
-            .bind(series_id)
-            .bind(season)
-            .bind(episode)
-            .execute(&state.db)
-            .await?;
-        }
-    }
-
     if imported == 0 {
         return fail(state, id, &problems.join("; ")).await;
     }
 
     let used = used.unwrap();
+    let placed_videos = placed.videos;
 
     sqlx::query(
         "UPDATE downloads SET import_state = ?, import_mode = ?, imported_at = ?, import_error = ? WHERE id = ?",
@@ -161,6 +252,20 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     .bind(id)
     .execute(&state.db)
     .await?;
+
+    if let Some(series_id) = series_id {
+        for &(season, episode) in &placed.episodes {
+            sqlx::query(
+                "UPDATE episodes SET state = 'done', download_id = ?, next_search = NULL WHERE series_id = ? AND season = ? AND episode = ?",
+            )
+            .bind(id)
+            .bind(series_id)
+            .bind(season)
+            .bind(episode)
+            .execute(&state.db)
+            .await?;
+        }
+    }
 
     if used == Transfer::Move && problems.is_empty() {
         state.automation.engine.remove(&hash, false);
@@ -174,6 +279,40 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
 
     state.scanner.request(library_name);
     state.events.send(Event::DownloadsChanged);
+    if config.subtitles.auto_download && config.subtitles.configured() && !placed_videos.is_empty() {
+        let targets: Vec<crate::subtitles::SearchTarget> = if let Some(movie) = &movie {
+            placed_videos
+                .into_iter()
+                .map(|(path, _)| crate::subtitles::SearchTarget {
+                    path,
+                    kind: "movie".into(),
+                    title: movie.title.clone(),
+                    year: movie.year,
+                    provider: Some(movie.provider.clone()),
+                    provider_id: Some(movie.provider_id.clone()),
+                    season: None,
+                    episode: None,
+                })
+                .collect()
+        } else if let Some(show) = &show {
+            placed_videos
+                .into_iter()
+                .map(|(path, ep)| crate::subtitles::SearchTarget {
+                    path,
+                    kind: "show".into(),
+                    title: show.title.clone(),
+                    year: show.year,
+                    provider: show.provider.clone(),
+                    provider_id: show.provider_id.clone(),
+                    season: ep.map(|(s, _)| i64::from(s)),
+                    episode: ep.map(|(_, e)| i64::from(e)),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        state.subtitles.auto_download_imported(state.clone(), targets);
+    }
     if let Some(movie) = &movie {
         state.events.send(Event::RequestsChanged);
         if placed.new_video {
@@ -191,6 +330,12 @@ pub async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
                 },
             )
             .await;
+        }
+        return Ok(());
+    }
+    if show.is_none() {
+        if placed.new_video {
+            announce_direct_ready(state, library_name, direct_title, media_poster.as_deref()).await;
         }
         return Ok(());
     }
@@ -219,6 +364,7 @@ struct Placed {
     completed: usize,
     used: Option<Transfer>,
     episodes: Vec<(u32, u32)>,
+    videos: Vec<(PathBuf, Option<(u32, u32)>)>,
     new_video: bool,
     problems: Vec<String>,
 }
@@ -262,6 +408,7 @@ async fn place_files(
                 if previous.is_none() {
                     out.new_video = true;
                     out.episodes.extend(p.episode);
+                    out.videos.push((p.to.clone(), p.episode));
                 }
                 for (from, to) in &p.extras {
                     if recorded(db, batch, from, to).await?.is_none() {
@@ -463,6 +610,186 @@ fn movie_plan(
     })
 }
 
+async fn announce_direct_ready(state: &AppState, library_name: &str, title: &str, poster: Option<&str>) {
+    let users = notifications::who_can_see(state, library_name).await;
+    notifications::send(
+        state,
+        &users,
+        notifications::New {
+            kind: "ready",
+            priority: true,
+            title: format!("{title} is ready"),
+            body: Some("In your library now.".into()),
+            image: poster.map(str::to_string),
+            ..Default::default()
+        },
+    )
+    .await;
+}
+
+fn target_folder(root: &Path, title: &str) -> anyhow::Result<PathBuf> {
+    let name = naming::sanitize(title);
+    let name = name.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end();
+    if name.is_empty() {
+        bail!("the release has no usable title for a folder name");
+    }
+    let folder = root.join(name);
+    if !folder.starts_with(root) || folder == root {
+        bail!("target folder escapes library root");
+    }
+    Ok(folder)
+}
+
+fn safe_file_name(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy();
+    let clean = naming::sanitize(&name);
+    let clean = clean.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end().to_string();
+    (!clean.is_empty()).then_some(clean)
+}
+
+fn book_plan(
+    root: &Path,
+    title: &str,
+    save_path: &Path,
+    files: &[libtorrent_sys::FileEntry],
+) -> anyhow::Result<Vec<Planned>> {
+    let folder = target_folder(root, title)?;
+    let mut out = Vec::new();
+    for f in files {
+        let rel = Path::new(&f.path);
+        if BookFormat::of(rel).is_none() {
+            continue;
+        }
+        let Some(name) = safe_file_name(rel) else { continue };
+        out.push(Planned { from: save_path.join(rel), to: folder.join(name), episode: None, extras: Vec::new() });
+    }
+    if out.is_empty() {
+        bail!("it has no supported book files (.epub, .fb2, .txt)");
+    }
+    Ok(out)
+}
+
+fn extract_book_archives(
+    save_path: &Path,
+    files: &[libtorrent_sys::FileEntry],
+    folder: &Path,
+) -> anyhow::Result<usize> {
+    const MAX_BOOK_ENTRY: u64 = 256 * 1024 * 1024;
+    let mut extracted = 0usize;
+    std::fs::create_dir_all(folder)?;
+
+    for f in files {
+        let rel = Path::new(&f.path);
+        let lower = rel.to_string_lossy().to_ascii_lowercase();
+        if !lower.ends_with(".zip") || lower.ends_with(".fb2.zip") {
+            continue;
+        }
+        let full = save_path.join(rel);
+        let Ok(file) = std::fs::File::open(&full) else { continue };
+        let Ok(mut archive) = zip::ZipArchive::new(file) else { continue };
+
+        for i in 0..archive.len() {
+            let Ok(mut entry) = archive.by_index(i) else { continue };
+            if entry.is_dir() || entry.size() > MAX_BOOK_ENTRY {
+                continue;
+            }
+            let Some(enclosed) = entry.enclosed_name() else { continue };
+            if BookFormat::of(&enclosed).is_none() {
+                continue;
+            }
+            let Some(name) = safe_file_name(&enclosed) else { continue };
+            let dest = folder.join(&name);
+            if !dest.starts_with(folder) {
+                continue;
+            }
+            let mut out = std::fs::File::create(&dest)?;
+            std::io::copy(&mut entry, &mut out)?;
+            extracted += 1;
+        }
+    }
+
+    Ok(extracted)
+}
+
+fn is_music_extra(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("lrc" | "cue") => true,
+        Some("jpg" | "jpeg" | "png" | "webp") => {
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+            COVER_NAMES.iter().any(|c| stem == *c || stem.starts_with(c))
+        },
+        _ => false,
+    }
+}
+
+fn music_plan(
+    root: &Path,
+    title: &str,
+    save_path: &Path,
+    files: &[libtorrent_sys::FileEntry],
+) -> anyhow::Result<Vec<Planned>> {
+    let folder = target_folder(root, title)?;
+    let mut out = Vec::new();
+    let mut extras = Vec::new();
+
+    for f in files {
+        let rel = Path::new(&f.path);
+        let Some(name) = safe_file_name(rel) else { continue };
+        let parent_name = rel.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
+        let disc_dir = parent_name.filter(|p| {
+            let l = p.to_ascii_lowercase();
+            l.starts_with("cd") || l.starts_with("disc") || l.starts_with("disk")
+        });
+        let dest_dir = match disc_dir {
+            Some(d) => folder.join(naming::sanitize(&d)),
+            None => folder.clone(),
+        };
+
+        if is_audio(rel) {
+            out.push(Planned { from: save_path.join(rel), to: dest_dir.join(name), episode: None, extras: Vec::new() });
+        } else if is_music_extra(rel) {
+            extras.push((save_path.join(rel), dest_dir.join(name)));
+        }
+    }
+
+    if out.is_empty() {
+        bail!("it has no supported audio files");
+    }
+    if let Some(first) = out.first_mut() {
+        first.extras = extras;
+    }
+    Ok(out)
+}
+
+fn direct_video_plan(
+    root: &Path,
+    title: &str,
+    save_path: &Path,
+    files: &[libtorrent_sys::FileEntry],
+) -> anyhow::Result<Vec<Planned>> {
+    let folder = target_folder(root, title)?;
+    let mut out = Vec::new();
+    for f in files {
+        let rel = Path::new(&f.path);
+        if !matches!(parse::file_kind(rel), FileKind::Video) || parse::is_sample(&file_stem(&f.path)) {
+            continue;
+        }
+        let Some(name) = safe_file_name(rel) else { continue };
+        let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        out.push(Planned {
+            from: save_path.join(rel),
+            to: folder.join(&name),
+            episode: None,
+            extras: sidecars(&f.path, files, save_path, &folder, &stem),
+        });
+    }
+    if out.is_empty() {
+        bail!("it has no video files");
+    }
+    Ok(out)
+}
+
 fn sidecars(
     video: &str,
     files: &[libtorrent_sys::FileEntry],
@@ -581,5 +908,35 @@ mod tests {
         assert_eq!(file_episodes(&matcher, "S01E18.mkv", 2, &[(4, 18)]), Some(vec![(1, 18)]));
         assert_eq!(file_episodes(&matcher, "S01E18.mkv", 1, &[]), Some(vec![(1, 18)]));
         assert_eq!(file_episodes(&matcher, "unknown.mkv", 2, &[(4, 18)]), None);
+    }
+
+    #[test]
+    fn book_import_collects_supported_ebooks_into_title_folder() {
+        let root = Path::new("/test/books");
+        let download = Path::new("/test/downloads");
+        let file = |path: &str| libtorrent_sys::FileEntry { path: path.into(), size: 12, done: 12 };
+        let files = vec![file("Pack/Vol 01.epub"), file("Pack/Vol 02.fb2"), file("Pack/readme.nfo")];
+        let plan = book_plan(root, "Bookworm Part 1", download, &files).unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].to, root.join("Bookworm Part 1/Vol 01.epub"));
+        assert_eq!(plan[1].to, root.join("Bookworm Part 1/Vol 02.fb2"));
+    }
+
+    #[test]
+    fn music_import_preserves_disc_subfolders_and_cover_art() {
+        let root = Path::new("/test/music");
+        let download = Path::new("/test/downloads");
+        let file = |path: &str| libtorrent_sys::FileEntry { path: path.into(), size: 12, done: 12 };
+        let files = vec![
+            file("Album/CD1/01 Track.flac"),
+            file("Album/CD2/01 Bonus.flac"),
+            file("Album/cover.jpg"),
+            file("Album/info.txt"),
+        ];
+        let plan = music_plan(root, "Soundtrack", download, &files).unwrap();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].to, root.join("Soundtrack/CD1/01 Track.flac"));
+        assert_eq!(plan[1].to, root.join("Soundtrack/CD2/01 Bonus.flac"));
+        assert_eq!(plan[0].extras, vec![(download.join("Album/cover.jpg"), root.join("Soundtrack/cover.jpg"))]);
     }
 }

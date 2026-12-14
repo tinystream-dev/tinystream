@@ -415,6 +415,25 @@ fn episode<'a>(
         ));
         menu.push(("Mark unwatched from here".into(), act(b, Action::Watched(from, false))));
     }
+    if b.can().edit_metadata && b.subtitles() {
+        let name = v.name.as_deref().map_or_else(
+            || v.label.clone().unwrap_or_else(|| t.card.name.clone()),
+            |ep_name| match &v.label {
+                Some(l) if !l.is_empty() => format!("{l} · {ep_name}"),
+                _ => ep_name.to_owned(),
+            },
+        );
+        buttons = buttons.push(icon_button(
+            Icon::Captions,
+            "Download subtitles",
+            Some(msg(b, Message::Dialog(Some(Dialog::Subtitles { video: v.id, name: name.clone() })))),
+            look,
+        ));
+        menu.push((
+            "Download subtitles".into(),
+            msg(b, Message::Dialog(Some(Dialog::Subtitles { video: v.id, name }))),
+        ));
+    }
     buttons = buttons.push(icon_button(
         if v.finished { Icon::CircleCheck } else { Icon::Check },
         if v.finished { "Mark unwatched" } else { "Mark watched" },
@@ -448,6 +467,7 @@ fn episode<'a>(
 enum TitleChoice {
     Watched(bool),
     Artwork { id: i64, kind: Option<&'static str>, label: &'static str, reset: bool },
+    Subtitles(i64, String),
     Match,
     Refresh,
 }
@@ -469,6 +489,11 @@ fn title_menu<'a>(b: &'a Browsing, t: &'a Title, done: bool, look: &Look) -> Vie
                 choices.push(TitleChoice::Artwork { id, kind, label, reset: true });
             }
         }
+        if b.subtitles()
+            && let Some(movie) = &t.movie
+        {
+            choices.push(TitleChoice::Subtitles(movie.id, t.card.name.clone()));
+        }
         choices.extend([TitleChoice::Match, TitleChoice::Refresh]);
     }
     crate::ui::select::filled_menu(
@@ -478,6 +503,7 @@ fn title_menu<'a>(b: &'a Browsing, t: &'a Title, done: bool, look: &Look) -> Vie
             TitleChoice::Watched(true) => "Mark watched".into(),
             TitleChoice::Watched(false) => "Mark not watched".into(),
             TitleChoice::Artwork { label, reset, .. } => format!("{} {label}", if *reset { "Reset" } else { "Change" }),
+            TitleChoice::Subtitles(_, _) => "Download subtitles".into(),
             TitleChoice::Match => "Fix match".into(),
             TitleChoice::Refresh => "Refresh details".into(),
         },
@@ -486,6 +512,7 @@ fn title_menu<'a>(b: &'a Browsing, t: &'a Title, done: bool, look: &Look) -> Vie
             TitleChoice::Artwork { id, kind, reset, .. } => {
                 act(b, Action::Artwork { id, kind: kind.map(str::to_owned), reset })
             },
+            TitleChoice::Subtitles(video, name) => msg(b, Message::Dialog(Some(Dialog::Subtitles { video, name }))),
             TitleChoice::Match => msg(b, Message::Dialog(Some(Dialog::Match(id)))),
             TitleChoice::Refresh => act(b, Action::Refresh(id)),
         },
