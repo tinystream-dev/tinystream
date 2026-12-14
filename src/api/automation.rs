@@ -1713,12 +1713,7 @@ impl AutomationMutation {
             return Err(ApiError::bad_request("it hasn't finished downloading yet"));
         }
 
-        sqlx::query("UPDATE downloads SET import_state = 'pending', import_error = NULL WHERE id = ?")
-            .bind(id)
-            .execute(&state.db)
-            .await?;
-
-        automation::import::run(state, id).await.map_err(bad)?;
+        automation::import::retry(state, id).await.map_err(bad)?;
         state.events.send(Event::DownloadsChanged);
         changed(ctx, vec![id]).await?.pop().ok_or_else(|| ApiError::not_found("download"))
     }
