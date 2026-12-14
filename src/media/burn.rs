@@ -376,7 +376,9 @@ fn yuv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::yuv;
+    use std::time::Instant;
+
+    use super::{Planes, yuv};
 
     #[test]
     fn bt709_limited() {
@@ -384,5 +386,104 @@ mod tests {
         assert!((y - 235.0).abs() < 1.0 && (u - 128.0).abs() < 1.0 && (v - 128.0).abs() < 1.0);
         let (y, ..) = yuv(0, 0, 0);
         assert!((y - 16.0).abs() < 0.5);
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_burn_blend() {
+        let (w, h) = (1920i32, 1080i32);
+        let (mw, mh) = (1400i32, 220i32);
+        let (x0, y0) = (260i32, 800i32);
+        let stride = mw as usize;
+
+        let mut mask = vec![0u8; (mw * mh) as usize];
+        for y in 0..mh as usize {
+            for x in 0..mw as usize {
+                mask[y * stride + x] = (((x * 7 + y * 13) & 255) as u8).saturating_sub(32);
+            }
+        }
+
+        let mut rgba = vec![0u8; (mw * mh * 4) as usize];
+        for (i, &a) in mask.iter().enumerate() {
+            rgba[i * 4] = 240;
+            rgba[i * 4 + 1] = 210;
+            rgba[i * 4 + 2] = 60;
+            rgba[i * 4 + 3] = a;
+        }
+
+        let mut y_plane = vec![64u8; (w * h) as usize];
+        let mut u_plane = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let mut v_plane = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let mut uv_plane = vec![128u8; (w * (h / 2)) as usize];
+
+        let frames = 60usize;
+
+        // 1. ASS constant-color YUV420P (60 frames, 1400x220 overlay)
+        let mut planes_420 = Planes {
+            w,
+            h,
+            y: (y_plane.as_mut_ptr(), w as isize),
+            u: (u_plane.as_mut_ptr(), (w / 2) as isize),
+            v: (v_plane.as_mut_ptr(), (w / 2) as isize),
+            step: 1,
+        };
+        let t0 = Instant::now();
+        for _ in 0..frames {
+            planes_420.blend(x0, y0, mw, mh, |x, y| {
+                let a = mask[y as usize * stride + x as usize] as u32 * 230 / 255;
+                (240, 210, 60, a as u8)
+            });
+        }
+        let d_ass_420 = t0.elapsed();
+
+        // 2. ASS constant-color NV12 (60 frames, 1400x220 overlay)
+        let mut planes_nv12 = Planes {
+            w,
+            h,
+            y: (y_plane.as_mut_ptr(), w as isize),
+            u: (uv_plane.as_mut_ptr(), w as isize),
+            v: (unsafe { uv_plane.as_mut_ptr().add(1) }, w as isize),
+            step: 2,
+        };
+        let t0 = Instant::now();
+        for _ in 0..frames {
+            planes_nv12.blend(x0, y0, mw, mh, |x, y| {
+                let a = mask[y as usize * stride + x as usize] as u32 * 230 / 255;
+                (240, 210, 60, a as u8)
+            });
+        }
+        let d_ass_nv12 = t0.elapsed();
+
+        // 3. Bitmap RGBA YUV420P (60 frames, 1400x220 overlay)
+        let t0 = Instant::now();
+        for _ in 0..frames {
+            planes_420.blend(x0, y0, mw, mh, |x, y| {
+                let i = ((y * mw + x) * 4) as usize;
+                (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3])
+            });
+        }
+        let d_rgba_420 = t0.elapsed();
+
+        let mpix = (mw as f64 * mh as f64 * frames as f64) / 1e6;
+        println!("\n=== Subtitle Burn-In Benchmarks (60 frames x 1400x220 = {mpix:.2} MPix) ===");
+        println!(
+            "1. ASS YUV420P:  {:7.2}ms ({:6.1} MPix/s, {:.2}ms/frame)",
+            d_ass_420.as_secs_f64() * 1000.0,
+            mpix / d_ass_420.as_secs_f64(),
+            d_ass_420.as_secs_f64() * 1000.0 / frames as f64,
+        );
+        println!(
+            "2. ASS NV12:     {:7.2}ms ({:6.1} MPix/s, {:.2}ms/frame)",
+            d_ass_nv12.as_secs_f64() * 1000.0,
+            mpix / d_ass_nv12.as_secs_f64(),
+            d_ass_nv12.as_secs_f64() * 1000.0 / frames as f64,
+        );
+        println!(
+            "3. RGBA YUV420P: {:7.2}ms ({:6.1} MPix/s, {:.2}ms/frame)",
+            d_rgba_420.as_secs_f64() * 1000.0,
+            mpix / d_rgba_420.as_secs_f64(),
+            d_rgba_420.as_secs_f64() * 1000.0 / frames as f64,
+        );
+        std::hint::black_box((&y_plane, &u_plane, &v_plane, &uv_plane));
     }
 }
