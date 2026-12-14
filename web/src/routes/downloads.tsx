@@ -94,7 +94,7 @@ function run(action: Action, ids: number[]): Promise<unknown> {
   if (action === 'resume') return request(ResumeDoc, { ids })
   return request(RecheckDoc, { ids })
 }
-import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
+import { bytes, canImportDownload, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { mediaLabels, mediaOptions, ofMediaType } from '@cobia/shared/media'
 import { useTitle } from '../lib/title'
@@ -536,7 +536,7 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
   const live = downloading || d.state === 'SEEDING' || paused
   const seeded = (d.state === 'SEEDING' || (paused && d.finishedAt)) && l
   const removable = d.state !== 'REMOVED' && d.state !== 'DONE'
-  const importable = !!d.finishedAt && d.importState !== 'DONE' && d.state !== 'REMOVED'
+  const importable = canImportDownload(d)
 
   return (
     <div className={`group relative flex gap-3.5 overflow-hidden px-4 py-3.5 ${arrived ? 'animate-[arrive_2.4s_ease-out]' : ''}`}>

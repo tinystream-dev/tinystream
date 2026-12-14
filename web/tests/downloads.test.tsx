@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { type Download, type EngineOverview } from '../src/lib/api'
+import { canImportDownload } from '../src/lib/downloads'
 import { Route } from '../src/routes/downloads'
 
 const DownloadsPage = Route.options.component!
@@ -67,8 +68,8 @@ test('shows the empty state after a successful downloads query', async () => {
   expect(html).not.toContain('Retry')
 })
 
-test('keeps cached downloads visible when a background refresh fails', async () => {
-  const show: Download = {
+function download(fields: Partial<Download> = {}): Download {
+  return {
     id: 1,
     category: 'EPISODES',
     name: 'Cached torrent',
@@ -91,11 +92,37 @@ test('keeps cached downloads visible when a background refresh fails', async () 
     requestedBy: null,
     live: null,
     seedGoal: { ratio: null, seconds: null },
+    ...fields,
   }
-  const qc = client([show])
+}
+
+test('keeps cached downloads visible when a background refresh fails', async () => {
+  const qc = client([download()])
 
   await failDownloads(qc)
   const html = render(qc)
   expect(html).toContain('Cached torrent')
   expect(html).not.toContain('Retry')
+})
+
+test('a completed download that failed to restore shows its restore error and cannot be imported', () => {
+  const failed = download({
+    state: 'FAILED',
+    importState: 'FAILED',
+    error: 'Could not restore torrent after restart',
+    importError: 'The library was unavailable',
+  })
+
+  const html = render(client([failed]))
+  expect(html).toContain('Could not restore torrent after restart')
+  expect(html).not.toContain('The library was unavailable')
+  expect(canImportDownload(failed)).toBe(false)
+})
+
+test('a completed paused download with a failed import can be imported again', () => {
+  const paused = download({ state: 'PAUSED', importState: 'FAILED' })
+
+  expect(canImportDownload(paused)).toBe(true)
+  expect(canImportDownload({ ...paused, finishedAt: null })).toBe(false)
+  expect(canImportDownload({ ...paused, importState: 'DONE' })).toBe(false)
 })
