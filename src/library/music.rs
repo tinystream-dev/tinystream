@@ -272,18 +272,26 @@ fn walk(root: &Path, download_dirs: &[PathBuf], out: &mut Vec<Found>) -> std::io
 
         let path = entry.path();
         let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            std::fs::metadata(&path)?;
-        }
+        let sym_meta = if ft.is_symlink() { Some(std::fs::metadata(&path)?) } else { None };
+        let is_dir = ft.is_dir() || sym_meta.as_ref().is_some_and(|m| m.is_dir());
 
-        if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if is_dir {
+            let skip = !download_dirs.is_empty() && {
+                let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+                download_dirs.iter().any(|d| d == &canonical)
+            };
 
-            if !download_dirs.iter().any(|d| d == &canonical) {
+            if !skip {
                 walk(&path, download_dirs, out)?;
             }
         } else if is_audio(&path) {
-            let (size, mtime) = super::scanner::file_info(&path);
+            let (size, mtime) = match sym_meta {
+                Some(m) => {
+                    let mt = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    (m.len() as i64, mt.map(|d| d.as_secs() as i64).unwrap_or(0))
+                },
+                None => super::scanner::file_info(&path),
+            };
             out.push(Found { path, size, mtime });
         }
     }
