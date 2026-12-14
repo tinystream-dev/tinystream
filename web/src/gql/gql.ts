@@ -170,7 +170,7 @@ type Documents = {
     "\n  query MoreByArtist($id: Int!) {\n    artist(id: $id) {\n      albums {\n        ...AlbumCard\n      }\n    }\n  }\n": typeof types.MoreByArtistDocument,
     "\n  query Artist($id: Int!) {\n    artist(id: $id) {\n      ...ArtistCard\n      coverTint\n      albums {\n        ...AlbumCard\n        releaseTypes\n      }\n      appearsOn {\n        ...AlbumCard\n      }\n      topTracks(count: 200) {\n        ...MusicTrack\n      }\n    }\n  }\n": typeof types.ArtistDocument,
     "\n  query Calendar($from: Int!, $to: Int!) {\n    calendar(from: $from, to: $to) {\n      ...CalendarEntryFields\n    }\n  }\n": typeof types.CalendarDocument,
-    "\n  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int) {\n    clips(scope: $scope, kind: $kind, book: $book) {\n      ...ClipFields\n    }\n    clipAllowance {\n      ...ClipAllowanceFields\n    }\n  }\n": typeof types.ClipsDocument,
+    "\n  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int, $after: String) {\n    clipsPage(scope: $scope, kind: $kind, book: $book, after: $after) {\n      clips {\n        ...ClipFields\n      }\n      nextCursor\n    }\n    clipAllowance {\n      ...ClipAllowanceFields\n    }\n  }\n": typeof types.ClipsDocument,
     "\n  mutation RenderClip($id: Int!) {\n    renderClip(id: $id) {\n      ...ClipFields\n    }\n  }\n": typeof types.RenderClipDocument,
     "\n  mutation ClipsUpdateClip($id: Int!, $input: ClipPatch!) {\n    updateClip(id: $id, input: $input) {\n      ...ClipFields\n    }\n  }\n": typeof types.ClipsUpdateClipDocument,
     "\n  mutation ClipsShareClip($id: Int!, $users: [Int!]!) {\n    shareClip(id: $id, users: $users) {\n      ...ClipFields\n    }\n  }\n": typeof types.ClipsShareClipDocument,
@@ -391,7 +391,7 @@ const documents: Documents = {
     "\n  query MoreByArtist($id: Int!) {\n    artist(id: $id) {\n      albums {\n        ...AlbumCard\n      }\n    }\n  }\n": types.MoreByArtistDocument,
     "\n  query Artist($id: Int!) {\n    artist(id: $id) {\n      ...ArtistCard\n      coverTint\n      albums {\n        ...AlbumCard\n        releaseTypes\n      }\n      appearsOn {\n        ...AlbumCard\n      }\n      topTracks(count: 200) {\n        ...MusicTrack\n      }\n    }\n  }\n": types.ArtistDocument,
     "\n  query Calendar($from: Int!, $to: Int!) {\n    calendar(from: $from, to: $to) {\n      ...CalendarEntryFields\n    }\n  }\n": types.CalendarDocument,
-    "\n  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int) {\n    clips(scope: $scope, kind: $kind, book: $book) {\n      ...ClipFields\n    }\n    clipAllowance {\n      ...ClipAllowanceFields\n    }\n  }\n": types.ClipsDocument,
+    "\n  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int, $after: String) {\n    clipsPage(scope: $scope, kind: $kind, book: $book, after: $after) {\n      clips {\n        ...ClipFields\n      }\n      nextCursor\n    }\n    clipAllowance {\n      ...ClipAllowanceFields\n    }\n  }\n": types.ClipsDocument,
     "\n  mutation RenderClip($id: Int!) {\n    renderClip(id: $id) {\n      ...ClipFields\n    }\n  }\n": types.RenderClipDocument,
     "\n  mutation ClipsUpdateClip($id: Int!, $input: ClipPatch!) {\n    updateClip(id: $id, input: $input) {\n      ...ClipFields\n    }\n  }\n": types.ClipsUpdateClipDocument,
     "\n  mutation ClipsShareClip($id: Int!, $users: [Int!]!) {\n    shareClip(id: $id, users: $users) {\n      ...ClipFields\n    }\n  }\n": types.ClipsShareClipDocument,
@@ -1080,7 +1080,7 @@ export function graphql(source: "\n  query Calendar($from: Int!, $to: Int!) {\n 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int) {\n    clips(scope: $scope, kind: $kind, book: $book) {\n      ...ClipFields\n    }\n    clipAllowance {\n      ...ClipAllowanceFields\n    }\n  }\n"): typeof import('./graphql').ClipsDocument;
+export function graphql(source: "\n  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int, $after: String) {\n    clipsPage(scope: $scope, kind: $kind, book: $book, after: $after) {\n      clips {\n        ...ClipFields\n      }\n      nextCursor\n    }\n    clipAllowance {\n      ...ClipAllowanceFields\n    }\n  }\n"): typeof import('./graphql').ClipsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

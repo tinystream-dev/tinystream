@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { type InfiniteData, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { HeadContent, Outlet, Scripts, createRootRoute, useRouterState } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
 import { Feedback } from '../components/feedback'
@@ -213,9 +213,20 @@ function useLiveUpdates(enabled: boolean) {
               const tick = (c: Clip) => (has(c) ? { ...c, progress: e.progress } : c)
               let found = false
               qc.setQueryData<Clip | null>(['clip', e.clipId], (c) => (has(c) ? ((found = true), tick(c!)) : undefined))
-              qc.setQueriesData<ClipList>({ queryKey: ['clips'] }, (l) =>
-                l?.clips.some(has) ? ((found = true), { ...l, clips: l.clips.map(tick) }) : undefined,
-              )
+              const updateList = (list: ClipList) => {
+                if (!list.clips.some(has)) return list
+                found = true
+                return { ...list, clips: list.clips.map(tick) }
+              }
+              qc.setQueriesData<ClipList | InfiniteData<ClipList>>({ queryKey: ['clips'] }, (list) => {
+                if (!list) return
+                if (!('pages' in list)) {
+                  const next = updateList(list)
+                  return next === list ? undefined : next
+                }
+                const pages = list.pages.map(updateList)
+                return pages.some((page, index) => page !== list.pages[index]) ? { ...list, pages } : undefined
+              })
               if (found) break
             }
             invalidate(['clips'], ['clip', e.clipId])
