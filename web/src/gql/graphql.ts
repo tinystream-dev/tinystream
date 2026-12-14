@@ -2043,7 +2043,7 @@ export type PlaylistQueryVariables = Exact<{
 }>;
 
 
-export type PlaylistQuery = { playlist: { id: number, name: string, comment: string | null, public: boolean, mine: boolean, trackCount: number, duration: number, covers: Array<string>, tracks: Array<{ id: number, title: string, artist: string, album: string, albumId: number | null, albumArtist: string | null, library: string, disc: number | null, number: number | null, year: number | null, duration: number, codec: string, suffix: string, lossless: boolean, bitrate: number | null, sampleRate: number | null, bitDepth: number | null, channels: number | null, size: number, file: string, flac: string, cover: string | null, coverTint: string | null, starred: boolean, rating: number | null, playCount: number, artists: Array<{ id: number, name: string }>, gains: { trackGain: number | null, trackPeak: number | null, albumGain: number | null, albumPeak: number | null, pending: boolean } }>, owner: { id: number, username: string } } | null };
+export type PlaylistQuery = { playlist: { id: number, name: string, comment: string | null, public: boolean, mine: boolean, trackCount: number, duration: number, covers: Array<string>, trackEntries: Array<{ id: number, track: { id: number, title: string, artist: string, album: string, albumId: number | null, albumArtist: string | null, library: string, disc: number | null, number: number | null, year: number | null, duration: number, codec: string, suffix: string, lossless: boolean, bitrate: number | null, sampleRate: number | null, bitDepth: number | null, channels: number | null, size: number, file: string, flac: string, cover: string | null, coverTint: string | null, starred: boolean, rating: number | null, playCount: number, artists: Array<{ id: number, name: string }>, gains: { trackGain: number | null, trackPeak: number | null, albumGain: number | null, albumPeak: number | null, pending: boolean } } }>, owner: { id: number, username: string } } | null };
 
 export type UpdatePlaylistMutationVariables = Exact<{
   id: number;
@@ -2059,6 +2059,14 @@ export type DeletePlaylistMutationVariables = Exact<{
 
 
 export type DeletePlaylistMutation = { deletePlaylist: boolean };
+
+export type RemovePlaylistTrackMutationVariables = Exact<{
+  id: number;
+  entryId: number;
+}>;
+
+
+export type RemovePlaylistTrackMutation = { removePlaylistTrack: boolean };
 
 export type RequestsQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -8255,8 +8263,11 @@ export const PlaylistDocument = new TypedDocumentString(`
     query Playlist($id: Int!) {
   playlist(id: $id) {
     ...PlaylistCard
-    tracks {
-      ...MusicTrack
+    trackEntries {
+      id
+      track {
+        ...MusicTrack
+      }
     }
   }
 }
@@ -8325,6 +8336,11 @@ export const DeletePlaylistDocument = new TypedDocumentString(`
   deletePlaylist(id: $id)
 }
     `) as unknown as TypedDocumentString<DeletePlaylistMutation, DeletePlaylistMutationVariables>;
+export const RemovePlaylistTrackDocument = new TypedDocumentString(`
+    mutation RemovePlaylistTrack($id: Int!, $entryId: Int!) {
+  removePlaylistTrack(id: $id, entryId: $entryId)
+}
+    `) as unknown as TypedDocumentString<RemovePlaylistTrackMutation, RemovePlaylistTrackMutationVariables>;
 export const RequestsDocument = new TypedDocumentString(`
     query Requests {
   requests {
