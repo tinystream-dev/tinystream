@@ -22,6 +22,7 @@ mod listen;
 mod media;
 mod music;
 mod notifications;
+mod room_socket;
 mod schema;
 mod settings;
 mod subsonic;
