@@ -76,6 +76,10 @@ fn main() -> std::process::ExitCode {
         },
     };
 
+    for other in &paths.other_databases {
+        eprintln!("Using database {}; also found {}.", paths.database().display(), other.display());
+    }
+
     match cli.command.unwrap_or(Command::Serve) {
         Command::Paths => {
             print_paths(&paths);
@@ -163,7 +167,7 @@ async fn reset_password(paths: Paths, username: String, password: Option<String>
     };
 
     auth::validate_credentials(&username, &password).map_err(|e| anyhow::anyhow!(e.message))?;
-    let db = db::open(&paths.database()).await?;
+    let db = db::open(paths.database()).await?;
     let hash = auth::hash_password(password).await?;
 
     let updated = sqlx::query("UPDATE users SET password_hash = ? WHERE username = ?")
@@ -185,7 +189,7 @@ async fn reset_password(paths: Paths, username: String, password: Option<String>
 }
 
 async fn rotate_secret_key(paths: Paths) -> anyhow::Result<()> {
-    let db = db::open(&paths.database()).await?;
+    let db = db::open(paths.database()).await?;
     let secrets = secrets::Secrets::open(&paths.secret_key, &db).await?;
     let count = secrets.rotate(&db).await?;
 
@@ -208,11 +212,12 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
     tracing::info!("Cobia {}", env!("COBIA_VERSION"));
     tracing::info!("config: {} ({})", paths.config_file.display(), paths.config_source);
     tracing::info!("data:   {} ({})", paths.data_dir.display(), paths.data_source);
+    tracing::info!("database: {}", paths.database().display());
 
     let events = Events::new();
     let config = ConfigStore::load(&paths.config_file, events.clone())?;
     config.watch().context("can't watch config.toml for changes")?;
-    let db = db::open(&paths.database()).await.context("can't open the database")?;
+    let db = db::open(paths.database()).await.context("can't open the database")?;
     let secrets = Arc::new(secrets::Secrets::open(&paths.secret_key, &db).await?);
 
     let http = reqwest::Client::builder()
