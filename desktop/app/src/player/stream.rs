@@ -37,19 +37,32 @@ pub fn url(path: &str) -> String {
 pub struct Opener {
     api: Api,
     runtime: Handle,
+    closed: Arc<watch::Sender<bool>>,
     /// Why the last stream couldn't be opened or read, in the server's words when it said.
     pub failure: Arc<Mutex<Option<String>>>,
 }
 
 impl Opener {
     pub fn new(api: Api, runtime: Handle) -> Self {
-        Self { api, runtime, failure: Arc::default() }
+        Self { api, runtime, closed: Arc::new(watch::channel(false).0), failure: Arc::default() }
+    }
+
+    pub fn close(&self) {
+        self.closed.send_replace(true);
     }
 
     /// Opens `uri`, blocking (on one of mpv's threads) until the server answers.
     pub fn open(&self, uri: &str) -> Option<Box<dyn mpv::Stream>> {
         let path = uri.strip_prefix(PROTOCOL)?.strip_prefix("://")?.to_owned();
-        match self.runtime.block_on(first(&self.api, &path)) {
+        let mut closed = self.closed.subscribe();
+        let response = self.runtime.block_on(async {
+            let cancelled = Box::pin(closed.wait_for(|closed| *closed));
+            match future::select(cancelled, Box::pin(first(&self.api, &path))).await {
+                Either::Left(_) => None,
+                Either::Right((response, _)) => Some(response),
+            }
+        })?;
+        match response {
             Ok((response, size, seekable)) => {
                 let (cancel, cancelled) = watch::channel(false);
                 let mut stream = Stream {

@@ -332,7 +332,7 @@ impl Player {
             origin: api.origin.as_str().to_owned(),
             runtime,
             who,
-            screen: engine.as_ref().map(|engine| Screen::new(engine.mpv.clone())),
+            screen: engine.as_ref().map(|engine| Screen::new(engine.mpv().clone())),
             error: engine.is_none().then(|| "the video player couldn't start".to_owned()),
             engine,
             api: api.clone(),
@@ -1083,7 +1083,7 @@ impl Player {
     /// Hands the video to the room to steer.
     fn attach(&self, effects: &mut Vec<Effect>) {
         let (Some(room), Some(engine)) = (&self.room, &self.engine) else { return };
-        let (client, mpv, serial, id) = (room.client.clone(), engine.mpv.clone(), self.serial, self.id);
+        let (client, mpv, serial, id) = (room.client.clone(), engine.mpv().clone(), self.serial, self.id);
         let (duration, direct) = (self.duration(), self.source == Source::Direct);
         effects.push(Effect::Listen(Box::new(move |send| {
             client.attach(

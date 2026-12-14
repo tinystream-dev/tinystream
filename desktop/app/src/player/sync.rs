@@ -987,9 +987,9 @@ mod tests {
         engine.set("vo", "null");
         engine.set("ao", "null");
         engine.load(&Source::Direct.path(&format!("api/together/{code}/media/{id}"), None, None), guest.target(), true);
-        wait("the file loading", &|| engine.mpv.get_property::<f64>("time-pos").is_ok());
-        let duration = engine.mpv.get_property::<f64>("duration").unwrap();
-        guest.attach(engine.mpv.clone(), id, duration, true, Arc::new(|_| {}));
+        wait("the file loading", &|| engine.mpv().get_property::<f64>("time-pos").is_ok());
+        let duration = engine.mpv().get_property::<f64>("duration").unwrap();
+        guest.attach(engine.mpv().clone(), id, duration, true, Arc::new(|_| {}));
         let me = guest.snapshot().you;
         wait("the guest saying it's ready", &|| {
             host.snapshot()
@@ -1003,7 +1003,7 @@ mod tests {
         let drift = |what: &str| {
             let mut worst: f64 = 0.0;
             for _ in 0..20 {
-                let at = engine.mpv.get_property::<f64>("time-pos").unwrap();
+                let at = engine.mpv().get_property::<f64>("time-pos").unwrap();
                 worst = worst.max((at - host.target()).abs());
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -1014,7 +1014,7 @@ mod tests {
 
         host.seek(40.0);
         wait("the guest following a seek", &|| {
-            engine.mpv.get_property::<f64>("time-pos").is_ok_and(|at| (at - 40.0).abs() < 0.05)
+            engine.mpv().get_property::<f64>("time-pos").is_ok_and(|at| (at - 40.0).abs() < 0.05)
         });
         host.play(40.0);
         std::thread::sleep(Duration::from_secs(3));
@@ -1025,8 +1025,8 @@ mod tests {
             host.snapshot().room.is_some_and(|room| room.clock.paused && room.clock.position == 42.0)
         });
         wait("the guest holding still", &|| {
-            engine.mpv.get_property::<bool>("pause").unwrap_or(false)
-                && engine.mpv.get_property::<f64>("time-pos").is_ok_and(|at| (at - 42.0).abs() < 0.05)
+            engine.mpv().get_property::<bool>("pause").unwrap_or(false)
+                && engine.mpv().get_property::<f64>("time-pos").is_ok_and(|at| (at - 42.0).abs() < 0.05)
         });
 
         // Guests can't invite; the host's invites show in the room.

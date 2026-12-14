@@ -155,7 +155,7 @@ impl Observations {
 }
 
 pub struct Engine {
-    pub mpv: Mpv,
+    mpv: Option<Mpv>,
     opener: Option<Opener>,
     alive: Arc<AtomicBool>,
 }
@@ -175,11 +175,11 @@ impl Engine {
         let open = opener.clone();
         mpv.add_protocol(stream::PROTOCOL, move |uri| open.open(uri)).map_err(|error| error.to_string())?;
 
-        Ok(Self { mpv, opener: Some(opener), alive: Arc::new(AtomicBool::new(true)) })
+        Ok(Self { mpv: Some(mpv), opener: Some(opener), alive: Arc::new(AtomicBool::new(true)) })
     }
 
     pub(crate) fn local() -> Result<Self, String> {
-        Ok(Self { mpv: Self::configured(config_file())?, opener: None, alive: Arc::new(AtomicBool::new(true)) })
+        Ok(Self { mpv: Some(Self::configured(config_file())?), opener: None, alive: Arc::new(AtomicBool::new(true)) })
     }
 
     fn configured(config: Option<PathBuf>) -> Result<Mpv, String> {
@@ -219,6 +219,10 @@ impl Engine {
         Ok(mpv)
     }
 
+    pub fn mpv(&self) -> &Mpv {
+        self.mpv.as_ref().expect("live engine")
+    }
+
     /// Whether the engine is still around, for what runs beside it.
     pub fn alive(&self) -> Arc<AtomicBool> {
         self.alive.clone()
@@ -230,7 +234,7 @@ impl Engine {
         screen: Option<&Arc<Screen>>,
     ) -> impl FnOnce(Box<dyn Fn(Update) + Send>) + Send + 'static + use<> {
         let failure = self.opener.as_ref().map(|opener| opener.failure.clone()).unwrap_or_default();
-        let (mpv, alive) = (self.mpv.clone(), self.alive.clone());
+        let (mpv, alive) = (self.mpv().clone(), self.alive.clone());
         let screen = screen.map(Arc::downgrade).unwrap_or_default();
         move |send| listen(mpv, alive, failure, screen, send)
     }
@@ -257,7 +261,7 @@ impl Engine {
     }
 
     pub fn bitmap_subtitle(&self, index: Option<i64>) {
-        let id = self.mpv.get_property::<Node>("track-list").ok().and_then(|tracks| {
+        let id = self.mpv().get_property::<Node>("track-list").ok().and_then(|tracks| {
             tracks
                 .as_array()
                 .iter()
@@ -274,20 +278,20 @@ impl Engine {
     }
 
     pub fn set<T: mpv::SetProperty>(&self, name: &str, value: T) {
-        if let Err(error) = self.mpv.set_property(name, value) {
+        if let Err(error) = self.mpv().set_property(name, value) {
             tracing::debug!("can't set mpv's {name}: {error}");
         }
     }
 
     /// The cached stretches of file time that can be seeked into without loading anything.
     pub fn seekable(&self) -> Vec<(f64, f64)> {
-        let Ok(state) = self.mpv.get_property::<Node>("demuxer-cache-state") else { return Vec::new() };
+        let Ok(state) = self.mpv().get_property::<Node>("demuxer-cache-state") else { return Vec::new() };
         let ranges = state.get("seekable-ranges").map(Node::as_array).unwrap_or_default();
         ranges.iter().filter_map(|range| Some((range.get("start")?.as_f64()?, range.get("end")?.as_f64()?))).collect()
     }
 
     pub(super) fn command(&self, args: &[&str]) {
-        if let Err(error) = self.mpv.command_async(0, args) {
+        if let Err(error) = self.mpv().command_async(0, args) {
             tracing::warn!("mpv {}: {error}", args[0]);
         }
     }
@@ -296,7 +300,15 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.alive.store(false, Ordering::Relaxed);
-        let _ = self.mpv.command(&["stop"]);
+        if let Some(opener) = &self.opener {
+            opener.close();
+        }
+        let mpv = self.mpv.take().expect("live engine");
+        if let Err(error) = std::thread::Builder::new().name("mpv stop".into()).spawn(move || {
+            let _ = mpv.command(&["stop"]);
+        }) {
+            tracing::warn!("can't start mpv shutdown thread: {error}");
+        }
     }
 }
 
@@ -413,6 +425,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dropping_the_engine_cancels_a_stream_before_headers_arrive() {
+        use tokio::io::AsyncReadExt;
+        use tokio::net::TcpListener;
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let origin = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+        let (started, request) = std::sync::mpsc::channel();
+        let server = runtime.spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") {
+                headers.push(socket.read_u8().await.unwrap());
+            }
+            started.send(()).unwrap();
+            tokio::time::timeout(Duration::from_secs(3), socket.read_u8()).await
+        });
+        let engine = Engine::with_config(Api::new(origin, None).unwrap(), runtime.handle().clone(), None).unwrap();
+        engine.load("api/media/1/file", 0.0, true);
+        request.recv_timeout(Duration::from_secs(3)).unwrap();
+
+        let before = Instant::now();
+        drop(engine);
+        assert!(before.elapsed() < Duration::from_secs(1), "the UI waited for mpv to stop");
+        let error = runtime.block_on(server).unwrap().expect("the client left the request open").unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
     fn subtitle_clock_holds_the_picture_during_a_seek() {
         let mut state = Observations::default();
         state.property(TIME, &Value::Double(3.0));
@@ -465,7 +506,7 @@ mod tests {
             iced_wgpu::wgpu::Instance::new(iced_wgpu::wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = futures::executor::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, _queue) = Current::request_device(&adapter, &Default::default()).unwrap();
-        let surface = Current::video(&device, &engine.mpv, Arc::new(|| {})).unwrap();
+        let surface = Current::video(&device, engine.mpv(), Arc::new(|| {})).unwrap();
         surface.resize(320, 180);
         let (send, recv) = std::sync::mpsc::channel();
         engine.listener(None)(Box::new(move |update| {
@@ -505,17 +546,17 @@ mod tests {
         };
         player.play_from(12.0, false);
         wait(&mut player, 12.0, true);
-        assert_ne!(player.engine.as_ref().unwrap().mpv.get_property::<String>("hwdec-current").unwrap(), "no");
+        assert_ne!(player.engine.as_ref().unwrap().mpv().get_property::<String>("hwdec-current").unwrap(), "no");
         player.update(Message::Audio(audio), &mut Vec::new());
         let aid = player.mpv_audio(audio).unwrap();
-        assert_eq!(player.engine.as_ref().unwrap().mpv.get_property::<i64>("aid").unwrap(), aid);
+        assert_eq!(player.engine.as_ref().unwrap().mpv().get_property::<i64>("aid").unwrap(), aid);
         player.update(Message::Seek(50.0), &mut Vec::new());
         wait(&mut player, 50.0, false);
         player.update(Message::Toggle, &mut Vec::new());
         assert!(!player.playing);
         player.update(Message::Quality(Quality::Height(720)), &mut Vec::new());
         wait(&mut player, 50.0, true);
-        assert!(player.engine.as_ref().unwrap().mpv.get_property::<bool>("pause").unwrap());
+        assert!(player.engine.as_ref().unwrap().mpv().get_property::<bool>("pause").unwrap());
         let deadline = Instant::now() + Duration::from_secs(20);
         while !player.engine.as_ref().unwrap().seekable().iter().any(|&(start, end)| start <= 55.0 && end >= 55.0) {
             assert!(Instant::now() < deadline, "the transcode did not cache 55s");
@@ -530,9 +571,9 @@ mod tests {
         wait(&mut player, 5.0, true);
         player.update(Message::Quality(Quality::Auto), &mut Vec::new());
         wait(&mut player, 5.0, true);
-        assert_ne!(player.engine.as_ref().unwrap().mpv.get_property::<String>("hwdec-current").unwrap(), "no");
+        assert_ne!(player.engine.as_ref().unwrap().mpv().get_property::<String>("hwdec-current").unwrap(), "no");
         assert_eq!(
-            player.engine.as_ref().unwrap().mpv.get_property::<i64>("aid").unwrap(),
+            player.engine.as_ref().unwrap().mpv().get_property::<i64>("aid").unwrap(),
             player.mpv_audio(audio).unwrap()
         );
         player.can_clip = true;
@@ -568,12 +609,12 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let api = Api::new("http://127.0.0.1/".parse().unwrap(), None).unwrap();
         let engine = Engine::with_config(api, runtime.handle().clone(), Some(config)).unwrap();
-        assert_eq!(engine.mpv.get_property::<String>("vo").unwrap(), "libmpv");
-        assert_eq!(engine.mpv.get_property::<String>("sid").unwrap(), "no");
-        assert_eq!(engine.mpv.get_property::<i64>("osd-level").unwrap(), 0);
-        assert!(!engine.mpv.get_property::<bool>("input-default-bindings").unwrap());
-        assert!(!engine.mpv.get_property::<bool>("rebase-start-time").unwrap());
-        assert!(!engine.mpv.get_property::<bool>("deband").unwrap());
+        assert_eq!(engine.mpv().get_property::<String>("vo").unwrap(), "libmpv");
+        assert_eq!(engine.mpv().get_property::<String>("sid").unwrap(), "no");
+        assert_eq!(engine.mpv().get_property::<i64>("osd-level").unwrap(), 0);
+        assert!(!engine.mpv().get_property::<bool>("input-default-bindings").unwrap());
+        assert!(!engine.mpv().get_property::<bool>("rebase-start-time").unwrap());
+        assert!(!engine.mpv().get_property::<bool>("deband").unwrap());
     }
 
     #[test]
@@ -607,17 +648,17 @@ mod tests {
         let engine = Engine::local().unwrap();
         engine.set("ao", "null");
         engine.set("pause", true);
-        assert!(engine.mpv.get_property::<String>("libass-version").is_err());
+        assert!(engine.mpv().get_property::<String>("libass-version").is_err());
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapter = futures::executor::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, queue) = Current::request_device(&adapter, &Default::default()).unwrap();
-        let surface = Current::video(&device, &engine.mpv, Arc::new(|| {})).unwrap();
+        let surface = Current::video(&device, engine.mpv(), Arc::new(|| {})).unwrap();
         surface.resize(320, 180);
         engine
-            .mpv
+            .mpv()
             .command(&[
                 "loadfile",
                 concat!(env!("CARGO_MANIFEST_DIR"), "/../mpv/tests/data/bitmap.mkv"),
@@ -644,7 +685,7 @@ mod tests {
         let baseline = texture_pixels(&device, &queue, &frame.texture);
         for index in [1, 2] {
             engine.bitmap_subtitle(Some(index));
-            let tracks = engine.mpv.get_property::<Node>("track-list").unwrap();
+            let tracks = engine.mpv().get_property::<Node>("track-list").unwrap();
             let id = tracks
                 .as_array()
                 .iter()
@@ -653,8 +694,8 @@ mod tests {
                 .get("id")
                 .and_then(Node::as_i64)
                 .unwrap();
-            assert_eq!(engine.mpv.get_property::<i64>("sid").unwrap(), id);
-            engine.mpv.command(&["seek", "0.5", "absolute+exact"]).unwrap();
+            assert_eq!(engine.mpv().get_property::<i64>("sid").unwrap(), id);
+            engine.mpv().command(&["seek", "0.5", "absolute+exact"]).unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 frame = wait(frame.id);
@@ -670,7 +711,7 @@ mod tests {
                 assert!(Instant::now() < deadline, "bitmap stream {index} didn't draw its rectangle");
             }
             engine.bitmap_subtitle(None);
-            assert_eq!(engine.mpv.get_property::<String>("sid").unwrap(), "no");
+            assert_eq!(engine.mpv().get_property::<String>("sid").unwrap(), "no");
         }
     }
 }
