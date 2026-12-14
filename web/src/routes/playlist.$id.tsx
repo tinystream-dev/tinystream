@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Globe, Lock, Play, Shuffle, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ask, toastError } from '../components/feedback'
 import { Empty, Page } from '../components/Page'
 import { TitleSkeleton } from '../components/Skeleton'
@@ -13,6 +13,7 @@ import { request } from '../lib/api'
 import { useTitle } from '../lib/title'
 import { length } from '../music/api'
 import { Mosaic, TrackList } from '../music/components'
+import { createTrackRemover } from '../music/playlist-edits'
 import { music } from '../music/player'
 
 export const Route = createFileRoute('/playlist/$id')({ component: PlaylistPage })
@@ -49,6 +50,7 @@ function PlaylistPage() {
   const { data: list, isPending } = useQuery({ queryKey: ['music', 'playlist', id], queryFn: async () => (await request(PlaylistQuery, { id })).playlist })
   useTitle(list?.name)
   const [name, setName] = useState<string | null>(null)
+  const remover = useRef(createTrackRemover())
 
   if (isPending) return <TitleSkeleton />
   if (!list) return <Page><Empty title="This playlist isn't here anymore" /></Page>
@@ -124,7 +126,7 @@ function PlaylistPage() {
       </div>
       <div className="mt-10">
         {list.tracks.length ? (
-          <TrackList tracks={list.tracks} showAlbum onRemove={list.mine ? (i) => void update({ tracks: list.tracks.filter((_, j) => j !== i).map((t) => t.id) }) : undefined} />
+          <TrackList tracks={list.tracks} showAlbum onRemove={list.mine ? (i) => void remover.current.remove(list.tracks[i].id, list.tracks.map((t) => t.id), async (ids) => { await request(UpdatePlaylist, { id, input: { tracks: ids } }); await qc.invalidateQueries({ queryKey: ['music'] }) }).catch(toastError) : undefined} />
         ) : (
           <Empty title="Nothing in here yet">Add songs from any album or list with their ••• menu.</Empty>
         )}
