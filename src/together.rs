@@ -18,7 +18,11 @@ pub(crate) const STALL_LIMIT: Duration = Duration::from_secs(12);
 pub(crate) const START_LEAD_MS: f64 = 150.0;
 pub(crate) const EXPIRY_SECS: i64 = 7 * 24 * 3600;
 
-pub const ENDED: &str = r#"{"type":"ended"}"#;
+#[derive(Clone, Debug)]
+pub enum RoomUpdate {
+    State { body: Arc<str>, access_revision: u64 },
+    Ended,
+}
 
 /// How many people a room's host can invite.
 pub const MAX_INVITED: usize = 100;
@@ -156,6 +160,7 @@ struct State {
     members: Vec<Member>,
     action: Option<Action>,
     seq: u64,
+    access_revision: u64,
 }
 
 impl State {
@@ -192,8 +197,8 @@ impl State {
         self.action = Some(Action { seq: self.seq, member, by: self.name_of(member), kind, value });
     }
 
-    fn snapshot(&self, code: &str) -> String {
-        json!({
+    fn snapshot(&self, code: &str) -> RoomUpdate {
+        let body = json!({
             "type": "state",
             "code": code,
             "mediaId": self.info.media_id,
@@ -213,7 +218,8 @@ impl State {
             })).collect::<Vec<_>>(),
             "action": self.action,
         })
-        .to_string()
+        .to_string();
+        RoomUpdate::State { body: body.into(), access_revision: self.access_revision }
     }
 }
 
@@ -222,7 +228,7 @@ pub type Refusal = &'static str;
 pub struct Room {
     pub code: String,
     st: Mutex<State>,
-    tx: broadcast::Sender<Arc<str>>,
+    tx: broadcast::Sender<RoomUpdate>,
     next_member: AtomicU64,
 }
 
@@ -239,6 +245,7 @@ impl Room {
                 members: Vec::new(),
                 action: None,
                 seq: 0,
+                access_revision: 0,
             }),
             tx: broadcast::channel(64).0,
             next_member: AtomicU64::new(1),
@@ -253,12 +260,16 @@ impl Room {
         self.lock().info.clone()
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Arc<str>> {
+    pub fn access_revision(&self) -> u64 {
+        self.lock().access_revision
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<RoomUpdate> {
         self.tx.subscribe()
     }
 
-    pub fn current(&self) -> Arc<str> {
-        self.lock().snapshot(&self.code).into()
+    pub fn current(&self) -> RoomUpdate {
+        self.lock().snapshot(&self.code)
     }
 
     fn change<R>(&self, f: impl FnOnce(&mut State, f64) -> R) -> R {
@@ -266,12 +277,12 @@ impl Room {
         let t = now_ms();
         let r = f(&mut st, t);
         st.settle(t);
-        let _ = self.tx.send(st.snapshot(&self.code).into());
+        let _ = self.tx.send(st.snapshot(&self.code));
         r
     }
 
     pub fn close(&self) {
-        let _ = self.tx.send(Arc::from(ENDED));
+        let _ = self.tx.send(RoomUpdate::Ended);
     }
 
     pub fn join(&self, name: String, user_id: Option<i64>, avatar: Option<i64>) -> u64 {
@@ -447,8 +458,9 @@ impl Room {
                 st.settings.wait_for_all = w;
             }
 
-            if let Some(p) = public {
+            if let Some(p) = public.filter(|p| *p != st.info.public) {
                 st.info.public = p;
+                st.access_revision += 1;
             }
 
             st.act(member, "settings", None);
@@ -467,6 +479,7 @@ impl Room {
             }
 
             st.info.invited.push(user_id);
+            st.access_revision += 1;
             true
         })
     }
@@ -477,7 +490,7 @@ impl Room {
         st.settle(now_ms());
 
         if st.clock.running != before {
-            let _ = self.tx.send(st.snapshot(&self.code).into());
+            let _ = self.tx.send(st.snapshot(&self.code));
         }
     }
 }

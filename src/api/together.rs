@@ -4,35 +4,38 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_graphql::{Context, InputObject, Object};
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use futures::{SinkExt, StreamExt};
 use rand::seq::IndexedRandom;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
-use tokio::sync::broadcast::error::RecvError;
 
 use super::library::{Title, Video};
 use super::media::{
     FileQuery, StreamQuery, font_file, original_file, preview_frame, stream_file, subtitle_file, subtitle_picture_file,
 };
 use super::schema::{Access, Ctx};
-use super::{images, users};
+use super::{images, room_socket, users};
 use crate::auth::{self, User};
 use crate::error::{ApiError, ApiResult};
 use crate::notifications;
 use crate::state::AppState;
-use crate::together::{Command, ENDED, Room, Tracks, now_ms};
+use crate::together::{Command, Room, Tracks, now_ms};
 
 pub(super) async fn enter(state: &AppState, code: &str, headers: &HeaderMap) -> ApiResult<(Arc<Room>, Option<User>)> {
+    let token = auth::token_from(headers);
+    enter_with_token(state, code, token.as_deref()).await
+}
+
+async fn enter_with_token(state: &AppState, code: &str, token: Option<&str>) -> ApiResult<(Arc<Room>, Option<User>)> {
     let room = state.together.open(&state.db, code).await?.ok_or_else(|| ApiError::not_found("room"))?;
     let info = room.info();
 
-    let user = match auth::token_from(headers) {
-        Some(t) => auth::user_from_token(state, &t).await?,
+    let user = match token {
+        Some(t) => auth::user_from_token(state, t).await?,
         None => None,
     };
 
@@ -261,7 +264,8 @@ pub async fn socket(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> ApiResult<Response> {
-    let (room, user) = enter(&state, &code, &headers).await?;
+    let token = auth::token_from(&headers);
+    let (room, user) = enter_with_token(&state, &code, token.as_deref()).await?;
 
     let name = match &user {
         Some(u) => u.username.clone(),
@@ -272,46 +276,47 @@ pub async fn socket(
             .unwrap_or_else(|| format!("Guest {}", GUEST_NAMES.choose(&mut rand::rng()).unwrap_or(&"Guest"))),
     };
 
-    Ok(ws.on_upgrade(move |socket| connection(state, room, user, name, socket)))
+    Ok(ws.on_upgrade(move |socket| connection(state, room, token, user, name, socket)))
 }
 
-async fn connection(state: Arc<AppState>, room: Arc<Room>, user: Option<User>, name: String, socket: WebSocket) {
-    let mut updates = room.subscribe();
-    let me = room.join(name, user.as_ref().map(|u| u.id), user.as_ref().and_then(|u| u.avatar));
-    let (mut out, mut incoming) = socket.split();
-    let welcome = json!({ "type": "welcome", "you": me, "serverTime": now_ms() }).to_string();
-
-    let mut ok = out.send(Message::Text(welcome.into())).await.is_ok()
-        && out.send(Message::Text(room.current().to_string().into())).await.is_ok();
-
-    while ok {
-        tokio::select! {
-            msg = incoming.next() => match msg {
-                Some(Ok(Message::Text(text))) => {
-                    if let Some(reply) = handle(&state, &room, me, user.as_ref(), &text).await {
-                        ok = out.send(Message::Text(reply.into())).await.is_ok();
-                    }
-                }
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
-                Some(Ok(_)) => {}
-            },
-            update = updates.recv() => match update {
-                Ok(snapshot) => {
-                    ok = out.send(Message::Text(snapshot.to_string().into())).await.is_ok();
-
-                    if &*snapshot == ENDED {
-                        break;
-                    }
-                }
-
-                Err(RecvError::Lagged(_)) => ok = out.send(Message::Text(room.current().to_string().into())).await.is_ok(),
-                Err(RecvError::Closed) => break,
-            },
+async fn connection(
+    state: Arc<AppState>,
+    room: Arc<Room>,
+    token: Option<String>,
+    user: Option<User>,
+    name: String,
+    socket: WebSocket,
+) {
+    let updates = room.subscribe();
+    let user_id = user.as_ref().map(|u| u.id);
+    let (state, room, token) = (&state, &room, token.as_deref());
+    let authorize = move || async move {
+        let revision = room.access_revision();
+        let (current_room, user) = enter_with_token(state, &room.code, token).await?;
+        if !Arc::ptr_eq(&current_room, room) || user.as_ref().map(|u| u.id) != user_id {
+            return Err(ApiError::unauthorized());
         }
+        Ok((user, revision))
+    };
+    if authorize().await.is_err() {
+        return;
     }
+    let me = room.join(name, user_id, user.as_ref().and_then(|u| u.avatar));
+
+    room_socket::run(
+        socket,
+        &state.events,
+        updates,
+        me,
+        authorize,
+        move |user, text| async move { handle(state, room, me, user.as_ref(), &text).await },
+        || room.current(),
+        || room.access_revision(),
+    )
+    .await;
 
     if room.leave(me)
-        && let Err(e) = state.together.save(&state.db, &room).await
+        && let Err(e) = state.together.save(&state.db, room).await
     {
         tracing::warn!("can't save the room: {e}");
     }

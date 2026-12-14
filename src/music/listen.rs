@@ -13,9 +13,9 @@ use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 
 use crate::db::now;
-use crate::together::{Clock, Control, EXPIRY_SECS, MAX_INVITED, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms};
-
-pub const ENDED: &str = r#"{"type":"ended"}"#;
+use crate::together::{
+    Clock, Control, EXPIRY_SECS, MAX_INVITED, RoomUpdate, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms,
+};
 
 struct Member {
     id: u64,
@@ -104,6 +104,7 @@ struct State {
     members: Vec<Member>,
     action: Option<(u64, u64, String, &'static str)>,
     seq: u64,
+    access_revision: u64,
 }
 
 impl State {
@@ -176,8 +177,8 @@ impl State {
         self.action = Some((self.seq, member, by, kind));
     }
 
-    fn snapshot(&self, code: &str) -> String {
-        json!({
+    fn snapshot(&self, code: &str) -> RoomUpdate {
+        let body = json!({
             "type": "state",
             "code": code,
             "queue": self.info.queue,
@@ -198,7 +199,8 @@ impl State {
                 "seq": seq, "member": member, "by": by, "kind": kind,
             })),
         })
-        .to_string()
+        .to_string();
+        RoomUpdate::State { body: body.into(), access_revision: self.access_revision }
     }
 
     fn reload_everyone(&mut self) {
@@ -214,7 +216,7 @@ pub type Refusal = &'static str;
 pub struct Room {
     pub code: String,
     st: Mutex<State>,
-    tx: broadcast::Sender<Arc<str>>,
+    tx: broadcast::Sender<RoomUpdate>,
     next_member: AtomicU64,
 }
 
@@ -227,12 +229,16 @@ impl Room {
         self.lock().info.clone()
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<Arc<str>> {
+    pub fn access_revision(&self) -> u64 {
+        self.lock().access_revision
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<RoomUpdate> {
         self.tx.subscribe()
     }
 
-    pub fn current(&self) -> Arc<str> {
-        self.lock().snapshot(&self.code).into()
+    pub fn current(&self) -> RoomUpdate {
+        self.lock().snapshot(&self.code)
     }
 
     fn change<R>(&self, f: impl FnOnce(&mut State, f64) -> R) -> R {
@@ -241,12 +247,12 @@ impl Room {
         st.advance(t);
         let r = f(&mut st, t);
         st.settle(t);
-        let _ = self.tx.send(st.snapshot(&self.code).into());
+        let _ = self.tx.send(st.snapshot(&self.code));
         r
     }
 
     pub fn close(&self) {
-        let _ = self.tx.send(Arc::from(ENDED));
+        let _ = self.tx.send(RoomUpdate::Ended);
     }
 
     pub fn join(&self, name: String, user_id: Option<i64>, avatar: Option<i64>) -> u64 {
@@ -365,6 +371,7 @@ impl Room {
                 }
 
                 st.info.queue.remove(index);
+                st.access_revision += 1;
 
                 if index < st.info.current {
                     st.info.current -= 1;
@@ -428,6 +435,7 @@ impl Room {
         self.change(|st, t| {
             st.durations.extend(tracks.iter().copied());
             st.info.queue = tracks.into_iter().map(|(id, _)| id).collect();
+            st.access_revision += 1;
             st.info.current = current.min(st.info.queue.len().saturating_sub(1));
             st.clock = Clock { paused: st.clock.paused, running: false, position: position.max(0.0), at: t, rate: 1.0 };
             st.reload_everyone();
@@ -441,6 +449,7 @@ impl Room {
             let at = if next { (st.info.current + 1).min(st.info.queue.len()) } else { st.info.queue.len() };
             let was_empty = st.info.queue.is_empty();
             st.info.queue.splice(at..at, tracks.into_iter().map(|(id, _)| id));
+            st.access_revision += 1;
 
             if was_empty {
                 st.reload_everyone();
@@ -466,8 +475,9 @@ impl Room {
                 st.settings.wait_for_all = w;
             }
 
-            if let Some(p) = public {
+            if let Some(p) = public.filter(|p| *p != st.info.public) {
                 st.info.public = p;
+                st.access_revision += 1;
             }
 
             st.act(member, "settings");
@@ -486,6 +496,7 @@ impl Room {
             }
 
             st.info.invited.push(user_id);
+            st.access_revision += 1;
             true
         })
     }
@@ -498,7 +509,7 @@ impl Room {
         st.settle(t);
 
         if moved || (st.clock.running, st.info.current) != before {
-            let _ = self.tx.send(st.snapshot(&self.code).into());
+            let _ = self.tx.send(st.snapshot(&self.code));
         }
     }
 }
@@ -561,6 +572,7 @@ impl Rooms {
                 members: Vec::new(),
                 action: None,
                 seq: 0,
+                access_revision: 0,
             }),
             tx: broadcast::channel(64).0,
             next_member: AtomicU64::new(1),
@@ -785,8 +797,8 @@ mod tests {
         assert!(map.contains_key("c"));
         drop(map);
 
-        assert_eq!(rx1.try_recv().unwrap().as_ref(), ENDED);
-        assert_eq!(rx2.try_recv().unwrap().as_ref(), ENDED);
+        assert!(matches!(rx1.try_recv(), Ok(RoomUpdate::Ended)));
+        assert!(matches!(rx2.try_recv(), Ok(RoomUpdate::Ended)));
         assert!(rx3.try_recv().is_err());
     }
 
