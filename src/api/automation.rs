@@ -25,6 +25,9 @@ use crate::events::Event;
 use crate::notifications;
 use crate::state::AppState;
 
+#[cfg(test)]
+mod test_support;
+
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
 }
@@ -961,6 +964,9 @@ pub struct NewRequest {
     pub note: Option<String>,
 }
 
+#[cfg(test)]
+mod request_auto_approval_tests;
+
 /// Asks for a title as `user`, with their permissions and limits. Returns the request's ID.
 pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: NewRequest) -> ApiResult<i64> {
     let perms = &user.permissions;
@@ -1035,31 +1041,41 @@ pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: Ne
     if auto_movie.is_some() {
         state.automation.wake();
         state.events.send(Event::RequestDecided { request_id: id, approved: true });
-    } else if perms.auto_approve {
-        approve(state, id, None, None).await?;
-    } else {
-        let managers = notifications::everyone_who(state, |p| p.manage_requests).await;
-        let managers: Vec<i64> = managers.into_iter().filter(|&m| m != user.id).collect();
-
-        notifications::send(
-            state,
-            &managers,
-            notifications::New {
-                kind: "request",
-                title: format!("{} requested {}", user.username, input.name),
-                body: input
-                    .note
-                    .clone()
-                    .filter(|n| !n.trim().is_empty())
-                    .or_else(|| Some(format!("For {}.", input.library))),
-                image: input.poster.clone(),
-                link: Some("/requests".into()),
-                actor_id: Some(user.id),
-                ..Default::default()
-            },
-        )
-        .await;
+        return Ok(id);
     }
+
+    if perms.auto_approve {
+        let Err(error) = approve(state, id, None, None).await else { return Ok(id) };
+        let status: Option<String> =
+            sqlx::query_scalar("SELECT state FROM requests WHERE id = ?").bind(id).fetch_optional(&state.db).await?;
+        match status.as_deref() {
+            Some("pending") => tracing::warn!("auto-approval failed for request {id}: {}", error.message),
+            Some(_) => return Ok(id),
+            None => return Err(error),
+        }
+    }
+
+    let managers = notifications::everyone_who(state, |p| p.manage_requests).await;
+    let managers: Vec<i64> = managers.into_iter().filter(|&m| m != user.id).collect();
+
+    notifications::send(
+        state,
+        &managers,
+        notifications::New {
+            kind: "request",
+            title: format!("{} requested {}", user.username, input.name),
+            body: input
+                .note
+                .clone()
+                .filter(|n| !n.trim().is_empty())
+                .or_else(|| Some(format!("For {}.", input.library))),
+            image: input.poster.clone(),
+            link: Some("/requests".into()),
+            actor_id: Some(user.id),
+            ..Default::default()
+        },
+    )
+    .await;
 
     Ok(id)
 }
