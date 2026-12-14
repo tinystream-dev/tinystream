@@ -42,6 +42,12 @@ pub struct Row {
     pub added_at: i64,
 }
 
+impl Row {
+    pub(super) fn should_refresh_on_enable(&self, monitor: Monitor) -> bool {
+        self.monitor == "none" && monitor != Monitor::None && self.schedule_at.is_none()
+    }
+}
+
 pub fn list(json: &str) -> Vec<String> {
     serde_json::from_str(json).unwrap_or_default()
 }
@@ -302,16 +308,40 @@ pub async fn set_monitor(state: &Arc<AppState>, id: i64, monitor: Monitor) -> an
             .await?;
     }
 
-    if turning_on && row.schedule_at.is_none() {
-        refresh_schedule(state, id).await?;
-    }
+    let result = if row.should_refresh_on_enable(monitor) { refresh_schedule(state, id).await } else { Ok(()) };
 
     state.automation.wake();
     state.events.send(Event::SeriesChanged { series_id: id });
+    result
+}
+
+pub(super) async fn record_schedule_failure(
+    db: &sqlx::SqlitePool,
+    id: i64,
+    started_at: i64,
+    failed_at: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE series SET schedule_failed_at = ? WHERE id = ? AND (schedule_at IS NULL OR schedule_at < ?)")
+        .bind(failed_at)
+        .bind(id)
+        .bind(started_at)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
 pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
+    let started_at = now();
+    let result = refresh_schedule_inner(state, id).await;
+    if result.is_err()
+        && let Err(e) = record_schedule_failure(&state.db, id, started_at, now()).await
+    {
+        tracing::warn!("recording schedule failure for show {id}: {e:#}");
+    }
+    result
+}
+
+async fn refresh_schedule_inner(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let row = get(state, id).await?;
 
     let (Some(provider), Some(provider_id)) = (row.provider.as_deref(), row.provider_id.as_deref()) else {
@@ -331,7 +361,7 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
     let schedule = state.metadata.schedule(state, provider, provider_id, &library).await?;
     let mut tx = state.db.begin().await?;
 
-    sqlx::query("UPDATE series SET status = ?, known_as = ?, schedule_at = ? WHERE id = ?")
+    sqlx::query("UPDATE series SET status = ?, known_as = ?, schedule_at = ?, schedule_failed_at = NULL WHERE id = ?")
         .bind(&schedule.status)
         .bind(serde_json::to_string(&schedule.aliases)?)
         .bind(now())
