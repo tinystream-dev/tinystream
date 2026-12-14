@@ -71,9 +71,9 @@ export function worstSize(p: Preset, seconds: number) {
 
 /** "0:42.3": a position with a tenth of a second. */
 export function stamp(seconds: number) {
-  const s = Math.max(0, seconds)
-  const m = Math.floor(s / 60)
-  const rest = s - m * 60
+  const tenths = Math.round(Math.max(0, seconds) * 10)
+  const m = Math.floor(tenths / 600)
+  const rest = (tenths % 600) / 10
   return `${m}:${rest.toFixed(1).padStart(4, '0')}`
 }
 
