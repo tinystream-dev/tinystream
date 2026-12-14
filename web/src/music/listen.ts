@@ -75,6 +75,7 @@ const localNow = () => performance.timeOrigin + performance.now()
 export class ListenClient {
   private snap: ListenSnapshot = { room: null, you: null, connected: false, ended: false, error: null }
   private watchers = new Set<() => void>()
+  private syncGeneration = 0
   private ws: WebSocket | null = null
   private closed = false
   private retry = 0
@@ -137,6 +138,8 @@ export class ListenClient {
 
   leave() {
     this.closed = true
+    this.syncGeneration++
+    this.following = Promise.resolve()
     this.timers.forEach(clearInterval)
     this.timers = []
     this.ws?.close()
@@ -207,7 +210,9 @@ export class ListenClient {
 
   /** Brings the player in line with the room, one change at a time. */
   private sync() {
+    const generation = this.syncGeneration
     this.following = this.following.then(async () => {
+      if (this.closed || generation !== this.syncGeneration) return
       const r = this.snap.room
       const at = this.where()
       if (!r || !at || !r.queue.length) return
@@ -216,8 +221,10 @@ export class ListenClient {
       const tracks = changed ? await this.tracks(r.queue) : queue.map((e) => e.track)
       if (tracks.length !== r.queue.length) return
       const loading = getState().index !== at.index
+      if (generation !== this.syncGeneration) return
       if (loading) this.tell('loading')
       await music.follow(tracks, at.index, at.time, at.playing)
+      if (generation !== this.syncGeneration) return
       this.tell(getState().waiting && getState().playing ? 'buffering' : 'ready')
     })
   }
