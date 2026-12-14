@@ -17,6 +17,8 @@ use crate::db::now;
 pub(crate) const STALL_LIMIT: Duration = Duration::from_secs(12);
 pub(crate) const START_LEAD_MS: f64 = 150.0;
 pub(crate) const EXPIRY_SECS: i64 = 7 * 24 * 3600;
+pub(crate) const MAX_ROOM_MESSAGE_BYTES: usize = 64 * 1024;
+const MAX_TRACK_FIELD_BYTES: usize = 1024;
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
 
@@ -62,6 +64,25 @@ pub struct Tracks {
     pub subtitle_title: Option<String>,
     pub subtitle_forced: bool,
     pub subtitle_codec: Option<String>,
+}
+
+impl Tracks {
+    pub fn validate(&self) -> Result<(), Refusal> {
+        let fields = [
+            &self.audio_language,
+            &self.audio_title,
+            &self.audio_codec,
+            &self.subtitle,
+            &self.subtitle_language,
+            &self.subtitle_title,
+            &self.subtitle_codec,
+        ];
+        if fields.into_iter().flatten().any(|field| field.len() > MAX_TRACK_FIELD_BYTES) {
+            return Err("track fields can be at most 1024 bytes");
+        }
+
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -381,12 +402,15 @@ impl Room {
                     }
                 }
             }),
-            Command::Tracks { tracks } => self.change(|st, _| {
-                if tracks.media_id == st.info.media_id {
-                    st.tracks = tracks;
-                    st.act(member, "tracks", None);
-                }
-            }),
+            Command::Tracks { tracks } => {
+                tracks.validate()?;
+                self.change(|st, _| {
+                    if tracks.media_id == st.info.media_id {
+                        st.tracks = tracks;
+                        st.act(member, "tracks", None);
+                    }
+                });
+            },
             Command::Name { name } => {
                 let name = name.trim();
 
@@ -550,13 +574,17 @@ impl Together {
         };
 
         let clock = Clock { paused, running: false, position, at: now_ms(), rate };
+        let tracks = serde_json::from_str::<Tracks>(&tracks)
+            .ok()
+            .filter(|tracks| tracks.validate().is_ok())
+            .unwrap_or_else(|| Tracks { media_id, ..Tracks::default() });
 
         let room = Room::new(
             code.to_string(),
             info,
             host_name,
             serde_json::from_str(&settings).unwrap_or_default(),
-            serde_json::from_str(&tracks).unwrap_or_default(),
+            tracks,
             clock,
         );
 
@@ -701,6 +729,26 @@ fn json<T: Serialize>(v: &T) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn track_changes_keep_the_previous_metadata_when_a_field_is_too_long() {
+        let room = Room::new(
+            "test".into(),
+            Info { host_id: 1, media_id: 2, item_id: 1, library: "test".into(), public: false, invited: vec![] },
+            "host".into(),
+            Settings::default(),
+            Tracks::default(),
+            Clock { paused: true, running: false, position: 0.0, at: now_ms(), rate: 1.0 },
+        );
+        let member = room.join("host".into(), Some(1), None);
+        let title = "é".repeat(MAX_TRACK_FIELD_BYTES / 2);
+        let tracks = Tracks { media_id: 2, audio_title: Some(title.clone()), ..Tracks::default() };
+        room.command(member, Command::Tracks { tracks }).unwrap();
+
+        let tracks = Tracks { media_id: 2, audio_title: Some(format!("{title}!")), ..Tracks::default() };
+        assert!(room.command(member, Command::Tracks { tracks }).is_err());
+        assert_eq!(room.lock().tracks.audio_title.as_deref(), Some(title.as_str()));
+    }
 
     #[test]
     fn changing_episodes_starts_playback_after_members_are_ready() {
