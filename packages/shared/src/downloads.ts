@@ -101,6 +101,16 @@ export function episodeCode(season: number, episode: number) {
   return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
 }
 
+/** Episodes, like S01E01–E04, or S01 · 5 episodes when there are gaps. */
+export function episodeRange(season: number, items: { episodes: { episode: number }[] }[]) {
+  const eps = [...new Set(items.flatMap((d) => d.episodes.map((e) => e.episode)))].sort((a, z) => a - z)
+  if (season === 0) return `${eps.length} specials`
+  const code = episodeCode(season, eps[0])
+  if (eps.length === 1) return code
+  if (eps[eps.length - 1] - eps[0] === eps.length - 1) return `${code}–E${String(eps[eps.length - 1]).padStart(2, '0')}`
+  return `S${String(season).padStart(2, '0')} · ${eps.length} episodes`
+}
+
 export const stateLabels: Record<EpisodeState, string> = {
   IDLE: 'Not monitored',
   WANTED: 'Searching',

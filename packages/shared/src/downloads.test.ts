@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from 'bun:test'
-import { bytes, countdown, downloadsForCategory, duration, episodeCode, relative, speed } from './downloads'
+import { bytes, countdown, downloadsForCategory, duration, episodeCode, episodeRange, relative, speed } from './downloads'
 import type { Download } from './schema'
 
 test('bulk actions select only eligible downloads in the visible category', () => {
@@ -51,4 +51,12 @@ test('times from now', () => {
 test('episode codes', () => {
   expect(episodeCode(1, 2)).toBe('S01E02')
   expect(episodeCode(0, 3)).toBe('Special 3')
+})
+
+test('episode ranges count unique episodes across grouped downloads', () => {
+  const download = (...numbers: number[]) => ({ episodes: numbers.map((episode) => ({ episode })) })
+  expect(episodeRange(1, [download(3), download(3)])).toBe('S01E03')
+  expect(episodeRange(1, [download(4), download(3, 4)])).toBe('S01E03–E04')
+  expect(episodeRange(1, [download(3), download(5)])).toBe('S01 · 2 episodes')
+  expect(episodeRange(0, [download(1), download(2)])).toBe('2 specials')
 })

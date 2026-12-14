@@ -96,7 +96,7 @@ function run(action: Action, ids: number[]): Promise<unknown> {
 }
 import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
-import { downloadsForCategory } from '@cobia/shared/downloads'
+import { downloadsForCategory, episodeRange } from '@cobia/shared/downloads'
 import { mediaLabels, mediaOptions } from '@cobia/shared/media'
 import { useTitle } from '../lib/title'
 import { POSTER_WIDTH, sizedImage } from '../components/Img'
@@ -315,15 +315,6 @@ function first(d: Download) {
 
 /** Which seasons are opened up, so polling doesn't fold them again. */
 const opened = new Set<string>()
-
-/** Episodes, like S01E01–E04, or S01 · 5 episodes when there are gaps. */
-function episodeRange(season: number, items: Download[]) {
-  const eps = [...new Set(items.flatMap((d) => d.episodes.map((e) => e.episode)))].sort((a, z) => a - z)
-  if (season === 0) return `${eps.length} specials`
-  const code = episodeCode(season, eps[0])
-  if (eps[eps.length - 1] - eps[0] === eps.length - 1) return `${code}–E${String(eps[eps.length - 1]).padStart(2, '0')}`
-  return `S${String(season).padStart(2, '0')} · ${eps.length} episodes`
-}
 
 const urgency = { danger: 0, warn: 1, live: 2, quiet: 3, ok: 4 }
 
