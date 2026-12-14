@@ -30,7 +30,18 @@ export type Block = {
 
 export type Chapter = { title: string; block: number; at: number; depth: number }
 
-export type BookDocument = { length: number; chapters: Chapter[]; blocks: Block[] }
+export type BookDocument = { length: number; chapters: Chapter[]; blocks: Block[]; supplements?: Block[][] }
+
+/** Internal links number supplementary files after the main blocks. Stop at the file boundary. */
+export function supplementAt(doc: BookDocument, block: number): Block[] | null {
+  let index = block - doc.blocks.length
+  if (index < 0) return null
+  for (const file of doc.supplements ?? []) {
+    if (index < file.length) return file.slice(index)
+    index -= file.length
+  }
+  return null
+}
 
 /** Characters in block `i`. */
 export function lengthOf(doc: BookDocument, i: number): number {

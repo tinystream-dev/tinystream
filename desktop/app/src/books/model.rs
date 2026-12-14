@@ -51,6 +51,8 @@ pub struct Document {
     pub length: usize,
     pub chapters: Vec<Chapter>,
     pub blocks: Vec<Block>,
+    #[serde(default)]
+    pub supplements: Vec<Vec<Block>>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct Range {
@@ -59,6 +61,17 @@ pub struct Range {
 }
 
 impl Document {
+    pub fn supplement(&self, block: usize) -> Option<&[Block]> {
+        let mut index = block.checked_sub(self.blocks.len())?;
+        for file in &self.supplements {
+            if index < file.len() {
+                return Some(&file[index..]);
+            }
+            index -= file.len();
+        }
+        None
+    }
+
     pub fn length_of(&self, i: usize) -> usize {
         self.blocks.get(i).map_or(0, |b| self.blocks.get(i + 1).map_or(self.length, |n| n.at).saturating_sub(b.at))
     }

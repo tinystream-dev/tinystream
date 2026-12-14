@@ -87,11 +87,14 @@ pub struct Document {
     pub length: u64,
     pub chapters: Vec<Chapter>,
     pub blocks: Vec<Block>,
+    /// Link destinations continue numbering after the main blocks, one file at a time.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub supplements: Vec<Vec<Block>>,
 }
 
 impl Document {
     pub fn images(&self) -> impl Iterator<Item = &str> {
-        self.blocks.iter().filter_map(|b| b.src.as_deref())
+        self.blocks.iter().chain(self.supplements.iter().flatten()).filter_map(|b| b.src.as_deref())
     }
 
     /// The text from character `start` to `end`, its blocks a line apart (as
@@ -200,6 +203,7 @@ pub struct Builder {
     /// Each file's first heading, for books whose contents are missing.
     headings: Vec<(String, u32)>,
     file_headed: bool,
+    supplements: Vec<usize>,
 }
 
 impl Builder {
@@ -219,6 +223,12 @@ impl Builder {
         self.file = file.to_string();
         self.file_headed = false;
         self.waiting.push(file.to_string());
+    }
+
+    pub fn start_supplement(&mut self, file: &str) {
+        self.waiting.clear();
+        self.supplements.push(self.blocks());
+        self.start_file(file);
     }
 
     pub fn anchor(&mut self, id: &str) {
@@ -362,15 +372,24 @@ impl Builder {
 
     /// The finished document; `toc` is its contents, as titles and links into its files.
     pub fn finish(mut self, toc: Vec<(String, String, u8)>) -> Document {
-        let end = self.doc.blocks.len() as u32;
+        let end = self.supplements.first().copied().unwrap_or(self.blocks()) as u32;
 
         for (block, span, target) in std::mem::take(&mut self.pending) {
             self.doc.blocks[block as usize].s[span].to = self.find(&target);
         }
 
+        for start in std::mem::take(&mut self.supplements).into_iter().rev() {
+            let blocks = self.doc.blocks.split_off(start);
+            if let Some(first) = blocks.first() {
+                self.doc.length = first.at;
+                self.doc.supplements.push(blocks);
+            }
+        }
+        self.doc.supplements.reverse();
+
         if self.doc.chapters.is_empty() {
             for (title, target, depth) in toc {
-                if let Some(block) = self.find(&target) {
+                if let Some(block) = self.find(&target).filter(|b| *b < end) {
                     self.chapter(&title, block as usize, depth);
                 }
             }
