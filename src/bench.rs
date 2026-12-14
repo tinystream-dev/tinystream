@@ -99,6 +99,7 @@ async fn setup_env(title_count: usize, episodes_per_title: usize) -> BenchEnv {
         books: Default::default(),
         tints: Default::default(),
         tailscale: Default::default(),
+        permission_defaults: Default::default(),
     });
 
     let ts = now();

@@ -53,8 +53,11 @@ pub async fn load_user(state: &AppState, id: i64) -> ApiResult<Option<User>> {
 
     let Some((id, handle, username, is_admin, overrides, avatar)) = row else { return Ok(None) };
 
-    let permissions =
-        permissions::effective(is_admin, &Overrides::parse(&overrides), &permissions::defaults(state).await?);
+    let permissions = if is_admin {
+        Permissions::everything()
+    } else {
+        permissions::effective(false, &Overrides::parse(&overrides), &permissions::defaults(state).await?)
+    };
 
     Ok(Some(User { id, handle, username, is_admin, avatar, permissions }))
 }
@@ -226,25 +229,37 @@ pub async fn delete_session(state: &AppState, token: &str) -> ApiResult<()> {
 
 pub async fn user_from_token(state: &AppState, token: &str) -> ApiResult<Option<User>> {
     let hash = token_hash(token);
+    let current = now();
 
-    let row: Option<(i64, i64)> =
-        sqlx::query_as("SELECT user_id, last_seen FROM sessions WHERE token_hash = ? AND last_seen > ?")
-            .bind(&hash)
-            .bind(now() - SESSION_DAYS * 24 * 3600)
-            .fetch_optional(&state.db)
-            .await?;
+    let row: Option<(i64, i64, String, String, bool, String, Option<i64>)> = sqlx::query_as(
+        "SELECT s.last_seen, u.id, u.handle, u.username, u.is_admin, u.permissions, a.updated_at
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         LEFT JOIN avatars a ON a.user_id = u.id
+         WHERE s.token_hash = ? AND s.last_seen > ?",
+    )
+    .bind(&hash)
+    .bind(current - SESSION_DAYS * 24 * 3600)
+    .fetch_optional(&state.db)
+    .await?;
 
-    let Some((id, last_seen)) = row else { return Ok(None) };
+    let Some((last_seen, id, handle, username, is_admin, overrides, avatar)) = row else { return Ok(None) };
 
-    if now() - last_seen > 3600 {
+    if current - last_seen > 3600 {
         sqlx::query("UPDATE sessions SET last_seen = ? WHERE token_hash = ?")
-            .bind(now())
+            .bind(current)
             .bind(&hash)
             .execute(&state.db)
             .await?;
     }
 
-    load_user(state, id).await
+    let permissions = if is_admin {
+        Permissions::everything()
+    } else {
+        permissions::effective(false, &Overrides::parse(&overrides), &permissions::defaults(state).await?)
+    };
+
+    Ok(Some(User { id, handle, username, is_admin, avatar, permissions }))
 }
 
 impl FromRequestParts<Arc<AppState>> for User {

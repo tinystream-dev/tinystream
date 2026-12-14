@@ -167,6 +167,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 async-graphql = { version = "7.2.1", default-features = false, features = [
     "playground",
     "graphiql",
+    "dataloader",
 ] }
 async-graphql-axum = "7.2.1"
 

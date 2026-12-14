@@ -39,6 +39,7 @@ pub struct AppState {
     pub books: crate::books::Books,
     pub tints: crate::tint::Tints,
     pub tailscale: crate::tailscale::Tailscale,
+    pub permission_defaults: std::sync::RwLock<Option<crate::auth::permissions::Permissions>>,
 }
 
 impl AppState {
