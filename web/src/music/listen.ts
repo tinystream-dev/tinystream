@@ -84,6 +84,7 @@ export class ListenClient {
   private samples: { rtt: number; offset: number }[] = []
   private ping = 0
   private timers: ReturnType<typeof setInterval>[] = []
+  private errorTimer: ReturnType<typeof setTimeout> | null = null
   private status: Status | null = null
   private following: Promise<void> = Promise.resolve()
 
@@ -145,6 +146,9 @@ export class ListenClient {
     this.closed = true
     this.syncGeneration++
     this.following = Promise.resolve()
+    if (this.errorTimer !== null) clearTimeout(this.errorTimer)
+    this.errorTimer = null
+    if (this.snap.error !== null) this.set({ error: null })
     this.timers.forEach(clearInterval)
     this.timers = []
     this.ws?.close()
@@ -206,8 +210,13 @@ export class ListenClient {
         this.leave()
         break
       case 'error':
+        if (this.closed) return
+        if (this.errorTimer !== null) clearTimeout(this.errorTimer)
+        this.errorTimer = setTimeout(() => {
+          this.errorTimer = null
+          this.set({ error: null })
+        }, 4000)
         this.set({ error: m.message as string })
-        setTimeout(() => this.set({ error: null }), 4000)
         break
     }
   }
