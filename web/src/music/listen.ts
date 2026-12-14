@@ -200,7 +200,10 @@ export class ListenClient {
   }
 
   private tell(status: Status) {
-    if (status === this.status) return
+    if (status === this.status) {
+      const me = this.snap.room?.members.find((member) => member.id === this.snap.you)
+      if (status !== 'ready' || me?.status !== 'loading') return
+    }
     this.status = status
     this.send({ type: 'status', status })
   }
