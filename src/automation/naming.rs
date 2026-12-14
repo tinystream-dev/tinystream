@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 
 pub const DEFAULT_FILE: &str = "{show} - S{season:00}E{episode:00} - {title}";
 pub const DEFAULT_FOLDER: &str = "Season {season:00}";
@@ -239,7 +239,7 @@ pub async fn library_style(db: &SqlitePool, library: &str) -> anyhow::Result<Sty
     })
 }
 
-pub async fn library_uses_years(db: &SqlitePool, library: &str) -> anyhow::Result<bool> {
+pub async fn library_uses_years(db: &mut SqliteConnection, library: &str) -> anyhow::Result<bool> {
     let (with, total): (i64, i64) = sqlx::query_as(
         "SELECT COALESCE(SUM(folder_year IS NOT NULL), 0), COUNT(*) FROM items WHERE library = ? AND kind = 'show'",
     )
