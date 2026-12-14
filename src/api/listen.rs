@@ -98,11 +98,7 @@ impl ListenRoomView {
     async fn tracks(&self, ctx: &Context<'_>) -> ApiResult<Vec<TrackView>> {
         let state = ctx.state();
         let queue = self.room.info().queue;
-        let mut unique = queue.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        let found = catalog::tracks(&state.db, &all_music(state), &unique).await?;
-        let ordered: Vec<Track> = queue.iter().filter_map(|id| found.iter().find(|t| t.id == *id).cloned()).collect();
+        let ordered = catalog::tracks(&state.db, &all_music(state), &queue).await?;
         track_views(state, self.user.as_ref().map(|u| u.id), ordered, &Base::room(&self.room.code)).await
     }
 
@@ -467,4 +463,20 @@ pub async fn avatar(
     }
 
     users::avatar_image(&state, user_id, &headers).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn room_tracks_preserve_duplicates_and_skip_unavailable_ids() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, artists, album, duration, codec, suffix, added_at)
+                     SELECT value, CASE WHEN value = 3 THEN 'Hidden' ELSE 'Music' END, value, 1, 0, '', '', '', '[]', '', 1, 'mp3', 'mp3', 0 FROM json_each('[1,2,3]')")
+            .execute(&db).await.unwrap();
+        let tracks = catalog::tracks(&db, &["Music".into()], &[2, 1, 2, 4, 3]).await.unwrap();
+        assert_eq!(tracks.iter().map(|t| t.id).collect::<Vec<_>>(), [2, 1, 2]);
+    }
 }
