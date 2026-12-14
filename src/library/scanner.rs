@@ -293,8 +293,9 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             "looks like a show, but the episodes aren't in a season folder; move them into e.g. `Season 01`",
         );
     } else if !videos.is_empty() {
-        let (samples, mut mains): (Vec<_>, Vec<_>) =
-            videos.into_iter().partition(|(v, _)| parse::is_sample(&v.file_stem().unwrap_or_default().to_string_lossy()));
+        let (samples, mut mains): (Vec<_>, Vec<_>) = videos
+            .into_iter()
+            .partition(|(v, _)| parse::is_sample(&v.file_stem().unwrap_or_default().to_string_lossy()));
 
         for (s, _) in &samples {
             walk.skip(s, "sample file");
@@ -581,19 +582,16 @@ async fn apply_scan(
             .bind(name)
             .fetch_all(db)
             .await?;
-    let existing_items: HashMap<String, (i64, String, String, Option<i64>)> = existing_items_rows
-        .into_iter()
-        .map(|(id, path, kind, title, year)| (path, (id, kind, title, year)))
-        .collect();
+    let existing_items: HashMap<String, (i64, String, String, Option<i64>)> =
+        existing_items_rows.into_iter().map(|(id, path, kind, title, year)| (path, (id, kind, title, year))).collect();
 
-    let existing_media_rows: Vec<(i64, i64, String, Option<i64>, Option<i64>, Option<i64>, i64, i64)> =
-        sqlx::query_as(
-            "SELECT m.id, m.item_id, m.path, m.season, m.episode, m.episode_end, m.size, m.mtime
+    let existing_media_rows: Vec<(i64, i64, String, Option<i64>, Option<i64>, Option<i64>, i64, i64)> = sqlx::query_as(
+        "SELECT m.id, m.item_id, m.path, m.season, m.episode, m.episode_end, m.size, m.mtime
              FROM media m JOIN items i ON i.id = m.item_id WHERE i.library = ?",
-        )
-        .bind(name)
-        .fetch_all(db)
-        .await?;
+    )
+    .bind(name)
+    .fetch_all(db)
+    .await?;
     let existing_media: HashMap<String, (i64, i64, Option<i64>, Option<i64>, Option<i64>, i64, i64)> =
         existing_media_rows
             .into_iter()
