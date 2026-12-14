@@ -16,6 +16,8 @@ use crate::db::now;
 use crate::together::{Clock, Control, EXPIRY_SECS, MAX_INVITED, STALL_LIMIT, START_LEAD_MS, Settings, Status, now_ms};
 
 pub const ENDED: &str = r#"{"type":"ended"}"#;
+pub const MAX_QUEUE: usize = 2000;
+pub const QUEUE_TOO_LONG: &str = "the room queue can hold up to 2000 tracks";
 
 struct Member {
     id: u64,
@@ -237,9 +239,13 @@ impl Room {
 
     fn change<R>(&self, f: impl FnOnce(&mut State, f64) -> R) -> R {
         let mut st = self.lock();
+        self.change_locked(&mut st, f)
+    }
+
+    fn change_locked<R>(&self, st: &mut State, f: impl FnOnce(&mut State, f64) -> R) -> R {
         let t = now_ms();
         st.advance(t);
-        let r = f(&mut st, t);
+        let r = f(st, t);
         st.settle(t);
         let _ = self.tx.send(st.snapshot(&self.code).into());
         r
@@ -364,7 +370,10 @@ impl Room {
                     return;
                 }
 
-                st.info.queue.remove(index);
+                let id = st.info.queue.remove(index);
+                if !st.info.queue.contains(&id) {
+                    st.durations.remove(&id);
+                }
 
                 if index < st.info.current {
                     st.info.current -= 1;
@@ -424,19 +433,35 @@ impl Room {
     }
 
     /// Changes what's queued; the tracks have been checked already, and come with how long each is.
-    pub fn set_queue(&self, member: u64, tracks: Vec<(i64, f64)>, current: usize, position: f64) {
+    pub fn set_queue(
+        &self,
+        member: u64,
+        tracks: Vec<(i64, f64)>,
+        current: usize,
+        position: f64,
+    ) -> Result<(), Refusal> {
+        if tracks.len() > MAX_QUEUE {
+            return Err(QUEUE_TOO_LONG);
+        }
+
         self.change(|st, t| {
-            st.durations.extend(tracks.iter().copied());
+            st.durations = tracks.iter().copied().collect();
             st.info.queue = tracks.into_iter().map(|(id, _)| id).collect();
             st.info.current = current.min(st.info.queue.len().saturating_sub(1));
             st.clock = Clock { paused: st.clock.paused, running: false, position: position.max(0.0), at: t, rate: 1.0 };
             st.reload_everyone();
             st.act(member, "queue");
         });
+        Ok(())
     }
 
-    pub fn add(&self, member: u64, tracks: Vec<(i64, f64)>, next: bool) {
-        self.change(|st, _| {
+    pub fn add(&self, member: u64, tracks: Vec<(i64, f64)>, next: bool) -> Result<(), Refusal> {
+        let mut st = self.lock();
+        if tracks.len() > MAX_QUEUE.saturating_sub(st.info.queue.len()) {
+            return Err(QUEUE_TOO_LONG);
+        }
+
+        self.change_locked(&mut st, |st, _| {
             st.durations.extend(tracks.iter().copied());
             let at = if next { (st.info.current + 1).min(st.info.queue.len()) } else { st.info.queue.len() };
             let was_empty = st.info.queue.is_empty();
@@ -448,6 +473,7 @@ impl Room {
 
             st.act(member, "queue");
         });
+        Ok(())
     }
 
     pub fn set_settings(
@@ -585,7 +611,8 @@ impl Rooms {
             return Ok(None);
         };
 
-        let queue: Vec<i64> = serde_json::from_str(&queue).unwrap_or_default();
+        let mut queue: Vec<i64> = serde_json::from_str(&queue).unwrap_or_default();
+        queue.truncate(MAX_QUEUE);
         let lengths = durations(db, &queue).await?;
         let queue: Vec<i64> = queue.into_iter().filter(|id| lengths.contains_key(id)).collect();
 
@@ -795,5 +822,29 @@ mod tests {
         assert!(rows[0].1 >= now() - 60);
 
         assert!(Rooms::default().open(&db, "occupied").await.unwrap().is_some());
+    }
+
+    #[test]
+    fn queue_capacity_and_durations_follow_the_current_queue() {
+        let info = Info { host_id: 1, public: false, invited: Vec::new(), queue: Vec::new(), current: 0 };
+        let clock = Clock { paused: true, running: false, position: 0.0, at: now_ms(), rate: 1.0 };
+        let room = Rooms::room("test".into(), info, HashMap::new(), "host".into(), Settings::default(), clock);
+        let member = room.join("host".into(), Some(1), None);
+
+        room.set_queue(member, vec![(1, 120.0); MAX_QUEUE - 1], 0, 0.0).unwrap();
+        room.add(member, vec![(2, 150.0)], false).unwrap();
+        assert_eq!(room.add(member, vec![(3, 180.0)], false), Err(QUEUE_TOO_LONG));
+        assert_eq!(room.set_queue(member, vec![(3, 180.0); MAX_QUEUE + 1], 0, 0.0), Err(QUEUE_TOO_LONG));
+        assert_eq!(room.info().queue.len(), MAX_QUEUE);
+
+        room.command(member, Command::Remove { index: 0 }).unwrap();
+        assert!(room.lock().durations.contains_key(&1));
+        room.command(member, Command::Remove { index: MAX_QUEUE - 2 }).unwrap();
+        assert!(!room.lock().durations.contains_key(&2));
+
+        room.set_queue(member, vec![(3, 180.0)], 0, 0.0).unwrap();
+        assert_eq!(room.lock().durations, HashMap::from([(3, 180.0)]));
+        room.command(member, Command::Remove { index: 0 }).unwrap();
+        assert!(room.lock().durations.is_empty());
     }
 }
