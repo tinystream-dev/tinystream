@@ -729,6 +729,13 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
      * it. Small differences are left alone; the decoder keeps everyone gapless.
      */
     async follow(tracks: T[], index: number, time: number, playing: boolean) {
+      if (!tracks.length) {
+        engine?.stop()
+        host.playing?.(false)
+        set({ queue: [], index: 0, playing: false, waiting: false, resumeAt: 0, error: null })
+        return
+      }
+      const wasEmpty = state.queue.length === 0
       const same = tracks.length === state.queue.length && tracks.every((t, i) => state.queue[i]?.track.id === t.id)
       if (!same) {
         // Keep entries that are still there, so the decoder's work isn't thrown away.
@@ -739,7 +746,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
       const local = here ? state.queue.slice(0, state.index).reduce((n, e) => n + e.track.duration, 0) + here.time : 0
       const target = state.queue.slice(0, index).reduce((n, e) => n + e.track.duration, 0) + time
       const off = !engine || state.index !== index || (playing ? Math.abs(local - target) > 0.35 : Math.abs(local - target) > 1)
-      if (off) {
+      if (wasEmpty || off) {
         await jump(index, playing, false, time)
         return
       }

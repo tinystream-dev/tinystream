@@ -229,18 +229,18 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
   const queue = usePlayer((s) => s.queue)
   const index = usePlayer((s) => s.index)
   const paused = usePlayer((s) => !s.playing)
-  const tint = entry?.track.coverTint ?? null
+  const t = snap.room?.queue.length ? entry?.track : undefined
+  const tint = t?.coverTint ?? null
   const navigate = useNavigate()
   useEffect(() => {
     if (snap.ended && info.signedIn) void navigate({ to: '/' })
   }, [snap.ended, info.signedIn, navigate])
   if (snap.ended && !info.signedIn) return <Gone message="Whoever started this room has ended it." />
-  if (!snap.room || !entry) return <Center><Spinner className="size-9" /></Center>
-  const t = entry.track
+  if (!snap.room || (snap.room.queue.length && !t)) return <Center><Spinner className="size-9" /></Center>
   return (
     <div className="fixed inset-0 overflow-hidden bg-canvas" style={{ '--tint': tint ?? '128 128 128' } as CSSProperties}>
       <div aria-hidden className="absolute inset-0 scale-125 opacity-40 blur-[90px] saturate-150">
-        {t.cover && <img src={cover(t.cover, 64)} alt="" className="size-full object-cover" />}
+        {t?.cover && <img src={cover(t.cover, 64)} alt="" className="size-full object-cover" />}
       </div>
       <div aria-hidden className="absolute inset-0 bg-canvas/55" />
       <div className="relative mx-auto flex h-full max-w-[1300px] flex-col px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-6 md:px-12">
@@ -253,54 +253,58 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
           <Members snap={snap} />
           <RoomMenu client={client} snap={snap} info={info} />
         </div>
-        <div className="grid min-h-0 flex-1 gap-10 pt-6 md:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] md:gap-16">
-          <div className="flex min-h-0 flex-col justify-center">
-            <Cover src={t.cover} size={480} className="aspect-square w-full max-w-[min(28rem,48vh)] self-center shadow-[0_40px_80px_-30px_var(--color-shade)]" />
-            <div className="mx-auto mt-6 w-full max-w-[min(28rem,48vh)]">
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-2xl font-semibold tracking-tight">{t.title}</p>
-                  <p className="truncate text-[15px] text-ink-2">
-                    <Artists track={t} /> · {t.album}
-                  </p>
+        {t ? (
+          <div className="grid min-h-0 flex-1 gap-10 pt-6 md:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] md:gap-16">
+            <div className="flex min-h-0 flex-col justify-center">
+              <Cover src={t.cover} size={480} className="aspect-square w-full max-w-[min(28rem,48vh)] self-center shadow-[0_40px_80px_-30px_var(--color-shade)]" />
+              <div className="mx-auto mt-6 w-full max-w-[min(28rem,48vh)]">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-2xl font-semibold tracking-tight">{t.title}</p>
+                    <p className="truncate text-[15px] text-ink-2">
+                      <Artists track={t} /> · {t.album}
+                    </p>
+                  </div>
+                  <QualityBadge track={t} />
                 </div>
-                <QualityBadge track={t} />
-              </div>
-              <div className="mt-4">
-                <Scrubber tint={tint} />
-              </div>
-              <div className="mt-2">
-                <Transport size="lg" />
-              </div>
-              <div className="mx-auto mt-4 max-w-52">
-                <Volume />
+                <div className="mt-4">
+                  <Scrubber tint={tint} />
+                </div>
+                <div className="mt-2">
+                  <Transport size="lg" />
+                </div>
+                <div className="mx-auto mt-4 max-w-52">
+                  <Volume />
+                </div>
               </div>
             </div>
+            <div className="min-h-0 overflow-y-auto pr-1 max-md:hidden">
+              <p className="mb-2 px-2 text-xs text-ink-3">Up next</p>
+              {queue.map((e, i) => (
+                <div
+                  key={e.uid}
+                  onClick={() => i !== index && music.jumpTo(i)}
+                  className={`group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-hover ${i < index ? 'opacity-45' : ''} ${i === index ? 'bg-press' : ''}`}
+                >
+                  <span className="relative">
+                    <Cover src={e.track.cover} size={40} className="size-10" />
+                    {i === index && (
+                      <span className="absolute inset-0 grid place-items-center rounded-md bg-media-shade/55 text-media-ink">
+                        <Playing paused={paused} />
+                      </span>
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm">{e.track.title}</span>
+                    <span className="block truncate text-xs text-ink-3">{e.track.artist}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="min-h-0 overflow-y-auto pr-1 max-md:hidden">
-            <p className="mb-2 px-2 text-xs text-ink-3">Up next</p>
-            {queue.map((e, i) => (
-              <div
-                key={e.uid}
-                onClick={() => i !== index && music.jumpTo(i)}
-                className={`group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-hover ${i < index ? 'opacity-45' : ''} ${i === index ? 'bg-press' : ''}`}
-              >
-                <span className="relative">
-                  <Cover src={e.track.cover} size={40} className="size-10" />
-                  {i === index && (
-                    <span className="absolute inset-0 grid place-items-center rounded-md bg-media-shade/55 text-media-ink">
-                      <Playing paused={paused} />
-                    </span>
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{e.track.title}</span>
-                  <span className="block truncate text-xs text-ink-3">{e.track.artist}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        ) : (
+          <div className="grid flex-1 place-items-center text-sm text-ink-2">The room queue is empty.</div>
+        )}
       </div>
     </div>
   )

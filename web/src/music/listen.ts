@@ -223,6 +223,11 @@ export class ListenClient {
     const generation = this.syncGeneration
     this.following = this.following.then(async () => {
       if (this.closed || generation !== this.syncGeneration) return
+      if (this.snap.room?.queue.length === 0) {
+        this.status = null
+        if (getState().queue.length) await music.follow([], 0, 0, false)
+        return
+      }
       const r = this.snap.room
       const at = this.where()
       if (!r || !at || !r.queue.length) return
