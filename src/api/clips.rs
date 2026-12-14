@@ -1051,7 +1051,7 @@ impl ClipMutation {
 
         let book = state
             .books
-            .get(FsPath::new(&b.path), b.mtime)
+            .get(FsPath::new(&b.path), (b.mtime, b.size))
             .await
             .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, format!("can't read this book: {e:#}")))?;
 
