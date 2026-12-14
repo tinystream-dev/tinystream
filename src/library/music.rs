@@ -410,13 +410,12 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         .collect();
 
     if changed.is_empty() && gone.is_empty() {
-        tracing::info!("scanned {name:?} in {:.1?}: {} tracks (0 new, 0 removed), 0 skipped", started.elapsed(), same.len());
-        state.events.send(Event::ScanFinished {
-            library: name.to_string(),
-            items: 0,
-            media: same.len(),
-            skipped: 0,
-        });
+        tracing::info!(
+            "scanned {name:?} in {:.1?}: {} tracks (0 new, 0 removed), 0 skipped",
+            started.elapsed(),
+            same.len()
+        );
+        state.events.send(Event::ScanFinished { library: name.to_string(), items: 0, media: same.len(), skipped: 0 });
         return Ok(());
     }
 
@@ -866,8 +865,7 @@ async fn derive(
         },
         Some(keys) => {
             let present_keys: HashSet<&str> = groups.iter().map(|(k, _)| *k).collect();
-            let gone_keys: Vec<&str> =
-                keys.iter().map(String::as_str).filter(|k| !present_keys.contains(k)).collect();
+            let gone_keys: Vec<&str> = keys.iter().map(String::as_str).filter(|k| !present_keys.contains(k)).collect();
             for chunk in gone_keys.chunks(500) {
                 let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
                 let sql = format!("DELETE FROM albums WHERE library = ? AND key IN ({placeholders})");
