@@ -6,6 +6,7 @@ use super::auth::{SignedIn, guess, right, sign_in};
 use super::schema::Ctx;
 use crate::auth::{self, resets};
 use crate::error::{ApiError, ApiResult};
+use crate::events::Event;
 use crate::mail;
 
 fn no_email() -> ApiError {
@@ -83,6 +84,7 @@ impl EmailMutation {
         auth::validate_credentials(&username, &password)?;
         let hash = auth::hash_password(password).await?;
         let id = resets::redeem(&state.db, &token, &hash).await?;
+        state.events.send(Event::SessionsChanged { user_id: id });
         tracing::info!("{username} reset their password");
         sign_in(ctx, id).await
     }

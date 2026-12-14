@@ -17,9 +17,11 @@ use permissions::{Overrides, Permissions};
 use rand::RngCore;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
 
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
+use crate::events::Event;
 use crate::state::AppState;
 
 pub const COOKIE: &str = "cobia_session";
@@ -157,8 +159,26 @@ pub fn token_from(headers: &HeaderMap) -> Option<String> {
 }
 
 pub async fn delete_session(state: &AppState, token: &str) -> ApiResult<()> {
-    sqlx::query("DELETE FROM sessions WHERE token_hash = ?").bind(token_hash(token)).execute(&state.db).await?;
+    let user_id: Option<i64> = sqlx::query_scalar("DELETE FROM sessions WHERE token_hash = ? RETURNING user_id")
+        .bind(token_hash(token))
+        .fetch_optional(&state.db)
+        .await?;
+
+    if let Some(user_id) = user_id {
+        state.events.send(Event::SessionsChanged { user_id });
+    }
+
     Ok(())
+}
+
+pub(crate) async fn session_active(db: &SqlitePool, token_hash: &str) -> ApiResult<bool> {
+    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM sessions WHERE token_hash = ? AND last_seen > ?")
+        .bind(token_hash)
+        .bind(now() - SESSION_DAYS * 24 * 3600)
+        .fetch_optional(db)
+        .await?;
+
+    Ok(exists.is_some())
 }
 
 pub async fn user_from_token(state: &AppState, token: &str) -> ApiResult<Option<User>> {

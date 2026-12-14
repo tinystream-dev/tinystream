@@ -55,6 +55,9 @@ pub enum Event {
         approved: bool,
     },
     UsersChanged,
+    SessionsChanged {
+        user_id: i64,
+    },
     Notified {
         user_id: i64,
         notification: Notification,
