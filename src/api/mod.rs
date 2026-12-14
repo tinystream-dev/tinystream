@@ -38,7 +38,7 @@ use async_graphql::http::{ALL_WEBSOCKET_PROTOCOLS, GraphiQLSource};
 use async_graphql_axum::{GraphQLProtocol, GraphQLResponse, GraphQLWebSocket};
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
-use axum::http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode, Version, header};
+use axum::http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode, Uri, Version, header};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
@@ -48,7 +48,7 @@ use serde_json::json;
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{Predicate, SizeAbove};
 
-use crate::auth::{is_https, throttle, token_from, user_from_token};
+use crate::auth::{is_https, passkeys, throttle, token_from, user_from_token};
 use crate::state::AppState;
 
 #[derive(Clone)]
@@ -201,7 +201,7 @@ fn compressible(status: StatusCode, _: Version, headers: &HeaderMap, _: &Extensi
         )
 }
 
-async fn session(state: &AppState, headers: HeaderMap, ip: Option<IpAddr>, peer: Option<IpAddr>) -> Session {
+async fn session(state: &AppState, headers: HeaderMap, uri: &Uri, ip: Option<IpAddr>, peer: Option<IpAddr>) -> Session {
     let token = token_from(&headers);
 
     let user = match &token {
@@ -209,16 +209,20 @@ async fn session(state: &AppState, headers: HeaderMap, ip: Option<IpAddr>, peer:
         None => None,
     };
 
-    let secure = is_https(&headers, peer, &state.config.current().network, state.public_url().as_deref());
+    let config = state.config.current();
+    let public_url = state.public_url();
+    let secure = is_https(&headers, peer, &config.network, public_url.as_deref());
+    let trusted_proxy = peer.is_some_and(|ip| config.network.trusts_proxy(ip));
+    let passkey_origin = passkeys::verified_origin(&headers, uri, trusted_proxy, public_url.as_deref());
 
-    Session { user, token, headers, ip, secure }
+    Session { user, token, headers, ip, secure, passkey_origin }
 }
 
 async fn graphql_post(State(api): State<Api>, headers: HeaderMap, req: Request) -> Response {
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let ip = throttle::client(&req, &api.state.config.current().network);
 
-    let session = session(&api.state, headers, ip, peer).await;
+    let session = session(&api.state, headers, req.uri(), ip, peer).await;
 
     let req = match upload::graphql_request(req, session.user.as_ref()).await {
         Ok(r) => r,
@@ -241,7 +245,7 @@ async fn graphql_get(State(api): State<Api>, req: Request) -> Response {
     };
 
     let headers = parts.headers;
-    let session = session(&api.state, headers, ip, peer).await;
+    let session = session(&api.state, headers, &parts.uri, ip, peer).await;
     let state = api.state.clone();
 
     upgrade

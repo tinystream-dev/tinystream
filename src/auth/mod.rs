@@ -150,18 +150,20 @@ pub fn clear_cookie(secure: bool) -> String {
     format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{suffix}")
 }
 
+fn forwarded_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(name)
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
 fn header_host(headers: &HeaderMap, trusted: bool) -> Option<String> {
     let raw = trusted
-        .then(|| {
-            headers
-                .get_all("x-forwarded-host")
-                .iter()
-                .next_back()
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.rsplit(',').next())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-        })
+        .then(|| forwarded_header(headers, "x-forwarded-host"))
         .flatten()
         .or_else(|| headers.get(header::HOST).and_then(|v| v.to_str().ok()).map(str::trim).filter(|v| !v.is_empty()))?;
 
@@ -174,16 +176,7 @@ fn header_host(headers: &HeaderMap, trusted: bool) -> Option<String> {
 pub fn is_https(headers: &HeaderMap, peer: Option<IpAddr>, network: &Network, public_url: Option<&str>) -> bool {
     let trusted = peer.is_some_and(|ip| network.trusts_proxy(ip));
 
-    if trusted
-        && let Some(proto) = headers
-            .get_all("x-forwarded-proto")
-            .iter()
-            .next_back()
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.rsplit(',').next())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-    {
+    if trusted && let Some(proto) = forwarded_header(headers, "x-forwarded-proto") {
         return proto.eq_ignore_ascii_case("https");
     }
 

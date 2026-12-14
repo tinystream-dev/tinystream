@@ -66,30 +66,40 @@ async fn account(
         .await?)
 }
 
-async fn keys_of(db: &sqlx::SqlitePool, user_id: i64) -> ApiResult<Vec<(i64, SecurityKey)>> {
+async fn keys_of(db: &SqlitePool, user_id: i64, rp_id: &str) -> ApiResult<Vec<(i64, SecurityKey)>> {
     let rows: Vec<(i64, String)> =
-        sqlx::query_as("SELECT id, credential FROM passkeys WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
+        sqlx::query_as("SELECT id, credential FROM passkeys WHERE user_id = ? AND (rp_id = ? OR rp_id IS NULL)")
+            .bind(user_id)
+            .bind(rp_id)
+            .fetch_all(db)
+            .await?;
 
     Ok(rows.into_iter().filter_map(|(id, c)| Some((id, serde_json::from_str(&c).ok()?))).collect())
 }
 
 async fn update_used_passkey(
-    db: &sqlx::SqlitePool,
+    db: &SqlitePool,
     user_id: i64,
+    rp_id: &str,
     cred_id: &[u8],
     mut update: impl FnMut(&mut SecurityKey),
 ) -> ApiResult<bool> {
-    for (id, mut key) in keys_of(db, user_id).await? {
+    for (id, mut key) in keys_of(db, user_id, rp_id).await? {
         if key.cred_id().as_ref() == cred_id {
             update(&mut key);
 
-            let updated = sqlx::query("UPDATE passkeys SET credential = ?, last_used = ? WHERE id = ? AND user_id = ?")
-                .bind(serde_json::to_string(&key).unwrap_or_default())
-                .bind(now())
-                .bind(id)
-                .bind(user_id)
-                .execute(db)
-                .await?;
+            let updated = sqlx::query(
+                "UPDATE passkeys SET credential = ?, last_used = ?, rp_id = ?
+                 WHERE id = ? AND user_id = ? AND (rp_id = ? OR rp_id IS NULL)",
+            )
+            .bind(serde_json::to_string(&key).unwrap_or_default())
+            .bind(now())
+            .bind(rp_id)
+            .bind(id)
+            .bind(user_id)
+            .bind(rp_id)
+            .execute(db)
+            .await?;
 
             if updated.rows_affected() > 0 {
                 return Ok(true);
@@ -322,8 +332,7 @@ impl AuthMutation {
         profile: Option<String>,
     ) -> ApiResult<PasskeyChallenge> {
         let state = ctx.state();
-        let headers = &ctx.session().headers;
-        let wa = passkeys::webauthn_for(headers)?;
+        let rp = passkeys::webauthn_for(ctx.session().passkey_origin.as_ref())?;
         guess(ctx)?;
 
         let who = match (&username, &profile) {
@@ -335,16 +344,16 @@ impl AuthMutation {
         let user_id = account(state, username, profile).await?.map(|(id, _)| id);
 
         let keys = match user_id {
-            Some(id) => keys_of(&state.db, id).await?,
+            Some(id) => keys_of(&state.db, id, rp.id()).await?,
             None => Vec::new(),
         };
 
         let (challenge, options) = match user_id {
             Some(user_id) if !keys.is_empty() => {
                 let keys: Vec<SecurityKey> = keys.into_iter().map(|(_, k)| k).collect();
-                passkeys::start_login(&state.passkeys, &wa, user_id, &keys)?
+                passkeys::start_login(&state.passkeys, &rp, user_id, &keys)?
             },
-            _ => passkeys::start_decoy_login(&state.passkeys, headers, &who)?,
+            _ => passkeys::start_decoy_login(&state.passkeys, &rp, &who)?,
         };
 
         Ok(PasskeyChallenge { challenge, options: Json(serde_json::to_value(options).unwrap_or_default()) })
@@ -357,10 +366,10 @@ impl AuthMutation {
         credential: Json<PublicKeyCredential>,
     ) -> ApiResult<SignedIn> {
         let state = ctx.state();
-        let wa = passkeys::webauthn_for(&ctx.session().headers)?;
-        let (user_id, result) = passkeys::finish_login(&state.passkeys, &wa, &challenge, &credential)?;
+        let rp = passkeys::webauthn_for(ctx.session().passkey_origin.as_ref())?;
+        let (user_id, result) = passkeys::finish_login(&state.passkeys, &rp, &challenge, &credential)?;
 
-        if !update_used_passkey(&state.db, user_id, result.cred_id().as_ref(), |key| {
+        if !update_used_passkey(&state.db, user_id, rp.id(), result.cred_id().as_ref(), |key| {
             key.update_credential(&result);
         })
         .await?
@@ -396,13 +405,13 @@ impl AuthMutation {
 
     async fn start_passkey_registration(&self, ctx: &Context<'_>, name: Option<String>) -> ApiResult<PasskeyChallenge> {
         let (state, user) = (ctx.state(), ctx.user()?);
-        let wa = passkeys::webauthn_for(&ctx.session().headers)?;
-        let existing = keys_of(&state.db, user.id).await?.into_iter().map(|(_, k)| k).collect();
+        let rp = passkeys::webauthn_for(ctx.session().passkey_origin.as_ref())?;
+        let existing = keys_of(&state.db, user.id, rp.id()).await?.into_iter().map(|(_, k)| k).collect();
         let handle = Uuid::parse_str(&user.handle).map_err(|e| ApiError::from(anyhow::anyhow!(e)))?;
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Passkey".into());
 
         let (challenge, options) =
-            passkeys::start_registration(&state.passkeys, &wa, user.id, handle, &user.username, name, existing)?;
+            passkeys::start_registration(&state.passkeys, &rp, user.id, handle, &user.username, name, existing)?;
 
         Ok(PasskeyChallenge { challenge, options: Json(serde_json::to_value(options).unwrap_or_default()) })
     }
@@ -414,13 +423,14 @@ impl AuthMutation {
         credential: Json<RegisterPublicKeyCredential>,
     ) -> ApiResult<Vec<Passkey>> {
         let (state, user) = (ctx.state(), ctx.user()?);
-        let wa = passkeys::webauthn_for(&ctx.session().headers)?;
-        let (name, key) = passkeys::finish_registration(&state.passkeys, &wa, user.id, &challenge, &credential)?;
+        let rp = passkeys::webauthn_for(ctx.session().passkey_origin.as_ref())?;
+        let (name, key) = passkeys::finish_registration(&state.passkeys, &rp, user.id, &challenge, &credential)?;
 
-        sqlx::query("INSERT INTO passkeys (user_id, name, credential, created_at) VALUES (?, ?, ?, ?)")
+        sqlx::query("INSERT INTO passkeys (user_id, name, credential, rp_id, created_at) VALUES (?, ?, ?, ?, ?)")
             .bind(user.id)
             .bind(&name)
             .bind(serde_json::to_string(&key).map_err(|e| ApiError::from(anyhow::anyhow!(e)))?)
+            .bind(rp.id())
             .bind(now())
             .execute(&state.db)
             .await?;
@@ -506,6 +516,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn passkeys_are_scoped_by_rp_and_legacy_keys_bind_after_use() {
+        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, handle, username, password_hash, is_admin, created_at)
+                     VALUES (1, 'alice-id', 'alice', 'unused', 1, 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for (id, cred, rp) in [(1, "YQ", Some("cobia.example")), (2, "Yg", Some("other.example")), (3, "Yw", None)] {
+            let key = passkeys::tests::stored_key(cred);
+            sqlx::query(
+                "INSERT INTO passkeys (id, user_id, name, credential, rp_id, created_at)
+                         VALUES (?, 1, 'Key', ?, ?, 0)",
+            )
+            .bind(id)
+            .bind(serde_json::to_string(&key).unwrap())
+            .bind(rp)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+
+        let visible = |keys: Vec<(i64, SecurityKey)>| {
+            let mut ids: Vec<_> = keys.into_iter().map(|(id, _)| id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(visible(keys_of(&db, 1, "cobia.example").await.unwrap()), vec![1, 3]);
+        assert!(!update_used_passkey(&db, 1, "cobia.example", b"b", |_| {}).await.unwrap());
+        assert!(update_used_passkey(&db, 1, "cobia.example", b"c", |_| {}).await.unwrap());
+        assert_eq!(visible(keys_of(&db, 1, "other.example").await.unwrap()), vec![2]);
+    }
+
+    #[tokio::test]
     async fn update_used_passkey_returns_false_when_credential_is_deleted() {
         let dir = std::env::temp_dir().join(format!("cobia-passkey-770-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -522,7 +569,7 @@ mod tests {
         .await
         .unwrap();
 
-        let matched = update_used_passkey(&db, user_id, b"missing-cred", |_| {}).await.unwrap();
+        let matched = update_used_passkey(&db, user_id, "cobia.example", b"missing-cred", |_| {}).await.unwrap();
         assert!(!matched);
 
         db.close().await;
