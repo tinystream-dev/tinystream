@@ -2,10 +2,12 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
-use serde::Deserialize;
-use tokio::sync::OnceCell;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+use tokio::sync::Mutex as AsyncMutex;
 
 use super::catalog::Track;
 use crate::db::now;
@@ -33,7 +35,22 @@ pub struct Lyrics {
 }
 
 #[derive(Default)]
-pub struct Fetches(Mutex<HashMap<String, Arc<OnceCell<()>>>>);
+pub struct Fetches(Mutex<HashMap<String, Weak<AsyncMutex<()>>>>);
+
+impl Fetches {
+    fn for_path(&self, path: &str) -> Arc<AsyncMutex<()>> {
+        let mut locks = self.0.lock().unwrap();
+        locks.retain(|_, lock| lock.strong_count() > 0);
+
+        if let Some(lock) = locks.get(path).and_then(Weak::upgrade) {
+            return lock;
+        }
+
+        let lock = Arc::new(AsyncMutex::new(()));
+        locks.insert(path.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+}
 
 fn timestamp(tag: &str) -> Option<i64> {
     let (m, rest) = tag.split_once(':')?;
@@ -128,23 +145,38 @@ struct Found {
     plain_lyrics: Option<String>,
 }
 
-async fn look_up(state: &AppState, track: &Track) -> anyhow::Result<(Option<String>, Option<String>)> {
-    let base = state.config.current().music.lyrics_url.trim().trim_end_matches('/').to_string();
+#[derive(Serialize)]
+struct Lookup<'a> {
+    track_name: &'a str,
+    artist_name: String,
+    album_name: &'a str,
+    duration: i64,
+}
 
-    let artist =
-        track.album_artist.as_deref().filter(|a| !a.is_empty() && *a != crate::library::music::VARIOUS_ARTISTS);
+impl<'a> From<&'a Track> for Lookup<'a> {
+    fn from(track: &'a Track) -> Self {
+        let album_artist =
+            track.album_artist.as_deref().filter(|a| !a.is_empty() && *a != crate::library::music::VARIOUS_ARTISTS);
 
-    let res = state
-        .http
-        .get(format!("{base}/api/get"))
-        .query(&[
-            ("track_name", track.title.as_str()),
-            ("artist_name", track.artists().first().map(String::as_str).or(artist).unwrap_or(&track.artist)),
-            ("album_name", track.album.as_str()),
-            ("duration", &format!("{}", track.duration.round() as i64)),
-        ])
-        .send()
-        .await?;
+        Self {
+            track_name: &track.title,
+            artist_name: track
+                .artists()
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| album_artist.unwrap_or(&track.artist).into()),
+            album_name: &track.album,
+            duration: track.duration.round() as i64,
+        }
+    }
+}
+
+async fn look_up(
+    http: &reqwest::Client,
+    base: &str,
+    query: &Lookup<'_>,
+) -> anyhow::Result<(Option<String>, Option<String>)> {
+    let res = http.get(format!("{base}/api/get")).query(query).send().await?;
 
     if res.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok((None, None));
@@ -184,47 +216,10 @@ pub async fn get(state: &AppState, track: &Track) -> anyhow::Result<Option<Lyric
         return Ok(local);
     }
 
-    let cell = state.music.lyrics.0.lock().unwrap().entry(track.path.clone()).or_default().clone();
-
-    cell.get_or_init(|| async {
-        let cached: Option<i64> = sqlx::query_scalar("SELECT fetched_at FROM lyrics WHERE track_path = ?")
-            .bind(&track.path)
-            .fetch_optional(&state.db)
-            .await
-            .unwrap_or(None);
-
-        if cached.is_some_and(|at| at > now() - 30 * 86400) {
-            return;
-        }
-
-        match look_up(state, track).await {
-            Ok((synced, plain)) => {
-                let _ = sqlx::query(
-                    "INSERT INTO lyrics (track_path, synced, plain, fetched_at) VALUES (?, ?, ?, ?)
-                     ON CONFLICT(track_path) DO UPDATE SET synced = excluded.synced, plain = excluded.plain,
-                        fetched_at = excluded.fetched_at",
-                )
-                .bind(&track.path)
-                .bind(synced)
-                .bind(plain)
-                .bind(now())
-                .execute(&state.db)
-                .await;
-            },
-            Err(e) => tracing::debug!("looking up lyrics for {}: {e:#}", track.path),
-        }
-    })
-    .await;
-
-    state.music.lyrics.0.lock().unwrap().remove(&track.path);
-
-    let online: Option<(Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT synced, plain FROM lyrics WHERE track_path = ?")
-            .bind(&track.path)
-            .fetch_optional(&state.db)
+    let base = config.music.lyrics_url.trim().trim_end_matches('/');
+    let (synced, plain) =
+        online(&state.db, &state.music.lyrics, base, track, async |query| look_up(&state.http, base, query).await)
             .await?;
-
-    let (synced, plain) = online.unwrap_or_default();
 
     if let Some(l) = synced.as_deref().and_then(|t| usable(t, Source::Online)) {
         return Ok(Some(l));
@@ -233,9 +228,103 @@ pub async fn get(state: &AppState, track: &Track) -> anyhow::Result<Option<Lyric
     Ok(local.or_else(|| plain.as_deref().and_then(|t| usable(t, Source::Online))))
 }
 
+async fn online(
+    db: &SqlitePool,
+    fetches: &Fetches,
+    base: &str,
+    track: &Track,
+    fetch: impl AsyncFnOnce(&Lookup<'_>) -> anyhow::Result<(Option<String>, Option<String>)>,
+) -> anyhow::Result<(Option<String>, Option<String>)> {
+    let query = Lookup::from(track);
+    let lookup = hex::encode(Sha256::digest(serde_json::to_vec(&(base, &query))?));
+    let lock = fetches.for_path(&track.path);
+    let _guard = lock.lock().await;
+    let cached: Option<(i64, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT fetched_at, synced, plain FROM lyrics WHERE track_path = ? AND lookup = ?")
+            .bind(&track.path)
+            .bind(&lookup)
+            .fetch_optional(db)
+            .await?;
+
+    if let Some((at, synced, plain)) = &cached
+        && *at > now() - 30 * 86400
+    {
+        return Ok((synced.clone(), plain.clone()));
+    }
+
+    match fetch(&query).await {
+        Ok((synced, plain)) => {
+            let result = sqlx::query(
+                "INSERT INTO lyrics (track_path, synced, plain, fetched_at, lookup) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(track_path) DO UPDATE SET synced = excluded.synced, plain = excluded.plain,
+                    fetched_at = excluded.fetched_at, lookup = excluded.lookup",
+            )
+            .bind(&track.path)
+            .bind(&synced)
+            .bind(&plain)
+            .bind(now())
+            .bind(&lookup)
+            .execute(db)
+            .await;
+
+            if let Err(e) = result {
+                tracing::debug!("caching lyrics for {}: {e:#}", track.path);
+            }
+
+            Ok((synced, plain))
+        },
+        Err(e) => {
+            tracing::debug!("looking up lyrics for {}: {e:#}", track.path);
+            Ok(cached.map(|(_, synced, plain)| (synced, plain)).unwrap_or_default())
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn online_lyrics_cache_tracks_lookup_metadata_for_hits_and_misses() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, album, duration,
+                                 codec, suffix, added_at)
+             VALUES (1, 'music', '/track.flac', 1, 1, 'album', 'First', 'Artist', 'Album', 60, 'flac', 'flac', 1)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO lyrics (track_path, plain, fetched_at) VALUES ('/track.flac', 'old lyrics', ?)")
+            .bind(now())
+            .execute(&db)
+            .await
+            .unwrap();
+        let fetches = Fetches::default();
+        let base = "https://lyrics.example";
+
+        for (title, plain) in [("First", Some("first lyrics")), ("Missing", None), ("Third", Some("third lyrics"))] {
+            sqlx::query("UPDATE tracks SET title = ? WHERE id = 1").bind(title).execute(&db).await.unwrap();
+            let track = super::super::catalog::track(&db, 1).await.unwrap().unwrap();
+            let expected = (None, plain.map(str::to_string));
+            let lyrics = online(&db, &fetches, base, &track, async |query| {
+                assert_eq!(query.track_name, title);
+                Ok(expected.clone())
+            })
+            .await
+            .unwrap();
+            assert_eq!(lyrics, expected);
+
+            sqlx::query("UPDATE tracks SET mtime = mtime + 1 WHERE id = 1").execute(&db).await.unwrap();
+            let rescanned = super::super::catalog::track(&db, 1).await.unwrap().unwrap();
+            let cached =
+                online(&db, &fetches, base, &rescanned, async |_| panic!("unchanged lookup should stay cached"))
+                    .await
+                    .unwrap();
+            assert_eq!(cached, expected);
+        }
+    }
 
     #[test]
     fn lrc() {
