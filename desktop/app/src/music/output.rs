@@ -108,7 +108,6 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
     // How fast the level follows, about 8 ms to settle, so pausing never clicks.
     let smooth = 1.0 / (0.008 * rate);
     let mut level = 0.0_f32;
-    let mut seen = 0;
     // Frames of music, not silence, still on their way to the speakers: it drains as they play.
     let mut flight = 0_u64;
     let failed = shared.clone();
@@ -118,15 +117,18 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
             let on = shared.playing.load(Ordering::Acquire);
             let target = if on { f32::from_bits(shared.volume.load(Ordering::Acquire)) } else { 0.0 };
             let mut starved = false;
-            let before = shared.ring.heard();
+            let mut taken = 0;
             for frame in samples.chunks_mut(channels) {
                 let stereo = if !on && level < 1e-4 {
                     level = 0.0;
                     [0.0; 2]
                 } else {
                     level += (target - level) * smooth;
-                    match shared.ring.frame(&mut seen) {
-                        Some([l, r]) => [l * level, r * level],
+                    match shared.ring.frame() {
+                        Some([l, r]) => {
+                            taken += 1;
+                            [l * level, r * level]
+                        },
                         None => {
                             starved |= on;
                             [0.0; 2]
@@ -149,7 +151,6 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
             let timestamp = info.timestamp();
             let ahead = timestamp.playback.duration_since(&timestamp.callback).map_or(0.0, |d| d.as_secs_f32());
             let frames = (samples.len() / channels) as u64;
-            let taken = shared.ring.heard().saturating_sub(before);
             flight = (flight.saturating_sub(frames) + taken).min((ahead * rate) as u64 + frames);
             shared.delay.store(flight, Ordering::Release);
             shared.starved.store(starved, Ordering::Release);

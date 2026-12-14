@@ -356,9 +356,10 @@ fn run(
                     return;
                 }
                 output = None;
+                let loaded = current.take().is_some() || !sequencer.finished() || !marks.is_empty();
                 marks.clear();
                 sequencer.stop();
-                if current.take().is_some() {
+                if loaded {
                     emit(Update::Reload);
                 }
                 continue;
