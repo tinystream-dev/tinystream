@@ -121,7 +121,10 @@ impl Mux {
         let ost_tb = self.out.stream(idx).time_base;
         unsafe { ffi::av_packet_rescale_ts(pkt.0, tb, ost_tb) };
         self.out.write(&mut pkt)?;
-        sink.send(self.out.take())
+        if let Some(chunk) = self.out.take_ready(32 * 1024) {
+            sink.send(chunk)?;
+        }
+        Ok(())
     }
 
     fn mark_ready(&mut self, idx: usize, sink: &mut Sink) -> Result<(), Stop> {
@@ -585,6 +588,22 @@ impl VideoTranscode {
 
         let hdr = matches!(f.color_trc, ffi::AVCOL_TRC_SMPTE2084 | ffi::AVCOL_TRC_ARIB_STD_B67);
         let on_gpu = matches!(f.format, ffi::AV_PIX_FMT_VAAPI | ffi::AV_PIX_FMT_CUDA);
+
+        if hdr && f.format == ffi::AV_PIX_FMT_VAAPI && self.hw.is_some() {
+            let gpu_desc = format!(
+                "tonemap_vaapi=format=nv12:matrix=bt709:primaries=bt709:transfer=bt709,\
+                 scale_vaapi=w={width}:h={height}:format=nv12"
+            );
+            if let Ok(graph) = FilterGraph::video(f, self.tb, &gpu_desc, self.hw.as_ref()) {
+                tracing::debug!(
+                    "transcoding {}x{} → {width}x{height} via `{gpu_desc}` (VA-API GPU HDR)",
+                    f.width,
+                    f.height,
+                );
+                return Ok(graph);
+            }
+        }
+
         let (desc, device) = if hdr {
             let download =
                 if on_gpu { format!("hwdownload,format={},", hw::download_format(f)) } else { String::new() };
@@ -682,6 +701,7 @@ impl VideoTranscode {
             if hardware {
                 e.max_b_frames = 0;
             } else {
+                e.max_b_frames = 0;
                 e.thread_count = 0;
             }
         }
@@ -691,7 +711,7 @@ impl VideoTranscode {
         } else if hardware {
             Dict::new(&[])
         } else {
-            Dict::new(&[("preset", "veryfast"), ("crf", "21")])
+            Dict::new(&[("preset", "veryfast"), ("crf", "21"), ("x264-params", "rc-lookahead=10:sync-lookahead=0")])
         };
 
         if let Err(e) = enc.open(&mut opts) {

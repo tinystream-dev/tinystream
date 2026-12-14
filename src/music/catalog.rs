@@ -98,7 +98,7 @@ impl Track {
         self.embedded_art
             || self.album_art == Some(true)
             || self.album_dir.as_deref().is_some_and(|d| {
-                crate::library::local_art(std::path::Path::new(d), crate::library::music::COVER_NAMES).is_some()
+                crate::library::local_art_cached(std::path::Path::new(d), crate::library::music::COVER_NAMES).is_some()
             })
     }
 

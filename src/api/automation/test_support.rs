@@ -72,6 +72,7 @@ impl Fixture {
             books: Default::default(),
             tints: Default::default(),
             tailscale: Default::default(),
+            permission_defaults: Default::default(),
         });
         let schema = schema::build(state.clone());
         Self { state, schema, dir }

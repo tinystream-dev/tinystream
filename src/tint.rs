@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
 
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use crate::library::local_version;
 use crate::media::thumb;
 use crate::state::AppState;
 
 const SIZE: i32 = 24;
-
-/// How long a request waits for a picture that's quick to read, so pages don't need a second visit.
-const GRACE: Duration = Duration::from_millis(300);
+const MAX_CONCURRENT_TINTS: usize = 4;
+const MEMORY_CACHE_MAX: usize = 16_384;
 
 /// Where a picture comes from, which says how to tell when it has changed.
 pub enum Source {
@@ -62,22 +61,51 @@ impl Source {
 
 /// The most vivid colour of each picture, worked out in the background the first time it's asked
 /// for.
-#[derive(Default)]
 pub struct Tints {
+    cache: RwLock<HashMap<String, String>>,
     pending: Mutex<HashSet<String>>,
+    limit: Arc<Semaphore>,
+}
+
+impl Default for Tints {
+    fn default() -> Self {
+        Self {
+            cache: RwLock::new(HashMap::new()),
+            pending: Mutex::new(HashSet::new()),
+            limit: Arc::new(Semaphore::new(MAX_CONCURRENT_TINTS)),
+        }
+    }
 }
 
 impl Tints {
+    fn remember(&self, key: String, tint: String) {
+        if let Ok(mut guard) = self.cache.write() {
+            if guard.len() >= MEMORY_CACHE_MAX {
+                guard.clear();
+            }
+            guard.insert(key, tint);
+        }
+    }
+
     /// `"r g b"`, or nothing while it's being worked out.
     pub async fn get(&self, state: &Arc<AppState>, source: Source) -> Option<String> {
         let key = source.key();
 
-        match sqlx::query_scalar("SELECT tint FROM image_tints WHERE key = ?")
+        if let Ok(guard) = self.cache.read()
+            && let Some(tint) = guard.get(&key)
+        {
+            return Some(tint.clone());
+        }
+
+        match sqlx::query_scalar::<_, String>("SELECT tint FROM image_tints WHERE key = ?")
             .bind(&key)
             .fetch_optional(&state.db)
             .await
         {
-            Ok(Some(tint)) => return Some(tint),
+            Ok(Some(tint)) => {
+                self.remember(key, tint.clone());
+                return Some(tint);
+            },
             Ok(None) => {},
             Err(e) => {
                 tracing::debug!("tint {key}: {e:#}");
@@ -89,26 +117,31 @@ impl Tints {
             return None;
         }
 
-        let task = tokio::spawn({
-            let state = state.clone();
+        let state = state.clone();
+        let limit = self.limit.clone();
 
-            async move {
-                let tint = work(&state, &source, &key).await;
-                state.tints.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
-                tint.map_err(|e| tracing::debug!("tint {key}: {e:#}")).ok()
+        tokio::spawn(async move {
+            let _permit = limit.acquire_owned().await;
+            let tint = work(&state, &source, &key).await;
+            state.tints.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+            match tint {
+                Ok(t) => state.tints.remember(key, t),
+                Err(e) => tracing::debug!("tint {key}: {e:#}"),
             }
         });
 
-        tokio::time::timeout(GRACE, task).await.ok()?.ok()?
+        None
     }
 
     /// Uploads of the item are about to change, so what was worked out for its old ones is of no
     /// use.
     pub async fn forget_uploads(&self, state: &AppState, id: i64) -> sqlx::Result<()> {
-        sqlx::query("DELETE FROM image_tints WHERE key LIKE ?")
-            .bind(format!("upload:{id}:%"))
-            .execute(&state.db)
-            .await?;
+        let prefix = format!("upload:{id}:");
+        if let Ok(mut guard) = self.cache.write() {
+            guard.retain(|k, _| !k.starts_with(&prefix));
+        }
+
+        sqlx::query("DELETE FROM image_tints WHERE key LIKE ?").bind(format!("{prefix}%")).execute(&state.db).await?;
 
         Ok(())
     }

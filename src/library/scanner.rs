@@ -796,6 +796,8 @@ async fn apply_scan(
         tx.commit().await?;
     }
 
+    super::clear_local_art_cache();
+
     let shows = walk.items.iter().filter(|i| i.kind == Kind::Show).count();
     let movies = walk.items.len() - shows;
 

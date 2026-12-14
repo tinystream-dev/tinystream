@@ -23,6 +23,8 @@ mod api;
 mod auth;
 #[cfg(feature = "torrent")]
 mod automation;
+#[cfg(test)]
+mod bench;
 mod books;
 mod cli;
 mod clips;
@@ -255,6 +257,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
         books: Default::default(),
         tints: Default::default(),
         tailscale: Default::default(),
+        permission_defaults: Default::default(),
     });
 
     library::scanner::spawn_worker(state.clone(), scan_rx);

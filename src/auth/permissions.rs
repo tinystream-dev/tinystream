@@ -275,7 +275,16 @@ pub(super) async fn stored_defaults<'e>(
 }
 
 pub async fn defaults(state: &AppState) -> ApiResult<Permissions> {
+    if let Ok(guard) = state.permission_defaults.read()
+        && let Some(cached) = guard.as_ref()
+    {
+        return Ok(cached.clone());
+    }
+
     if let Some(stored) = stored_defaults(&state.db).await? {
+        if let Ok(mut guard) = state.permission_defaults.write() {
+            *guard = Some(stored.clone());
+        }
         return Ok(stored);
     }
 
@@ -292,6 +301,10 @@ pub async fn set_defaults(state: &AppState, p: &Permissions) -> ApiResult<()> {
     .bind(serde_json::to_string(p).map_err(anyhow::Error::from)?)
     .execute(&state.db)
     .await?;
+
+    if let Ok(mut guard) = state.permission_defaults.write() {
+        *guard = Some(p.clone());
+    }
 
     Ok(())
 }

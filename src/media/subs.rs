@@ -228,7 +228,7 @@ pub fn load(video: &Path, track: &str, cache_dir: &Path) -> anyhow::Result<Subti
         return Ok(subtitles);
     }
 
-    extract_all(video, cache_dir)?;
+    extract_all(video, cache_dir, index)?;
     cached(video, index, cache_dir).ok_or_else(|| anyhow::anyhow!("track #{index} isn't a subtitle track"))
 }
 
@@ -278,7 +278,7 @@ struct Collected {
     events: Vec<(i64, String)>,
 }
 
-fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
+fn extract_all(video: &Path, cache_dir: &Path, target_index: usize) -> anyhow::Result<()> {
     let started = std::time::Instant::now();
     let mut input = Input::open(video, false)?;
     let mut tracks: HashMap<usize, Collected> = HashMap::new();
@@ -297,8 +297,12 @@ fn extract_all(video: &Path, cache_dir: &Path) -> anyhow::Result<()> {
         let par = unsafe { &*st.codecpar };
 
         if par.codec_type == ffi::AVMEDIA_TYPE_SUBTITLE && bitmaps::CODECS.contains(&par.codec_id) {
-            let path = cache_path(video, i, cache_dir).with_extension("pictures");
-            pictures.insert(i, bitmaps::Extraction::new(st, canvas, &path)?);
+            if i == target_index {
+                let path = cache_path(video, i, cache_dir).with_extension("pictures");
+                pictures.insert(i, bitmaps::Extraction::new(st, canvas, &path)?);
+            } else {
+                st.discard = ffi::AVDISCARD_ALL;
+            }
         } else if par.codec_type == ffi::AVMEDIA_TYPE_SUBTITLE && TEXT_SUBTITLE_CODECS.contains(&par.codec_id) {
             let header = if par.extradata.is_null() || par.extradata_size <= 0 {
                 String::new()
