@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use notify::{RecursiveMode, Watcher};
@@ -15,17 +15,40 @@ use crate::state::AppState;
 
 #[derive(Clone)]
 pub struct Scanner {
-    tx: mpsc::UnboundedSender<String>,
+    tx: mpsc::UnboundedSender<ScanRequest>,
+    active: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+pub struct ScanRequest {
+    library: String,
+    active: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+impl Drop for ScanRequest {
+    fn drop(&mut self) {
+        let mut active = self.active.lock().unwrap();
+        let count = active.get_mut(&self.library).unwrap();
+        *count -= 1;
+        if *count == 0 {
+            active.remove(&self.library);
+        }
+    }
 }
 
 impl Scanner {
-    pub fn new() -> (Self, mpsc::UnboundedReceiver<String>) {
+    pub fn new() -> (Self, mpsc::UnboundedReceiver<ScanRequest>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Self { tx }, rx)
+        (Self { tx, active: Default::default() }, rx)
     }
 
     pub fn request(&self, library: &str) {
-        let _ = self.tx.send(library.to_string());
+        *self.active.lock().unwrap().entry(library.to_string()).or_default() += 1;
+        let _ = self.tx.send(ScanRequest { library: library.to_string(), active: self.active.clone() });
+    }
+
+    pub fn scanning(&self, libraries: &[String]) -> bool {
+        let active = self.active.lock().unwrap();
+        libraries.iter().any(|name| active.contains_key(name))
     }
 }
 
@@ -386,20 +409,21 @@ fn walk_extras(dir: &Path, season: u32, media: &mut Vec<FoundMedia>, walk: &mut 
     }
 }
 
-pub fn spawn_worker(state: Arc<AppState>, mut rx: mpsc::UnboundedReceiver<String>) {
+pub fn spawn_worker(state: Arc<AppState>, mut rx: mpsc::UnboundedReceiver<ScanRequest>) {
     tokio::spawn(async move {
         while let Some(first) = rx.recv().await {
             tokio::time::sleep(Duration::from_millis(100)).await;
             let mut pending = vec![first];
 
             while let Ok(more) = rx.try_recv() {
-                if !pending.contains(&more) {
+                if !pending.iter().any(|request| request.library == more.library) {
                     pending.push(more);
                 }
             }
 
-            for library in pending {
-                if let Err(e) = scan_library(&state, &library).await {
+            for request in pending {
+                let library = &request.library;
+                if let Err(e) = scan_library(&state, library).await {
                     tracing::error!("scanning {library:?} failed: {e:#}");
                 }
             }
@@ -802,6 +826,29 @@ fn watch_libraries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_status_follows_visible_requests_until_the_last_one_drops() {
+        let (scanner, mut rx) = Scanner::new();
+        let music = ["Music".to_string()];
+        scanner.request("Shows");
+        assert!(!scanner.scanning(&music));
+        scanner.request("Music");
+        assert!(scanner.scanning(&music));
+
+        let _shows = rx.try_recv().unwrap();
+        let running = rx.try_recv().unwrap();
+        assert!(scanner.scanning(&music));
+        scanner.clone().request("Music");
+        drop(running);
+        assert!(scanner.scanning(&music));
+        drop(rx.try_recv().unwrap());
+        assert!(!scanner.scanning(&music));
+
+        drop(rx);
+        scanner.request("Music");
+        assert!(!scanner.scanning(&music));
+    }
 
     struct Library(PathBuf);
 
