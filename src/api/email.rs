@@ -74,6 +74,7 @@ impl EmailMutation {
     }
 
     async fn reset_password(&self, ctx: &Context<'_>, token: String, password: String) -> ApiResult<SignedIn> {
+        guess(ctx)?;
         let state = ctx.state();
 
         let username = resets::available(&state.db, &token)
