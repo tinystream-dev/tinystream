@@ -20,16 +20,17 @@ pub struct Fb2 {
     pub pictures: HashMap<String, (String, Vec<u8>)>,
 }
 
+static ENCODING_RE: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r#"encoding\s*=\s*["']([^"']+)["']"#).unwrap());
+
 /// The file's text, in whatever encoding its declaration says.
 fn text_of(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
         return enc.decode_without_bom_handling(&bytes[bom..]).0.into_owned();
     }
 
-    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).to_string();
-    let label = regex::Regex::new(r#"encoding\s*=\s*["']([^"']+)["']"#)
-        .ok()
-        .and_then(|r| r.captures(&head).map(|c| c[1].to_string()));
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]);
+    let label = ENCODING_RE.captures(&head).map(|c| c[1].to_string());
 
     match label.and_then(|l| encoding_rs::Encoding::for_label(l.as_bytes())) {
         Some(enc) => enc.decode_without_bom_handling(bytes).0.into_owned(),
