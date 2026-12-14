@@ -1185,13 +1185,15 @@ impl App {
             return Some(message);
         }
         let watching = matches!(self.history.current().route, Route::Watch(..) | Route::Together(_));
-        self.listen_in(event, status, watching)
+        self.listen_in(event, status, watching, false)
     }
 
-    pub fn listen_in(&mut self, event: &Event, status: event::Status, watching: bool) -> Option<Message> {
-        if self.clips.pip()
-            && let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
-        {
+    pub fn listen_in(&mut self, event: &Event, status: event::Status, watching: bool, pip: bool) -> Option<Message> {
+        if pip && self.clips.pip() {
+            let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else { return None };
+            if status == event::Status::Captured {
+                return None;
+            }
             let open = self.clips.open.as_mut()?;
             return open
                 .player
@@ -1313,6 +1315,7 @@ impl App {
         let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else { return None };
         if status == event::Status::Captured
             || self.overlay.is_some()
+            || self.clips.pip()
             || !matches!(self.history.current().route, Route::Clip(_))
         {
             return None;
@@ -1440,6 +1443,38 @@ mod tests {
         app.player.as_mut().unwrap().ended = true;
         app.update(Message::Player(serial, PlayerMessage::Tick), &mut effects);
         assert!(effects.iter().any(|effect| matches!(effect, Effect::VideoActivity(false))));
+    }
+
+    #[test]
+    fn clip_pip_shortcuts_only_handle_uncaptured_keys_in_the_pip_window() {
+        use crate::player::clip_player::{ClipPlayer, Message as ClipMessage};
+        let mut app = App::new(Route::Clip(1), WindowState::default());
+        app.session.screen = crate::session::Screen::Ready;
+        let api = crate::api::Api::new("http://localhost:9876/".parse().unwrap(), None).unwrap();
+        let mut effects = vec![];
+        app.clips.follow(
+            app.session.generation,
+            &Route::Clip(1),
+            crate::clips::Context { api: &api, runtime: None, who: (0, 0), origin: String::new() },
+            &mut effects,
+        );
+        let mut player = ClipPlayer::new(api, None, "", true, (0, 0), Arc::new(|_| Message::Quit), &mut effects);
+        player.pip = true;
+        app.clips.open.as_mut().unwrap().player = Some(player);
+
+        let toggle = key("k", keyboard::Modifiers::empty());
+        assert!(app.listen(&toggle, event::Status::Ignored).is_none());
+        assert!(app.listen_in(&toggle, event::Status::Captured, true, true).is_none());
+        assert!(matches!(
+            app.listen_in(&toggle, event::Status::Ignored, true, true),
+            Some(Message::Clips(_, crate::clips::Message::Player(1, ClipMessage::Toggle)))
+        ));
+        for (character, expected) in [("k", Shortcut::ToggleSearch), ("=", Shortcut::Zoom(1))] {
+            let event = key(character, keyboard::Modifiers::COMMAND);
+            assert!(matches!(app.listen(&event, event::Status::Captured), Some(Message::Shortcut(s)) if s == expected));
+        }
+        let quit = key("q", keyboard::Modifiers::COMMAND);
+        assert!(matches!(app.listen(&quit, event::Status::Ignored), Some(Message::Quit)));
     }
 
     #[test]

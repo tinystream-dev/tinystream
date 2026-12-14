@@ -802,11 +802,9 @@ impl Runner {
         let shortcuts = events[..inputs]
             .iter()
             .zip(statuses)
-            .filter_map(
-                |(event, status)| {
-                    if pip { self.app.listen_in(event, status, true) } else { self.app.listen(event, status) }
-                },
-            )
+            .filter_map(|(event, status)| {
+                if pip { self.app.listen_in(event, status, true, true) } else { self.app.listen(event, status) }
+            })
             .collect::<Vec<_>>();
         for message in messages.into_iter().chain(shortcuts) {
             self.update(event_loop, message);
