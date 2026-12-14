@@ -154,6 +154,9 @@ pub fn view<'a>(player: &'a Player, insets: (f32, f32), look: &Look) -> Element<
         layers.push(finale(player, pb, look));
     }
 
+    // Keep the controls at a stable child index when the HUD or buffering indicator changes.
+    let picture = Stack::with_children(layers).width(Fill).height(Fill);
+    let mut layers = vec![picture.boxed()];
     if chrome {
         layers.push(controls(player, alpha, look));
         if let Some(hover) = player.hover
@@ -447,7 +450,8 @@ fn controls<'a>(player: &'a Player, alpha: f32, look: &Look) -> Element<'a, Mess
                 .padding([2, 6]);
         buttons = buttons.push(container(badge).padding(Padding { left: 12.0, ..Padding::ZERO }).boxed());
     }
-    buttons = buttons.push(space().width(Fill).boxed());
+    let mut buttons =
+        Row::new().spacing(4).align_y(Alignment::Center).push(buttons.boxed()).push(space().width(Fill).boxed());
     if pb.is_some() {
         let l = *look;
         let open = player.menu == Some(Menu::Tracks);

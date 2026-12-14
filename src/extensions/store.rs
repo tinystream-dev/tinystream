@@ -36,14 +36,14 @@ pub async fn set(db: &SqlitePool, extension: &str, key: &str, value: &[u8]) -> R
     // Writing from the start, so another write between the read and the write can't fail it.
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let others: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(length(value)), 0) FROM extension_store WHERE extension_id = ? AND key <> ?",
+        "SELECT COALESCE(SUM(length(CAST(key AS BLOB)) + length(value)), 0) FROM extension_store WHERE extension_id = ? AND key <> ?",
     )
     .bind(extension)
     .bind(key)
     .fetch_one(&mut *tx)
     .await?;
 
-    if others + value.len() as i64 > MAX_TOTAL {
+    if others + key.len() as i64 + value.len() as i64 > MAX_TOTAL {
         return Err(Error::Refused("the store is full: it holds at most 64 MiB".into()));
     }
 
@@ -107,9 +107,25 @@ mod tests {
         assert!(matches!(set(&db, "a", "big", &vec![0; MAX_VALUE + 1]).await, Err(Error::Refused(_))));
 
         for i in 0..64 {
-            set(&db, "a", &format!("{i}"), &vec![0; MAX_VALUE]).await.unwrap();
+            let key = format!("{i}");
+            set(&db, "a", &key, &vec![0; MAX_VALUE - key.len()]).await.unwrap();
         }
         assert!(matches!(set(&db, "a", "one more", b"x").await, Err(Error::Refused(_))));
         set(&db, "a", "0", b"smaller").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn keys_count_toward_quota() {
+        let (db, _) = setup().await;
+        for i in 0..63 {
+            let key = format!("{i}");
+            set(&db, "a", &key, &vec![0; MAX_VALUE - key.len()]).await.unwrap();
+        }
+        set(&db, "a", "last", &vec![0; MAX_VALUE - "last".len() - 12]).await.unwrap();
+
+        set(&db, "a", "🦀🦀", b"").await.unwrap();
+        assert!(matches!(set(&db, "a", "🦀a", b"").await, Err(Error::Refused(_))));
+        set(&db, "a", "🦀", b"").await.unwrap();
+        assert!(matches!(set(&db, "a", "x", b"").await, Err(Error::Refused(_))));
     }
 }

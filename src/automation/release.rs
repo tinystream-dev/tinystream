@@ -211,6 +211,7 @@ pub fn media_category(title: &str, episodes: &[(u32, u32)]) -> crate::metadata::
 }
 
 re!(SXXEYY, r"^s(\d{1,3})e(\d{1,4})(?:v\d)?(?:e(\d{1,4}))?$");
+re!(SXEY, r"^(\d{1,2})x(\d{1,4})(?:v\d)?$");
 re!(SXX, r"^s(\d{1,3})$");
 re!(EXX, r"^(?:e|ep)(\d{1,4})(?:v\d)?$");
 re!(NUMBER, r"^(\d{1,4})(?:v\d)?$");
@@ -224,9 +225,89 @@ fn is_year(n: u32) -> bool {
     (1950..=2099).contains(&n)
 }
 
+fn is_tech_tag(t: &str, next: Option<&str>) -> bool {
+    matches!(
+        t,
+        "2160p"
+            | "1440p"
+            | "1080p"
+            | "1080i"
+            | "720p"
+            | "576p"
+            | "576i"
+            | "480p"
+            | "480i"
+            | "360p"
+            | "240p"
+            | "4k"
+            | "uhd"
+            | "webdl"
+            | "webrip"
+            | "bluray"
+            | "bdrip"
+            | "bdremux"
+            | "bdmv"
+            | "remux"
+            | "hdtv"
+            | "tvrip"
+            | "dvdrip"
+            | "dvd"
+            | "x264"
+            | "x265"
+            | "h264"
+            | "h265"
+            | "hevc"
+            | "av1"
+            | "avc"
+            | "xvid"
+            | "divx"
+            | "vp9"
+            | "aac"
+            | "aac2"
+            | "ddp"
+            | "ddp2"
+            | "ddp5"
+            | "ddp7"
+            | "dd2"
+            | "dd5"
+            | "dd7"
+            | "dts"
+            | "dtshd"
+            | "flac"
+            | "ac3"
+            | "eac3"
+            | "truehd"
+            | "atmos"
+            | "opus"
+            | "mp3"
+            | "lpcm"
+            | "10bit"
+            | "10bits"
+            | "8bit"
+            | "8bits"
+            | "hi10p"
+            | "hi10"
+            | "hdr"
+            | "hdr10"
+            | "hdr10plus"
+            | "hlg"
+            | "dovi"
+    ) || RESOLUTION_WXH.is_match(t)
+        || (t == "web" && matches!(next, Some("dl" | "rip")))
+        || (t == "blu" && next == Some("ray"))
+        || (t == "bd" && matches!(next, Some("rip" | "remux")))
+        || (matches!(t, "dual" | "multi") && next == Some("audio"))
+}
+
+fn is_non_episode_number_pair(t: &str, next: Option<&str>) -> bool {
+    (number(t).is_some() && matches!(next, Some("bit" | "bits")))
+        || (matches!(t, "2" | "5" | "7") && matches!(next, Some("0" | "1")))
+}
+
 pub fn numbers(rest: &str) -> Option<Numbers> {
     let tokens: Vec<&str> = rest.split(' ').filter(|t| !t.is_empty()).collect();
     let mut n = Numbers::default();
+    let mut in_tech = false;
     let mut i = 0;
 
     while i < tokens.len() {
@@ -251,14 +332,63 @@ pub fn numbers(rest: &str) -> Option<Numbers> {
             let mut end = c.get(3).and_then(|m| m.as_str().parse().ok()).filter(|x| *x > e).unwrap_or(e);
 
             if end == e
-                && let Some(x) =
-                    next.and_then(|t| EXX.captures(t)).and_then(|c| c[1].parse::<u32>().ok()).filter(|x| *x > e)
+                && let Some(next_tok) = next
             {
-                end = x;
-                i += 1;
+                let after_next = tokens.get(i + 2).copied();
+                let range_end = EXX
+                    .captures(next_tok)
+                    .and_then(|c| c[1].parse::<u32>().ok())
+                    .or_else(|| {
+                        (!is_non_episode_number_pair(next_tok, after_next))
+                            .then(|| number(next_tok))
+                            .flatten()
+                            .filter(|x| !is_year(*x))
+                    })
+                    .filter(|x| *x > e);
+
+                if let Some(x) = range_end {
+                    end = x;
+                    i += 1;
+                }
             }
 
             n.season = c[1].parse().ok();
+            n.episodes = Some((e, end));
+
+            if end > e {
+                n.batch = true;
+            }
+
+            i += 1;
+            continue;
+        }
+
+        if let Some(c) = SXEY.captures(t) {
+            let s: u32 = c[1].parse().ok()?;
+            let e: u32 = c[2].parse().ok()?;
+            let mut end = e;
+
+            if let Some(next_tok) = next {
+                let after_next = tokens.get(i + 2).copied();
+                let range_end = SXEY
+                    .captures(next_tok)
+                    .filter(|c2| c2[1].parse::<u32>().ok() == Some(s))
+                    .and_then(|c2| c2[2].parse::<u32>().ok())
+                    .or_else(|| {
+                        (!is_non_episode_number_pair(next_tok, after_next))
+                            .then(|| number(next_tok))
+                            .flatten()
+                            .filter(|x| !is_year(*x))
+                    })
+                    .filter(|x| *x > e);
+
+                if let Some(x) = range_end {
+                    end = x;
+                    i += 1;
+                }
+            }
+
+            n.season = Some(s);
             n.episodes = Some((e, end));
 
             if end > e {
@@ -293,11 +423,11 @@ pub fn numbers(rest: &str) -> Option<Numbers> {
         }
 
         if let Some(c) = ORDINAL.captures(t) {
+            let after_next = tokens.get(i + 2).copied();
             let episode = next.is_some_and(|t| {
-                number(t).is_some_and(|e| e > 0 && !is_year(e))
+                (!is_non_episode_number_pair(t, after_next) && number(t).is_some_and(|e| e > 0 && !is_year(e)))
                     || EXX.is_match(t)
-                    || (matches!(t, "ep" | "episode" | "e")
-                        && tokens.get(i + 2).and_then(|t| number(t)).is_some_and(|e| e > 0))
+                    || (matches!(t, "ep" | "episode" | "e") && after_next.and_then(number).is_some_and(|e| e > 0))
             });
 
             let season = c[1].parse().ok()?;
@@ -343,7 +473,25 @@ pub fn numbers(rest: &str) -> Option<Numbers> {
             continue;
         }
 
-        if let Some(e) = number(t) {
+        if matches!(t, "h" | "x") && matches!(next, Some("264" | "265")) {
+            in_tech = true;
+            i += 2;
+            continue;
+        }
+
+        if is_non_episode_number_pair(t, next) {
+            in_tech = true;
+            i += 2;
+            continue;
+        }
+
+        if is_tech_tag(t, next) {
+            in_tech = true;
+            i += 1;
+            continue;
+        }
+
+        if !in_tech && let Some(e) = number(t) {
             if is_year(e) && next.and_then(number).is_some() {
                 i += 1;
                 continue;
@@ -354,7 +502,11 @@ pub fn numbers(rest: &str) -> Option<Numbers> {
                 continue;
             }
 
-            let end = next.and_then(number).filter(|x| *x > e && !is_year(*x));
+            let after_next = tokens.get(i + 2).copied();
+            let end = next
+                .filter(|next_tok| !is_non_episode_number_pair(next_tok, after_next))
+                .and_then(number)
+                .filter(|x| *x > e && !is_year(*x));
             n.episodes = Some((e, end.unwrap_or(e)));
 
             if end.is_some() {
@@ -499,6 +651,49 @@ mod tests {
         assert_eq!((n.season, n.batch), (Some(1), true));
         let n = after("Show S01E01-E03 1080p", "Show").unwrap();
         assert_eq!((n.episodes, n.batch), (Some((1, 3)), true));
+        let n = after("Show S01E01-03 1080p", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(1), Some((1, 3)), true));
+        let n = after("Show.S02E04-06.1080p.WEB-DL.H.264-GROUP", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(2), Some((4, 6)), true));
+    }
+
+    #[test]
+    fn season_packs_with_tech_numbers() {
+        for release in [
+            "Show S01 1080p BluRay AAC 2.0 x265-GROUP",
+            "Show S01 1080p BluRay DDP 5.1 H.264-GROUP",
+            "Show S01 1080p WEB-DL DDP5.1 H.265 10-bit-GROUP",
+            "Show S01 H.264-GROUP",
+            "Show S01 H.265-GROUP",
+            "Show S01 AAC 2.0",
+            "Show S01 DDP 5.1",
+            "Show S01 10-bit",
+            "Show S01 2160p REMUX TrueHD 7.1 Atmos HDR10 x265-GROUP",
+        ] {
+            let n = after(release, "Show").unwrap();
+            assert_eq!((n.season, n.episodes, n.batch), (Some(1), None, true), "{release}");
+        }
+
+        let n = after("Show S01E01 10-bit", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(1), Some((1, 1)), false));
+        let n = after("Show S01E01 5.1", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(1), Some((1, 1)), false));
+        let n = after("[Group] Show - 01 10-bit", "Show").unwrap();
+        assert_eq!((n.episodes, n.batch), (Some((1, 1)), false));
+    }
+
+    #[test]
+    fn x_notation() {
+        let n = after("Show 1x05 1080p", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(1), Some((5, 5)), false));
+        let n = after("Show.02x12.720p.HDTV.x264-GROUP", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(2), Some((12, 12)), false));
+        let n = after("Show 1x05-07 1080p", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(1), Some((5, 7)), true));
+        let n = after("Show 1x05-1x07 1080p", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(1), Some((5, 7)), true));
+        let n = after("Show 1x05 10-bit", "Show").unwrap();
+        assert_eq!((n.season, n.episodes, n.batch), (Some(1), Some((5, 5)), false));
     }
 
     #[test]

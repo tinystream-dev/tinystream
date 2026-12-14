@@ -777,6 +777,7 @@ dependencies = [
  "ffmpeg-sys",
  "futures",
  "hex",
+ "http-body-util",
  "humantime",
  "humantime-serde",
  "image",
@@ -786,6 +787,7 @@ dependencies = [
  "lofty",
  "md-5 0.10.6",
  "mime_guess",
+ "multer",
  "notify",
  "nucleo-matcher",
  "openssl-sys",
@@ -3743,9 +3745,9 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustyass"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8287a4499ebd759ad95cf201800651eb91fb0fea734e0aa7cc5a9ccd8cc22488"
+checksum = "985e54e6fb73894f547cf14efb7bf9991634e0d56004300dce507d585824add6"
 dependencies = [
  "harfrust",
  "rustc-hash",

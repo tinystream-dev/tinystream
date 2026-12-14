@@ -44,7 +44,7 @@ import { type BookDetail, SaveReading, patchReading } from '../books'
 import { toast, toastError } from '../components/Feedback'
 import { Img } from '../components/Img'
 import { Sheet } from '../components/Sheet'
-import { IconButton } from '../components/ui'
+import { Button, IconButton } from '../components/ui'
 import { useClipsOn, useMe } from '../queries'
 import { CreateQuote, type Mark, useQuotes } from '../quotes'
 import { useApi } from '../session'
@@ -365,16 +365,25 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
   )
 
   // Opened from a quote: go to it, and point it out.
-  const shownQuote = useRef(false)
+  const shownQuote = useRef<number | undefined>(undefined)
   useEffect(() => {
+    if (quote === undefined) {
+      shownQuote.current = undefined
+      return
+    }
+    if (shownQuote.current === quote) return
     const m = marks.find((m) => m.quote.id === quote)
-    if (!m || shownQuote.current) return
-    shownQuote.current = true
+    if (!m) return
+    shownQuote.current = quote
     goToPosition(m.start)
-    setFlash(m.quote.id)
+    setFlash(quote)
+  }, [marks, quote, goToPosition])
+
+  useEffect(() => {
+    if (flash === null) return
     const t = setTimeout(() => setFlash(null), 2200)
     return () => clearTimeout(t)
-  }, [marks, quote, goToPosition])
+  }, [flash])
 
   // The paragraphs on screen, where their lines are, and the position under a point on screen.
   const texts = useRef(new Map<number, { node: Measurable | null; lines: Line[] }>())
@@ -661,7 +670,22 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
         >
           {blocks}
           {stretch.hi === doc.blocks.length && (
-            <Text className="font-sans mt-12 text-center text-sm text-ink-3">{pct >= 100 ? 'The end' : `${pct}% read`}</Text>
+            <View className="mt-12 h-12 items-center justify-center">
+              {pct >= 100 ? (
+                <Text className="font-sans text-center text-sm text-ink-3">The end</Text>
+              ) : (
+                <Button
+                  onPress={() => {
+                    pressed.current = Date.now()
+                    setPosition(doc.length)
+                    saver.update(doc.length)
+                    saver.flush()
+                  }}
+                >
+                  Mark read
+                </Button>
+              )}
+            </View>
           )}
         </AnimatedScroll>
       </GestureDetector>

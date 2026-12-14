@@ -4,6 +4,20 @@ type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
 import type { DocumentTypeDecoration } from '@graphql-typed-document-node/core';
+export type AddMediaDownloadInput = {
+  kind: AddMediaKind;
+  library: string;
+  poster?: string | null | undefined;
+  release: ReleaseInput;
+  title: string;
+};
+
+export type AddMediaKind =
+  | 'BOOK'
+  | 'MOVIE'
+  | 'MUSIC'
+  | 'SHOW';
+
 export type AlbumSort =
   | 'ARTIST'
   | 'FREQUENT'
@@ -93,6 +107,7 @@ export type ConfigPatch = {
   scan?: ScanConfigInput | null | undefined;
   signIn?: SignInConfigInput | null | undefined;
   smtp?: SmtpConfigInput | null | undefined;
+  subtitles?: SubtitlesConfigInput | null | undefined;
   tailscale?: TailscaleConfigInput | null | undefined;
   transcode?: TranscodeConfigInput | null | undefined;
 };
@@ -441,6 +456,7 @@ export type RecipeInput = {
 };
 
 export type ReleaseInput = {
+  categories?: Array<string>;
   infoHash?: string | null | undefined;
   leechers?: number | null | undefined;
   link: string;
@@ -573,6 +589,14 @@ export type SourceStatus =
   | 'CHANGED'
   | 'GONE'
   | 'OK';
+
+export type SubtitlesConfigInput = {
+  apiKey?: string | null | undefined;
+  autoDownload: boolean;
+  languages: Array<string>;
+  password?: string | null | undefined;
+  username?: string | null | undefined;
+};
 
 export type TailscaleConfigInput = {
   detect: boolean;
@@ -776,21 +800,6 @@ export type ResumeDownloadsMutationVariables = Exact<{
 
 export type ResumeDownloadsMutation = { resumeDownloads: Array<{ id: number }> };
 
-export type DiscoverQueryVariables = Exact<{
-  library?: string | null | undefined;
-  query?: string | null | undefined;
-}>;
-
-
-export type DiscoverQuery = { discover: { library: string, results: Array<{ category: MediaCategory, provider: Provider, id: string, name: string, romaji: string | null, year: number | null, poster: string | null, overview: string | null, library: string, titleId: number | null, seriesId: number | null, monitor: Monitor | null, requestState: RequestState | null, because: string | null }> } };
-
-export type ForYouQueryVariables = Exact<{
-  library?: string | null | undefined;
-}>;
-
-
-export type ForYouQuery = { forYou: { library: string, shelves: Array<{ key: string, name: string, results: Array<{ category: MediaCategory, provider: Provider, id: string, name: string, romaji: string | null, year: number | null, poster: string | null, overview: string | null, library: string, titleId: number | null, seriesId: number | null, monitor: Monitor | null, requestState: RequestState | null, because: string | null }> }> } };
-
 export type SimilarQueryVariables = Exact<{
   id: number;
 }>;
@@ -925,6 +934,24 @@ export type RefreshBookMutationVariables = Exact<{
 
 
 export type RefreshBookMutation = { refreshBook: { id: number } };
+
+export type AddMediaQueryVariables = Exact<{
+  query?: string | null | undefined;
+  kind?: AddMediaKind | null | undefined;
+  source?: string | null | undefined;
+}>;
+
+
+export type AddMediaQuery = { addMedia: { hasSources: boolean, sources: Array<string>, errors: Array<string>, libraries: Array<{ name: string, kind: LibraryKind, managed: boolean }>, recommendations: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, shows: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, movies: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, books: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, music: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }> } };
+
+export type AddMediaItemFieldsFragment = { id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean };
+
+export type AddMediaDownloadMutationVariables = Exact<{
+  input: AddMediaDownloadInput;
+}>;
+
+
+export type AddMediaDownloadMutation = { addMediaDownload: { id: number } };
 
 export type SetTitleArtworkMutationVariables = Exact<{
   id: number;
@@ -1325,7 +1352,7 @@ export type LibraryQuery = { library: { titles: Array<{ id: number, kind: TitleK
 export type SettingsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type SettingsQuery = { settings: { publicUrl: string | null, raw: string, error: string | null, network: { host: string, port: number, cors: Array<string>, trustedProxies: Array<string>, publicUrl: string | null }, log: { level: string }, scan: { watch: boolean, interval: string | null }, metadata: { tmdbApiKey: string | null, language: string }, transcode: { hardware: Hardware, vaapiDevice: string, cudaDevice: number }, clips: { enabled: boolean, path: string | null, publicLinks: boolean, concurrency: number, maxStorage: number, fontsDir: string | null, defaultFont: string | null }, music: { onlineLyrics: boolean, lyricsUrl: string, analyzeLoudness: boolean }, downloads: { path: string | null, import: ImportMode, port: number, upnp: boolean, dht: boolean, maxActive: number, downloadLimit: number, uploadLimit: number, slowDownloadLimit: number, slowUploadLimit: number, slowFrom: string | null, slowTo: string | null, bindInterface: string | null, proxy: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } }, automation: { defaultMonitor: Monitor, rssInterval: string, renameSuggestions: boolean, retry: Array<{ every: string, until: string }> }, requests: { monitor: Monitor }, signIn: { style: SignInStyle, publicProfiles: boolean }, smtp: { host: string | null, port: number | null, security: SmtpSecurity, username: string | null, password: string | null, from: string | null }, tailscale: { detect: boolean, socket: string | null, expose: Expose, httpsPort: number }, tailscaleStatus: { state: TailscaleState, dnsName: string | null, ips: Array<string>, https: boolean, funnel: boolean, url: string | null, warning: string | null, serveError: string | null }, sources: Array<{ name: string, kind: SourceKind, url: string, feed: string | null, apiKey: string | null, categories: Array<number>, enabled: boolean, downloadPath: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } | null }>, profiles: Array<{ name: string, resolutions: Array<string>, groups: Array<string>, require: Array<string>, reject: Array<string>, minSize: number | null, maxSize: number | null, codecs: Array<string>, preferDualAudio: boolean, batches: boolean, minSeeders: number }>, libraries: Array<{ name: string, path: string, kind: LibraryKind, metadataProvider: Provider | null, managed: boolean, profile: string | null, downloadPath: string | null, resolvedPath: string | null, exists: boolean, error: string | null, titleCount: number, skippedCount: number }>, paths: { config: string, data: string, log: string } }, server: { transcoding: { vaapi: string | null, vaapiError: string | null, nvenc: string | null, nvencError: string | null, softwareH264: boolean } } };
+export type SettingsQuery = { settings: { publicUrl: string | null, raw: string, error: string | null, network: { host: string, port: number, cors: Array<string>, trustedProxies: Array<string>, publicUrl: string | null }, log: { level: string }, scan: { watch: boolean, interval: string | null }, metadata: { tmdbApiKey: string | null, language: string }, subtitles: { apiKey: string | null, username: string | null, password: string | null, languages: Array<string>, autoDownload: boolean }, transcode: { hardware: Hardware, vaapiDevice: string, cudaDevice: number }, clips: { enabled: boolean, path: string | null, publicLinks: boolean, concurrency: number, maxStorage: number, fontsDir: string | null, defaultFont: string | null }, music: { onlineLyrics: boolean, lyricsUrl: string, analyzeLoudness: boolean }, downloads: { path: string | null, import: ImportMode, port: number, upnp: boolean, dht: boolean, maxActive: number, downloadLimit: number, uploadLimit: number, slowDownloadLimit: number, slowUploadLimit: number, slowFrom: string | null, slowTo: string | null, bindInterface: string | null, proxy: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } }, automation: { defaultMonitor: Monitor, rssInterval: string, renameSuggestions: boolean, retry: Array<{ every: string, until: string }> }, requests: { monitor: Monitor }, signIn: { style: SignInStyle, publicProfiles: boolean }, smtp: { host: string | null, port: number | null, security: SmtpSecurity, username: string | null, password: string | null, from: string | null }, tailscale: { detect: boolean, socket: string | null, expose: Expose, httpsPort: number }, tailscaleStatus: { state: TailscaleState, dnsName: string | null, ips: Array<string>, https: boolean, funnel: boolean, url: string | null, warning: string | null, serveError: string | null }, sources: Array<{ name: string, kind: SourceKind, url: string, feed: string | null, apiKey: string | null, categories: Array<number>, enabled: boolean, downloadPath: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } | null }>, profiles: Array<{ name: string, resolutions: Array<string>, groups: Array<string>, require: Array<string>, reject: Array<string>, minSize: number | null, maxSize: number | null, codecs: Array<string>, preferDualAudio: boolean, batches: boolean, minSeeders: number }>, libraries: Array<{ name: string, path: string, kind: LibraryKind, metadataProvider: Provider | null, managed: boolean, profile: string | null, downloadPath: string | null, resolvedPath: string | null, exists: boolean, error: string | null, titleCount: number, skippedCount: number }>, paths: { config: string, data: string, log: string } }, server: { transcoding: { vaapi: string | null, vaapiError: string | null, nvenc: string | null, nvencError: string | null, softwareH264: boolean } } };
 
 export type TitleQueryVariables = Exact<{
   id: number;
@@ -1870,7 +1897,7 @@ export type ReleaseCandidateFieldsFragment = { batch: boolean, release: { title:
 
 export type CalendarEntryFieldsFragment = { seriesId: number, library: string, show: string, poster: string | null, backdrop: string | null, backdropTint: string | null, monitor: Monitor, season: number, episode: number, absolute: number | null, name: string | null, airAt: number, state: EpisodeState, title: { id: number } | null, video: { id: number } | null, download: { stage: TorrentStage, progress: number, downloadRate: number, eta: number | null } | null };
 
-export type SettingsFieldsFragment = { publicUrl: string | null, raw: string, error: string | null, network: { host: string, port: number, cors: Array<string>, trustedProxies: Array<string>, publicUrl: string | null }, log: { level: string }, scan: { watch: boolean, interval: string | null }, metadata: { tmdbApiKey: string | null, language: string }, transcode: { hardware: Hardware, vaapiDevice: string, cudaDevice: number }, clips: { enabled: boolean, path: string | null, publicLinks: boolean, concurrency: number, maxStorage: number, fontsDir: string | null, defaultFont: string | null }, music: { onlineLyrics: boolean, lyricsUrl: string, analyzeLoudness: boolean }, downloads: { path: string | null, import: ImportMode, port: number, upnp: boolean, dht: boolean, maxActive: number, downloadLimit: number, uploadLimit: number, slowDownloadLimit: number, slowUploadLimit: number, slowFrom: string | null, slowTo: string | null, bindInterface: string | null, proxy: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } }, automation: { defaultMonitor: Monitor, rssInterval: string, renameSuggestions: boolean, retry: Array<{ every: string, until: string }> }, requests: { monitor: Monitor }, signIn: { style: SignInStyle, publicProfiles: boolean }, smtp: { host: string | null, port: number | null, security: SmtpSecurity, username: string | null, password: string | null, from: string | null }, tailscale: { detect: boolean, socket: string | null, expose: Expose, httpsPort: number }, tailscaleStatus: { state: TailscaleState, dnsName: string | null, ips: Array<string>, https: boolean, funnel: boolean, url: string | null, warning: string | null, serveError: string | null }, sources: Array<{ name: string, kind: SourceKind, url: string, feed: string | null, apiKey: string | null, categories: Array<number>, enabled: boolean, downloadPath: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } | null }>, profiles: Array<{ name: string, resolutions: Array<string>, groups: Array<string>, require: Array<string>, reject: Array<string>, minSize: number | null, maxSize: number | null, codecs: Array<string>, preferDualAudio: boolean, batches: boolean, minSeeders: number }>, libraries: Array<{ name: string, path: string, kind: LibraryKind, metadataProvider: Provider | null, managed: boolean, profile: string | null, downloadPath: string | null, resolvedPath: string | null, exists: boolean, error: string | null, titleCount: number, skippedCount: number }>, paths: { config: string, data: string, log: string } };
+export type SettingsFieldsFragment = { publicUrl: string | null, raw: string, error: string | null, network: { host: string, port: number, cors: Array<string>, trustedProxies: Array<string>, publicUrl: string | null }, log: { level: string }, scan: { watch: boolean, interval: string | null }, metadata: { tmdbApiKey: string | null, language: string }, subtitles: { apiKey: string | null, username: string | null, password: string | null, languages: Array<string>, autoDownload: boolean }, transcode: { hardware: Hardware, vaapiDevice: string, cudaDevice: number }, clips: { enabled: boolean, path: string | null, publicLinks: boolean, concurrency: number, maxStorage: number, fontsDir: string | null, defaultFont: string | null }, music: { onlineLyrics: boolean, lyricsUrl: string, analyzeLoudness: boolean }, downloads: { path: string | null, import: ImportMode, port: number, upnp: boolean, dht: boolean, maxActive: number, downloadLimit: number, uploadLimit: number, slowDownloadLimit: number, slowUploadLimit: number, slowFrom: string | null, slowTo: string | null, bindInterface: string | null, proxy: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } }, automation: { defaultMonitor: Monitor, rssInterval: string, renameSuggestions: boolean, retry: Array<{ every: string, until: string }> }, requests: { monitor: Monitor }, signIn: { style: SignInStyle, publicProfiles: boolean }, smtp: { host: string | null, port: number | null, security: SmtpSecurity, username: string | null, password: string | null, from: string | null }, tailscale: { detect: boolean, socket: string | null, expose: Expose, httpsPort: number }, tailscaleStatus: { state: TailscaleState, dnsName: string | null, ips: Array<string>, https: boolean, funnel: boolean, url: string | null, warning: string | null, serveError: string | null }, sources: Array<{ name: string, kind: SourceKind, url: string, feed: string | null, apiKey: string | null, categories: Array<number>, enabled: boolean, downloadPath: string | null, seeding: { ratio: number | null, time: string | null, idle: string | null, then: SeedAction } | null }>, profiles: Array<{ name: string, resolutions: Array<string>, groups: Array<string>, require: Array<string>, reject: Array<string>, minSize: number | null, maxSize: number | null, codecs: Array<string>, preferDualAudio: boolean, batches: boolean, minSeeders: number }>, libraries: Array<{ name: string, path: string, kind: LibraryKind, metadataProvider: Provider | null, managed: boolean, profile: string | null, downloadPath: string | null, resolvedPath: string | null, exists: boolean, error: string | null, titleCount: number, skippedCount: number }>, paths: { config: string, data: string, log: string } };
 
 export type BookCardFragment = { id: number, library: string, title: string, authors: Array<string>, series: string | null, seriesIndex: number | null, year: number | null, cover: string | null, length: number, addedAt: number, reading: { position: number, progress: number, finished: boolean, updatedAt: number } | null };
 
@@ -1914,6 +1941,30 @@ export class TypedDocumentString<TResult, TVariables>
     return this.value;
   }
 }
+export const AddMediaItemFieldsFragmentDoc = new TypedDocumentString(`
+    fragment AddMediaItemFields on AddMediaItem {
+  id
+  kind
+  title
+  rawTitle
+  subtitle
+  year
+  poster
+  overview
+  format
+  source
+  size
+  seeders
+  leechers
+  published
+  page
+  link
+  infoHash
+  because
+  inLibrary
+  downloading
+}
+    `, {"fragmentName":"AddMediaItemFields"}) as unknown as TypedDocumentString<AddMediaItemFieldsFragment, unknown>;
 export const MusicTrackFragmentDoc = new TypedDocumentString(`
     fragment MusicTrack on Track {
   id
@@ -2786,6 +2837,13 @@ export const SettingsFieldsFragmentDoc = new TypedDocumentString(`
     tmdbApiKey
     language
   }
+  subtitles {
+    apiKey
+    username
+    password
+    languages
+    autoDownload
+  }
   transcode {
     hardware
     vaapiDevice
@@ -3525,60 +3583,6 @@ export const ResumeDownloadsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<ResumeDownloadsMutation, ResumeDownloadsMutationVariables>;
-export const DiscoverDocument = new TypedDocumentString(`
-    query Discover($library: String, $query: String) {
-  discover(library: $library, query: $query) {
-    library
-    results {
-      ...DiscoverResultFields
-    }
-  }
-}
-    fragment DiscoverResultFields on DiscoverResult {
-  category
-  provider
-  id
-  name
-  romaji
-  year
-  poster
-  overview
-  library
-  titleId
-  seriesId
-  monitor
-  requestState
-  because
-}`) as unknown as TypedDocumentString<DiscoverQuery, DiscoverQueryVariables>;
-export const ForYouDocument = new TypedDocumentString(`
-    query ForYou($library: String) {
-  forYou(library: $library) {
-    library
-    shelves {
-      key
-      name
-      results {
-        ...DiscoverResultFields
-      }
-    }
-  }
-}
-    fragment DiscoverResultFields on DiscoverResult {
-  category
-  provider
-  id
-  name
-  romaji
-  year
-  poster
-  overview
-  library
-  titleId
-  seriesId
-  monitor
-  requestState
-  because
-}`) as unknown as TypedDocumentString<ForYouQuery, ForYouQueryVariables>;
 export const SimilarDocument = new TypedDocumentString(`
     query Similar($id: Int!) {
   title(id: $id) {
@@ -3930,6 +3934,63 @@ export const RefreshBookDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<RefreshBookMutation, RefreshBookMutationVariables>;
+export const AddMediaDocument = new TypedDocumentString(`
+    query AddMedia($query: String, $kind: AddMediaKind, $source: String) {
+  addMedia(query: $query, kind: $kind, source: $source) {
+    hasSources
+    sources
+    errors
+    libraries {
+      name
+      kind
+      managed
+    }
+    recommendations {
+      ...AddMediaItemFields
+    }
+    shows {
+      ...AddMediaItemFields
+    }
+    movies {
+      ...AddMediaItemFields
+    }
+    books {
+      ...AddMediaItemFields
+    }
+    music {
+      ...AddMediaItemFields
+    }
+  }
+}
+    fragment AddMediaItemFields on AddMediaItem {
+  id
+  kind
+  title
+  rawTitle
+  subtitle
+  year
+  poster
+  overview
+  format
+  source
+  size
+  seeders
+  leechers
+  published
+  page
+  link
+  infoHash
+  because
+  inLibrary
+  downloading
+}`) as unknown as TypedDocumentString<AddMediaQuery, AddMediaQueryVariables>;
+export const AddMediaDownloadDocument = new TypedDocumentString(`
+    mutation AddMediaDownload($input: AddMediaDownloadInput!) {
+  addMediaDownload(input: $input) {
+    id
+  }
+}
+    `) as unknown as TypedDocumentString<AddMediaDownloadMutation, AddMediaDownloadMutationVariables>;
 export const SetTitleArtworkDocument = new TypedDocumentString(`
     mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {
   setTitleArtwork(id: $id, kind: $kind, image: $image) {
@@ -5384,6 +5445,13 @@ fragment SettingsFields on Settings {
   metadata {
     tmdbApiKey
     language
+  }
+  subtitles {
+    apiKey
+    username
+    password
+    languages
+    autoDownload
   }
   transcode {
     hardware

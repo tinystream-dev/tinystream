@@ -25,14 +25,14 @@ pub struct Document {
     pub downloads: Vec<Download>,
     pub download_engine: Option<Engine>,
     pub notifications: Option<Inbox>,
-    pub discover: Option<Discovery>,
-    pub for_you: Option<Recommendations>,
+    pub add_media: Option<AddMediaCatalog>,
     pub search: Option<Search>,
     pub music_search: Option<MusicSearch>,
     pub music_home: Option<MusicHome>,
     pub series: Option<Series>,
     pub settings: Option<Options>,
     pub aired_episodes: Option<i64>,
+    pub search_subtitles: Vec<SubtitleCandidate>,
     pub titles: Vec<Card>,
     pub books: Vec<Book>,
     pub reading_now: Vec<Book>,
@@ -66,6 +66,7 @@ pub struct Permissions {
 pub struct Features {
     pub downloads: bool,
     pub clips: bool,
+    pub subtitles: bool,
     pub public_url: Option<String>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -208,19 +209,58 @@ pub struct Discover {
     pub because: Option<String>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct Discovery {
-    pub library: Option<String>,
-    pub results: Vec<Discover>,
+#[serde(rename_all = "camelCase", default)]
+pub struct AddMediaCatalog {
+    pub has_sources: bool,
+    pub sources: Vec<String>,
+    pub errors: Vec<String>,
+    pub libraries: Vec<AddMediaLibrary>,
+    pub recommendations: Vec<AddMediaItem>,
+    pub shows: Vec<AddMediaItem>,
+    pub movies: Vec<AddMediaItem>,
+    pub books: Vec<AddMediaItem>,
+    pub music: Vec<AddMediaItem>,
+}
+impl AddMediaCatalog {
+    pub fn kind(&self, kind: &str) -> &[AddMediaItem] {
+        match kind {
+            "SHOW" => &self.shows,
+            "MOVIE" => &self.movies,
+            "BOOK" => &self.books,
+            "MUSIC" => &self.music,
+            _ => &[],
+        }
+    }
 }
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct Recommendations {
-    pub shelves: Vec<DiscoverShelf>,
-}
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct DiscoverShelf {
-    pub key: String,
+pub struct AddMediaLibrary {
     pub name: String,
-    pub results: Vec<Discover>,
+    pub kind: String,
+    pub managed: bool,
+}
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AddMediaItem {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub raw_title: String,
+    pub subtitle: Option<String>,
+    pub year: Option<i64>,
+    pub poster: Option<String>,
+    pub overview: Option<String>,
+    pub format: Option<String>,
+    pub source: String,
+    pub size: Option<i64>,
+    pub seeders: Option<i64>,
+    pub leechers: Option<i64>,
+    pub published: Option<i64>,
+    pub page: Option<String>,
+    pub link: String,
+    pub info_hash: Option<String>,
+    pub because: Option<String>,
+    pub in_library: bool,
+    pub downloading: bool,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Search {
@@ -469,6 +509,7 @@ pub struct Release {
     pub leechers: Option<i64>,
     pub published: Option<i64>,
     pub page: Option<String>,
+    pub categories: Vec<String>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Verdict {
@@ -552,4 +593,22 @@ pub struct Attributes {
     pub source: Option<String>,
     pub dual_audio: bool,
     pub version: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SubtitleCandidate {
+    pub file_id: i64,
+    pub file_name: String,
+    pub language: String,
+    pub release: Option<String>,
+    pub fps: Option<f64>,
+    pub download_count: i64,
+    pub hearing_impaired: bool,
+    pub foreign_parts_only: bool,
+    pub ai_translated: bool,
+    pub machine_translated: bool,
+    pub from_trusted: bool,
+    pub moviehash_match: bool,
+    pub uploader: Option<String>,
 }

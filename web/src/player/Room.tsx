@@ -8,28 +8,9 @@ import { clock } from '@cobia/shared/format'
 import { Avatar } from '../components/Avatar'
 import { Squircle } from '../components/Squircle'
 import { Button, Panel, Popover, Segmented, Toggle } from '../components/ui'
-import { graphql } from '../gql'
 import type { RoomQuery } from '../gql/graphql'
 import { useOrigin, usePeople } from '../lib/hooks'
 import { type Member, type RoomState, type Status, type SyncSnapshot, type SyncClient, canControl } from './sync'
-
-/** What a room is, and what you may do in it. */
-export const RoomInfoQuery = graphql(`
-  query Room($code: String!) {
-    room(code: $code) {
-      code
-      signedIn
-      isHost
-      canShare
-      canInvite
-      title {
-        id
-        name
-        backdrop
-      }
-    }
-  }
-`)
 
 /** A room, as the person arriving sees it. */
 export type RoomInfo = RoomQuery['room']

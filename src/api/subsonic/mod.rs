@@ -10,8 +10,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, RawQuery, Request, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -337,12 +338,15 @@ async fn rest(
     let streams = matches!(name.as_str(), "stream" | "download");
     let ip = auth::throttle::client(&req, &state.config.current().network);
 
-    let (req, body) = if method == Method::POST && !streams {
-        let bytes = axum::body::to_bytes(req.into_body(), 1 << 20).await.unwrap_or_default();
-        (None, bytes)
+    let (parts, body) = req.into_parts();
+
+    let body = if method == Method::POST {
+        axum::body::to_bytes(body, 1 << 20).await.unwrap_or_default()
     } else {
-        (Some(req), Bytes::new())
+        Bytes::new()
     };
+
+    let req = streams.then(|| file_request(parts));
 
     let params = Params::parse(query.as_deref(), if form { &body } else { &[] });
     let client = params.get("c").unwrap_or("an app").chars().take(60).collect::<String>();
@@ -369,6 +373,16 @@ async fn rest(
     }
 
     respond(&params, result)
+}
+
+/// The request a file response is served for: the original's headers (like `Range`), as a `GET`
+/// when the app posted its parameters as a form.
+fn file_request(mut parts: Parts) -> Request {
+    if parts.method == Method::POST {
+        parts.method = Method::GET;
+    }
+
+    Request::from_parts(parts, Body::empty())
 }
 
 async fn dispatch(
@@ -459,4 +473,25 @@ fn extensions() -> Value {
         { "name": "playbackReport", "versions": [1] },
         { "name": "topSongsByArtistId", "versions": [1] },
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn posted_files_are_served_as_gets() {
+        let req = Request::post("/rest/stream")
+            .header(header::RANGE, "bytes=100-")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from("u=me&p=secret&id=tr-1"))
+            .unwrap();
+
+        let file = file_request(req.into_parts().0);
+        assert_eq!(file.method(), Method::GET);
+        assert_eq!(file.headers()[header::RANGE], "bytes=100-");
+
+        let head = file_request(Request::head("/rest/download").body(Body::empty()).unwrap().into_parts().0);
+        assert_eq!(head.method(), Method::HEAD);
+    }
 }

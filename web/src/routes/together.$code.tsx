@@ -9,14 +9,18 @@ import { Spinner } from '../components/ui'
 import { ApiError, request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { Player } from '../player/Player'
-import { type RoomContext, RoomInfoQuery, guestName, useSync } from '../player/Room'
-import { SyncClient } from '../player/sync'
+import { type RoomContext, guestName, useSync } from '../player/Room'
+import { RoomInfoQuery, SyncClient } from '../player/sync'
 
 export const Route = createFileRoute('/together/$code')({ component: Together })
 
 /** A watch-together room. Works without an account when the link is public. */
 function Together() {
   const { code } = Route.useParams()
+  return <TogetherRoom key={code} code={code} />
+}
+
+function TogetherRoom({ code }: { code: string }) {
   const me = useMe()
   const { data: info, error } = useQuery({
     // Signing in can change what we may do here.

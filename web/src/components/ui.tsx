@@ -269,7 +269,7 @@ export function HoverCard({ content, children, className = '' }: { content: Reac
 }
 
 /** Beside the anchor, on whichever side has room, kept inside the window. */
-function Floating({ anchor, children }: { anchor: DOMRect; children: ReactNode }) {
+export function Floating({ anchor, children }: { anchor: DOMRect; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number; side: 'left' | 'right' } | null>(null)
   useLayoutEffect(() => {
@@ -290,13 +290,11 @@ function Floating({ anchor, children }: { anchor: DOMRect; children: ReactNode }
       className="pointer-events-none fixed z-50 w-80"
       style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}
     >
-      {pos && (
-        <div className={pos.side === 'right' ? 'animate-[nudge-right_160ms_ease-out]' : 'animate-[nudge-left_160ms_ease-out]'}>
-          <Panel radius={16} className="p-4">
-            {children}
-          </Panel>
-        </div>
-      )}
+      <div className={pos ? (pos.side === 'right' ? 'animate-[nudge-right_160ms_ease-out]' : 'animate-[nudge-left_160ms_ease-out]') : undefined}>
+        <Panel radius={16} className="p-4">
+          {children}
+        </Panel>
+      </div>
     </div>
   )
 }

@@ -507,6 +507,13 @@ fragment SettingsFields on Settings {
     tmdbApiKey
     language
   }
+  subtitles {
+    apiKey
+    username
+    password
+    languages
+    autoDownload
+  }
   transcode {
     hardware
     vaapiDevice

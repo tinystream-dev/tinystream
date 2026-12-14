@@ -20,8 +20,9 @@ pub fn next_search(air_at: Option<i64>, wanted_at: i64, now: i64, steps: &[Retry
     steps.iter().find(|s| elapsed < s.until.as_secs() as i64).map(|s| now + s.every.as_secs() as i64)
 }
 
-async fn sync_states(state: &AppState) -> anyhow::Result<()> {
-    let db = &state.db;
+const IMPORT_GRACE: i64 = 10 * 60;
+
+async fn sync_states(db: &sqlx::SqlitePool) -> anyhow::Result<()> {
     let t = now();
 
     let have = "EXISTS (SELECT 1 FROM media m JOIN items i ON i.id = m.item_id JOIN series s ON s.path = i.path
@@ -34,9 +35,14 @@ async fn sync_states(state: &AppState) -> anyhow::Result<()> {
     .execute(db)
     .await?;
 
-    sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE episodes SET state = 'idle' WHERE state = 'done' AND NOT {have}")))
-        .execute(db)
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE episodes SET state = 'idle'
+         WHERE state = 'done' AND NOT {have}
+           AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.id = episodes.download_id AND d.imported_at IS NOT NULL AND d.imported_at > ?)"
+    )))
+    .bind(t - IMPORT_GRACE)
+    .execute(db)
+    .await?;
 
     sqlx::query(
         "UPDATE episodes SET state = 'wanted', download_id = NULL, next_search = ?
@@ -193,6 +199,10 @@ async fn grab_picks(
                 movie_id: None,
                 episodes: episodes.clone(),
                 requested_by: None,
+                target_library: None,
+                media_kind: None,
+                media_title: None,
+                media_poster: None,
             },
         )
         .await
@@ -237,36 +247,57 @@ async fn run_searches(state: &Arc<AppState>) -> anyhow::Result<()> {
             match super::search(state, series_id, season as u32, if numbers.len() == 1 { &numbers } else { &[] }, None)
                 .await
             {
-                Ok(candidates) => grab_picks(state, series_id, choose(&candidates, &wanted)).await,
+                Ok(candidates) => Some(grab_picks(state, series_id, choose(&candidates, &wanted)).await),
                 Err(e) => {
                     tracing::warn!("searching for show {series_id} season {season}: {e:#}");
-                    HashSet::new()
+                    None
                 },
             };
 
-        for e in eps {
-            if got.contains(&(season as u32, e.episode as u32)) {
-                continue;
-            }
-
-            let next = next_search(e.air_at, e.wanted_at.unwrap_or(t), t, &config.automation.retry);
-
-            sqlx::query(
-                "UPDATE episodes SET attempts = attempts + 1, searched_at = ?, next_search = ?,
-                    state = CASE WHEN ? IS NULL THEN 'missing' ELSE state END
-                 WHERE series_id = ? AND season = ? AND episode = ? AND state = 'wanted'",
-            )
-            .bind(t)
-            .bind(next)
-            .bind(next)
-            .bind(series_id)
-            .bind(season)
-            .bind(e.episode)
-            .execute(&state.db)
-            .await?;
-        }
+        record_search_result(&state.db, &eps, got.as_ref(), now(), &config.automation.retry).await?;
 
         state.events.send(Event::SeriesChanged { series_id });
+    }
+
+    Ok(())
+}
+
+const SEARCH_FAILURE_RETRY: i64 = 300;
+
+async fn record_search_result(
+    db: &sqlx::SqlitePool,
+    episodes: &[Due],
+    got: Option<&HashSet<(u32, u32)>>,
+    t: i64,
+    steps: &[RetryStep],
+) -> sqlx::Result<()> {
+    for e in episodes {
+        if got.is_some_and(|got| got.contains(&(e.season as u32, e.episode as u32))) {
+            continue;
+        }
+
+        let searched_at = got.map(|_| t);
+        let next = match searched_at {
+            Some(t) => next_search(e.air_at, e.wanted_at.unwrap_or(t), t, steps),
+            None => Some(t + SEARCH_FAILURE_RETRY),
+        };
+
+        sqlx::query(
+            "UPDATE episodes SET attempts = attempts + (?1 IS NOT NULL),
+                searched_at = COALESCE(?1, searched_at), next_search = ?2,
+                state = CASE WHEN ?2 IS NULL THEN 'missing' ELSE state END
+             WHERE series_id = ?3 AND season = ?4 AND episode = ?5 AND state = 'wanted'
+               AND air_at IS ?6 AND next_search <= ?7",
+        )
+        .bind(searched_at)
+        .bind(next)
+        .bind(e.series_id)
+        .bind(e.season)
+        .bind(e.episode)
+        .bind(e.air_at)
+        .bind(t)
+        .execute(db)
+        .await?;
     }
 
     Ok(())
@@ -361,7 +392,7 @@ pub fn spawn(state: Arc<AppState>) {
                 tracing::warn!("schedules: {e:#}");
             }
 
-            if let Err(e) = sync_states(&state).await {
+            if let Err(e) = sync_states(&state.db).await {
                 tracing::error!("episode states: {e:#}");
             }
 
@@ -407,6 +438,50 @@ mod tests {
     use super::*;
     use crate::config::Automation;
 
+    #[tokio::test]
+    async fn search_failure_at_the_retry_cutoff_keeps_the_episode_wanted() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let air = 1_000_000;
+        let t = air + 8 * 86400;
+
+        sqlx::query(
+            "INSERT INTO series (id, library, path, title, monitor, added_at) VALUES (1, 'tv', 'show', 'Show', 'missing', 1)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO episodes (series_id, season, episode, air_at, aired, state, wanted_at, attempts, searched_at, next_search)
+             VALUES (1, 1, 1, ?1, 1, 'wanted', ?1, 3, ?2 - 60, ?2)",
+        )
+        .bind(air)
+        .bind(t)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let due = || vec![Due { series_id: 1, season: 1, episode: 1, air_at: Some(air), wanted_at: Some(air) }];
+        let read = || {
+            sqlx::query_as::<_, (String, i64, Option<i64>, Option<i64>)>(
+                "SELECT state, attempts, searched_at, next_search FROM episodes",
+            )
+            .fetch_one(&db)
+        };
+        let steps = Automation::default().retry;
+        let retry = t + SEARCH_FAILURE_RETRY;
+
+        record_search_result(&db, &due(), None, t, &steps).await.unwrap();
+        assert_eq!(read().await.unwrap(), ("wanted".into(), 3, Some(t - 60), Some(retry)));
+
+        let empty = HashSet::new();
+        record_search_result(&db, &due(), Some(&empty), retry - 1, &steps).await.unwrap();
+        assert_eq!(read().await.unwrap(), ("wanted".into(), 3, Some(t - 60), Some(retry)));
+
+        record_search_result(&db, &due(), Some(&empty), retry, &steps).await.unwrap();
+        assert_eq!(read().await.unwrap(), ("missing".into(), 4, Some(retry), None));
+    }
+
     #[test]
     fn retries_follow_the_schedule() {
         let steps = Automation::default().retry;
@@ -420,5 +495,90 @@ mod tests {
 
         let wanted = air + 30 * 86400;
         assert_eq!(next_search(Some(air), wanted, wanted + 10, &steps), Some(wanted + 10 + 86400));
+    }
+
+    #[tokio::test]
+    async fn sync_states_keeps_recently_imported_episodes_done() {
+        let dir = std::env::temp_dir().join(format!("ts-monitor-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::db::open(&dir.join("test.db")).await.unwrap();
+        let t = now();
+
+        let monitored: i64 = sqlx::query_scalar(
+            "INSERT INTO series (library, path, title, monitor, added_at) VALUES ('tv', '/tv/show-a', 'Show A', 'missing', ?) RETURNING id",
+        )
+        .bind(t)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+        let unmonitored: i64 = sqlx::query_scalar(
+            "INSERT INTO series (library, path, title, monitor, added_at) VALUES ('tv', '/tv/show-b', 'Show B', 'none', ?) RETURNING id",
+        )
+        .bind(t)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+        let recent_dl: i64 = sqlx::query_scalar(
+            "INSERT INTO downloads (name, series_id, link, save_path, state, import_state, added_at, imported_at)
+             VALUES ('recent', ?, 'magnet:?xt=urn:btih:1', '/dl', 'done', 'done', ?, ?) RETURNING id",
+        )
+        .bind(monitored)
+        .bind(t - 60)
+        .bind(t - 30)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+        let old_dl: i64 = sqlx::query_scalar(
+            "INSERT INTO downloads (name, series_id, link, save_path, state, import_state, added_at, imported_at)
+             VALUES ('old', ?, 'magnet:?xt=urn:btih:2', '/dl', 'done', 'done', ?, ?) RETURNING id",
+        )
+        .bind(monitored)
+        .bind(t - IMPORT_GRACE - 120)
+        .bind(t - IMPORT_GRACE - 60)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO episodes (series_id, season, episode, aired, state, download_id) VALUES
+             (?1, 1, 1, 1, 'done', ?3),
+             (?1, 1, 2, 1, 'done', ?4),
+             (?2, 1, 1, 1, 'done', ?4),
+             (?2, 1, 2, 1, 'done', NULL)",
+        )
+        .bind(monitored)
+        .bind(unmonitored)
+        .bind(recent_dl)
+        .bind(old_dl)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        sync_states(&db).await.unwrap();
+
+        let state_of = |series_id: i64, ep: i64| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, String>(
+                    "SELECT state FROM episodes WHERE series_id = ? AND season = 1 AND episode = ?",
+                )
+                .bind(series_id)
+                .bind(ep)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+            }
+        };
+
+        assert_eq!(state_of(monitored, 1).await, "done");
+        assert_eq!(state_of(monitored, 2).await, "wanted");
+        assert_eq!(state_of(unmonitored, 1).await, "idle");
+        assert_eq!(state_of(unmonitored, 2).await, "idle");
+
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

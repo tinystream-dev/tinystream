@@ -41,7 +41,7 @@ const TTL: Duration = Duration::from_secs(300);
 /// Challenges kept at once. Starting a sign-in needs no account, so past this the oldest go.
 const MAX_PENDING: usize = 1000;
 
-const LOGIN_FAILED: &str = "that passkey didn't work";
+pub const LOGIN_FAILED: &str = "that passkey didn't work";
 
 impl Challenges {
     fn put(&self, pending: Pending) -> String {
@@ -63,6 +63,13 @@ impl Challenges {
     fn take(&self, id: &str) -> Option<Pending> {
         let (t, p) = self.pending.lock().unwrap().remove(id)?;
         (t.elapsed() < TTL).then_some(p)
+    }
+
+    pub fn revoke_for_user(&self, user_id: i64) {
+        self.pending.lock().unwrap().retain(|_, (_, pending)| match pending {
+            Pending::Register { user_id: id, .. } | Pending::Login { user_id: id, .. } => *id != user_id,
+            Pending::Decoy => true,
+        });
     }
 
     fn decoy_key(&self, account: &str) -> Vec<u8> {
@@ -224,5 +231,22 @@ mod tests {
 
         assert_eq!(challenges.pending.lock().unwrap().len(), MAX_PENDING);
         assert!(challenges.take(&first).is_none());
+    }
+
+    #[test]
+    fn revoke_for_user_clears_only_that_users_pending_challenges() {
+        let challenges = Challenges::default();
+        let wa = webauthn_for(&headers()).unwrap();
+        let (reg_alice, _) =
+            start_registration(&challenges, &wa, 1, Uuid::new_v4(), "alice", "Key".into(), Vec::new()).unwrap();
+        let (reg_bob, _) =
+            start_registration(&challenges, &wa, 2, Uuid::new_v4(), "bob", "Key".into(), Vec::new()).unwrap();
+        let (decoy, _) = start_decoy_login(&challenges, &headers(), "username:charlie").unwrap();
+
+        challenges.revoke_for_user(1);
+
+        assert!(challenges.take(&reg_alice).is_none());
+        assert!(matches!(challenges.take(&reg_bob), Some(Pending::Register { user_id: 2, .. })));
+        assert!(matches!(challenges.take(&decoy), Some(Pending::Decoy)));
     }
 }
