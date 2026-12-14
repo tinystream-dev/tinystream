@@ -11,6 +11,12 @@ import { useClipsOn } from './hooks'
 /** A list of clips, and what you may do with them. */
 export type ClipList = { clips: Clip[]; you: ClipAllowance }
 
+export function clipLoadState(data: unknown, isError: boolean) {
+  if (data != null) return 'ready'
+  if (isError) return 'error'
+  return data === null ? 'missing' : 'pending'
+}
+
 export const burnable = (s: SubtitleTrack) => s.supported || s.image
 
 export type Preset = {
