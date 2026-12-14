@@ -137,7 +137,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), clips::rate_limit))
         .with_state(state.clone());
 
-    let app = health(state.db.clone(), state.paths.database())
+    let app = health(state.db.clone(), state.paths.database().to_path_buf())
         .nest("/api", api)
         .merge(public)
         .merge(subsonic::router(state.clone()));
