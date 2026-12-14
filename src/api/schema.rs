@@ -150,6 +150,7 @@ pub struct Session {
     pub token: Option<String>,
     pub headers: HeaderMap,
     pub ip: Option<std::net::IpAddr>,
+    pub secure: bool,
 }
 
 pub trait Ctx {

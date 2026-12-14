@@ -173,7 +173,8 @@ mod tests {
             r#"{ searchSubtitles(videoId: 1) { fileId } }"#,
             r#"mutation { downloadSubtitle(input: { videoId: 1, fileId: 2, language: "en" }) { filename } }"#,
         ] {
-            let session = Session { user: Some(bob.clone()), token: None, headers: HeaderMap::new(), ip: None };
+            let session =
+                Session { user: Some(bob.clone()), token: None, headers: HeaderMap::new(), ip: None, secure: false };
             let response = schema.execute(Request::new(query).data(session)).await;
             assert_eq!(response.errors.len(), 1, "{query}");
             assert_eq!(response.errors[0].message, ApiError::forbidden().message, "{query}");
