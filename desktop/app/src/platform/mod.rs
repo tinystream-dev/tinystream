@@ -139,6 +139,8 @@ pub trait VideoSurface: Send + Sync {
     /// Replaces the text overlay without reloading or seeking the video.
     fn subtitles(&self, _document: Option<Arc<crate::player::subtitles::Document>>) {}
 
+    fn subtitle_frame(&self, frame: SubtitleFrame);
+
     /// The newest finished frame. It's not drawn into again until a newer one has been taken.
     fn frame(&self) -> Option<VideoFrame>;
 
@@ -147,6 +149,15 @@ pub trait VideoSurface: Send + Sync {
 
     /// Why video can't be drawn, once that's known.
     fn failure(&self) -> Option<String>;
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SubtitleFrame {
+    pub paused: bool,
+    pub time: Option<f64>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub margins: [i32; 4],
 }
 
 #[derive(Debug, Clone)]

@@ -64,6 +64,7 @@ struct FoundMedia {
 
 #[derive(Default)]
 struct Walk {
+    download_dirs: Vec<PathBuf>,
     items: Vec<FoundItem>,
     skipped: Vec<(PathBuf, String)>,
     failures: Vec<PathBuf>,
@@ -124,7 +125,7 @@ fn is_download_dir(path: &Path, download_dirs: &[PathBuf]) -> bool {
 }
 
 fn walk(root: &Path, download_dirs: &[PathBuf]) -> std::io::Result<Walk> {
-    let mut walk = Walk::default();
+    let mut walk = Walk { download_dirs: download_dirs.to_vec(), ..Default::default() };
 
     for entry in sorted_entries(root)? {
         let path = entry.path();
@@ -181,6 +182,9 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             let dir_name = entry.file_name().to_string_lossy().to_string();
 
             match parse::season_number(&dir_name) {
@@ -289,6 +293,9 @@ fn walk_season_folder(
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             if !entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
                 walk_extras(&path, folder_season, media, walk);
             }
@@ -371,6 +378,9 @@ fn walk_extras(dir: &Path, season: u32, media: &mut Vec<FoundMedia>, walk: &mut 
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             if !entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
                 walk_extras(&path, season, media, walk);
             }
@@ -479,9 +489,24 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
         return Ok(());
     }
 
+    apply_scan(db, &state.events, name, &walk, started).await?;
+    state.metadata.wake();
+    crate::media::probe::fill_missing_durations(state.clone(), name.to_string());
+    Ok(())
+}
+
+async fn apply_scan(
+    db: &sqlx::SqlitePool,
+    events: &crate::events::Events,
+    name: &str,
+    walk: &Walk,
+    started: std::time::Instant,
+) -> anyhow::Result<()> {
     let ts = now();
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let last_media_id: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM media").fetch_one(&mut *tx).await?;
     let mut keep_items = HashSet::new();
+    let mut removed_media = 0;
     let mut new_media = 0usize;
     let mut media_count = 0usize;
 
@@ -522,7 +547,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
                 None => (m.season.map(i64::from), None, None),
             };
 
-            let (id, inserted): (i64, bool) = sqlx::query_as(
+            let id: i64 = sqlx::query_scalar(
                 "INSERT INTO media (item_id, path, season, episode, episode_end, size, mtime, added_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(path) DO UPDATE SET
@@ -533,7 +558,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
                     duration = CASE WHEN media.size = excluded.size AND media.mtime = excluded.mtime THEN media.duration ELSE NULL END,
                     size = excluded.size,
                     mtime = excluded.mtime
-                 RETURNING id, added_at = ?8",
+                 RETURNING id",
             )
             .bind(item_id)
             .bind(m.path.to_string_lossy().to_string())
@@ -546,7 +571,7 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
             .fetch_one(&mut *tx)
             .await?;
 
-            if inserted {
+            if id > last_media_id {
                 new_media += 1;
             }
 
@@ -555,10 +580,12 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
 
         let ids = keep_media.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
 
-        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM media WHERE item_id = ? AND id NOT IN ({ids})")))
-            .bind(item_id)
-            .execute(&mut *tx)
-            .await?;
+        removed_media +=
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM media WHERE item_id = ? AND id NOT IN ({ids})")))
+                .bind(item_id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
     }
 
     let ids = keep_items.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
@@ -606,24 +633,22 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
     let movies = walk.items.len() - shows;
 
     tracing::info!(
-        "scanned {name:?} in {:.1?}: {shows} shows, {movies} movies, {media_count} files ({new_media} new, {removed} titles removed), {} skipped",
+        "scanned {name:?} in {:.1?}: {shows} shows, {movies} movies, {media_count} files ({new_media} new, {removed_media} files removed, {removed} titles removed), {} skipped",
         started.elapsed(),
         walk.skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
+    events.send(Event::ScanFinished {
         library: name.to_string(),
         items: walk.items.len(),
         media: media_count,
         skipped: walk.skipped.len(),
     });
 
-    if new_media > 0 || removed > 0 {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+    if new_media > 0 || removed_media > 0 || removed > 0 {
+        events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
-    state.metadata.wake();
-    crate::media::probe::fill_missing_durations(state.clone(), name.to_string());
     Ok(())
 }
 
@@ -647,7 +672,7 @@ async fn prune_removed_libraries(state: &AppState, names: &[String]) -> anyhow::
     let removed = q.execute(&state.db).await?.rows_affected();
     q2.execute(&state.db).await?;
 
-    for table in ["tracks", "albums", "artists"] {
+    for table in ["tracks", "albums", "artists", "books"] {
         let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.replace("items", table)));
 
         if names.is_empty() {
@@ -829,6 +854,25 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn episode_removal_notifies_once() {
+        let library = Library::new(&["Show/Season 01/Show S01E01.mkv", "Show/Season 01/Show S01E02.mkv"]);
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        apply_scan(&db, &events, "Shows", &library.scan(), std::time::Instant::now()).await.unwrap();
+        std::fs::remove_file(library.0.join("Show/Season 01/Show S01E02.mkv")).unwrap();
+        let mut rx = events.subscribe();
+        for changed in [true, false] {
+            apply_scan(&db, &events, "Shows", &library.scan(), std::time::Instant::now()).await.unwrap();
+            assert!(matches!(rx.try_recv(), Ok(Event::ScanFinished { items: 1, media: 1, .. })));
+            if changed {
+                assert!(matches!(rx.try_recv(), Ok(Event::LibraryChanged { .. })));
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
     #[test]
     fn unreadable_regions_make_the_scan_non_authoritative() {
         let library = Library::new(&["Good/Season 01/Good S01E01.mkv"]);
@@ -844,6 +888,25 @@ mod tests {
             assert!(scan.ensure_complete().unwrap_err().to_string().contains("keeping the existing catalog"));
         }
         assert!(library.scan().ensure_complete().is_ok());
+    }
+
+    #[test]
+    fn download_roots_are_excluded_at_every_depth() {
+        let library = Library::new(&[
+            "Staging/Movie.mkv",
+            "Show/Season 02/Show S02E01.mkv",
+            "Show/Season 01/Staging/temp.mkv",
+            "Show/Season 01/Extras/Staging/temp.mkv",
+            "Show/Season 01/Extras/Regular.mkv",
+            "Show/Season 01/Show S01E01.mkv",
+        ]);
+        let dirs = ["Staging", "Show/Season 02", "Show/Season 01/Staging", "Show/Season 01/Extras/Staging"]
+            .map(|dir| library.0.join(dir).canonicalize().unwrap());
+        let scan = walk(&library.0, &dirs).unwrap();
+        assert_eq!(scan.items.len(), 1);
+        assert_eq!(scan.items[0].media.len(), 2);
+        assert!(scan.items[0].media.iter().any(|m| m.path.ends_with("Regular.mkv")));
+        assert!(scan.skipped.is_empty());
     }
 
     #[test]

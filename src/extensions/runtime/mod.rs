@@ -751,8 +751,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         file.write_all(bytes).with_context(|| format!("can't write {}", partial.display()))?;
         file.sync_all().with_context(|| format!("can't sync {}", partial.display()))?;
         drop(file);
-        std::fs::rename(&partial, path)
-            .with_context(|| format!("can't rename {} to {}", partial.display(), path.display()))?;
+        replace(&partial, path).with_context(|| format!("can't rename {} to {}", partial.display(), path.display()))?;
         Ok(())
     })();
 
@@ -761,6 +760,21 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     }
 
     result
+}
+
+/// Renames `from` over `to`, retrying while Windows denies it because another rename onto `to` is
+/// underway.
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(tries));
+            },
+            result => return result,
+        }
+    }
 }
 
 /// Reads the manifest from the `.wasm`'s custom section, wherever it is in the component.

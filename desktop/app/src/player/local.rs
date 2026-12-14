@@ -44,7 +44,7 @@ impl Viewer {
         let engine = Engine::local()?;
         engine.set("hwdec", if hardware_decoding { "auto-safe" } else { "no" });
         let screen = Screen::new(engine.mpv.clone());
-        let listener = engine.listener();
+        let listener = engine.listener(Some(&screen));
         effects.push(Effect::Listen(Box::new(move |send| {
             listener(Box::new(move |update| send(AppMessage::LocalVideo(Message::Mpv(update)))));
         })));

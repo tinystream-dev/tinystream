@@ -39,9 +39,9 @@ struct Params {
     // Each box: how far its corners reach along each side, their exponent, how lifted it is, and
     // how much taller than wide it shows what's behind.
     shapes: array<vec4<f32>, MOST>,
-    // 1 where the rim shows what's just past the edge, 0 where it bends only what's under it; the
-    // rest is unused.
-    beyond: vec4<f32>,
+    // 1 where the rim shows what's just past the edge, 0 where it bends only what's under it.
+    beyond: f32,
+    opacity: f32,
     // What it may bend, in frame pixels: left, top, right, bottom.
     within: vec4<f32>,
 }
@@ -190,7 +190,7 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     let fall = 1.0 - clamp(max(below, 0.0) / reach, 0.0, 1.0);
     let shade = params.shadow * fall * fall * fall * (1.0 - coverage);
     if coverage <= 0.0 {
-        return vec4<f32>(0.0, 0.0, 0.0, shade);
+        return vec4<f32>(0.0, 0.0, 0.0, shade * params.opacity);
     }
 
     let e = 0.75;
@@ -220,7 +220,7 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
         // Each colour bends its own way, and when it mustn't show past the edge each is kept inside.
         let bends = vec3<f32>(bend * (1.0 - split), bend, bend * (1.0 + split));
         var kept = bends;
-        if params.beyond.x <= 0.0 {
+        if params.beyond <= 0.0 {
             kept = depth * bends / (depth + bends + 1e-4);
         }
         c = vec3<f32>(
@@ -258,5 +258,5 @@ fn glass_fs(input: Glass) -> @location(0) vec4<f32> {
     let shine = params.light * (spec + sheen);
     c = mix(c, vec3<f32>(1.0), clamp(shine, 0.0, 1.0));
 
-    return vec4<f32>(c * coverage, coverage + shade);
+    return vec4<f32>(c * coverage, coverage + shade) * params.opacity;
 }

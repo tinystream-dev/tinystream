@@ -62,6 +62,8 @@ pub struct Config {
     #[serde(default)]
     pub metadata: Metadata,
     #[serde(default)]
+    pub subtitles: Subtitles,
+    #[serde(default)]
     pub transcode: Transcode,
     #[serde(default)]
     pub clips: Clips,
@@ -187,6 +189,66 @@ pub struct Metadata {
 impl Default for Metadata {
     fn default() -> Self {
         Self { tmdb_api_key: None, language: "en-US".into() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, async_graphql::SimpleObject, async_graphql::InputObject)]
+#[graphql(name = "SubtitlesConfig", input_name = "SubtitlesConfigInput")]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Subtitles {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+
+    pub languages: Vec<String>,
+
+    pub auto_download: bool,
+}
+
+impl Default for Subtitles {
+    fn default() -> Self {
+        Self { api_key: None, username: None, password: None, languages: vec!["en".into()], auto_download: false }
+    }
+}
+
+impl Subtitles {
+    pub fn configured(&self) -> bool {
+        self.api_key.as_deref().is_some_and(|k| !k.trim().is_empty())
+    }
+
+    pub fn credentials(&self) -> Option<(&str, &str)> {
+        let user = self.username.as_deref().map(str::trim).filter(|u| !u.is_empty())?;
+        let pass = self.password.as_deref().filter(|p| !p.is_empty())?;
+        Some((user, pass))
+    }
+
+    pub fn normalized_languages(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for raw in &self.languages {
+            let code = raw.trim().to_ascii_lowercase().replace('_', "-");
+            if !code.is_empty() && !out.contains(&code) {
+                out.push(code);
+            }
+        }
+        out
+    }
+}
+
+pub(crate) fn valid_language_code(raw: &str) -> bool {
+    let s = raw.trim().to_ascii_lowercase().replace('_', "-");
+    match s.split_once('-') {
+        Some((lang, region)) => {
+            (2..=3).contains(&lang.len())
+                && lang.bytes().all(|b| b.is_ascii_lowercase())
+                && (2..=4).contains(&region.len())
+                && region.bytes().all(|b| b.is_ascii_alphanumeric())
+        },
+        None => (2..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase()),
     }
 }
 
@@ -891,6 +953,21 @@ impl Config {
             ));
         }
 
+        let has_sub_user = self.subtitles.username.as_deref().is_some_and(|u| !u.trim().is_empty());
+        let has_sub_pass = self.subtitles.password.as_deref().is_some_and(|p| !p.is_empty());
+
+        if has_sub_user != has_sub_pass {
+            return Err("[subtitles] needs both `username` and `password` when signing in to OpenSubtitles".into());
+        }
+
+        for lang in &self.subtitles.languages {
+            if !valid_language_code(lang) {
+                return Err(format!(
+                    "`[subtitles] languages`: {lang:?} isn't a language code like \"en\" or \"pt-br\""
+                ));
+            }
+        }
+
         Ok(())
     }
 
@@ -990,6 +1067,13 @@ port = 3000
 # [downloads]
 # path = "~/Downloads/cobia"
 # bind-interface = "wg0"   # pause every torrent whenever your VPN is down
+#
+# Subtitles from OpenSubtitles (Settings → Server in the UI):
+#
+# [subtitles]
+# api-key = "…"
+# languages = ["en"]
+# auto-download = true
 
 # Email, for sending invite links and password resets (only in builds with the
 # `smtp` feature). Cobia sends through your mail provider's SMTP server:

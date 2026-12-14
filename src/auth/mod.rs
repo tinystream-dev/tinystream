@@ -6,6 +6,7 @@ pub mod permissions;
 pub mod resets;
 pub mod throttle;
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use argon2::Argon2;
@@ -17,7 +18,9 @@ use permissions::{Overrides, Permissions};
 use rand::RngCore;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use url::Url;
 
+use crate::config::Network;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -92,7 +95,10 @@ pub async fn verify_nobody(password: String) {
 
 pub fn validate_credentials(username: &str, password: &str) -> ApiResult<()> {
     validate_username(username)?;
+    validate_password(password)
+}
 
+pub fn validate_password(password: &str) -> ApiResult<()> {
     if password.chars().count() < 4 {
         return Err(ApiError::bad_request("passwords need at least 4 characters"));
     }
@@ -134,12 +140,69 @@ pub async fn create_session(state: &AppState, user_id: i64) -> ApiResult<String>
     Ok(token)
 }
 
-pub fn session_cookie(token: &str) -> String {
-    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}", SESSION_DAYS * 24 * 3600)
+pub fn session_cookie(token: &str, secure: bool) -> String {
+    let suffix = if secure { "; Secure" } else { "" };
+    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{suffix}", SESSION_DAYS * 24 * 3600)
 }
 
-pub fn clear_cookie() -> String {
-    format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+pub fn clear_cookie(secure: bool) -> String {
+    let suffix = if secure { "; Secure" } else { "" };
+    format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{suffix}")
+}
+
+fn header_host(headers: &HeaderMap, trusted: bool) -> Option<String> {
+    let raw = trusted
+        .then(|| {
+            headers
+                .get_all("x-forwarded-host")
+                .iter()
+                .next_back()
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.rsplit(',').next())
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        })
+        .flatten()
+        .or_else(|| headers.get(header::HOST).and_then(|v| v.to_str().ok()).map(str::trim).filter(|v| !v.is_empty()))?;
+
+    let url = Url::parse(&format!("http://{raw}")).ok()?;
+    (url.path() == "/" && url.query().is_none() && url.fragment().is_none() && url.username().is_empty())
+        .then(|| url.host_str().map(str::to_string))
+        .flatten()
+}
+
+pub fn is_https(headers: &HeaderMap, peer: Option<IpAddr>, network: &Network, public_url: Option<&str>) -> bool {
+    let trusted = peer.is_some_and(|ip| network.trusts_proxy(ip));
+
+    if trusted
+        && let Some(proto) = headers
+            .get_all("x-forwarded-proto")
+            .iter()
+            .next_back()
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    {
+        return proto.eq_ignore_ascii_case("https");
+    }
+
+    let Some(public) = public_url.and_then(|u| Url::parse(u).ok()) else {
+        return false;
+    };
+
+    if !public.scheme().eq_ignore_ascii_case("https") {
+        return false;
+    }
+
+    let Some(pub_host) = public.host_str() else {
+        return false;
+    };
+
+    match header_host(headers, trusted) {
+        Some(req_host) => req_host.eq_ignore_ascii_case(pub_host),
+        None => true,
+    }
 }
 
 pub fn token_from(headers: &HeaderMap) -> Option<String> {
@@ -222,5 +285,59 @@ mod tests {
         assert_eq!(nobody.params, real.params);
         assert_eq!(nobody.hash.unwrap().len(), real.hash.unwrap().len());
         assert!(!verify_password(String::new(), NOBODY.into()).await);
+    }
+
+    #[test]
+    fn cookies_include_secure_only_when_requested() {
+        assert_eq!(
+            session_cookie("tok", false),
+            format!("{COOKIE}=tok; Path=/; HttpOnly; SameSite=Lax; Max-Age={}", SESSION_DAYS * 24 * 3600)
+        );
+        assert_eq!(
+            session_cookie("tok", true),
+            format!("{COOKIE}=tok; Path=/; HttpOnly; SameSite=Lax; Max-Age={}; Secure", SESSION_DAYS * 24 * 3600)
+        );
+        assert_eq!(clear_cookie(false), format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"));
+        assert_eq!(clear_cookie(true), format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure"));
+    }
+
+    #[test]
+    fn https_detection_respects_trusted_proxies_and_public_url() {
+        use axum::http::HeaderValue;
+
+        let network = Network { trusted_proxies: vec!["172.16.0.0/12".into()], ..Network::default() };
+        let loopback = Some("127.0.0.1".parse().unwrap());
+        let proxy = Some("172.18.0.2".parse().unwrap());
+        let untrusted = Some("192.168.1.20".parse().unwrap());
+
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        assert!(is_https(&h, loopback, &network, None));
+        assert!(is_https(&h, proxy, &network, None));
+        assert!(!is_https(&h, untrusted, &network, None));
+        assert!(!is_https(&h, None, &network, None));
+
+        h.insert("x-forwarded-proto", HeaderValue::from_static("http, HTTPS"));
+        assert!(is_https(&h, proxy, &network, None));
+
+        h.insert("x-forwarded-proto", HeaderValue::from_static("https, http"));
+        assert!(!is_https(&h, proxy, &network, Some("https://media.example.com")));
+
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, HeaderValue::from_static("media.example.com:443"));
+        assert!(is_https(&h, untrusted, &network, Some("https://media.example.com")));
+        assert!(!is_https(&h, untrusted, &network, Some("http://media.example.com")));
+
+        h.insert(header::HOST, HeaderValue::from_static("192.168.1.5:3000"));
+        assert!(!is_https(&h, untrusted, &network, Some("https://media.example.com")));
+
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, HeaderValue::from_static("127.0.0.1:3000"));
+        h.insert("x-forwarded-host", HeaderValue::from_static("box.tail123.ts.net"));
+        assert!(is_https(&h, loopback, &network, Some("https://box.tail123.ts.net")));
+        assert!(!is_https(&h, untrusted, &network, Some("https://box.tail123.ts.net")));
+
+        assert!(is_https(&HeaderMap::new(), untrusted, &network, Some("https://media.example.com")));
+        assert!(!is_https(&HeaderMap::new(), loopback, &network, None));
     }
 }

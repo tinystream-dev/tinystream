@@ -22,16 +22,19 @@ pub struct Movie {
     pub path: String,
     pub title: String,
     pub poster: Option<String>,
-    provider: String,
-    year: Option<i64>,
+    pub provider: String,
+    pub provider_id: String,
+    pub year: Option<i64>,
     aliases: String,
 }
 
 pub async fn get(state: &AppState, id: i64) -> anyhow::Result<Movie> {
-    Ok(sqlx::query_as("SELECT id, library, path, title, poster, provider, year, aliases FROM movies WHERE id = ?")
-        .bind(id)
-        .fetch_one(&state.db)
-        .await?)
+    Ok(sqlx::query_as(
+        "SELECT id, library, path, title, poster, provider, provider_id, year, aliases FROM movies WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(&state.db)
+    .await?)
 }
 
 pub struct NewMovie {
@@ -188,7 +191,17 @@ async fn find_release(state: &Arc<AppState>, movie: &Movie) -> anyhow::Result<()
         }
         match grab(
             state,
-            Grab { release, movie_id: Some(movie.id), series_id: None, episodes: Vec::new(), requested_by: None },
+            Grab {
+                release,
+                movie_id: Some(movie.id),
+                series_id: None,
+                episodes: Vec::new(),
+                requested_by: None,
+                target_library: None,
+                media_kind: None,
+                media_title: None,
+                media_poster: None,
+            },
         )
         .await
         {
@@ -268,7 +281,7 @@ pub async fn search_due(state: &Arc<AppState>) -> anyhow::Result<()> {
     }
     let libraries: Vec<_> = config.libraries.iter().filter(|l| l.managed).map(|l| &l.name).collect();
     let due: Vec<Movie> = sqlx::query_as(
-        "SELECT m.id, m.library, m.path, m.title, m.poster, m.provider, m.year, m.aliases FROM movies m
+        "SELECT m.id, m.library, m.path, m.title, m.poster, m.provider, m.provider_id, m.year, m.aliases FROM movies m
          WHERE m.next_search <= ?1 AND m.library IN (SELECT value FROM json_each(?2))
            AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.movie_id = m.id AND d.state NOT IN ('failed', 'removed'))
            AND NOT EXISTS (

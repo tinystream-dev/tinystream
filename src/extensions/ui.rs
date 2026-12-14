@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use serde_json::Value;
+use url::Url;
 
 use super::forms::{self, Field, Kind};
 
@@ -90,6 +91,28 @@ pub fn check(view: &[Node], libraries: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+pub fn validate_navigate_target(to: &str) -> Result<(), String> {
+    let invalid = || "its navigate target must be an internal path or an http/https URL".to_string();
+
+    if to.is_empty() || to != to.trim() || to.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+
+    if to.starts_with('/') {
+        if to.starts_with("//") || to.starts_with("/\\") {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
+
+    let url = Url::parse(to).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+        return Err(invalid());
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -133,5 +156,47 @@ mod tests {
         assert!(e.contains("on or off"), "{e}");
         let twice = [node(None, input("a", Kind::Text, None)), node(None, input("a", Kind::Text, None))];
         assert!(check(&twice, &[]).unwrap_err().contains("two inputs"));
+    }
+
+    #[test]
+    fn validates_navigate_targets() {
+        for valid in [
+            "/",
+            "/requests",
+            "/requests/42?tab=pending#top",
+            "http://example.com",
+            "https://example.com/auth?code=123#done",
+            "http://localhost:8080/callback",
+        ] {
+            validate_navigate_target(valid).unwrap_or_else(|e| panic!("expected {valid:?} to be valid, got: {e}"));
+        }
+
+        for invalid in [
+            "",
+            "   ",
+            " /requests",
+            "/requests ",
+            " https://example.com",
+            "https://example.com ",
+            "/requests\nfoo",
+            "/requests\x00",
+            "/requests\x7f",
+            "https://example.com/\r\nfoo",
+            "//evil.example",
+            "//evil.example/path",
+            "/\\evil.example",
+            "/\\evil.example/path",
+            "javascript:alert(1)",
+            "JAVASCRIPT:alert(1)",
+            "java\tscript:alert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            "vbscript:msgbox(1)",
+            "file:///etc/passwd",
+            "relative/path",
+            "not a url",
+            "https://",
+        ] {
+            assert!(validate_navigate_target(invalid).is_err(), "expected {invalid:?} to be rejected");
+        }
     }
 }

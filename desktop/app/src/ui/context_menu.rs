@@ -15,7 +15,6 @@ use super::overlay::fit;
 use super::popover::Growth;
 use super::select::Morph;
 use super::text::{self as ty, text};
-use super::theme::Style;
 
 pub fn context_menu<'a, Message: Clone + 'a>(
     content: Element<'a, Message>,
@@ -141,10 +140,12 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Context<'_, Message> {
         translation: Vector,
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
-        let moves = self.look.style != Style::Flat && !self.look.reduce_motion;
+        let moves = Morph::enabled(&self.look);
         let state = tree.state.downcast_mut::<State>();
-        if state.at.is_none() && (!moves || state.morph.is_none()) {
+        if !moves {
             state.morph = None;
+        }
+        if state.at.is_none() && state.morph.is_none() {
             let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("menu target");
             return self.content.overlay(tree, child, renderer, viewport, translation, window);
         }

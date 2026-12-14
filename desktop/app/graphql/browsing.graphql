@@ -58,25 +58,54 @@
   }
 
 
-  query BrowseDiscover($library: String, $query: String) {
-    discover(library: $library, query: $query) {
-      library
-      results {
-        ...DiscoverResultFields
-      }
-    }
+  fragment AddMediaItemFields on AddMediaItem {
+    id
+    kind
+    title
+    rawTitle
+    subtitle
+    year
+    poster
+    overview
+    format
+    source
+    size
+    seeders
+    leechers
+    published
+    page
+    link
+    infoHash
+    because
+    inLibrary
+    downloading
   }
 
 
-  query BrowseForYou($library: String) {
-    forYou(library: $library) {
-      library
-      shelves {
-        key
+  query BrowseAddMedia($query: String, $kind: AddMediaKind, $source: String) {
+    addMedia(query: $query, kind: $kind, source: $source) {
+      hasSources
+      sources
+      errors
+      libraries {
         name
-        results {
-          ...DiscoverResultFields
-        }
+        kind
+        managed
+      }
+      recommendations {
+        ...AddMediaItemFields
+      }
+      shows {
+        ...AddMediaItemFields
+      }
+      movies {
+        ...AddMediaItemFields
+      }
+      books {
+        ...AddMediaItemFields
+      }
+      music {
+        ...AddMediaItemFields
       }
     }
   }
@@ -361,6 +390,13 @@
   }
 
 
+  mutation BrowseAddMediaDownload($input: AddMediaDownloadInput!) {
+    addMediaDownload(input: $input) {
+      id
+    }
+  }
+
+
   mutation BrowseGrabRelease($release: ReleaseInput!, $seriesId: Int, $episodes: [EpisodeNumberInput!]!) {
     grabRelease(release: $release, seriesId: $seriesId, episodes: $episodes) {
       id
@@ -436,7 +472,7 @@
     }
   }
 
-query BrowseShell { viewer { ...Viewer } libraries { name kind showCount movieCount albumCount trackCount bookCount } server { downloads clips publicUrl } }
+query BrowseShell { viewer { ...Viewer } libraries { name kind showCount movieCount albumCount trackCount bookCount } server { downloads clips subtitles publicUrl } }
 query BrowseBooks($library: String!) { books(library: $library) { ...BookCard } }
 fragment InboxFields on Inbox { items { ...NotificationFields } unread }
 query BrowseOptions { settings { libraries { name metadataProvider managed profile } profiles { name } sources { name } automation { defaultMonitor } } }
@@ -449,3 +485,28 @@ query BrowseBookHome {
 }
 
 query BrowseRecents($ids: [Int!]!) { titles(ids: $ids) { ...Card } }
+
+query BrowseSubtitles($videoId: Int!, $languages: [String!], $query: String) {
+  searchSubtitles(videoId: $videoId, languages: $languages, query: $query) {
+    fileId
+    fileName
+    language
+    release
+    fps
+    downloadCount
+    hearingImpaired
+    foreignPartsOnly
+    aiTranslated
+    machineTranslated
+    fromTrusted
+    moviehashMatch
+    uploader
+  }
+}
+
+mutation BrowseDownloadSubtitle($input: DownloadSubtitleInput!) {
+  downloadSubtitle(input: $input) {
+    filename
+    remaining
+  }
+}

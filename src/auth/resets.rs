@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use rand::RngCore;
-use sqlx::SqlitePool;
+use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
 
 use super::token_hash;
 use crate::db::now;
@@ -29,35 +29,54 @@ pub async fn recipients(db: &SqlitePool, who: &str) -> ApiResult<Vec<Recipient>>
     Ok(rows.into_iter().map(|(id, username, email)| Recipient { id, username, email }).collect())
 }
 
-/// A new link for `user_id`, unless one was made a moment ago.
-pub async fn create(db: &SqlitePool, user_id: i64) -> ApiResult<Option<String>> {
+/// A new link for the recipient's current address, unless one was made a moment ago.
+pub async fn create(db: &SqlitePool, user_id: i64, email: &str) -> ApiResult<Option<String>> {
     let t = now();
     sqlx::query("DELETE FROM password_resets WHERE expires_at <= ?").bind(t).execute(db).await?;
-
-    let recent: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM password_resets WHERE user_id = ? AND created_at > ? LIMIT 1")
-            .bind(user_id)
-            .bind(t - COOLDOWN)
-            .fetch_optional(db)
-            .await?;
-
-    if recent.is_some() {
-        return Ok(None);
-    }
 
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     let token = hex::encode(bytes);
 
-    sqlx::query("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-        .bind(token_hash(&token))
-        .bind(user_id)
-        .bind(t)
-        .bind(t + LIFETIME)
-        .execute(db)
-        .await?;
+    let result = sqlx::query(
+        "INSERT INTO password_resets (token_hash, user_id, created_at, expires_at)
+         SELECT ?, id, ?, ? FROM users WHERE id = ? AND email = ?
+         AND NOT EXISTS (SELECT 1 FROM password_resets WHERE user_id = users.id AND created_at > ?)",
+    )
+    .bind(token_hash(&token))
+    .bind(t)
+    .bind(t + LIFETIME)
+    .bind(user_id)
+    .bind(email)
+    .bind(t - COOLDOWN)
+    .execute(db)
+    .await?;
 
-    Ok(Some(token))
+    Ok((result.rows_affected() != 0).then_some(token))
+}
+
+async fn revoke(db: &mut SqliteConnection, user_id: i64) -> ApiResult<()> {
+    sqlx::query("DELETE FROM password_resets WHERE user_id = ?").bind(user_id).execute(db).await?;
+    Ok(())
+}
+
+pub async fn set_password(tx: &mut Transaction<'_, Sqlite>, user_id: i64, hash: &str) -> ApiResult<()> {
+    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(user_id).execute(&mut **tx).await?;
+    revoke(tx, user_id).await
+}
+
+pub async fn set_email(db: &SqlitePool, user_id: i64, email: Option<&str>) -> ApiResult<()> {
+    let mut tx = db.begin().await?;
+    let result = sqlx::query("UPDATE users SET email = ?1 WHERE id = ?2 AND email IS NOT ?1")
+        .bind(email)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    if result.rows_affected() != 0 {
+        revoke(&mut tx, user_id).await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 fn well_formed(token: &str) -> bool {
@@ -98,8 +117,7 @@ pub async fn redeem(db: &SqlitePool, token: &str, hash: &str) -> ApiResult<i64> 
             .await?
             .ok_or_else(gone)?;
 
-    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(user_id).execute(&mut *tx).await?;
-    sqlx::query("DELETE FROM password_resets WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
+    set_password(&mut tx, user_id, hash).await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(user_id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(user_id)
@@ -141,7 +159,7 @@ mod tests {
     #[tokio::test]
     async fn links_work_once_and_sign_out_everywhere() {
         let db = database().await;
-        let token = create(&db, 1).await.unwrap().unwrap();
+        let token = create(&db, 1, "home@example.com").await.unwrap().unwrap();
         assert_eq!(available(&db, &token).await.unwrap().as_deref(), Some("Admin"));
         assert_eq!(redeem(&db, &token, "new").await.unwrap(), 1);
         assert!(available(&db, &token).await.unwrap().is_none());
@@ -159,15 +177,32 @@ mod tests {
     #[tokio::test]
     async fn asking_again_right_away_sends_nothing() {
         let db = database().await;
-        assert!(create(&db, 1).await.unwrap().is_some());
-        assert!(create(&db, 1).await.unwrap().is_none());
-        assert!(create(&db, 2).await.unwrap().is_some());
+        assert!(create(&db, 1, "home@example.com").await.unwrap().is_some());
+        assert!(create(&db, 1, "home@example.com").await.unwrap().is_none());
+        assert!(create(&db, 2, "home@example.com").await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn only_a_current_email_can_receive_a_working_link() {
+        let db = database().await;
+        let first = create(&db, 1, "home@example.com").await.unwrap().unwrap();
+        set_email(&db, 1, Some("home@example.com")).await.unwrap();
+        assert_eq!(available(&db, &first).await.unwrap().as_deref(), Some("Admin"));
+
+        set_email(&db, 1, Some("new@example.com")).await.unwrap();
+        assert!(available(&db, &first).await.unwrap().is_none());
+        assert!(create(&db, 1, "home@example.com").await.unwrap().is_none());
+        let next = create(&db, 1, "new@example.com").await.unwrap().unwrap();
+
+        set_email(&db, 1, None).await.unwrap();
+        assert!(available(&db, &next).await.unwrap().is_none());
+        assert!(create(&db, 1, "new@example.com").await.unwrap().is_none());
     }
 
     #[tokio::test]
     async fn expired_and_unknown_links_change_nothing() {
         let db = database().await;
-        let token = create(&db, 1).await.unwrap().unwrap();
+        let token = create(&db, 1, "home@example.com").await.unwrap().unwrap();
         sqlx::query("UPDATE password_resets SET expires_at = ?").bind(now()).execute(&db).await.unwrap();
 
         for token in [token, "0".repeat(64), "bad".into()] {
