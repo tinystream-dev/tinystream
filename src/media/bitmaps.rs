@@ -5,12 +5,11 @@
 use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::ptr;
 
 use anyhow::{Context, bail};
 use serde::Serialize;
 
-use super::ff::{self, Codec, Dict, Frame, Packet, ffi};
+use super::ff::{self, Codec, Dict, Packet, ffi};
 
 pub const CODECS: &[ffi::AVCodecID] = &[
     ffi::AV_CODEC_ID_HDMV_PGS_SUBTITLE,
@@ -123,28 +122,32 @@ pub fn row(r: &ffi::AVSubtitleRect, y: i32) -> &[u8] {
     unsafe { std::slice::from_raw_parts(r.data[0].add((y * r.linesize[0]) as usize), r.w as usize) }
 }
 
-/// A picture as a paletted PNG, which is what it already is.
+/// A picture as a fast-compressed PNG.
 pub fn png(r: &ffi::AVSubtitleRect) -> anyhow::Result<Vec<u8>> {
-    let mut frame = Frame::new();
+    use image::ImageEncoder;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 
-    {
-        let f = frame.get_mut();
-        f.format = ffi::AV_PIX_FMT_PAL8;
-        f.width = r.w;
-        f.height = r.h;
+    let (w, h) = (r.w as usize, r.h as usize);
+    let colors = palette(r);
+    let mut lut = [[0u8; 4]; 256];
+    for (dst, &argb) in lut.iter_mut().zip(colors.iter()) {
+        *dst = [(argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8];
     }
 
-    ff::check(unsafe { ffi::av_frame_get_buffer(frame.0, 0) }, "picture")?;
-    let f = frame.get_mut();
-
+    let mut rgba = vec![0u8; w * h * 4];
     for y in 0..r.h {
         let src = row(r, y);
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), f.data[0].add((y * f.linesize[0]) as usize), src.len()) };
+        let dst_row = &mut rgba[y as usize * w * 4..(y as usize + 1) * w * 4];
+        for (px, &idx) in dst_row.chunks_exact_mut(4).zip(src.iter()) {
+            px.copy_from_slice(&lut[idx as usize]);
+        }
     }
 
-    let colors = palette(r);
-    unsafe { ptr::copy_nonoverlapping(colors.as_ptr(), f.data[1] as *mut u32, colors.len()) };
-    super::thumb::encode(&mut frame, ffi::AV_CODEC_ID_PNG, None).context("can't make a picture of these subtitles")
+    let mut out = Vec::with_capacity(w * h / 4);
+    let enc = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::NoFilter);
+    enc.write_image(&rgba, r.w as u32, r.h as u32, image::ExtendedColorType::Rgba8)
+        .context("can't make a picture of these subtitles")?;
+    Ok(out)
 }
 
 /// A track's pictures being written out, as PNGs one after another and then where each of them

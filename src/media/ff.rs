@@ -513,7 +513,16 @@ impl MemOutput {
     pub fn take(&mut self) -> Vec<u8> {
         unsafe {
             ffi::avio_flush((*self.ctx).pb);
-            std::mem::take(&mut *self.sink)
+            std::mem::replace(&mut *self.sink, Vec::with_capacity(64 * 1024))
+        }
+    }
+
+    pub fn take_ready(&mut self, min_bytes: usize) -> Option<Vec<u8>> {
+        unsafe {
+            if (*self.sink).len() < min_bytes {
+                return None;
+            }
+            Some(std::mem::replace(&mut *self.sink, Vec::with_capacity(64 * 1024)))
         }
     }
 }
