@@ -829,6 +829,64 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn repaired_books_and_tracks_leave_the_skipped_list() {
+        use std::io::{Cursor, Write};
+
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, body) in [
+            (
+                "META-INF/container.xml",
+                r#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#,
+            ),
+            (
+                "book.opf",
+                r#"<package><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest>
+                <spine><itemref idref="c"/></spine></package>"#,
+            ),
+            ("c.xhtml", "<html><body><p>Once upon a time.</p></body></html>"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        let epub = zip.finish().unwrap().into_inner();
+        let wav = b"RIFF(\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x04\0\0\0\x80\x80\x80\x80";
+        for (file, valid, table) in [("Book.epub", epub.as_slice(), "books"), ("Song.wav", wav.as_slice(), "tracks")] {
+            let library = Library::new(&[file]);
+            let path = library.0.join(file);
+            let db =
+                sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+            sqlx::migrate!("./migrations").run(&db).await.unwrap();
+            let events = crate::events::Events::new();
+            let scan = async || {
+                if table == "books" {
+                    crate::library::books::scan_files(&db, &events, "Test", &library.0, vec![]).await.unwrap();
+                } else {
+                    crate::library::music::scan_files(&db, &events, "Test", &library.0, vec![]).await.unwrap();
+                }
+                let sql = format!(
+                    "SELECT EXISTS(SELECT 1 FROM {table} WHERE path = ?1),
+                    EXISTS(SELECT 1 FROM skipped WHERE path = ?1)"
+                );
+                sqlx::query_as::<_, (bool, bool)>(sqlx::AssertSqlSafe(sql))
+                    .bind(path.to_string_lossy().to_string())
+                    .fetch_one(&db)
+                    .await
+                    .unwrap()
+            };
+
+            std::fs::write(&path, []).unwrap();
+            assert_eq!(scan().await, (false, true), "{file}");
+            std::fs::write(&path, valid).unwrap();
+            for _ in 0..3 {
+                assert_eq!(scan().await, (true, false), "{file}");
+            }
+            std::fs::write(&path, []).unwrap();
+            assert_eq!(scan().await, (true, true), "{file}");
+            assert_eq!(scan().await, (true, true), "{file}");
+        }
+    }
+
     #[test]
     fn unreadable_regions_make_the_scan_non_authoritative() {
         let library = Library::new(&["Good/Season 01/Good S01E01.mkv"]);
