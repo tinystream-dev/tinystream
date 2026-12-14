@@ -40,3 +40,26 @@ async fn full_history_keeps_every_live_download_in_the_list() {
     assert!(!rows.iter().any(|row| row["id"] == 4));
     assert_eq!(data["download"], json!({ "id": 4 }));
 }
+
+#[tokio::test]
+async fn history_uses_removal_and_completion_times_with_legacy_fallback() {
+    let fixture = Fixture::new("", reqwest::Client::new()).await;
+    sqlx::query(
+        "INSERT INTO downloads (id, name, link, save_path, state, added_at, finished_at, removed_at)
+         VALUES (1, 'Long seed', 'magnet:', '.', 'done', 1, 2, ?1 - 10),
+                (2, 'Finished', 'magnet:', '.', 'done', 1, ?1 - 20, NULL),
+                (3, 'Legacy recent', 'magnet:', '.', 'done', ?1 - 30, NULL, NULL),
+                (4, 'Expired', 'magnet:', '.', 'done', 1, 2, 3),
+                (5, 'Legacy expired', 'magnet:', '.', 'done', 1, NULL, NULL),
+                (6, 'Removed', 'magnet:', '.', 'removed', 1, NULL, ?1 - 40)",
+    )
+    .bind(now())
+    .execute(&fixture.state.db)
+    .await
+    .unwrap();
+
+    let data = query(&fixture, "{ downloads { id } download(id: 4) { id } }").await;
+    fixture.close().await;
+    assert_eq!(data["downloads"], json!([{ "id": 1 }, { "id": 2 }, { "id": 3 }, { "id": 6 }]));
+    assert_eq!(data["download"], json!({ "id": 4 }));
+}

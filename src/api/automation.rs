@@ -211,18 +211,19 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
 
     let rows: Vec<DownloadRow> = sqlx::query_as(
         "WITH history AS (
-             SELECT id FROM downloads
-             WHERE ?1 IS NULL AND state NOT IN ('downloading', 'seeding', 'paused') AND added_at > ?2
-             ORDER BY added_at DESC, id DESC LIMIT 300
+             SELECT id, COALESCE(removed_at, finished_at, added_at) AS recent_at FROM downloads
+             WHERE ?1 IS NULL AND state NOT IN ('downloading', 'seeding', 'paused')
+               AND COALESCE(removed_at, finished_at, added_at) > ?2
+             ORDER BY recent_at DESC, id DESC LIMIT 300
          )
          SELECT d.id, d.hash, d.name, d.series_id, d.episodes, d.source, d.size, d.save_path, d.state, d.import_state,
                 d.import_error, d.import_mode, d.error, d.added_at, d.finished_at, d.imported_at, d.seeding,
                 COALESCE(s.title, m.title, d.media_title) AS series_title, COALESCE(s.path, m.path) AS series_path,
                 COALESCE(s.poster, m.poster, d.media_poster) AS series_poster, d.requested_by, d.movie_id
          FROM downloads d LEFT JOIN series s ON s.id = d.series_id LEFT JOIN movies m ON m.id = d.movie_id
-         WHERE (?1 IS NULL AND (d.state IN ('downloading', 'seeding', 'paused') OR d.id IN (SELECT id FROM history)))
-            OR d.id = ?1
-         ORDER BY d.added_at DESC, d.id DESC",
+         LEFT JOIN history h ON h.id = d.id
+         WHERE (?1 IS NULL AND (d.state IN ('downloading', 'seeding', 'paused') OR h.id IS NOT NULL)) OR d.id = ?1
+         ORDER BY COALESCE(h.recent_at, d.added_at) DESC, d.id DESC",
     )
     .bind(id)
     .bind(now() - 14 * 86400)
