@@ -460,6 +460,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
   /** The last each app said, so its regular check-ins aren't taken for a fresh start. */
   const heard = new Map<string, { track: number; paused: boolean }>()
   let following = 0
+  let followingClient: string | null = null
 
   /**
    * Another app started, paused, moved or stopped: show the same track at the
@@ -472,12 +473,17 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     else heard.set(client, { track, paused })
     if (state.room) return
     if (track == null) {
+      if (followingClient === client) {
+        following++
+        followingClient = null
+      }
       if (state.remote?.client === client) set({ resumeAt: position()?.time ?? state.resumeAt, remote: null })
       return
     }
     const fresh = !before || before.track !== track || (before.paused && !paused)
     if (state.playing && (paused || !fresh)) return
     const ticket = ++following
+    followingClient = client
     let queue = state.queue
     let index = current()?.track.id === track ? state.index : -1
     if (index < 0) {

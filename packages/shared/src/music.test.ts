@@ -120,6 +120,18 @@ test('plays from the track asked for, with what comes next lined up', async () =
   expect(engine.playing).toBe(true)
 })
 
+test('only a stop from the client being looked up cancels a remote handoff', async () => {
+  for (const stopped of ['B', 'C']) {
+    const { player, engine } = setup([track(8), track(9)])
+    await player.music.play([track(1)])
+    const pending = player.followRemote('B', 9, 42, false)
+    await player.followRemote(stopped, null, 0, true)
+    await pending
+    expect(engine.playing).toBe(stopped === 'B')
+    expect(player.getState().remote?.client ?? null).toBe(stopped === 'B' ? null : 'B')
+  }
+})
+
 test('follows the engine to the next track', async () => {
   const { engine, player } = setup()
   await player.music.play([track(1), track(2)], 0)
