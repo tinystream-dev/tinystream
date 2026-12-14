@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod bitmaps;
 pub mod burn;
+mod burn_simd;
 pub mod clip;
 pub mod codecs;
 pub mod ff;

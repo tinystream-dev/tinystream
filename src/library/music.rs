@@ -272,18 +272,26 @@ fn walk(root: &Path, download_dirs: &[PathBuf], out: &mut Vec<Found>) -> std::io
 
         let path = entry.path();
         let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            std::fs::metadata(&path)?;
-        }
+        let sym_meta = if ft.is_symlink() { Some(std::fs::metadata(&path)?) } else { None };
+        let is_dir = ft.is_dir() || sym_meta.as_ref().is_some_and(|m| m.is_dir());
 
-        if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if is_dir {
+            let skip = !download_dirs.is_empty() && {
+                let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+                download_dirs.iter().any(|d| d == &canonical)
+            };
 
-            if !download_dirs.iter().any(|d| d == &canonical) {
+            if !skip {
                 walk(&path, download_dirs, out)?;
             }
         } else if is_audio(&path) {
-            let (size, mtime) = super::scanner::file_info(&path);
+            let (size, mtime) = match sym_meta {
+                Some(m) => {
+                    let mt = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    (m.len() as i64, mt.map(|d| d.as_secs() as i64).unwrap_or(0))
+                },
+                None => super::scanner::file_info(&path),
+            };
             out.push(Found { path, size, mtime });
         }
     }
@@ -360,8 +368,11 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
 
     let db = &state.db;
 
-    let known: Vec<(i64, String, i64, i64)> =
-        sqlx::query_as("SELECT id, path, size, mtime FROM tracks WHERE library = ?").bind(name).fetch_all(db).await?;
+    let known: Vec<(i64, String, i64, i64, String)> =
+        sqlx::query_as("SELECT id, path, size, mtime, album_key FROM tracks WHERE library = ?")
+            .bind(name)
+            .fetch_all(db)
+            .await?;
 
     if found.is_empty() && !known.is_empty() {
         tracing::warn!(
@@ -374,14 +385,41 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         return Ok(());
     }
 
-    let unchanged: HashMap<&str, (i64, i64)> = known.iter().map(|(_, p, s, m)| (p.as_str(), (*s, *m))).collect();
+    let unchanged: HashMap<&str, (i64, i64, &str)> =
+        known.iter().map(|(_, p, s, m, k)| (p.as_str(), (*s, *m, k.as_str()))).collect();
     let present: HashSet<String> = found.iter().map(|f| f.path.to_string_lossy().to_string()).collect();
 
-    let (same, changed): (Vec<Found>, Vec<Found>) =
-        found.into_iter().partition(|f| unchanged.get(f.path.to_string_lossy().as_ref()) == Some(&(f.size, f.mtime)));
+    let (same, changed): (Vec<Found>, Vec<Found>) = found.into_iter().partition(|f| {
+        unchanged.get(f.path.to_string_lossy().as_ref()).is_some_and(|&(s, m, _)| s == f.size && m == f.mtime)
+    });
+
+    let mut affected_albums: HashSet<String> = HashSet::new();
+    for f in &changed {
+        if let Some(&(_, _, old_key)) = unchanged.get(f.path.to_string_lossy().as_ref()) {
+            affected_albums.insert(old_key.to_string());
+        }
+    }
+
+    let gone: Vec<i64> = known
+        .iter()
+        .filter(|(_, p, ..)| !present.contains(p))
+        .map(|(id, _, _, _, old_key)| {
+            affected_albums.insert(old_key.clone());
+            *id
+        })
+        .collect();
+
+    if changed.is_empty() && gone.is_empty() {
+        tracing::info!(
+            "scanned {name:?} in {:.1?}: {} tracks (0 new, 0 removed), 0 skipped",
+            started.elapsed(),
+            same.len()
+        );
+        state.events.send(Event::ScanFinished { library: name.to_string(), items: 0, media: same.len(), skipped: 0 });
+        return Ok(());
+    }
 
     let read = tokio::task::spawn_blocking(move || read_all(changed)).await?;
-    let gone: Vec<i64> = known.iter().filter(|(_, p, ..)| !present.contains(p)).map(|(id, ..)| *id).collect();
 
     let ts = now();
     let mut tx = db.begin().await?;
@@ -396,6 +434,9 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
                 continue;
             },
         };
+
+        let album_key = t.album_key(&f.path);
+        affected_albums.insert(album_key.clone());
 
         let inserted: bool = sqlx::query_scalar(
             "INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, artists, artist_sort, album,
@@ -430,7 +471,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         .bind(f.path.to_string_lossy().to_string())
         .bind(f.size)
         .bind(f.mtime)
-        .bind(t.album_key(&f.path))
+        .bind(&album_key)
         .bind(&t.title)
         .bind(&t.artist)
         .bind(json(&t.artists))
@@ -487,7 +528,8 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
     let changed = !read.is_empty() || !gone.is_empty();
 
     if changed {
-        derive(&mut tx, name, ts).await?;
+        let scope = if known.is_empty() { None } else { Some(&affected_albums) };
+        derive(&mut tx, name, ts, scope).await?;
         update_index_revision(&mut tx, name, read.len() - skipped.len(), gone.len()).await?;
     }
 
@@ -596,17 +638,52 @@ struct ArtistInfo {
 }
 
 /// Works out albums and artists from the tracks' tags, and links them up.
-async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyhow::Result<()> {
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, path, album_key, artist, artists, artist_sort, album, album_artist, album_artists,
-                album_artist_sort, album_sort, composers, compilation, disc, disc_subtitle, year, release_date,
-                original_date, genres, release_types, labels, album_mbid, artist_mbids, album_artist_mbids,
-                embedded_art, added_at
-         FROM tracks WHERE library = ? ORDER BY album_key, disc, number, path",
-    )
-    .bind(library)
-    .fetch_all(&mut *tx)
-    .await?;
+/// When `affected` is `Some(keys)`, only those album keys are re-derived instead of rebuilding
+/// the entire library catalog.
+async fn derive(
+    tx: &mut sqlx::SqliteConnection,
+    library: &str,
+    ts: i64,
+    affected: Option<&HashSet<String>>,
+) -> anyhow::Result<()> {
+    let rows: Vec<Row> = match affected {
+        None => {
+            sqlx::query_as(
+                "SELECT id, path, album_key, artist, artists, artist_sort, album, album_artist, album_artists,
+                        album_artist_sort, album_sort, composers, compilation, disc, disc_subtitle, year, release_date,
+                        original_date, genres, release_types, labels, album_mbid, artist_mbids, album_artist_mbids,
+                        embedded_art, added_at
+                 FROM tracks WHERE library = ? ORDER BY album_key, disc, number, path",
+            )
+            .bind(library)
+            .fetch_all(&mut *tx)
+            .await?
+        },
+        Some(keys) => {
+            if keys.is_empty() {
+                return Ok(());
+            }
+            let key_list: Vec<&str> = keys.iter().map(String::as_str).collect();
+            let mut fetched = Vec::new();
+            for chunk in key_list.chunks(500) {
+                let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
+                let sql = format!(
+                    "SELECT id, path, album_key, artist, artists, artist_sort, album, album_artist, album_artists,
+                            album_artist_sort, album_sort, composers, compilation, disc, disc_subtitle, year, release_date,
+                            original_date, genres, release_types, labels, album_mbid, artist_mbids, album_artist_mbids,
+                            embedded_art, added_at
+                     FROM tracks WHERE library = ? AND album_key IN ({placeholders})
+                     ORDER BY album_key, disc, number, path"
+                );
+                let mut q = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql)).bind(library);
+                for &k in chunk {
+                    q = q.bind(k);
+                }
+                fetched.extend(q.fetch_all(&mut *tx).await?);
+            }
+            fetched
+        },
+    };
 
     let mut groups: Vec<(&str, Vec<&Row>)> = Vec::new();
 
@@ -741,6 +818,16 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
         keep_albums.push(album_id);
         album_links.push((album_id, album_artists));
 
+        sqlx::query(
+            "UPDATE tracks SET album_id = ? WHERE library = ? AND album_key = ? AND (album_id IS NULL OR album_id != ?)",
+        )
+        .bind(album_id)
+        .bind(library)
+        .bind(key)
+        .bind(album_id)
+        .execute(&mut *tx)
+        .await?;
+
         for t in tracks.iter() {
             let mut names = list(&t.artists);
 
@@ -761,25 +848,35 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
                 note(c, None, None);
             }
 
-            sqlx::query("UPDATE tracks SET album_id = ? WHERE id = ?")
-                .bind(album_id)
-                .bind(t.id)
-                .execute(&mut *tx)
-                .await?;
-
             track_links.push((t.id, names, composers));
         }
     }
 
-    let ids = keep_albums.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM albums WHERE library = ? AND id NOT IN ({})",
-        if ids.is_empty() { "-1".to_string() } else { ids }
-    )))
-    .bind(library)
-    .execute(&mut *tx)
-    .await?;
+    match affected {
+        None => {
+            let ids = keep_albums.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM albums WHERE library = ? AND id NOT IN ({})",
+                if ids.is_empty() { "-1".to_string() } else { ids }
+            )))
+            .bind(library)
+            .execute(&mut *tx)
+            .await?;
+        },
+        Some(keys) => {
+            let present_keys: HashSet<&str> = groups.iter().map(|(k, _)| *k).collect();
+            let gone_keys: Vec<&str> = keys.iter().map(String::as_str).filter(|k| !present_keys.contains(k)).collect();
+            for chunk in gone_keys.chunks(500) {
+                let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
+                let sql = format!("DELETE FROM albums WHERE library = ? AND key IN ({placeholders})");
+                let mut q = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(library);
+                for &k in chunk {
+                    q = q.bind(k);
+                }
+                q.execute(&mut *tx).await?;
+            }
+        },
+    }
 
     let mut artist_ids: HashMap<String, i64> = HashMap::new();
 
@@ -787,7 +884,7 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO artists (library, key, name, sort_name, mbid, added_at) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(library, key) DO UPDATE SET name = excluded.name, sort_name = excluded.sort_name,
-                mbid = excluded.mbid
+                mbid = COALESCE(excluded.mbid, artists.mbid)
              RETURNING id",
         )
         .bind(library)
@@ -802,25 +899,43 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
         artist_ids.insert(key.clone(), id);
     }
 
-    let ids = artist_ids.values().map(i64::to_string).collect::<Vec<_>>().join(",");
+    match affected {
+        None => {
+            let ids = artist_ids.values().map(i64::to_string).collect::<Vec<_>>().join(",");
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM artists WHERE library = ? AND id NOT IN ({})",
+                if ids.is_empty() { "-1".to_string() } else { ids }
+            )))
+            .bind(library)
+            .execute(&mut *tx)
+            .await?;
 
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM artists WHERE library = ? AND id NOT IN ({})",
-        if ids.is_empty() { "-1".to_string() } else { ids }
-    )))
-    .bind(library)
-    .execute(&mut *tx)
-    .await?;
+            sqlx::query("DELETE FROM album_artists WHERE album_id IN (SELECT id FROM albums WHERE library = ?)")
+                .bind(library)
+                .execute(&mut *tx)
+                .await?;
 
-    sqlx::query("DELETE FROM album_artists WHERE album_id IN (SELECT id FROM albums WHERE library = ?)")
-        .bind(library)
-        .execute(&mut *tx)
-        .await?;
-
-    sqlx::query("DELETE FROM track_artists WHERE track_id IN (SELECT id FROM tracks WHERE library = ?)")
-        .bind(library)
-        .execute(&mut *tx)
-        .await?;
+            sqlx::query("DELETE FROM track_artists WHERE track_id IN (SELECT id FROM tracks WHERE library = ?)")
+                .bind(library)
+                .execute(&mut *tx)
+                .await?;
+        },
+        Some(_) => {
+            for chunk in keep_albums.chunks(500) {
+                let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+                sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM album_artists WHERE album_id IN ({ids})")))
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            let track_ids: Vec<i64> = track_links.iter().map(|(id, ..)| *id).collect();
+            for chunk in track_ids.chunks(500) {
+                let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+                sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM track_artists WHERE track_id IN ({ids})")))
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        },
+    }
 
     for (album_id, names) in &album_links {
         for (i, n) in names.iter().enumerate() {
@@ -847,6 +962,17 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
                 .await?;
             }
         }
+    }
+
+    if affected.is_some() {
+        sqlx::query(
+            "DELETE FROM artists WHERE library = ?
+               AND id NOT IN (SELECT artist_id FROM album_artists)
+               AND id NOT IN (SELECT artist_id FROM track_artists)",
+        )
+        .bind(library)
+        .execute(&mut *tx)
+        .await?;
     }
 
     Ok(())
@@ -913,5 +1039,81 @@ mod tests {
         assert_eq!(leading_number("0.988"), Some(0.988));
         assert_eq!(year_of("2004-05-01"), Some(2004));
         assert_eq!(year_of("abc"), None);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn bench_music_derive() {
+        let albums = 200usize;
+        let tracks_per_album = 10usize;
+        let root = std::env::temp_dir().join(format!("cobia-bench-music-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db = crate::db::open(&root.join("cobia.db")).await.unwrap();
+        let ts = now();
+
+        let mut tx = db.begin().await.unwrap();
+        for a in 0..albums {
+            let key = format!("album-{a:04}");
+            let artist = format!("Artist {:03}", a % 50);
+            let album = format!("Album {a:04}");
+            let artists_json = format!("[\"{artist}\"]");
+            for t in 1..=tracks_per_album {
+                let path = format!("/music/{artist}/{album}/{t:02} Track.flac");
+                sqlx::query(
+                    "INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, artists, album,
+                        album_artist, album_artists, disc, number, year, genres, duration, codec, suffix, added_at)
+                     VALUES ('Music', ?, 30000000, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 2024, '[\"Electronic\"]', 210.0, 'flac', 'flac', ?)",
+                )
+                .bind(&path)
+                .bind(ts)
+                .bind(&key)
+                .bind(format!("Track {t}"))
+                .bind(&artist)
+                .bind(&artists_json)
+                .bind(&album)
+                .bind(&artist)
+                .bind(&artists_json)
+                .bind(t as i64)
+                .bind(ts)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            }
+        }
+        tx.commit().await.unwrap();
+
+        // 1. Initial full derive (200 albums, 2,000 tracks)
+        let t0 = std::time::Instant::now();
+        let mut tx = db.begin().await.unwrap();
+        derive(&mut tx, "Music", ts, None).await.unwrap();
+        tx.commit().await.unwrap();
+        let d_full = t0.elapsed();
+
+        // 2. Simulate 1 track added to album-0000 and incremental re-derive
+        let affected = HashSet::from(["album-0000".to_string()]);
+        let t0 = std::time::Instant::now();
+        let mut tx = db.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, artists, album,
+                album_artist, album_artists, disc, number, year, genres, duration, codec, suffix, added_at)
+             VALUES ('Music', '/music/Artist 000/Album 0000/11 Bonus.flac', 30000000, ?, 'album-0000', 'Bonus',
+                'Artist 000', '[\"Artist 000\"]', 'Album 0000', 'Artist 000', '[\"Artist 000\"]', 1, 11, 2024,
+                '[\"Electronic\"]', 210.0, 'flac', 'flac', ?)",
+        )
+        .bind(ts)
+        .bind(ts)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        derive(&mut tx, "Music", ts, Some(&affected)).await.unwrap();
+        tx.commit().await.unwrap();
+        let d_inc = t0.elapsed();
+
+        println!("\n=== Music Catalog Derive Benchmarks ({albums} albums, {} tracks) ===", albums * tracks_per_album);
+        println!("1. initial full derive:              {:.2}ms", d_full.as_secs_f64() * 1000.0);
+        println!("2. incremental derive (+1 track):    {:.2}ms", d_inc.as_secs_f64() * 1000.0);
+
+        db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
