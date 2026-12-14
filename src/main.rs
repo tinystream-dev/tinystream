@@ -276,11 +276,10 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
 
     loop {
         let network = rx.borrow_and_update().network.clone();
-        let addr = format!("{}:{}", network.host, network.port);
-
-        let listener = match TcpListener::bind(&addr).await {
+        let listener = match TcpListener::bind((bind_host(&network.host), network.port)).await {
             Ok(l) => l,
             Err(e) => {
+                let addr = format_host_port(&network.host, network.port);
                 tracing::error!("can't listen on {addr}: {e}. Change [network] in config.toml; I'll pick it up");
 
                 tokio::select! {
@@ -293,8 +292,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
             },
         };
 
-        let shown = if network.host == "0.0.0.0" || network.host == "::" { "localhost" } else { &network.host };
-        tracing::info!("ready at http://{shown}:{}", network.port);
+        tracing::info!("ready at {}", format_listen_url(&network.host, network.port));
 
         let app = api::router(state.clone());
 
@@ -384,4 +382,65 @@ async fn shutdown_signal() {
 
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
+}
+
+fn bind_host(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .filter(|s| s.parse::<std::net::Ipv6Addr>().is_ok())
+        .unwrap_or(host)
+}
+
+fn format_host_port(host: &str, port: u16) -> String {
+    if host.contains(':') && !(host.starts_with('[') && host.ends_with(']')) {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+fn format_listen_url(host: &str, port: u16) -> String {
+    let shown = if host == "0.0.0.0" || host == "::" { "localhost" } else { host };
+    format!("http://{}", format_host_port(shown, port))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_host_port_with_ipv6_brackets() {
+        assert_eq!(format_host_port("0.0.0.0", 3000), "0.0.0.0:3000");
+        assert_eq!(format_host_port("::", 3000), "[::]:3000");
+        assert_eq!(format_host_port("::1", 3000), "[::1]:3000");
+        assert_eq!(format_host_port("127.0.0.1", 3000), "127.0.0.1:3000");
+        assert_eq!(format_host_port("fe80::1", 3000), "[fe80::1]:3000");
+        assert_eq!(format_host_port("example.com", 3000), "example.com:3000");
+    }
+
+    #[test]
+    fn formats_listen_url_with_ipv6_brackets() {
+        assert_eq!(format_listen_url("0.0.0.0", 3000), "http://localhost:3000");
+        assert_eq!(format_listen_url("::", 3000), "http://localhost:3000");
+        assert_eq!(format_listen_url("::1", 3000), "http://[::1]:3000");
+        assert_eq!(format_listen_url("127.0.0.1", 3000), "http://127.0.0.1:3000");
+        assert_eq!(format_listen_url("fe80::1", 3000), "http://[fe80::1]:3000");
+        assert_eq!(format_listen_url("example.com", 3000), "http://example.com:3000");
+    }
+
+    #[tokio::test]
+    async fn binds_ipv6_loopback_tuple() {
+        assert_eq!(bind_host("[::1]"), "::1");
+        assert_eq!(bind_host("::1"), "::1");
+        assert_eq!(bind_host("example.com"), "example.com");
+        match TcpListener::bind((bind_host("[::1]"), 0)).await {
+            Ok(listener) => {
+                let addr = listener.local_addr().unwrap();
+                assert!(addr.is_ipv6());
+                assert!(addr.ip().is_loopback());
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::AddrNotAvailable => {},
+            Err(e) => panic!("unexpected error binding ::1: {e}"),
+        }
+    }
 }
