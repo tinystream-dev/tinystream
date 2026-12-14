@@ -475,18 +475,24 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
   private val pipListener = Consumer<PictureInPictureModeChangedInfo> { info ->
     pipActive = info.isInPictureInPictureMode
     onPip(mapOf("active" to pipActive))
-    keepReactDrawing()
+    handler.post(keepDrawingInPip)
   }
+
+  private val pipReact = PipReactLifecycle()
+  private val keepDrawingInPip = Runnable { keepReactDrawing() }
 
   /** Leaving the app (or closing the PiP window) pauses: there's no video playing out of sight. */
   private val lifecycle = LifecycleEventObserver { _, event ->
     when (event) {
       // After the activity's own onPause, which this comes before.
-      Lifecycle.Event.ON_PAUSE -> handler.post { keepReactDrawing() }
+      Lifecycle.Event.ON_PAUSE -> handler.post(keepDrawingInPip)
+      Lifecycle.Event.ON_RESUME -> {
+        handler.removeCallbacks(keepDrawingInPip)
+        pipReact.onActivityResumed()
+      }
       Lifecycle.Event.ON_STOP -> {
         player.pause()
-        if (reactKeptDrawing) reactHost()?.onHostPause(activity)
-        reactKeptDrawing = false
+        releaseReactDrawing()
       }
       else -> {}
     }
@@ -499,12 +505,18 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
    */
   private fun keepReactDrawing() {
     val a = activity ?: return
-    if (!a.isInPictureInPictureMode || a.lifecycle()?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) return
-    reactHost()?.onHostResume(a)
-    reactKeptDrawing = true
+    if (!a.isInPictureInPictureMode || a.lifecycle()?.currentState != Lifecycle.State.STARTED) return
+    val host = reactHost() ?: return
+    pipReact.keepDrawing { host.onHostResume(a) }
   }
 
-  private var reactKeptDrawing = false
+  private fun releaseReactDrawing() {
+    handler.removeCallbacks(keepDrawingInPip)
+    pipReact.release {
+      val a = activity ?: return@release
+      if (a.lifecycle()?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) reactHost()?.onHostPause(a)
+    }
+  }
 
   private fun reactHost() = (activity?.application as? ReactApplication)?.reactHost
 
@@ -530,11 +542,13 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
     val a = activity
     (a as? OnPictureInPictureModeChangedProvider)?.removeOnPictureInPictureModeChangedListener(pipListener)
     (a as? LifecycleOwner)?.lifecycle?.removeObserver(lifecycle)
+    releaseReactDrawing()
     runCatching { a?.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).setActions(emptyList()).build()) }
     activity = null
   }
 
   fun release() {
+    releaseReactDrawing()
     cancelRetry()
     handler.removeCallbacksAndMessages(null)
     fillAnimation?.cancel()
