@@ -15,6 +15,7 @@ RequestExecutionLevel user
 
 !include LogicLib.nsh
 !include MUI2.nsh
+!include Sections.nsh
 !include x64.nsh
 
 !define ID "org.getcobia.server"
@@ -54,15 +55,23 @@ VIAddVersionKey "LegalCopyright" "GNU Affero General Public License version 3 or
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-Function .onInit
-    ${IfNot} ${RunningX64}
-        MessageBox MB_ICONSTOP "Cobia needs 64-bit Windows." /SD IDOK
-        Abort
-    ${EndIf}
-FunctionEnd
+!macro Closed
+    retry:
+    IfFileExists "$INSTDIR\${EXE}" 0 done
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${EXE}" a
+    IfErrors locked
+    FileClose $0
+    Goto done
+    locked:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Cannot update ${EXE}. Stop the Cobia server if it is running, then retry." /SD IDCANCEL IDRETRY retry
+    Abort
+    done:
+!macroend
 
 Section "Cobia server" server
     SectionIn RO
+    !insertmacro Closed
     SetOutPath "$INSTDIR"
     File "${SOURCE}\${EXE}"
     File "${SOURCE}\LICENSE"
@@ -87,9 +96,24 @@ Section "Cobia server" server
     WriteRegDWORD HKCU "${UNINSTALL}" "EstimatedSize" $0
 SectionEnd
 
-Section /o "Start when I sign in"
+Section /o "Start when I sign in" startup
     CreateShortCut "$SMSTARTUP\Cobia server.lnk" "$INSTDIR\${EXE}" "" "" 0 SW_SHOWMINIMIZED
 SectionEnd
+
+Function .onInit
+    ${IfNot} ${RunningX64}
+        MessageBox MB_ICONSTOP "Cobia needs 64-bit Windows." /SD IDOK
+        Abort
+    ${EndIf}
+    !insertmacro Closed
+    ${If} ${FileExists} "$SMSTARTUP\Cobia server.lnk"
+        !insertmacro SelectSection ${startup}
+    ${EndIf}
+FunctionEnd
+
+Function un.onInit
+    !insertmacro Closed
+FunctionEnd
 
 Section "Uninstall"
     Delete "$SMPROGRAMS\Cobia server.lnk"
