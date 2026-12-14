@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::bitmaps;
@@ -86,21 +87,7 @@ pub fn write_sidecar(
     }
     let suffix = tags.join(".");
 
-    let tmp = dir.join(format!(".{stem}.{}.part", uuid::Uuid::new_v4()));
-    let result = std::fs::write(&tmp, content).and_then(|_| {
-        for dest in std::iter::once(dir.join(format!("{stem}.{suffix}.{ext}")))
-            .chain((2..=99).map(|n| dir.join(format!("{stem}.{suffix}.{n}.{ext}"))))
-        {
-            match std::fs::hard_link(&tmp, &dest) {
-                Ok(()) => return Ok(dest),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "too many subtitle files"))
-    });
-    let _ = std::fs::remove_file(&tmp);
-    let dest = result?;
+    let dest = place_sidecar_file(dir, stem, &suffix, ext, content, |src, dst| std::fs::hard_link(src, dst))?;
 
     let id = sidecar_id(&dest);
     let track = sidecars(video)
@@ -108,6 +95,72 @@ pub fn write_sidecar(
         .find(|t| t.id == id)
         .ok_or_else(|| std::io::Error::other("written subtitle file could not be indexed"))?;
     Ok((dest, track))
+}
+
+fn should_fallback_from_hard_link(err: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    if err.raw_os_error() == Some(libc::EIO) {
+        // Some FUSE mounts report EIO for unsupported hard links.
+        return true;
+    }
+
+    #[cfg(windows)]
+    {
+        const ERROR_INVALID_FUNCTION: i32 = 1;
+        const ERROR_NOT_SUPPORTED: i32 = 50;
+        if matches!(err.raw_os_error(), Some(ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED)) {
+            return true;
+        }
+    }
+
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::CrossesDevices
+    )
+}
+
+fn place_sidecar_file(
+    dir: &Path,
+    stem: &str,
+    suffix: &str,
+    ext: &str,
+    content: &str,
+    link_fn: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
+    let tmp = dir.join(format!(".{stem}.{}.part", uuid::Uuid::new_v4()));
+    let result = std::fs::write(&tmp, content).and_then(|_| {
+        let mut use_hard_link = true;
+        for dest in std::iter::once(dir.join(format!("{stem}.{suffix}.{ext}")))
+            .chain((2..=99).map(|n| dir.join(format!("{stem}.{suffix}.{n}.{ext}"))))
+        {
+            if use_hard_link {
+                match link_fn(&tmp, &dest) {
+                    Ok(()) => return Ok(dest),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) if should_fallback_from_hard_link(&e) => {
+                        use_hard_link = false;
+                    },
+                    Err(e) => return Err(e),
+                }
+            }
+
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
+                Ok(mut file) => {
+                    if let Err(e) = file.write_all(content.as_bytes()) {
+                        drop(file);
+                        let _ = std::fs::remove_file(&dest);
+                        return Err(e);
+                    }
+                    return Ok(dest);
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "too many subtitle files"))
+    });
+    let _ = std::fs::remove_file(&tmp);
+    result
 }
 
 fn sidecar_id(path: &Path) -> String {
@@ -623,6 +676,66 @@ mod tests {
 
         assert!(matches!(load(&video, &t1.id, &dir).unwrap(), Subtitles::Script(s) if s.contains("Hello")));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn place_sidecar_falls_back_when_hard_link_is_unsupported() {
+        for kind in
+            [std::io::ErrorKind::Unsupported, std::io::ErrorKind::PermissionDenied, std::io::ErrorKind::CrossesDevices]
+        {
+            let dir = std::env::temp_dir().join(format!("cobia-sidecar-fallback-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+
+            let srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n";
+            let first = place_sidecar_file(&dir, "Movie", "en", "srt", srt, |_, _| {
+                Err(std::io::Error::new(kind, "no hard links"))
+            })
+            .unwrap();
+            assert_eq!(first.file_name().unwrap(), "Movie.en.srt");
+            assert_eq!(std::fs::read_to_string(&first).unwrap(), srt);
+
+            let second = place_sidecar_file(&dir, "Movie", "en", "srt", "second", |_, _| {
+                Err(std::io::Error::new(kind, "no hard links"))
+            })
+            .unwrap();
+            assert_eq!(second.file_name().unwrap(), "Movie.en.2.srt");
+            assert_eq!(std::fs::read_to_string(&first).unwrap(), srt);
+            assert_eq!(std::fs::read_to_string(&second).unwrap(), "second");
+
+            let entries: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            assert!(!entries.iter().any(|n| n.ends_with(".part")), "leftover .part: {entries:?}");
+
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn place_sidecar_propagates_unrelated_link_errors() {
+        let dir = std::env::temp_dir().join(format!("cobia-sidecar-err-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let err = place_sidecar_file(&dir, "Movie", "en", "srt", "hi", |_, _| {
+            Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "other error"))
+        })
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hard_link_fallback_recognizes_fuse_io_error() {
+        assert!(should_fallback_from_hard_link(&std::io::Error::from_raw_os_error(libc::EIO)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn hard_link_fallback_recognizes_windows_unsupported_errors() {
+        assert!(should_fallback_from_hard_link(&std::io::Error::from_raw_os_error(1)));
+        assert!(should_fallback_from_hard_link(&std::io::Error::from_raw_os_error(50)));
     }
 
     #[test]

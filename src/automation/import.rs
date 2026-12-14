@@ -84,10 +84,6 @@ pub(super) async fn run_pending(
 
 pub async fn retry(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let _import = start(state, id).context("this download is already being imported")?;
-    sqlx::query("UPDATE downloads SET import_state = 'pending', import_error = NULL WHERE id = ?")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
     run(state, id).await
 }
 
@@ -110,6 +106,13 @@ async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     .bind(id)
     .fetch_one(&state.db)
     .await?;
+
+    let files = state.automation.engine.completed_files(&hash).context("the download isn't fully verified yet")?;
+
+    sqlx::query("UPDATE downloads SET import_state = 'pending', import_error = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&state.db)
+        .await?;
 
     let direct_kind = media_kind.as_deref().and_then(AddMediaKind::parse);
 
@@ -146,12 +149,6 @@ async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
 
     if !library.managed {
         return fail(state, id, &format!("{} isn't a managed library, so Cobia won't write to it; turn on “Managed” in its settings, then import again", library.name)).await;
-    }
-
-    let files = state.automation.engine.files(&hash);
-
-    if files.is_empty() {
-        return fail(state, id, "the torrent engine doesn't know this download's files").await;
     }
 
     let save_path = Path::new(&save_path);
@@ -238,19 +235,6 @@ async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let imported = placed.completed;
     let problems = placed.problems;
     let used = placed.used;
-    if let Some(series_id) = series_id {
-        for &(season, episode) in &placed.episodes {
-            sqlx::query(
-                "UPDATE episodes SET state = 'done', next_search = NULL WHERE series_id = ? AND season = ? AND episode = ?",
-            )
-            .bind(series_id)
-            .bind(season)
-            .bind(episode)
-            .execute(&state.db)
-            .await?;
-        }
-    }
-
     if imported == 0 {
         return fail(state, id, &problems.join("; ")).await;
     }
@@ -268,6 +252,20 @@ async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     .bind(id)
     .execute(&state.db)
     .await?;
+
+    if let Some(series_id) = series_id {
+        for &(season, episode) in &placed.episodes {
+            sqlx::query(
+                "UPDATE episodes SET state = 'done', download_id = ?, next_search = NULL WHERE series_id = ? AND season = ? AND episode = ?",
+            )
+            .bind(id)
+            .bind(series_id)
+            .bind(season)
+            .bind(episode)
+            .execute(&state.db)
+            .await?;
+        }
+    }
 
     if used == Transfer::Move && problems.is_empty() {
         state.automation.engine.remove(&hash, false);

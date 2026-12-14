@@ -995,8 +995,13 @@ async fn artwork_upload(ctx: &Context<'_>, image: Option<Upload>) -> ApiResult<O
     .map_err(|e| ApiError::from(anyhow::anyhow!(e)))?
 }
 
-async fn set_watched(state: &AppState, user: &User, media: &[(String, Option<f64>)], watched: bool) -> ApiResult<()> {
-    let mut tx = state.db.begin().await?;
+async fn set_watched(
+    db: &sqlx::SqlitePool,
+    user_id: i64,
+    media: &[(String, Option<f64>)],
+    watched: bool,
+) -> ApiResult<()> {
+    let mut tx = db.begin().await?;
 
     for (path, duration) in media {
         if watched {
@@ -1007,7 +1012,7 @@ async fn set_watched(state: &AppState, user: &User, media: &[(String, Option<f64
                  ON CONFLICT(user_id, media_path) DO UPDATE SET position = excluded.position, duration = excluded.duration,
                     finished = 1, updated_at = excluded.updated_at",
             )
-            .bind(user.id)
+            .bind(user_id)
             .bind(path)
             .bind(d)
             .bind(d)
@@ -1015,8 +1020,18 @@ async fn set_watched(state: &AppState, user: &User, media: &[(String, Option<f64
             .execute(&mut *tx)
             .await?;
         } else {
+            sqlx::query(
+                "INSERT INTO progress_resets (user_id, media_path, reset_at) VALUES (?, ?, ?)
+                 ON CONFLICT(user_id, media_path) DO UPDATE SET reset_at = excluded.reset_at",
+            )
+            .bind(user_id)
+            .bind(path)
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+
             sqlx::query("DELETE FROM progress WHERE user_id = ? AND media_path = ?")
-                .bind(user.id)
+                .bind(user_id)
                 .bind(path)
                 .execute(&mut *tx)
                 .await?;
@@ -1038,7 +1053,7 @@ impl LibraryMutation {
             media.push((video.ep.path.clone(), video.ep.duration));
         }
 
-        set_watched(state, access.person(), &media, watched).await?;
+        set_watched(&state.db, access.person().id, &media, watched).await?;
         let mut out = Vec::new();
 
         for id in video_ids {
@@ -1055,7 +1070,7 @@ impl LibraryMutation {
         let media: Vec<(String, Option<f64>)> =
             sqlx::query_as("SELECT path, duration FROM media WHERE item_id = ?").bind(id).fetch_all(&state.db).await?;
 
-        set_watched(state, access.person(), &media, watched).await?;
+        set_watched(&state.db, access.person().id, &media, watched).await?;
         Title::load(state, &access, id).await?.ok_or_else(|| ApiError::not_found("title"))
     }
 
@@ -1189,7 +1204,9 @@ async fn record_progress(
     let finished = position / duration >= 0.92 || duration - position <= 30.0;
 
     sqlx::query(
-        "INSERT INTO progress (user_id, media_path, position, duration, finished, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        "INSERT INTO progress (user_id, media_path, position, duration, finished, updated_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6
+         WHERE NOT EXISTS (SELECT 1 FROM progress_resets WHERE user_id = ?1 AND media_path = ?2 AND reset_at > ?6)
          ON CONFLICT(user_id, media_path) DO UPDATE SET position = excluded.position, duration = excluded.duration,
             finished = MAX(excluded.finished, CASE WHEN excluded.position < 5 THEN 0 ELSE progress.finished END),
             updated_at = excluded.updated_at
@@ -1295,16 +1312,35 @@ mod tests {
         assert_eq!(next_up(&eps).map(|(e, resume)| (e.id, resume)), Some((2, false)));
     }
 
+    async fn progress_db() -> sqlx::SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0), (2, 'b', 'b', '', 0)")
+            .execute(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn offline_progress_cannot_undo_mark_unwatched() {
+        let db = progress_db().await;
+        record_progress(&db, 1, "a.mkv", 60.0, 1400.0, Some(100)).await.unwrap();
+        set_watched(&db, 1, &[("a.mkv".into(), None), ("b.mkv".into(), None)], false).await.unwrap();
+
+        for path in ["a.mkv", "b.mkv"] {
+            record_progress(&db, 1, path, 70.0, 1400.0, Some(200)).await.unwrap();
+        }
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM progress").fetch_one(&db).await.unwrap(), 0);
+
+        record_progress(&db, 2, "a.mkv", 70.0, 1400.0, Some(200)).await.unwrap();
+        record_progress(&db, 1, "a.mkv", 15.0, 1400.0, None).await.unwrap();
+        let positions: Vec<f64> =
+            sqlx::query_scalar("SELECT position FROM progress ORDER BY user_id").fetch_all(&db).await.unwrap();
+        assert_eq!(positions, [15.0, 70.0]);
+    }
+
     #[tokio::test]
     async fn an_older_position_never_replaces_a_newer_one() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql(
-            "CREATE TABLE progress (user_id INTEGER, media_path TEXT, position REAL, duration REAL, finished INTEGER,
-                updated_at INTEGER, PRIMARY KEY (user_id, media_path))",
-        )
-        .execute(&db)
-        .await
-        .unwrap();
+        let db = progress_db().await;
         let saved = || async {
             sqlx::query_as::<_, (f64, i64)>("SELECT position, updated_at FROM progress").fetch_one(&db).await.unwrap()
         };

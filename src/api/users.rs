@@ -14,6 +14,7 @@ use super::auth::{Passkey, passkeys};
 use super::schema::Ctx;
 use crate::auth::permissions::{self, Overrides, Permissions};
 use crate::auth::{self, User};
+use crate::clips;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -212,7 +213,7 @@ async fn apply_user_patch(
     }
 
     if let Some(hash) = password_hash {
-        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(id).execute(&mut *tx).await?;
+        auth::resets::set_password(&mut tx, id, &hash).await?;
 
         if id != actor_id {
             sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&mut *tx).await?;
@@ -294,10 +295,30 @@ impl UserMutation {
             return Err(ApiError::bad_request("you can't delete your own account"));
         }
 
-        sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&state.db).await?;
-        sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&state.db).await?;
+        let mut tx = state.db.begin().await?;
+        let clip_ids: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM clips WHERE owner_id = ?").bind(id).fetch_all(&mut *tx).await?;
+        sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&mut *tx).await?;
+        let deleted = sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
+
+        if deleted == 0 {
+            return Err(ApiError::not_found("user"));
+        }
+
+        tx.commit().await?;
+
         state.passkeys.revoke_for_user(id);
         state.together.forget_host(id);
+        state.music.listen.forget_host(id);
+
+        for clip_id in clip_ids {
+            state.clips.cancel(clip_id);
+
+            if let Ok(f) = clips::file(state, id, clip_id) {
+                clips::remove_files(&f);
+            }
+        }
+
         state.events.send(Event::UsersChanged);
         Ok(id)
     }
@@ -401,6 +422,8 @@ mod tests {
         .await
         .unwrap();
 
+        sqlx::raw_sql(include_str!("../../migrations/0017_password_resets.sql")).execute(&db).await.unwrap();
+        sqlx::query("UPDATE users SET email = 'home@example.com'").execute(&db).await.unwrap();
         db
     }
 
@@ -491,6 +514,19 @@ mod tests {
         let sessions: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 2").fetch_one(&db).await.unwrap();
         assert_eq!(sessions, 1);
+    }
+
+    #[tokio::test]
+    async fn admin_password_change_revokes_the_accounts_reset_links() {
+        let db = database().await;
+        let admin = auth::resets::create(&db, 1, "home@example.com").await.unwrap().unwrap();
+        let guest = auth::resets::create(&db, 2, "home@example.com").await.unwrap().unwrap();
+        let input =
+            UserPatch { username: None, is_admin: None, password: Some("new password".into()), permissions: None };
+        apply_user_patch(&db, 1, 2, input).await.unwrap();
+
+        assert!(auth::resets::available(&db, &guest).await.unwrap().is_none());
+        assert_eq!(auth::resets::available(&db, &admin).await.unwrap().as_deref(), Some("Admin"));
     }
 
     #[tokio::test]

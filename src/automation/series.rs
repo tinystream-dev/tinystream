@@ -13,6 +13,7 @@ use crate::config::{Monitor, Provider, Seeding};
 use crate::db::now;
 use crate::events::Event;
 use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_version};
+use crate::metadata::ScheduledEpisode;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -41,6 +42,12 @@ pub struct Row {
     pub monitored_at: Option<i64>,
     pub schedule_at: Option<i64>,
     pub added_at: i64,
+}
+
+impl Row {
+    pub(super) fn should_refresh_on_enable(&self, monitor: Monitor) -> bool {
+        self.monitor == "none" && monitor != Monitor::None && self.schedule_at.is_none()
+    }
 }
 
 pub fn list(json: &str) -> Vec<String> {
@@ -340,26 +347,23 @@ pub async fn set_monitor(state: &Arc<AppState>, id: i64, monitor: Monitor) -> an
         let mut db = state.db.acquire().await?;
         update_monitor(&mut db, id, monitor).await?
     };
-    if needs_schedule {
-        refresh_schedule(state, id).await?;
-    }
+    let result = if needs_schedule { refresh_schedule(state, id).await } else { Ok(()) };
     publish_monitor(state, id);
-    Ok(())
+    result
 }
 
 async fn update_monitor(db: &mut SqliteConnection, id: i64, monitor: Monitor) -> anyhow::Result<bool> {
-    let (current, provider_id, schedule_at): (String, Option<String>, Option<i64>) =
-        sqlx::query_as("SELECT monitor, provider_id, schedule_at FROM series WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&mut *db)
-            .await?
-            .context("no such show")?;
+    let row: Row = sqlx::query_as("SELECT * FROM series WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .context("no such show")?;
 
-    if monitor != Monitor::None && provider_id.is_none() {
+    if monitor != Monitor::None && row.provider_id.is_none() {
         bail!("this show isn't matched to AniList or TMDB yet, so there's no schedule to follow; fix its match first");
     }
 
-    let turning_on = current == "none" && monitor != Monitor::None;
+    let turning_on = row.monitor == "none" && monitor != Monitor::None;
 
     sqlx::query("UPDATE series SET monitor = ?, monitored_at = CASE WHEN ? THEN ? ELSE monitored_at END WHERE id = ?")
         .bind(monitor.as_str())
@@ -376,7 +380,7 @@ async fn update_monitor(db: &mut SqliteConnection, id: i64, monitor: Monitor) ->
             .await?;
     }
 
-    Ok(turning_on && schedule_at.is_none())
+    Ok(row.should_refresh_on_enable(monitor))
 }
 
 fn publish_monitor(state: &AppState, id: i64) {
@@ -384,7 +388,33 @@ fn publish_monitor(state: &AppState, id: i64) {
     state.events.send(Event::SeriesChanged { series_id: id });
 }
 
+pub(super) async fn record_schedule_failure(
+    db: &sqlx::SqlitePool,
+    id: i64,
+    started_at: i64,
+    failed_at: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE series SET schedule_failed_at = ? WHERE id = ? AND (schedule_at IS NULL OR schedule_at < ?)")
+        .bind(failed_at)
+        .bind(id)
+        .bind(started_at)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
+    let started_at = now();
+    let result = refresh_schedule_inner(state, id).await;
+    if result.is_err()
+        && let Err(e) = record_schedule_failure(&state.db, id, started_at, now()).await
+    {
+        tracing::warn!("recording schedule failure for show {id}: {e:#}");
+    }
+    result
+}
+
+async fn refresh_schedule_inner(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     let row = get(state, id).await?;
 
     let (Some(provider), Some(provider_id)) = (row.provider.as_deref(), row.provider_id.as_deref()) else {
@@ -404,7 +434,7 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
     let schedule = state.metadata.schedule(state, provider, provider_id, &library).await?;
     let mut tx = state.db.begin().await?;
 
-    sqlx::query("UPDATE series SET status = ?, known_as = ?, schedule_at = ? WHERE id = ?")
+    sqlx::query("UPDATE series SET status = ?, known_as = ?, schedule_at = ?, schedule_failed_at = NULL WHERE id = ?")
         .bind(&schedule.status)
         .bind(serde_json::to_string(&schedule.aliases)?)
         .bind(now())
@@ -432,21 +462,7 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
 
         for e in &s.airing {
             let absolute = if s.number > 0 { before.map(|b| b + e.number) } else { None };
-
-            sqlx::query(
-                "INSERT INTO episodes (series_id, season, episode, absolute, title, air_at, aired) VALUES (?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT(series_id, season, episode) DO UPDATE SET absolute = excluded.absolute,
-                    title = COALESCE(excluded.title, episodes.title), air_at = excluded.air_at, aired = excluded.aired",
-            )
-            .bind(id)
-            .bind(s.number)
-            .bind(e.number)
-            .bind(absolute)
-            .bind(&e.title)
-            .bind(e.air_at)
-            .bind(e.aired)
-            .execute(&mut *tx)
-            .await?;
+            upsert_episode(&mut tx, id, s.number, absolute, e).await?;
         }
 
         if s.number > 0 {
@@ -481,6 +497,36 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
 
     tx.commit().await?;
     state.events.send(Event::SeriesChanged { series_id: id });
+    Ok(())
+}
+
+pub(super) async fn upsert_episode(
+    conn: &mut sqlx::SqliteConnection,
+    series_id: i64,
+    season: i64,
+    absolute: Option<i64>,
+    episode: &ScheduledEpisode,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO episodes (series_id, season, episode, absolute, title, air_at, aired) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(series_id, season, episode) DO UPDATE SET absolute = excluded.absolute,
+            title = COALESCE(excluded.title, episodes.title), air_at = excluded.air_at, aired = excluded.aired,
+            next_search = CASE
+                WHEN episodes.state = 'wanted' AND episodes.attempts = 0 AND episodes.searched_at IS NULL
+                    AND (episodes.air_at IS NOT excluded.air_at OR episodes.aired != excluded.aired)
+                THEN NULL
+                ELSE episodes.next_search
+            END",
+    )
+    .bind(series_id)
+    .bind(season)
+    .bind(episode.number)
+    .bind(absolute)
+    .bind(&episode.title)
+    .bind(episode.air_at)
+    .bind(episode.aired)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

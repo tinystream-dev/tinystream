@@ -324,6 +324,26 @@ fn json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
+async fn update_index_revision(
+    tx: &mut sqlx::SqliteConnection,
+    name: &str,
+    written: usize,
+    removed: usize,
+) -> sqlx::Result<()> {
+    if written > 0 || removed > 0 {
+        sqlx::query(
+            "INSERT INTO music_index_revisions (library, revision)
+                 VALUES (?, MAX(CAST(unixepoch('subsec') * 1000 AS INTEGER),
+                                COALESCE((SELECT MAX(revision) + 1 FROM music_index_revisions), 0)))
+                 ON CONFLICT(library) DO UPDATE SET revision = excluded.revision",
+        )
+        .bind(name)
+        .execute(tx)
+        .await?;
+    }
+    Ok(())
+}
+
 pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
     let started = std::time::Instant::now();
 
@@ -468,6 +488,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
 
     if changed {
         derive(&mut tx, name, ts).await?;
+        update_index_revision(&mut tx, name, read.len() - skipped.len(), gone.len()).await?;
     }
 
     sqlx::query("DELETE FROM skipped WHERE library = ? AND path NOT IN (SELECT path FROM tracks)")
@@ -834,6 +855,34 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn index_revision_advances_on_removal_and_retag_only_for_changed_libraries() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let mut last = 0;
+        for (written, removed) in [(1, 0), (0, 1), (1, 0), (0, 0)] {
+            update_index_revision(&mut tx, "Music", written, removed).await.unwrap();
+            let revision: i64 =
+                sqlx::query_scalar("SELECT revision FROM music_index_revisions WHERE library = 'Music'")
+                    .fetch_one(&mut *tx)
+                    .await
+                    .unwrap();
+            if written + removed > 0 {
+                assert!(revision > last);
+            } else {
+                assert_eq!(revision, last);
+            }
+            last = revision;
+        }
+        update_index_revision(&mut tx, "Other", 1, 0).await.unwrap();
+        let revision: i64 = sqlx::query_scalar("SELECT revision FROM music_index_revisions WHERE library = 'Music'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(revision, last);
+    }
 
     #[test]
     fn disc_folders_fold_into_the_release() {

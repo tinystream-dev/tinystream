@@ -170,6 +170,14 @@ pub fn download_dirs(state: &AppState, config: &Config) -> Vec<PathBuf> {
     dirs
 }
 
+fn complete(status: &lt::Status, files: &[lt::FileEntry]) -> bool {
+    matches!(status.state, 4 | 5)
+        && status.has_metadata
+        && status.error.is_empty()
+        && !files.is_empty()
+        && files.iter().all(|f| f.done == f.size)
+}
+
 impl Engine {
     pub fn start(config: &Config) -> anyhow::Result<Self> {
         let s = settings(config);
@@ -218,6 +226,14 @@ impl Engine {
 
     pub fn files(&self, hash: &str) -> Vec<lt::FileEntry> {
         self.session.files(hash)
+    }
+
+    pub(super) fn completed_files(&self, hash: &str) -> Option<Vec<lt::FileEntry>> {
+        let files = self.files(hash);
+        // The polling cache can still show seeding immediately after a forced recheck.
+        let statuses = self.session.statuses();
+        let status = statuses.iter().find(|s| s.hash == hash)?;
+        complete(status, &files).then_some(files)
     }
 
     pub fn status(&self, hash: &str) -> Option<lt::Status> {
@@ -639,6 +655,20 @@ pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_import_requires_verified_files_and_a_finished_torrent() {
+        let mut status = lt::Status { paused: true, state: 5, has_metadata: true, ..Default::default() };
+        let mut files = [lt::FileEntry { path: "Movie.mkv".into(), size: 12, done: 6 }];
+        assert!(!complete(&status, &files));
+        files[0].done = 12;
+        assert!(complete(&status, &files));
+        assert!(!complete(&status, &[]));
+        for state in [1, 3, 7] {
+            status.state = state;
+            assert!(!complete(&status, &files));
+        }
+    }
 
     #[test]
     fn seeding_outcome_keeps_pending_and_partial_imports_alive() {
