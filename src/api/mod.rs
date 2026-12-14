@@ -215,12 +215,13 @@ async fn session(state: &AppState, headers: HeaderMap, ip: Option<IpAddr>) -> Se
 async fn graphql_post(State(api): State<Api>, headers: HeaderMap, req: Request) -> Response {
     let ip = throttle::client(&req, &api.state.config.current().network);
 
-    let req = match upload::graphql_request(req).await {
+    let session = session(&api.state, headers, ip).await;
+
+    let req = match upload::graphql_request(req, session.user.as_ref()).await {
         Ok(r) => r,
         Err(e) => return e,
     };
 
-    let session = session(&api.state, headers, ip).await;
     GraphQLResponse::from(api.schema.execute(req.data(session)).await).into_response()
 }
 
