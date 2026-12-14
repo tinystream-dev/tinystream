@@ -6,8 +6,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { graphql } from '../gql'
-import { useFollow } from '../nav'
-import { receive, refresh as refreshNotifications } from '../notifications'
+import { receive, refresh as refreshNotifications, useFollowNotice } from '../notifications'
 import { useMe } from '../queries'
 import { useMusic } from '../music/context'
 import { useApi } from '../session'
@@ -60,7 +59,7 @@ export function LiveUpdates() {
   const qc = useQueryClient()
   const signedIn = !!useMe()
   // The latest, without subscribing again each time the app goes somewhere.
-  const latest = useFollow()
+  const latest = useFollowNotice()
   const follow = useRef(latest)
   follow.current = latest
 
@@ -125,7 +124,7 @@ export function LiveUpdates() {
           case 'NotificationReceived': {
             const n = e.notification
             receive(qc, n)
-            toast({ title: n.title, body: n.body, image: n.image, onPress: n.link ? () => follow.current(n.link) : undefined })
+            toast({ title: n.title, body: n.body, image: n.image, onPress: n.link ? () => follow.current(n) : undefined })
             break
           }
           case 'ClipChanged':
