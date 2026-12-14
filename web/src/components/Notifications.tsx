@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import type { Clip } from '../lib/api'
 import { clipName, useRendering } from '../lib/clips'
 import { relative, useNow } from '../lib/downloads'
-import { type Notice, type NoticeKind, onArrival, pillNotices, useInbox, useMarkRead, useRemove } from '../lib/notifications'
+import { type Inbox, type Notice, type NoticeKind, onArrival, pillNotices, useInbox, useMarkRead, useRemove } from '../lib/notifications'
 import { Avatar } from './Avatar'
 import { Squircle } from './Squircle'
 import { Button, IconButton, Panel, Popover } from './ui'
@@ -73,7 +73,7 @@ function Thumb({ n, size = 36 }: { n: Notice; size?: number }) {
 }
 /** The bell, and everything that's happened. */
 export function NotificationsMenu({ align = 'end' }: { align?: 'start' | 'end' }) {
-  const { data } = useInbox()
+  const { data, isError, refetch } = useInbox()
   const renders = useRendering()
   const open = useSyncExternalStore(subscribeInbox, () => inboxOpen, () => false)
   const unread = data?.unread ?? 0
@@ -94,7 +94,7 @@ export function NotificationsMenu({ align = 'end' }: { align?: 'start' | 'end' }
         </IconButton>
       )}
     >
-      {(close) => <InboxPanel items={data?.items ?? []} renders={renders} unread={unread} onClose={close} />}
+      {(close) => <InboxPanel inbox={data} renders={renders} loadFailed={isError} onRetry={() => void refetch()} onClose={close} />}
     </Popover>
   )
 }
@@ -104,7 +104,15 @@ const FOLD = 520
 /** Rows past this many in a cascade all go at once. */
 const CASCADE = 8
 
-function InboxPanel({ items, renders, unread, onClose }: { items: Notice[]; renders: Clip[]; unread: number; onClose: () => void }) {
+function InboxPanel({ inbox, renders, loadFailed, onRetry, onClose }: {
+  inbox: Inbox | undefined
+  renders: Clip[]
+  loadFailed: boolean
+  onRetry: () => void
+  onClose: () => void
+}) {
+  const items = inbox?.items ?? []
+  const unread = inbox?.unread ?? 0
   const navigate = useNavigate()
   const read = useMarkRead()
   const remove = useRemove()
@@ -154,7 +162,20 @@ function InboxPanel({ items, renders, unread, onClose }: { items: Notice[]; rend
             ))}
           </>
         )}
-        {items.length === 0 && renders.length === 0 ? (
+        {!inbox ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+            {loadFailed ? (
+              <>
+                <p role="alert" className="text-sm text-ink-2">Couldn’t load notifications.</p>
+                <Button size="sm" variant="quiet" onClick={onRetry}>
+                  Retry
+                </Button>
+              </>
+            ) : (
+              <p role="status" className="text-sm text-ink-3">Loading notifications…</p>
+            )}
+          </div>
+        ) : items.length === 0 && renders.length === 0 ? (
           <div className={cleared ? 'unfold' : ''}>
             <div>
               <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
