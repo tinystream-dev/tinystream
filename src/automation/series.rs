@@ -12,6 +12,7 @@ use crate::config::{Monitor, Provider, Seeding};
 use crate::db::now;
 use crate::events::Event;
 use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_version};
+use crate::metadata::ScheduledEpisode;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -359,21 +360,7 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
 
         for e in &s.airing {
             let absolute = if s.number > 0 { before.map(|b| b + e.number) } else { None };
-
-            sqlx::query(
-                "INSERT INTO episodes (series_id, season, episode, absolute, title, air_at, aired) VALUES (?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT(series_id, season, episode) DO UPDATE SET absolute = excluded.absolute,
-                    title = COALESCE(excluded.title, episodes.title), air_at = excluded.air_at, aired = excluded.aired",
-            )
-            .bind(id)
-            .bind(s.number)
-            .bind(e.number)
-            .bind(absolute)
-            .bind(&e.title)
-            .bind(e.air_at)
-            .bind(e.aired)
-            .execute(&mut *tx)
-            .await?;
+            upsert_episode(&mut tx, id, s.number, absolute, e).await?;
         }
 
         if s.number > 0 {
@@ -408,6 +395,36 @@ pub async fn refresh_schedule(state: &Arc<AppState>, id: i64) -> anyhow::Result<
 
     tx.commit().await?;
     state.events.send(Event::SeriesChanged { series_id: id });
+    Ok(())
+}
+
+pub(super) async fn upsert_episode(
+    conn: &mut sqlx::SqliteConnection,
+    series_id: i64,
+    season: i64,
+    absolute: Option<i64>,
+    episode: &ScheduledEpisode,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO episodes (series_id, season, episode, absolute, title, air_at, aired) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(series_id, season, episode) DO UPDATE SET absolute = excluded.absolute,
+            title = COALESCE(excluded.title, episodes.title), air_at = excluded.air_at, aired = excluded.aired,
+            next_search = CASE
+                WHEN episodes.state = 'wanted' AND episodes.attempts = 0 AND episodes.searched_at IS NULL
+                    AND (episodes.air_at IS NOT excluded.air_at OR episodes.aired != excluded.aired)
+                THEN NULL
+                ELSE episodes.next_search
+            END",
+    )
+    .bind(series_id)
+    .bind(season)
+    .bind(episode.number)
+    .bind(absolute)
+    .bind(&episode.title)
+    .bind(episode.air_at)
+    .bind(episode.aired)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

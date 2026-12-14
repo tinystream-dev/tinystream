@@ -22,9 +22,7 @@ pub fn next_search(air_at: Option<i64>, wanted_at: i64, now: i64, steps: &[Retry
 
 const IMPORT_GRACE: i64 = 10 * 60;
 
-async fn sync_states(db: &sqlx::SqlitePool) -> anyhow::Result<()> {
-    let t = now();
-
+async fn sync_states(db: &sqlx::SqlitePool, t: i64) -> anyhow::Result<()> {
     let have = "EXISTS (SELECT 1 FROM media m JOIN items i ON i.id = m.item_id JOIN series s ON s.path = i.path
                  WHERE s.id = episodes.series_id AND m.season = episodes.season
                    AND episodes.episode BETWEEN m.episode AND COALESCE(m.episode_end, m.episode))";
@@ -215,18 +213,22 @@ async fn grab_picks(
     got
 }
 
-async fn run_searches(state: &Arc<AppState>) -> anyhow::Result<()> {
-    let t = now();
-
-    let due: Vec<Due> = sqlx::query_as(
+async fn due_episodes(db: &sqlx::SqlitePool, t: i64) -> sqlx::Result<Vec<Due>> {
+    sqlx::query_as(
         "SELECT e.series_id, e.season, e.episode, e.air_at, e.wanted_at FROM episodes e JOIN series s ON s.id = e.series_id
          WHERE e.state = 'wanted' AND e.next_search <= ?1 AND s.monitor != 'none'
            AND (e.aired = 1 OR (e.air_at IS NOT NULL AND e.air_at <= ?1))
          ORDER BY e.next_search LIMIT 60",
     )
     .bind(t)
-    .fetch_all(&state.db)
-    .await?;
+    .fetch_all(db)
+    .await
+}
+
+async fn run_searches(state: &Arc<AppState>) -> anyhow::Result<()> {
+    let t = now();
+
+    let due = due_episodes(&state.db, t).await?;
 
     if due.is_empty() {
         return Ok(());
@@ -371,7 +373,7 @@ pub fn spawn(state: Arc<AppState>) {
                 tracing::warn!("schedules: {e:#}");
             }
 
-            if let Err(e) = sync_states(&state.db).await {
+            if let Err(e) = sync_states(&state.db, now()).await {
                 tracing::error!("episode states: {e:#}");
             }
 
@@ -416,6 +418,7 @@ pub fn spawn(state: Arc<AppState>) {
 mod tests {
     use super::*;
     use crate::config::Automation;
+    use crate::metadata::ScheduledEpisode;
 
     #[test]
     fn retries_follow_the_schedule() {
@@ -492,7 +495,7 @@ mod tests {
         .await
         .unwrap();
 
-        sync_states(&db).await.unwrap();
+        sync_states(&db, t).await.unwrap();
 
         let state_of = |series_id: i64, ep: i64| {
             let db = db.clone();
@@ -515,5 +518,94 @@ mod tests {
 
         db.close().await;
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[tokio::test]
+    async fn rescheduling_premiere_updates_initial_search_without_clobbering_backoff() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+
+        sqlx::query(
+            "INSERT INTO series (id, library, path, title, monitor, monitored_at, added_at) VALUES (1, 'tv', 'show', 'Show', 'missing', 100, 100)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO episodes (series_id, season, episode, air_at, aired, state, wanted_at, next_search, attempts, searched_at) VALUES
+                (1, 1, 1, 5000, 0, 'wanted', 100, 5000, 0, NULL),
+                (1, 1, 2, 5000, 0, 'wanted', 100, 5000, 0, NULL),
+                (1, 1, 3, 2000, 0, 'wanted', 100, 2000, 0, NULL),
+                (1, 1, 4, 900, 1, 'wanted', 100, 1500, 1, 950),
+                (1, 1, 5, 2000, 0, 'wanted', 100, 2000, 0, NULL)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let mut conn = db.acquire().await.unwrap();
+        for (number, air_at, aired) in [
+            (1, Some(900), true),
+            (2, Some(2000), false),
+            (3, Some(5000), false),
+            (4, Some(850), true),
+            (5, None, false),
+        ] {
+            let episode = ScheduledEpisode { number, air_at, aired, ..Default::default() };
+            series::upsert_episode(&mut conn, 1, 1, Some(number), &episode).await.unwrap();
+        }
+        drop(conn);
+
+        sync_states(&db, 1000).await.unwrap();
+
+        let rows: Vec<(i64, Option<i64>, Option<i64>)> =
+            sqlx::query_as("SELECT episode, air_at, next_search FROM episodes WHERE series_id = 1 ORDER BY episode")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (1, Some(900), Some(1000)),
+                (2, Some(2000), Some(2000)),
+                (3, Some(5000), Some(5000)),
+                (4, Some(850), Some(1500)),
+                (5, None, None)
+            ]
+        );
+
+        let due_at_1000: Vec<i64> = due_episodes(&db, 1000).await.unwrap().into_iter().map(|d| d.episode).collect();
+        assert_eq!(due_at_1000, vec![1]);
+
+        let due_at_2000: Vec<i64> = due_episodes(&db, 2000).await.unwrap().into_iter().map(|d| d.episode).collect();
+        assert_eq!(due_at_2000, vec![1, 4, 2]);
+    }
+    #[tokio::test]
+    async fn upgrade_repairs_an_initial_search_with_an_already_stale_date() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let t = now();
+        sqlx::query("INSERT INTO series (id, library, path, title, monitor, added_at) VALUES (1, 'tv', 'show', 'Show', 'missing', ?)")
+            .bind(t)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO episodes (series_id, season, episode, air_at, aired, state, wanted_at, attempts, searched_at, next_search)
+             VALUES (1, 1, 1, ?1 - 100, 1, 'wanted', ?1 - 200, 0, NULL, ?1 + 100),
+                    (1, 1, 2, ?1 - 100, 1, 'wanted', ?1 - 200, 1, ?1 - 50, ?1 + 100)",
+        )
+        .bind(t)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        sqlx::raw_sql(include_str!("../../migrations/0025_reschedule_first_episode_search.sql"))
+            .execute(&db)
+            .await
+            .unwrap();
+
+        let due: Vec<i64> = due_episodes(&db, now()).await.unwrap().into_iter().map(|d| d.episode).collect();
+        assert_eq!(due, vec![1]);
     }
 }
