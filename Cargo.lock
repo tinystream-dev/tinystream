@@ -759,7 +759,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "cobia"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "cobia-decoder"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "cobia-decoder-core",
  "wasm-bindgen",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "cobia-decoder-core"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "rubato",
  "symphonia",
@@ -846,18 +846,18 @@ dependencies = [
 
 [[package]]
 name = "cobia-squircle"
-version = "0.42.1"
+version = "0.43.0"
 
 [[package]]
 name = "cobia-subtitle-renderer"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "rustyass",
 ]
 
 [[package]]
 name = "cobia-subtitles"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "cobia-subtitle-renderer",
  "wasm-bindgen",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "cobia-theme"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "base64 0.22.1",
  "thiserror 2.0.21",
@@ -1621,7 +1621,7 @@ dependencies = [
 
 [[package]]
 name = "ffmpeg-sys"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "bindgen",
  "ffmpeg-src",
@@ -2520,7 +2520,7 @@ dependencies = [
 
 [[package]]
 name = "libtorrent-sys"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "cxx",
  "cxx-build",
@@ -2764,7 +2764,7 @@ dependencies = [
 
 [[package]]
 name = "native-support"
-version = "0.42.1"
+version = "0.43.0"
 
 [[package]]
 name = "nix"
