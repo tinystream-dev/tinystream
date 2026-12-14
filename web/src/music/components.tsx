@@ -13,7 +13,7 @@ import { graphql } from '../gql'
 import { request } from '../lib/api'
 import { useTilt } from '../lib/tilt'
 import { AlbumTracks, type AlbumCard, type ArtistCard, type MusicTrack, Star as StarMutation, cover, duration, hiRes, quality } from './api'
-import { current, music, usePlayer } from './player'
+import { current, music, type Entry, usePlayer } from './player'
 import { Link } from '../components/Link'
 
 /** Artwork, or a quiet note when there's none. */
@@ -313,12 +313,21 @@ export function Artists({ track, className = '' }: { track: Pick<MusicTrack, 'ar
   )
 }
 
+export function activeTrackIndex(tracks: MusicTrack[], source: string, entry: Entry | null): number {
+  if (!entry) return -1
+  const { track, source: origin } = entry
+  if (origin) return origin.list === source && tracks[origin.index]?.id === track.id ? origin.index : -1
+  const match = tracks.findIndex((t) => t.id === track.id)
+  return match === tracks.findLastIndex((t) => t.id === track.id) ? match : -1
+}
+
 /**
  * Tracks, one per row. Clicking one plays the list from there; `numbers`
  * shows track numbers (albums) instead of covers (everything else).
  */
-export function TrackList({ tracks, numbers = false, showAlbum = false, discs = false, discTitles = [], onRemove }: {
+export function TrackList({ tracks, source, numbers = false, showAlbum = false, discs = false, discTitles = [], onRemove }: {
   tracks: MusicTrack[]
+  source: string
   numbers?: boolean
   showAlbum?: boolean
   discs?: boolean
@@ -326,7 +335,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
   /** Takes the track at that place out of the list (a playlist of yours). */
   onRemove?: (index: number) => void
 }) {
-  const now = usePlayer((s) => current(s)?.track.id ?? null)
+  const now = usePlayer((s) => activeTrackIndex(tracks, source, current(s)))
   const paused = usePlayer((s) => !s.playing)
   const multiDisc = discs && new Set(tracks.map((t) => t.disc ?? 1)).size > 1
   return (
@@ -334,7 +343,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
       {tracks.map((t, i) => {
         const disc = t.disc ?? 1
         const header = multiDisc && (i === 0 || (tracks[i - 1].disc ?? 1) !== disc)
-        const here = now === t.id
+        const here = now === i
         return (
           <div key={`${t.id}-${i}`}>
             {header && (
@@ -345,7 +354,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
             )}
             <div
               role="listitem"
-              onClick={() => (here ? music.toggle() : music.play(tracks, i))}
+              onClick={() => (here ? music.toggle() : music.play(tracks, i, false, source))}
               className={`group flex h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2 transition-colors hover:bg-hover ${here ? 'text-ink' : ''}`}
             >
               <span className="grid w-8 shrink-0 place-items-center text-[13px] text-ink-3 tabular">

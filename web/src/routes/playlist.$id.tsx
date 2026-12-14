@@ -53,6 +53,7 @@ function PlaylistPage() {
   if (isPending) return <TitleSkeleton />
   if (!list) return <Page><Empty title="This playlist isn't here anymore" /></Page>
 
+  const source = `playlist:${id}`
   const update = async (input: { name?: string; public?: boolean; tracks?: number[] }) => {
     try {
       await request(UpdatePlaylist, { id, input })
@@ -93,10 +94,10 @@ function PlaylistPage() {
             {list.trackCount} song{list.trackCount === 1 ? '' : 's'}, {length(list.duration)}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            <Button variant="primary" size="lg" disabled={!list.tracks.length} onClick={() => music.play(list.tracks)}>
+            <Button variant="primary" size="lg" disabled={!list.tracks.length} onClick={() => music.play(list.tracks, 0, false, source)}>
               <Play className="size-4.5 fill-current" /> Play
             </Button>
-            <Button size="lg" disabled={!list.tracks.length} onClick={() => music.play(list.tracks, 0, true)}>
+            <Button size="lg" disabled={!list.tracks.length} onClick={() => music.play(list.tracks, 0, true, source)}>
               <Shuffle className="size-4.5" /> Shuffle
             </Button>
             {list.mine && (
@@ -124,7 +125,7 @@ function PlaylistPage() {
       </div>
       <div className="mt-10">
         {list.tracks.length ? (
-          <TrackList tracks={list.tracks} showAlbum onRemove={list.mine ? (i) => void update({ tracks: list.tracks.filter((_, j) => j !== i).map((t) => t.id) }) : undefined} />
+          <TrackList tracks={list.tracks} source={source} showAlbum onRemove={list.mine ? (i) => void update({ tracks: list.tracks.filter((_, j) => j !== i).map((t) => t.id) }) : undefined} />
         ) : (
           <Empty title="Nothing in here yet">Add songs from any album or list with their ••• menu.</Empty>
         )}
