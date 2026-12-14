@@ -264,6 +264,7 @@ async fn serve(paths: Paths) -> anyhow::Result<()> {
     automation::spawn(state.clone());
 
     spawn_config_followers(state.clone());
+    auth::spawn(state.db.clone());
     state.together.clone().spawn(state.db.clone());
     state.clips.start(&state).await;
 
