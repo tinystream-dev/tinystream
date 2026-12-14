@@ -25,6 +25,9 @@ use crate::events::Event;
 use crate::notifications;
 use crate::state::AppState;
 
+#[cfg(test)]
+mod test_support;
+
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
 }
@@ -1070,6 +1073,9 @@ fn library_provider(state: &AppState, library: &str) -> ApiResult<Provider> {
     )
 }
 
+#[cfg(test)]
+mod request_library_tests;
+
 async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Option<String>) -> ApiResult<()> {
     let (provider, provider_id, title, year, poster, overview, req_library, kind, status): (
         String,
@@ -1140,7 +1146,8 @@ async fn decide_approval(
     library: Option<&str>,
 ) -> ApiResult<()> {
     let result = sqlx::query(
-        "UPDATE requests SET state = 'approved', series_id = ?, library = COALESCE(?, library), decided_at = ?, decided_by = ?
+        "UPDATE requests SET state = 'approved', series_id = ?1,
+             library = COALESCE(?2, (SELECT library FROM series WHERE id = ?1), library), decided_at = ?3, decided_by = ?4
          WHERE id = ? AND state = 'pending'",
     )
     .bind(series_id)
