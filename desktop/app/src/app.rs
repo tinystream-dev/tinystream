@@ -958,6 +958,12 @@ impl App {
             return;
         }
         let Some(together) = &mut self.together else { return };
+        if together.snap.terminal_error.is_some() {
+            if let Some(mut player) = self.player.take() {
+                player.save(effects);
+            }
+            return;
+        }
         let Some(state) = together.snap.room.as_ref() else { return };
         let media_id = state.media_id;
         if together.snap.ended {

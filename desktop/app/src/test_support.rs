@@ -111,6 +111,27 @@ pub fn connection(signed_in: bool) -> Value {
     json!({"data":{"server":{"version":"0.38.0","signInStyle":"PROFILES","setupRequired":false,"email":true},"appearance":{"mode":"SINGLE","style":"LAYERED","mediaTint":false,"light":{"palette":{"tokens":[]}},"dark":{"palette":{"tokens":[]}}},"signInProfiles":[{"key":"opaque-profile","avatar":null,"passkey":false}],"viewer": if signed_in { json!({"id":1,"username":"David","avatar":null}) } else { Value::Null }}})
 }
 
+pub async fn room_handshakes(
+    path: &'static str,
+    statuses: &'static [&'static str],
+) -> (crate::api::Api, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+    let task = tokio::spawn(async move {
+        for status in statuses {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.unwrap());
+            }
+            assert!(request.starts_with(format!("GET {path} HTTP/1.1\r\n").as_bytes()));
+            let response = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            stream.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    (crate::api::Api::new(origin, None).unwrap(), task)
+}
+
 pub fn texture_pixels(
     device: &iced_wgpu::wgpu::Device,
     queue: &iced_wgpu::wgpu::Queue,
