@@ -102,7 +102,7 @@ type Documents = {
     "\n  mutation MusicUpdatePlaylist($id: Int!, $input: PlaylistInput!) {\n    updatePlaylist(id: $id, input: $input) {\n      id\n    }\n  }\n": typeof types.MusicUpdatePlaylistDocument,
     "\n  mutation MusicDeletePlaylist($id: Int!) {\n    deletePlaylist(id: $id)\n  }\n": typeof types.MusicDeletePlaylistDocument,
     "\n  fragment InboxFields on Inbox {\n    items {\n      ...NotificationFields\n    }\n    unread\n  }\n": typeof types.InboxFieldsFragmentDoc,
-    "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": typeof types.InboxDocument,
+    "\n  query Inbox {\n    notifications(limit: 200) {\n      ...InboxFields\n    }\n  }\n": typeof types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": typeof types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": typeof types.DeleteNotificationsDocument,
     "\n  query Playback($id: Int!) {\n    video(id: $id) {\n      ...Playback\n    }\n    server {\n      transcoding {\n        ...TranscodingFields\n      }\n    }\n  }\n": typeof types.PlaybackDocument,
@@ -279,7 +279,7 @@ const documents: Documents = {
     "\n  mutation MusicUpdatePlaylist($id: Int!, $input: PlaylistInput!) {\n    updatePlaylist(id: $id, input: $input) {\n      id\n    }\n  }\n": types.MusicUpdatePlaylistDocument,
     "\n  mutation MusicDeletePlaylist($id: Int!) {\n    deletePlaylist(id: $id)\n  }\n": types.MusicDeletePlaylistDocument,
     "\n  fragment InboxFields on Inbox {\n    items {\n      ...NotificationFields\n    }\n    unread\n  }\n": types.InboxFieldsFragmentDoc,
-    "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": types.InboxDocument,
+    "\n  query Inbox {\n    notifications(limit: 200) {\n      ...InboxFields\n    }\n  }\n": types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": types.DeleteNotificationsDocument,
     "\n  query Playback($id: Int!) {\n    video(id: $id) {\n      ...Playback\n    }\n    server {\n      transcoding {\n        ...TranscodingFields\n      }\n    }\n  }\n": types.PlaybackDocument,
@@ -720,7 +720,7 @@ export function graphql(source: "\n  fragment InboxFields on Inbox {\n    items 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n"): typeof import('./graphql').InboxDocument;
+export function graphql(source: "\n  query Inbox {\n    notifications(limit: 200) {\n      ...InboxFields\n    }\n  }\n"): typeof import('./graphql').InboxDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

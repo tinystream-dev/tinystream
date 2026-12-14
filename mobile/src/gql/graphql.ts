@@ -4995,7 +4995,7 @@ export const MusicDeletePlaylistDocument = new TypedDocumentString(`
     `) as unknown as TypedDocumentString<MusicDeletePlaylistMutation, MusicDeletePlaylistMutationVariables>;
 export const InboxDocument = new TypedDocumentString(`
     query Inbox {
-  notifications {
+  notifications(limit: 200) {
     ...InboxFields
   }
 }

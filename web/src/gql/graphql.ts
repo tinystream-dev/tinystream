@@ -6064,7 +6064,7 @@ export const PeopleDocument = new TypedDocumentString(`
 }`) as unknown as TypedDocumentString<PeopleQuery, PeopleQueryVariables>;
 export const InboxDocument = new TypedDocumentString(`
     query Inbox {
-  notifications {
+  notifications(limit: 200) {
     ...InboxFields
   }
 }

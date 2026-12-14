@@ -22,7 +22,7 @@ graphql(`
 
 const InboxQuery = graphql(`
   query Inbox {
-    notifications {
+    notifications(limit: 200) {
       ...InboxFields
     }
   }
