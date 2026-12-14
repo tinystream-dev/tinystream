@@ -84,6 +84,7 @@ export class ListenClient {
   private timers: ReturnType<typeof setInterval>[] = []
   private status: Status | null = null
   private following: Promise<void> = Promise.resolve()
+  private playbackRevision = 0
 
   constructor(
     private code: string,
@@ -184,6 +185,7 @@ export class ListenClient {
         // Someone's status changing isn't a reason to touch the player.
         const before = this.snap.room
         const moved = !before || before.current !== room.current || before.queue.join() !== room.queue.join() || JSON.stringify(before.clock) !== JSON.stringify(room.clock)
+        if (moved) this.playbackRevision++
         this.set({ room })
         if (moved) this.sync()
         break
@@ -209,12 +211,14 @@ export class ListenClient {
   private sync() {
     this.following = this.following.then(async () => {
       const r = this.snap.room
-      const at = this.where()
-      if (!r || !at || !r.queue.length) return
+      if (!r || !r.queue.length) return
+      const revision = this.playbackRevision
       const queue = getState().queue
       const changed = queue.length !== r.queue.length || r.queue.some((id, i) => queue[i]?.track.id !== id)
       const tracks = changed ? await this.tracks(r.queue) : queue.map((e) => e.track)
-      if (tracks.length !== r.queue.length) return
+      if (revision !== this.playbackRevision || tracks.length !== r.queue.length) return
+      const at = this.where()
+      if (!at) return
       const loading = getState().index !== at.index
       if (loading) this.tell('loading')
       await music.follow(tracks, at.index, at.time, at.playing)
