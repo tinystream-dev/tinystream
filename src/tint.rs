@@ -141,10 +141,7 @@ impl Tints {
             guard.retain(|k, _| !k.starts_with(&prefix));
         }
 
-        sqlx::query("DELETE FROM image_tints WHERE key LIKE ?")
-            .bind(format!("{prefix}%"))
-            .execute(&state.db)
-            .await?;
+        sqlx::query("DELETE FROM image_tints WHERE key LIKE ?").bind(format!("{prefix}%")).execute(&state.db).await?;
 
         Ok(())
     }
