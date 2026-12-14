@@ -82,8 +82,11 @@ class AudioService : MediaSessionService() {
     player=SessionPlayer(audio)
     openSession()
     refresh = {
+      val starred = data?.starred == true
       session?.setCustomLayout(listOf(
-        CommandButton.Builder().setDisplayName(if(data?.starred==true) "Unstar" else "Star").setIconResId(android.R.drawable.btn_star_big_off).setSessionCommand(SessionCommand("star",Bundle.EMPTY)).build(),
+        CommandButton.Builder().setDisplayName(if (starred) "Unstar" else "Star")
+          .setIconResId(if (starred) android.R.drawable.btn_star_big_on else android.R.drawable.btn_star_big_off)
+          .setSessionCommand(SessionCommand("star",Bundle.EMPTY)).build(),
         CommandButton.Builder().setDisplayName("Shuffle").setIconResId(android.R.drawable.ic_menu_rotate).setSessionCommand(SessionCommand("shuffle",Bundle.EMPTY)).build(),
         CommandButton.Builder().setDisplayName("Repeat").setIconResId(android.R.drawable.ic_menu_revert).setSessionCommand(SessionCommand("repeat",Bundle.EMPTY)).build(),
       ))
@@ -138,6 +141,7 @@ class AudioService : MediaSessionService() {
           audio.play()
           openSession()
           startTask()
+          refresh?.invoke()
         } else {
           command("pause")
           finishTask()
