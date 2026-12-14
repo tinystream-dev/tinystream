@@ -130,6 +130,7 @@ pub fn local_art(dir: &Path, names: &[&str]) -> Option<PathBuf> {
     None
 }
 
+#[cfg(test)]
 pub fn local_still(video: &Path) -> Option<PathBuf> {
     let stem = video.file_stem()?.to_str()?;
     local_art(video.parent()?, &[&format!("{stem}.thumbnail"), stem])
