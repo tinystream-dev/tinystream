@@ -1164,7 +1164,7 @@ impl App {
             }
         }
         if status != event::Status::Captured
-            && matches!(self.history.current().route, Route::Read(_))
+            && matches!(self.history.current().route, Route::Read(..))
             && let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
             && let Some(message) = self.books.key(key, *modifiers)
         {

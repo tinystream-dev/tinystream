@@ -104,7 +104,7 @@ fn screen(app: &App) -> Element<'_, Message> {
     let in_room = (matches!(route, Route::Together(_)) && app.together.is_some())
         || (matches!(route, Route::Listen(_)) && app.music.room_code.is_some());
     let signed_in = app.session.screen == crate::session::Screen::Ready || in_room;
-    let focus = route.is_focus() || (matches!(route, Route::Read(_)) && app.books.focused) || !signed_in;
+    let focus = route.is_focus() || (matches!(route, Route::Read(..)) && app.books.focused) || !signed_in;
 
     let base: Element<'_, Message> = if !signed_in {
         app.session.view()
@@ -456,9 +456,9 @@ fn page<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
         let signed_in = app.session.screen == crate::session::Screen::Ready;
         return crate::music::room(&app.music, signed_in, look).map(move |m| Message::Music(generation, m)).boxed();
     }
-    if matches!(app.history.current().route, Route::Book(_) | Route::Read(_)) {
+    if matches!(app.history.current().route, Route::Book(_) | Route::Read(..)) {
         let generation = app.session.generation;
-        return crate::books::view(&app.books, matches!(app.history.current().route, Route::Read(_)), look)
+        return crate::books::view(&app.books, matches!(app.history.current().route, Route::Read(..)), look)
             .map(move |message| Message::Books(generation, message))
             .boxed();
     }
@@ -625,7 +625,7 @@ fn route_title(route: &Route) -> String {
         Route::Album(id) => format!("Album {id}"),
         Route::Playlist(id) => format!("Playlist {id}"),
         Route::Book(id) => format!("Book {id}"),
-        Route::Read(id) => format!("Reading {id}"),
+        Route::Read(id, _) => format!("Reading {id}"),
         Route::Together(code) => format!("Watch Together {code}"),
         Route::Listen(code) => format!("Listen Together {code}"),
     }

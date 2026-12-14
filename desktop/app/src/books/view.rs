@@ -36,7 +36,7 @@ pub fn view<'a>(books: &'a Books, reading: bool, look: &Look) -> Element<'a, Mes
             button(if progress > 0 && !finished { "Continue reading" } else { "Read" }, look)
                 .primary()
                 .icon(Icon::BookOpen)
-                .on_press(Message::Go(Route::Read(book.card.id as u64)))
+                .on_press(Message::Go(Route::Read(book.card.id as u64, None)))
                 .boxed(),
             button(if finished { "Mark not started" } else { "Mark read" }, look)
                 .on_press_maybe((!books.busy).then_some(Message::Finish(!finished)))
@@ -272,7 +272,7 @@ fn quotes<'a>(books: &'a Books, look: &Look) -> Element<'a, Message> {
                 .padding(12)
                 .width(Fill)
                 .style({
-                    let line = look.line;
+                    let line = if books.opened_quote == Some(quote.id) { look.accent } else { look.line };
                     move |_| container::Style {
                         border: iced_core::Border { width: 1.0, color: line, radius: 10.0.into() },
                         ..Default::default()

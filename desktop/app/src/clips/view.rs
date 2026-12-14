@@ -362,8 +362,9 @@ fn quotes_by_book<'a>(app: &'a App, list: &'a List, scope: Scope, look: &Look) -
             .boxed(),
         );
         if let Some(b) = book {
-            heading = heading
-                .push(button("Read", look).small().on_press(AppMessage::Navigate(Route::Read(b.id as u64))).boxed());
+            heading = heading.push(
+                button("Read", look).small().on_press(AppMessage::Navigate(Route::Read(b.id as u64, None))).boxed(),
+            );
         }
         clips.sort_by(|a, b| a.start.total_cmp(&b.start));
         let cells: Vec<View<'a>> = clips.into_iter().map(|c| quote_card(app, c, scope, look)).collect();
@@ -543,7 +544,7 @@ fn clip_dialog<'a>(app: &'a App, open: &'a Open, c: &'a Clip, look: &Look) -> Vi
         actions = actions.push(icon_button(
             Icon::BookOpen,
             "Read from here",
-            Some(AppMessage::Navigate(Route::Read(book.id as u64))),
+            Some(AppMessage::Navigate(Route::Read(book.id as u64, Some(c.id)))),
             look,
         ));
     }
