@@ -16,7 +16,7 @@ use super::liquid::{self, Blob, Liquid};
 use super::overlay::{EDGE, fit};
 use super::select::{Morph, Shown};
 use super::squircle::{Outline, Paint, draw_over, draw_under};
-use super::theme::{Look, Style};
+use super::theme::Look;
 
 /// The panel around a popover's content: its corners, padding and width.
 #[derive(Debug, Clone, Copy)]
@@ -75,13 +75,7 @@ struct Popover<'a, Message> {
 #[derive(Default)]
 struct State {
     morph: Option<Morph>,
-}
-
-impl<Message> Popover<'_, Message> {
-    /// Whether it grows and shrinks, or just appears: Flat and reduced motion hold still.
-    fn moves(&self) -> bool {
-        self.look.style != Style::Flat && !self.look.reduce_motion
-    }
+    suppress_tip: bool,
 }
 
 impl<Message> iced_core::widget::Meta for Popover<'_, Message> {}
@@ -124,12 +118,18 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         shell: &mut iced_core::Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        // Opening needs a frame to start growing from.
-        if self.open && tree.state.downcast_ref::<State>().morph.is_none() {
+        let state = tree.state.downcast_mut::<State>();
+        // The trigger's tooltip timer keeps running behind the panel. Wait for a fresh hover.
+        state.suppress_tip = self.open || (state.suppress_tip && cursor.is_over(layout.bounds()));
+        if self.open && state.morph.is_none() && Morph::enabled(&self.look) {
             shell.request_redraw();
         }
         let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("popover trigger");
         self.trigger.update(tree, event, child, cursor, renderer, shell, viewport);
+        // iced clears overlays on a captured press, but the button only toggles on release.
+        if self.open && shell.is_event_captured() {
+            shell.invalidate_overlay();
+        }
     }
 
     fn draw(
@@ -142,6 +142,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if tree.state.downcast_ref::<State>().morph.is_some() && Morph::enabled(&self.look) {
+            return;
+        }
         let (child, tree) = layout.iter(&tree.children).next().expect("popover trigger");
         self.trigger.draw(tree, renderer, theme, style, child, cursor, viewport);
     }
@@ -179,12 +182,17 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Popover<'_, Message> {
         translation: Vector,
         window: Size,
     ) -> Vec<overlay::Element<'b, Message, Theme, Renderer>> {
-        let moves = self.moves();
+        let moves = Morph::enabled(&self.look);
         let state = tree.state.downcast_mut::<State>();
-        if !self.open && (!moves || state.morph.is_none()) {
+        if !moves {
             state.morph = None;
+        }
+        if !self.open && state.morph.is_none() {
             // Forgotten while closed, so it's built afresh the next time it opens.
             tree.children[1] = Tree::empty();
+            if state.suppress_tip {
+                return vec![];
+            }
             let (child, tree) = layout.iter_mut(&mut tree.children).next().expect("popover trigger");
             return self.trigger.overlay(tree, child, renderer, viewport, translation, window);
         }
@@ -292,18 +300,7 @@ impl<Message> Growth<'_, '_, Message> {
         let Some(morph) = self.morph else {
             return Some(Shown { clip: self.full, scale: 1.0, pivot: self.full.center(), shift: Vector::ZERO });
         };
-        if !morph.items {
-            return None;
-        }
-        let rect = morph.bounds();
-        let clip = rect.intersection(&Rectangle::with_size(self.window))?;
-        let scale = 0.94 + 0.06 * morph.opened(self.anchor, self.full);
-        Some(Shown {
-            clip,
-            scale,
-            pivot: rect.center(),
-            shift: Vector::new(rect.x - self.full.x, rect.y - self.full.y),
-        })
+        morph.shown(self.anchor, self.full, self.window)
     }
 
     /// What the panel covers as it's drawn.
@@ -335,15 +332,14 @@ impl<Message> Growth<'_, '_, Message> {
             let area = self.anchor.union(&rect).expand(Liquid::SHADOW);
             let shift = |r: Rectangle| Rectangle { x: r.x - area.x, y: r.y - area.y, ..r };
             let sheet = Blob::new(shift(rect), radius).smoothing(self.look.corners().1);
-            let mut glass: liquid::Material = material.into();
-            glass.merge = 20.0;
+            let glass = material.into();
             let pointer = cursor.position().map(|p| Point::new(p.x - area.x, p.y - area.y));
             let Some((trigger, tree, layout)) = self.trigger else {
-                liquid::draw(renderer, viewport, area, Liquid::new([sheet], glass, pointer));
+                liquid::draw(renderer, viewport, area, Liquid::new([sheet], glass, pointer).morph(opened));
                 return;
             };
             let button = Blob::new(shift(self.anchor), anchor_radius);
-            liquid::draw(renderer, viewport, area, Liquid::new([button, sheet], glass, pointer));
+            liquid::draw(renderer, viewport, area, Liquid::new([button, sheet], glass, pointer).morph(opened));
             // The button stays on top of the glass it melts into.
             if let Some(clip) = self.anchor.intersection(&viewport) {
                 renderer.with_layer(clip, |renderer| {
@@ -372,6 +368,12 @@ impl<Message> Growth<'_, '_, Message> {
         layout: Layout,
     ) {
         let viewport = Rectangle::with_size(self.window);
+        if self.morph.is_none() {
+            if self.open {
+                content.draw(tree, renderer, theme, style, layout, self.cursor(cursor), &viewport);
+            }
+            return;
+        }
         self.draw_sheet(renderer, theme, cursor, viewport);
         let Some(shown) = self.shown() else { return };
         let Shown { clip, scale, pivot, shift } = shown;
@@ -453,6 +455,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn speed_changes_preserve_the_open_player_popover() {
+        use crate::player::{self, Menu, Message};
+
+        fn quality(tree: &mut Tree) -> Option<&mut State> {
+            if tree.tag == tree::Tag::of::<State>() {
+                return Some(tree.state.downcast_mut());
+            }
+            tree.children.iter_mut().rev().find_map(quality)
+        }
+
+        let look = Look { style: crate::ui::Style::Glass, ..Look::default() };
+        let mut player = player::tests::player();
+        player.menu = Some(Menu::Quality);
+        let mut tree = Tree::empty();
+        let refresh = |tree: &mut Tree, player: &player::Player| {
+            tree.diff::<Message, Theme, Renderer>(&mut player::view(player, (0.0, 0.0), &look));
+        };
+        refresh(&mut tree, &player);
+        quality(&mut tree).unwrap().morph = Some(Morph::from(Rectangle::with_size(Size::new(32.0, 32.0))));
+        player.update(Message::Rate(1.5), &mut Vec::new());
+        refresh(&mut tree, &player);
+        assert!(quality(&mut tree).unwrap().morph.is_some());
+        player.hud = None;
+        refresh(&mut tree, &player);
+        assert!(quality(&mut tree).unwrap().morph.is_some());
+    }
+
+    #[test]
     fn grows_out_of_its_button_and_back_in() {
         let anchor = Rectangle::new(Point::new(200.0, 12.0), Size::new(32.0, 32.0));
         let full = Rectangle::new(Point::new(12.0, 52.0), Size::new(384.0, 420.0));
@@ -468,9 +498,11 @@ mod tests {
         assert!((morph.bounds().width - full.width).abs() < 1.0);
         let opened = n;
         while morph.step(frame(n), false, anchor, full) && n < opened + 480 {
+            let rect = morph.bounds();
+            assert!(rect.width >= anchor.width && rect.height >= anchor.height, "{rect:?}");
             n += 1;
         }
         assert!((morph.bounds().width - anchor.width).abs() < 1.0);
-        assert!(!morph.items);
+        assert!(morph.shown(anchor, full, Size::new(800.0, 600.0)).is_none());
     }
 }

@@ -227,6 +227,7 @@ function useLiveUpdates(enabled: boolean) {
         }
       },
       onConnected,
+      () => invalidate(['auth']),
     )
   }, [enabled, qc])
 }
@@ -239,7 +240,7 @@ function Gate() {
   const path = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname })
   const fullscreen = path === '/link' || path.startsWith('/watch/') || path.startsWith('/together/') || path.startsWith('/listen/')
   const video = path.startsWith('/watch/') || path.startsWith('/together/')
-  useLiveUpdates(!!data?.viewer)
+  useLiveUpdates(!!data?.viewer && path !== '/reset')
   useAppearance(data?.viewer?.id ?? null, !isPending)
   useFavicon()
   useEffect(() => {

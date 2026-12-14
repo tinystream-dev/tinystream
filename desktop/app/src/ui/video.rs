@@ -16,7 +16,7 @@ use iced_wgpu::primitive::{self, Primitive, Renderer as _};
 use iced_wgpu::wgpu;
 use iced_widget::Renderer;
 
-use crate::platform::{self, Desktop, VideoSurface};
+use crate::platform::{self, Desktop, SubtitleFrame, VideoSurface};
 
 /// The ambient light's size, as in `video.wgsl`.
 const AMBIENT: (u32, u32) = (32, 18);
@@ -28,6 +28,7 @@ const SAMPLE: Duration = Duration::from_millis(150);
 pub struct Screen {
     mpv: mpv::Mpv,
     surface: OnceLock<Result<Box<dyn VideoSurface>, String>>,
+    subtitle_frame: Mutex<SubtitleFrame>,
     subtitles: Mutex<Option<Arc<crate::player::subtitles::Document>>>,
     #[cfg(test)]
     drawn: std::sync::atomic::AtomicU64,
@@ -44,6 +45,7 @@ impl Screen {
         let screen = Arc::new(Self {
             mpv,
             surface: OnceLock::new(),
+            subtitle_frame: Mutex::default(),
             subtitles: Mutex::new(None),
             #[cfg(test)]
             drawn: std::sync::atomic::AtomicU64::new(0),
@@ -52,6 +54,14 @@ impl Screen {
             screen.surface(device);
         }
         screen
+    }
+
+    pub fn subtitle_frame(&self, frame: SubtitleFrame) {
+        let mut current = self.subtitle_frame.lock().unwrap();
+        *current = frame;
+        if let Some(Ok(surface)) = self.surface.get() {
+            surface.subtitle_frame(frame);
+        }
     }
 
     pub fn subtitles(&self, document: Option<Arc<crate::player::subtitles::Document>>) {
@@ -76,9 +86,14 @@ impl Screen {
     }
 
     fn surface(&self, device: &wgpu::Device) -> Option<&dyn VideoSurface> {
+        if let Some(surface) = self.surface.get() {
+            return surface.as_ref().ok().map(|surface| &**surface);
+        }
+        let frame = self.subtitle_frame.lock().unwrap();
         let surface = self.surface.get_or_init(|| {
             let wake = WAKE.get().cloned().unwrap_or_else(|| Arc::new(|| {}));
             platform::Current::video(device, &self.mpv, wake)
+                .inspect(|surface| surface.subtitle_frame(*frame))
                 .inspect(|surface| surface.subtitles(self.subtitles.lock().unwrap().clone()))
                 .inspect_err(|error| tracing::error!("can't show video: {error}"))
         });
@@ -601,11 +616,13 @@ mod tests {
         });
         let adapter = futures::executor::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, queue) = platform::Current::request_device(&adapter, &Default::default()).unwrap();
-        let mpv =
-            mpv::Mpv::new(&[("vo", "libmpv"), ("ao", "null"), ("pause", "yes"), ("sid", "no"), ("keep-open", "yes")])
-                .unwrap();
+        let engine = crate::player::engine::Engine::local().unwrap();
+        engine.set("ao", "null");
+        engine.set("pause", true);
+        let mpv = &engine.mpv;
         assert!(mpv.get_property::<String>("libass-version").is_err());
         let screen = Screen::new(mpv.clone());
+        engine.listener(Some(&screen))(Box::new(|_| {}));
         let surface = screen.surface(&device).unwrap();
         surface.resize(800, 450);
         let document = document();

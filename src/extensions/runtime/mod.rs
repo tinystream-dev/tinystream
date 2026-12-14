@@ -732,10 +732,49 @@ fn forget_compiled(dir: &Path, id: &str, keep: Option<&str>) {
 }
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let partial = path.with_extension("partial");
-    std::fs::write(&partial, bytes).with_context(|| format!("can't write {}", partial.display()))?;
-    std::fs::rename(&partial, path)?;
-    Ok(())
+    use std::io::Write as _;
+
+    use rand::RngCore as _;
+
+    let mut nonce = [0u8; 8];
+    rand::rng().fill_bytes(&mut nonce);
+    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let partial_name = format!(".{name}.{}.partial", hex::encode(nonce));
+    let partial = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(partial_name),
+        _ => PathBuf::from(partial_name),
+    };
+
+    let mut file =
+        std::fs::File::create_new(&partial).with_context(|| format!("can't create {}", partial.display()))?;
+    let result = (|| -> anyhow::Result<()> {
+        file.write_all(bytes).with_context(|| format!("can't write {}", partial.display()))?;
+        file.sync_all().with_context(|| format!("can't sync {}", partial.display()))?;
+        drop(file);
+        replace(&partial, path).with_context(|| format!("can't rename {} to {}", partial.display(), path.display()))?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+
+    result
+}
+
+/// Renames `from` over `to`, retrying while Windows denies it because another rename onto `to` is
+/// underway.
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(tries));
+            },
+            result => return result,
+        }
+    }
 }
 
 /// Reads the manifest from the `.wasm`'s custom section, wherever it is in the component.

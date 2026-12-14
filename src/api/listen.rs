@@ -11,6 +11,7 @@ use futures::{SinkExt, StreamExt};
 use rand::seq::IndexedRandom;
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::SqlitePool;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::music::{
@@ -72,7 +73,15 @@ async fn enter(state: &AppState, code: &str, headers: &HeaderMap) -> ApiResult<(
 /// Whether someone could see everything queued anyway.
 async fn queue_visible(state: &AppState, user: &User, queue: &[i64]) -> ApiResult<bool> {
     let libs = crate::music::libraries(state, user);
-    Ok(!libs.is_empty() && catalog::tracks(&state.db, &libs, queue).await?.len() == queue.len())
+    Ok(queue_visible_in(&state.db, &libs, queue).await?)
+}
+
+async fn queue_visible_in(db: &SqlitePool, libs: &[String], queue: &[i64]) -> sqlx::Result<bool> {
+    if queue.is_empty() || libs.is_empty() {
+        return Ok(false);
+    }
+
+    Ok(catalog::tracks(db, libs, queue).await?.len() == queue.len())
 }
 
 async fn room_track(state: &AppState, room: &Room, id: i64) -> ApiResult<Track> {
@@ -467,4 +476,30 @@ pub async fn avatar(
     }
 
     users::avatar_image(&state, user_id, &headers).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn empty_queue_is_not_visible_to_uninvited_users() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES (1, 'Music', '/music/a.flac', 100, 1, 'k1', 'Song A', 'Artist', 'Album', 180.0, 'flac', 'flac', 1),
+                    (2, 'Private', '/private/b.flac', 100, 1, 'k2', 'Song B', 'Artist', 'Album', 200.0, 'flac', 'flac', 1);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let libs = vec!["Music".to_string()];
+
+        assert!(!queue_visible_in(&db, &libs, &[]).await.unwrap());
+        assert!(!queue_visible_in(&db, &[], &[1]).await.unwrap());
+        assert!(queue_visible_in(&db, &libs, &[1]).await.unwrap());
+        assert!(!queue_visible_in(&db, &libs, &[1, 2]).await.unwrap());
+    }
 }

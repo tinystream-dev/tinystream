@@ -327,7 +327,10 @@ fn run(req: &StreamRequest, hw: Option<&BufferRef>, hardware_decode: bool, sink:
     }
 
     if let Video::Transcode(t) = &mut video {
-        t.packet(None, &mut mux, sink)?;
+        match t.packet(None, &mut mux, sink) {
+            Err(Stop::Failed(e)) if t.hw_attempted && !sink.sent => return Err(Stop::Hardware(e)),
+            r => r?,
+        }
     }
 
     if let Some(Audio::Transcode(t)) = &mut audio {

@@ -277,11 +277,19 @@ struct Stored {
     state: String,
     torrent: Option<Vec<u8>>,
     resume: Option<Vec<u8>>,
+    recover_import: bool,
 }
 
-async fn restore(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
+async fn restore(
+    state: &Arc<AppState>,
+    engine: &Engine,
+    pending_imports: &mut HashMap<String, i64>,
+) -> anyhow::Result<()> {
     let rows: Vec<Stored> = sqlx::query_as(
-        "SELECT id, hash, link, save_path, state, torrent, resume FROM downloads WHERE state IN ('downloading', 'seeding', 'paused')",
+        "SELECT id, hash, link, save_path, state, torrent, resume,
+                (import_state = 'pending' AND (series_id IS NOT NULL OR movie_id IS NOT NULL OR target_library IS NOT NULL)
+                 AND (state = 'seeding' OR (state = 'paused' AND finished_at IS NOT NULL))) AS recover_import
+         FROM downloads WHERE state IN ('downloading', 'seeding', 'paused')",
     )
     .fetch_all(&state.db)
     .await?;
@@ -311,6 +319,9 @@ async fn restore(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
                         .execute(&state.db)
                         .await?;
                 }
+                if row.recover_import {
+                    pending_imports.insert(hash, row.id);
+                }
             },
             Err(e) => {
                 tracing::warn!("can't restore download {}: {e:#}", row.id);
@@ -325,6 +336,32 @@ async fn restore(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+fn queue_import(state: &Arc<AppState>, id: i64, verification_error: Option<String>) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        if let Err(err) = super::import::run_pending(&state, id, verification_error.as_deref()).await {
+            tracing::error!("importing download {id}: {err:#}");
+        }
+    });
+}
+
+fn recover_imports(state: &Arc<AppState>, engine: &Engine, pending_imports: &mut HashMap<String, i64>) {
+    pending_imports.retain(|hash, id| {
+        let Some(status) = engine.status(hash) else { return false };
+        let error = if !status.error.is_empty() {
+            Some(format!("couldn't verify downloaded files after restart: {}", status.error))
+        } else {
+            match status.state {
+                4 | 5 => None,
+                3 if status.has_metadata => Some("downloaded files are missing or incomplete after restart".into()),
+                _ => return true,
+            }
+        };
+        queue_import(state, *id, error);
+        false
+    });
 }
 
 fn rules(json: Option<&str>, config: &Config) -> Seeding {
@@ -360,6 +397,25 @@ fn seeding_done(rules: &Seeding, s: &lt::Status) -> Option<String> {
     None
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeedingOutcome {
+    Skip,
+    Pause,
+    Remove { delete_files: bool },
+}
+
+fn seeding_outcome(import_state: &str, import_mode: Option<&str>, then: SeedAction) -> SeedingOutcome {
+    if matches!(import_state, "pending" | "partial") {
+        return SeedingOutcome::Skip;
+    }
+
+    if then == SeedAction::Remove && import_state == "done" {
+        SeedingOutcome::Remove { delete_files: import_mode != Some("move") }
+    } else {
+        SeedingOutcome::Pause
+    }
+}
+
 async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     let config = state.config.current();
 
@@ -376,28 +432,30 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
             continue;
         }
 
-        if import_state == "pending" {
+        if matches!(import_state.as_str(), "pending" | "partial") {
             continue;
         }
 
         let rules = rules(seeding.as_deref(), &config);
         let Some(why) = seeding_done(&rules, &status) else { continue };
 
-        let imported = import_state == "done" && import_mode.as_deref() != Some("move");
+        match seeding_outcome(&import_state, import_mode.as_deref(), rules.then) {
+            SeedingOutcome::Skip => continue,
+            SeedingOutcome::Remove { delete_files } => {
+                tracing::info!("done seeding {} ({why}); removing it", status.name);
+                engine.remove(&hash, delete_files);
 
-        if rules.then == SeedAction::Remove && (imported || import_mode.as_deref() == Some("move")) {
-            tracing::info!("done seeding {} ({why}); removing it", status.name);
-            engine.remove(&hash, imported);
-
-            sqlx::query("UPDATE downloads SET state = 'done', removed_at = ? WHERE id = ?")
-                .bind(now())
-                .bind(id)
-                .execute(&state.db)
-                .await?;
-        } else {
-            tracing::info!("done seeding {} ({why}); pausing it", status.name);
-            engine.pause(&hash);
-            sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ?").bind(id).execute(&state.db).await?;
+                sqlx::query("UPDATE downloads SET state = 'done', removed_at = ? WHERE id = ?")
+                    .bind(now())
+                    .bind(id)
+                    .execute(&state.db)
+                    .await?;
+            },
+            SeedingOutcome::Pause => {
+                tracing::info!("done seeding {} ({why}); pausing it", status.name);
+                engine.pause(&hash);
+                sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ?").bind(id).execute(&state.db).await?;
+            },
         }
 
         state.events.send(Event::DownloadsChanged);
@@ -430,13 +488,7 @@ async fn handle_events(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result
                         .await?;
 
                     if let Some(id) = id {
-                        let state = state.clone();
-
-                        tokio::spawn(async move {
-                            if let Err(err) = super::import::run(&state, id).await {
-                                tracing::error!("importing download {id}: {err:#}");
-                            }
-                        });
+                        queue_import(state, id, None);
                     }
                 }
             },
@@ -479,8 +531,9 @@ async fn handle_events(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result
 pub fn spawn(state: Arc<AppState>) {
     tokio::spawn(async move {
         let engine = &state.automation.engine;
+        let mut pending_imports = HashMap::new();
 
-        if let Err(e) = restore(&state, engine).await {
+        if let Err(e) = restore(&state, engine, &mut pending_imports).await {
             tracing::error!("restoring downloads: {e:#}");
         }
 
@@ -510,6 +563,8 @@ pub fn spawn(state: Arc<AppState>) {
             if let Err(e) = handle_events(&state, engine).await {
                 tracing::error!("torrent events: {e:#}");
             }
+
+            recover_imports(&state, engine, &mut pending_imports);
 
             if last_rules.elapsed() > Duration::from_secs(30) {
                 last_rules = Instant::now();
@@ -579,4 +634,37 @@ pub async fn flush(state: &AppState) {
 
 pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(path).with_context(|| format!("can't create the download folder {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeding_outcome_keeps_pending_and_partial_imports_alive() {
+        assert_eq!(seeding_outcome("pending", None, SeedAction::Remove), SeedingOutcome::Skip);
+        assert_eq!(seeding_outcome("partial", Some("move"), SeedAction::Remove), SeedingOutcome::Skip);
+        assert_eq!(seeding_outcome("partial", Some("hardlink"), SeedAction::Remove), SeedingOutcome::Skip);
+        assert_eq!(seeding_outcome("partial", Some("move"), SeedAction::Pause), SeedingOutcome::Skip);
+    }
+
+    #[test]
+    fn seeding_outcome_only_removes_completed_imports() {
+        assert_eq!(
+            seeding_outcome("done", Some("move"), SeedAction::Remove),
+            SeedingOutcome::Remove { delete_files: false }
+        );
+        assert_eq!(
+            seeding_outcome("done", Some("hardlink"), SeedAction::Remove),
+            SeedingOutcome::Remove { delete_files: true }
+        );
+        assert_eq!(
+            seeding_outcome("done", Some("copy"), SeedAction::Remove),
+            SeedingOutcome::Remove { delete_files: true }
+        );
+        assert_eq!(seeding_outcome("done", None, SeedAction::Remove), SeedingOutcome::Remove { delete_files: true });
+        assert_eq!(seeding_outcome("done", Some("move"), SeedAction::Pause), SeedingOutcome::Pause);
+        assert_eq!(seeding_outcome("failed", None, SeedAction::Remove), SeedingOutcome::Pause);
+        assert_eq!(seeding_outcome("failed", Some("move"), SeedAction::Remove), SeedingOutcome::Pause);
+    }
 }

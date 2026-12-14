@@ -34,8 +34,8 @@ pub fn palette(app: &App) -> Vec<PaletteItem> {
         .into_iter()
         .filter(|(_, route)| allowed(b, route))
         .map(|(label, route)| PaletteItem {
-            label: if route == Route::Discover && !b.can().manage_shows {
-                "Request shows".into()
+            label: if route == Route::Discover && !b.can().manage_shows && !b.can().downloads {
+                "Request media".into()
             } else {
                 label.into()
             },
@@ -128,9 +128,10 @@ pub fn palette(app: &App) -> Vec<PaletteItem> {
             }
         }
     }
-    if !needle.is_empty() && b.features() && (b.can().manage_shows || b.can().request) {
+    if !needle.is_empty() && b.features() && (b.can().manage_shows || b.can().downloads || b.can().request) {
+        let add = b.can().manage_shows || b.can().downloads;
         items.push(PaletteItem {
-            label: format!("{} “{}”", if b.can().manage_shows { "Add" } else { "Request" }, app.query.trim()),
+            label: format!("{} “{}”", if add { "Add" } else { "Request" }, app.query.trim()),
             target: PaletteTarget::Discover(app.query.trim().into()),
             group: "Discover",
             image: None,
@@ -417,6 +418,85 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                     button("Request", look)
                         .primary()
                         .on_press_maybe((!b.busy).then(|| act(b, Action::Request(r.clone(), b.note.clone()))))
+                        .boxed(),
+                );
+            }
+        },
+        Dialog::AddMedia(item) => {
+            let can_download = b.can().manage_shows || b.can().downloads;
+            let (width, height) = if item.kind == "MUSIC" { (80.0, 80.0) } else { (80.0, 120.0) };
+            let mut about = column![text(&item.title, ty::S15, look.ink).font(SEMIBOLD)].spacing(4).width(Fill);
+            if let Some(subtitle) = &item.subtitle {
+                about = about.push(text(subtitle, ty::SM, look.ink_2).boxed());
+            }
+            about = about.push(text(super::discover::media_facts(item), ty::SM, look.ink_3).boxed());
+            if let Some(overview) = &item.overview {
+                about = about.push(
+                    container(text(overview, ty::S13, look.ink_2))
+                        .padding(Padding { top: 4.0, ..Padding::ZERO })
+                        .boxed(),
+                );
+            }
+            content = content
+                .push(row![picture(b, item.poster.as_deref(), width, height, 10.0, look), about].spacing(16).boxed());
+            let mut source = row![text(super::discover::media_source(item), ty::XS, look.ink_3)]
+                .spacing(8)
+                .align_y(Alignment::Center);
+            if let Some(page) = &item.page {
+                source = source.push(
+                    button("Source", look).small().plain().on_press(msg(b, Message::OpenPage(page.clone()))).boxed(),
+                );
+            }
+            content = content.push(column![text(&item.raw_title, ty::XS, look.ink_2), source].spacing(4).boxed());
+            if can_download {
+                let libraries = b.media_libraries(&item.kind);
+                if libraries.is_empty() {
+                    content = content.push(
+                        text(
+                            format!(
+                                "No {} library exists yet. Add one in Settings → Libraries first.",
+                                super::discover::kind_label(&item.kind).to_lowercase()
+                            ),
+                            ty::SM,
+                            look.ink_2,
+                        )
+                        .boxed(),
+                    );
+                } else {
+                    let names: Vec<String> = libraries.iter().map(|l| l.name.clone()).collect();
+                    content = content.push(field(
+                        "Library",
+                        crate::ui::select::select(
+                            (!b.pick_library.is_empty()).then(|| b.pick_library.clone()),
+                            names,
+                            Clone::clone,
+                            move |name| msg(b, Message::PickLibrary(name)),
+                            look,
+                        ),
+                        None,
+                        look,
+                    ));
+                    if libraries.iter().find(|l| l.name == b.pick_library).is_some_and(|l| !l.managed) {
+                        content = content.push(
+                            text(
+                                format!(
+                                    "{} isn't managed; can't import into it until Managed is turned on in Settings.",
+                                    b.pick_library
+                                ),
+                                ty::XS,
+                                look.warn,
+                            )
+                            .boxed(),
+                        );
+                    }
+                }
+                footer.push(
+                    button(if item.downloading { "Downloading" } else { "Download" }, look)
+                        .primary()
+                        .on_press_maybe(
+                            (!b.busy && !item.downloading && !b.pick_library.is_empty())
+                                .then(|| act(b, Action::AddMediaDownload(item.clone(), b.pick_library.clone()))),
+                        )
                         .boxed(),
                 );
             }
@@ -753,6 +833,107 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                 content = content.push((scrollable(list).height(iced_core::Length::Shrink.max(420))).boxed());
             } else {
                 content = content.push((pending(b, &key, look)).boxed());
+            }
+        },
+        Dialog::Subtitles { video, name } => {
+            content = content
+                .push(text(format!("Download subtitles for “{name}”"), ty::S15, look.ink).font(SEMIBOLD).boxed())
+                .push(
+                    row![
+                        container(
+                            input(
+                                "subtitle-query",
+                                &b.subtitle_input,
+                                "Filter by title or release (optional)",
+                                move |q| msg(b, Message::SubtitleQuery(q)),
+                                look,
+                            )
+                            .on_submit(msg(b, Message::SubtitleSubmit))
+                            .boxed(),
+                        )
+                        .width(Fill),
+                        container(
+                            input(
+                                "subtitle-langs",
+                                &b.subtitle_langs_input,
+                                "en, es",
+                                move |l| msg(b, Message::SubtitleLangs(l)),
+                                look,
+                            )
+                            .on_submit(msg(b, Message::SubtitleSubmit))
+                            .boxed(),
+                        )
+                        .width(120),
+                        button("Search", look).primary().on_press(msg(b, Message::SubtitleSubmit)).boxed()
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .boxed(),
+                );
+            let key = Key::Subtitles(*video, b.subtitle_query.clone(), b.subtitle_langs.clone());
+            if let Some(d) = b.data(&key) {
+                let mut list = Column::<View<'a>>::new().spacing(6);
+                for c in &d.search_subtitles {
+                    let mut badges = vec![badge(c.language.to_uppercase(), Tone::Quiet, look)];
+                    if c.moviehash_match {
+                        badges.push(badge("Exact match", Tone::Ok, look));
+                    }
+                    if c.hearing_impaired {
+                        badges.push(badge("SDH", Tone::Quiet, look));
+                    }
+                    if c.foreign_parts_only {
+                        badges.push(badge("Forced", Tone::Quiet, look));
+                    }
+                    if c.from_trusted {
+                        badges.push(badge("Trusted", Tone::Quiet, look));
+                    }
+                    if c.ai_translated || c.machine_translated {
+                        badges.push(badge("AI", Tone::Quiet, look));
+                    }
+                    let mut meta = vec![format!("{} downloads", c.download_count)];
+                    if let Some(fps) = c.fps {
+                        meta.push(format!("{fps} fps"));
+                    }
+                    if let Some(uploader) = &c.uploader {
+                        meta.push(uploader.clone());
+                    }
+                    let done = b.downloaded_subs.contains(&c.file_id);
+                    let action = act(
+                        b,
+                        Action::DownloadSubtitle {
+                            video: *video,
+                            file_id: c.file_id,
+                            language: c.language.clone(),
+                            hearing_impaired: c.hearing_impaired,
+                            foreign_parts_only: c.foreign_parts_only,
+                        },
+                    );
+                    list = list.push(raised(
+                        column![
+                            text(c.release.as_deref().unwrap_or(&c.file_name), ty::S13, look.ink).font(MEDIUM).boxed(),
+                            line(badges),
+                            row![
+                                text(meta.join(" · "), ty::XS, look.ink_3).width(Fill),
+                                button(if done { "Downloaded" } else { "Download" }, look)
+                                    .primary()
+                                    .small()
+                                    .on_press_maybe((!b.busy && !done).then_some(action))
+                                    .boxed()
+                            ]
+                            .spacing(12)
+                            .align_y(Alignment::Center)
+                        ]
+                        .spacing(6)
+                        .boxed(),
+                        look,
+                    ));
+                }
+                if d.search_subtitles.is_empty() {
+                    list = list.push(layout::empty("No subtitles found", None, look));
+                }
+                content = content.push(scrollable(list).height(iced_core::Length::Shrink.max(420)).boxed());
+            } else {
+                content = content.push(pending(b, &key, look));
             }
         },
     }

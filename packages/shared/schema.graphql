@@ -18,6 +18,64 @@ type AccountLink {
 	expiresAt: Int!
 }
 
+type AddMediaCatalog {
+	hasSources: Boolean!
+	sources: [String!]!
+	libraries: [AddMediaLibrary!]!
+	recommendations: [AddMediaItem!]!
+	shows: [AddMediaItem!]!
+	movies: [AddMediaItem!]!
+	books: [AddMediaItem!]!
+	music: [AddMediaItem!]!
+	errors: [String!]!
+}
+
+input AddMediaDownloadInput {
+	library: String!
+	kind: AddMediaKind!
+	title: String!
+	poster: String
+	release: ReleaseInput!
+}
+
+type AddMediaItem {
+	id: String!
+	kind: AddMediaKind!
+	title: String!
+	rawTitle: String!
+	subtitle: String
+	year: Int
+	poster: String
+	overview: String
+	genres: [String!]!
+	format: String
+	source: String!
+	size: Int
+	seeders: Int
+	leechers: Int
+	published: Int
+	page: String
+	link: String!
+	infoHash: String
+	because: String
+	similarityScore: Float
+	inLibrary: Boolean!
+	downloading: Boolean!
+}
+
+enum AddMediaKind {
+	SHOW
+	MOVIE
+	BOOK
+	MUSIC
+}
+
+type AddMediaLibrary {
+	name: String!
+	kind: LibraryKind!
+	managed: Boolean!
+}
+
 type Album {
 	id: Int!
 	name: String!
@@ -485,6 +543,7 @@ input ConfigPatch {
 	log: LogConfigInput
 	scan: ScanConfigInput
 	metadata: MetadataConfigInput
+	subtitles: SubtitlesConfigInput
 	transcode: TranscodeConfigInput
 	clips: ClipsConfigInput
 	music: MusicConfigInput
@@ -640,6 +699,21 @@ enum DownloadState {
 	DONE
 	FAILED
 	REMOVED
+}
+
+input DownloadSubtitleInput {
+	videoId: Int!
+	fileId: Int!
+	language: String!
+	hearingImpaired: Boolean! = false
+	foreignPartsOnly: Boolean! = false
+}
+
+type DownloadedSubtitle {
+	track: SubtitleTrack!
+	filename: String!
+	remaining: Int
+	resetTime: String
 }
 
 type DownloadsConfig {
@@ -1481,6 +1555,7 @@ type Mutation {
 	unshareClip(id: Int!, userId: Int!): Clip!
 	hideClip(id: Int!): Int!
 	dropClipRenders: Int!
+	downloadSubtitle(input: DownloadSubtitleInput!): DownloadedSubtitle!
 	markNotificationsRead(ids: [Int!]): Inbox!
 	deleteNotifications(id: Int): Inbox!
 	updateSettings(patch: ConfigPatch!): Settings!
@@ -1509,6 +1584,7 @@ type Mutation {
 	"""
 	setServerAppearance(input: ServerAppearanceInput!): ServerAppearance!
 	grabRelease(release: ReleaseInput!, seriesId: Int, episodes: [EpisodeNumberInput!]! = []): Download!
+	addMediaDownload(input: AddMediaDownloadInput!): Download!
 	pauseDownloads(ids: [Int!]!): [Download!]!
 	resumeDownloads(ids: [Int!]!): [Download!]!
 	recheckDownloads(ids: [Int!]!): [Download!]!
@@ -2040,6 +2116,7 @@ type Query {
 	clip(id: Int!): Clip
 	clipAllowance: ClipAllowance!
 	clipStorage: ClipStorage!
+	searchSubtitles(videoId: Int!, languages: [String!], query: String): [SubtitleCandidate!]!
 	notifications(limit: Int! = 60): Inbox!
 	settings: Settings!
 	folders(path: String): FolderListing!
@@ -2059,6 +2136,7 @@ type Query {
 	What a code holds, to look at before importing it.
 	"""
 	decodeScheme(code: String!): DecodedScheme!
+	addMedia(query: String, kind: AddMediaKind, source: String): AddMediaCatalog!
 	downloads: [Download!]!
 	download(id: Int!): Download
 	downloadEngine: DownloadEngine!
@@ -2121,6 +2199,7 @@ type Release {
 	leechers: Int
 	published: Int
 	page: String
+	categories: [String!]!
 }
 
 type ReleaseAttributes {
@@ -2152,6 +2231,7 @@ input ReleaseInput {
 	leechers: Int
 	published: Int
 	page: String
+	categories: [String!]! = []
 }
 
 type RenameSuggestion {
@@ -2412,6 +2492,7 @@ type Server {
 	version: String!
 	signInStyle: SignInStyle!
 	clips: Boolean!
+	subtitles: Boolean!
 	downloads: Boolean!
 	smtp: Boolean!
 	email: Boolean!
@@ -2445,6 +2526,7 @@ type Settings {
 	log: LogConfig!
 	scan: ScanConfig!
 	metadata: MetadataConfig!
+	subtitles: SubtitlesConfig!
 	transcode: TranscodeConfig!
 	clips: ClipsConfig!
 	music: MusicConfig!
@@ -2578,6 +2660,22 @@ type Subscription {
 	events: Event!
 }
 
+type SubtitleCandidate {
+	fileId: Int!
+	fileName: String!
+	language: String!
+	release: String
+	fps: Float
+	downloadCount: Int!
+	hearingImpaired: Boolean!
+	foreignPartsOnly: Boolean!
+	aiTranslated: Boolean!
+	machineTranslated: Boolean!
+	fromTrusted: Boolean!
+	moviehashMatch: Boolean!
+	uploader: String
+}
+
 type SubtitleTrack {
 	id: String!
 	codec: String!
@@ -2587,6 +2685,22 @@ type SubtitleTrack {
 	forced: Boolean!
 	supported: Boolean!
 	image: Boolean!
+}
+
+type SubtitlesConfig {
+	apiKey: String
+	username: String
+	password: String
+	languages: [String!]!
+	autoDownload: Boolean!
+}
+
+input SubtitlesConfigInput {
+	apiKey: String
+	username: String
+	password: String
+	languages: [String!]!
+	autoDownload: Boolean!
 }
 
 type TailscaleConfig {

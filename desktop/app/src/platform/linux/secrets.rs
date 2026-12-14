@@ -15,6 +15,8 @@ use zbus::{Connection, Proxy};
 use crate::api::Token;
 use crate::secrets::{Secrets, Stored};
 
+const APP: &str = "org.getcobia.Cobia";
+const LEGACY: &str = "dev.tinystream.Tinystream";
 const SERVICE: &str = "org.freedesktop.secrets";
 const ROOT: &str = "/org/freedesktop/secrets";
 type Secret = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
@@ -159,9 +161,9 @@ impl Service {
         Ok(result)
     }
 
-    async fn items(&self, id: u64) -> Result<Vec<OwnedObjectPath>> {
+    async fn items(&self, app: &str, id: u64) -> Result<Vec<OwnedObjectPath>> {
         let proxy = self.proxy(ROOT, "org.freedesktop.Secret.Service").await?;
-        let attributes = HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
+        let attributes = HashMap::from([("application", app.to_string()), ("server", id.to_string())]);
         let (mut unlocked, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) =
             proxy.call("SearchItems", &(attributes,)).await?;
         if !locked.is_empty() {
@@ -175,7 +177,11 @@ impl Service {
     }
 
     async fn get(&self, id: u64) -> Result<Option<Token>> {
-        let Some(item) = self.items(id).await?.into_iter().next() else { return Ok(None) };
+        let mut items = self.items(APP, id).await?;
+        if items.is_empty() {
+            items = self.items(LEGACY, id).await?;
+        }
+        let Some(item) = items.into_iter().next() else { return Ok(None) };
         let proxy = self.proxy(item.as_str(), "org.freedesktop.Secret.Item").await?;
         let (_, _, bytes, _): Secret = proxy.call("GetSecret", &(&self.session,)).await?;
         Ok(Some(Token(String::from_utf8(bytes).map_err(|_| anyhow::anyhow!("Invalid saved credential."))?)))
@@ -183,7 +189,9 @@ impl Service {
 
     async fn set(&self, id: u64, token: Option<Token>) -> Result<()> {
         let Some(token) = token else {
-            for item in self.items(id).await? {
+            let mut items = self.items(LEGACY, id).await?;
+            items.extend(self.items(APP, id).await?);
+            for item in items {
                 let proxy = self.proxy(item.as_str(), "org.freedesktop.Secret.Item").await?;
                 let prompt: OwnedObjectPath = proxy.call("Delete", &()).await?;
                 if prompt.as_str() != "/" {
@@ -192,6 +200,10 @@ impl Service {
             }
             return Ok(());
         };
+        self.save(APP, id, token).await
+    }
+
+    async fn save(&self, app: &str, id: u64, token: Token) -> Result<()> {
         let service = self.proxy(ROOT, "org.freedesktop.Secret.Service").await?;
         let mut collection: OwnedObjectPath = service.call("ReadAlias", &("default",)).await?;
         if collection.as_str() == "/" {
@@ -206,7 +218,7 @@ impl Service {
             self.prompt(prompt).await?;
         }
         let proxy = self.proxy(collection.as_str(), "org.freedesktop.Secret.Collection").await?;
-        let attributes = HashMap::from([("application", "org.getcobia.Cobia".to_string()), ("server", id.to_string())]);
+        let attributes = HashMap::from([("application", app.to_string()), ("server", id.to_string())]);
         let properties = HashMap::from([
             ("org.freedesktop.Secret.Item.Label", Value::from("Cobia sign-in")),
             ("org.freedesktop.Secret.Item.Attributes", Value::from(attributes)),
@@ -248,8 +260,16 @@ mod tests {
         run(async {
             let store = LinuxSecrets::default();
             let id = u64::MAX;
-            let fallback = store.set(id, Some(Token("first-test-credential".into()))).await.unwrap();
-            assert_eq!(fallback, std::env::var("COBIA_TEST_FILE_SECRETS").is_ok());
+            let fallback = std::env::var("COBIA_TEST_FILE_SECRETS").is_ok();
+            let token = Token("first-test-credential".into());
+            if fallback {
+                let old = crate::paths::state_dir().unwrap().with_file_name("tinystream").join("tokens");
+                write_at(&old, id, Some(token)).unwrap();
+            } else {
+                Service::open().await.unwrap().save(LEGACY, id, token).await.unwrap();
+            }
+            crate::paths::migrate().unwrap();
+            assert_eq!(store.get(id).await.unwrap().fallback, fallback);
             let restarted = LinuxSecrets::default();
             assert_eq!(restarted.get(id).await.unwrap().token.unwrap().0, "first-test-credential");
             restarted.set(id, Some(Token("replacement-test-credential".into()))).await.unwrap();

@@ -25,3 +25,12 @@ export const encrypted = (origin: Origin) => origin.startsWith('https://')
 export function resolve(origin: Origin, path: string) {
   return /^[a-z][a-z0-9+.-]*:/i.test(path) ? path : `${origin}${path.startsWith('/') ? '' : '/'}${path}`
 }
+
+export function sameOrigin(origin: Origin, uri: string) {
+  try {
+    const url = new URL(uri)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === new URL(origin).origin
+  } catch {
+    return false
+  }
+}

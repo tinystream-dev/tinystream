@@ -12,7 +12,7 @@ export default function Open() {
   const router = useRouter()
   useEffect(() => {
     const known = !!server && servers().servers.some((s) => s.id === server)
-    if (known) followLater(link ?? null)
+    if (known) followLater(link ?? null, server)
     if (known && servers().active?.id !== server) activate(server)
     // Back to where the app was, so the link goes on top of it rather than starting the tab over.
     else if (router.canGoBack()) router.back()
