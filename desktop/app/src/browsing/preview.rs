@@ -34,10 +34,9 @@ pub fn prepare(app: &mut App, scene: &str, style: crate::ui::Style, custom: bool
             _ => "LAYERED",
         });
         if custom {
-            let tokens =
-                tinystream_theme::Scheme::decode(crate::ui::gallery::CUSTOM).expect("preview scheme").0.tokens();
+            let tokens = cobia_theme::Scheme::decode(crate::ui::gallery::CUSTOM).expect("preview scheme").0.tokens();
             data["appearance"]["light"]["palette"]["tokens"] = json!(
-                tinystream_theme::TOKENS
+                cobia_theme::TOKENS
                     .iter()
                     .zip(tokens)
                     .map(|(name, color)| json!({"name":name,"value":color.to_string()}))
@@ -94,16 +93,14 @@ pub fn prepare(app: &mut App, scene: &str, style: crate::ui::Style, custom: bool
         {"id":2,"title":"Mira requested Paper skies","body":"Dubbed if there is one, please","image":"poster","kind":"REQUEST","actor":{"id":2,"username":"Mira"},"createdAt":now()-86400*7,"readAt":now()-86400*6,"link":"/requests"},
         {"id":3,"title":"Mira invited you to watch The quiet orbit","body":"Join them and you'll be in sync.","kind":"INVITE","actor":{"id":2,"username":"Mira"},"createdAt":now()-86400*8,"expiresAt":now()-86400*7,"readAt":now()-86400*8}
     ]}}));
-    b.put(Key::Discover(String::new(),String::new()),json!({"discover":{"library":"Shows","results":[{"id":"20","provider":"TMDB","category":"EPISODES","library":"Shows","name":"Paper skies","year":2026,"poster":"poster","overview":"Two strangers travel north."}]}}));
-    b.put(Key::ForYou(String::new()), json!({"forYou":{"shelves":[]}}));
+    b.put(Key::AddMedia(String::new(),String::new(),String::new()),json!({"addMedia":{"hasSources":true,"sources":["A configured source"],"errors":[],"libraries":[{"name":"Shows","kind":"VIDEO","managed":true},{"name":"Books","kind":"BOOKS","managed":true}],"recommendations":[],"shows":[{"id":"20","kind":"SHOW","title":"Paper skies","rawTitle":"Paper skies S01 1080p","year":2026,"poster":"poster","overview":"Two strangers travel north.","source":"A configured source","size":4200000000i64,"seeders":31,"link":"https://example.invalid/paper-skies","inLibrary":false,"downloading":false}],"movies":[],"books":[{"id":"21","kind":"BOOK","title":"Northbound","rawTitle":"Mira Vale - Northbound (epub)","subtitle":"Mira Vale","format":"EPUB","source":"A configured source","size":2400000,"link":"https://example.invalid/northbound","inLibrary":false,"downloading":false}],"music":[]}}));
     b.put(Key::Books("Books".into()),json!({"books":[{"id":21,"library":"Books","title":"Northbound","authors":["Mira Vale"],"series":"The northern road","seriesIndex":1,"cover":"poster","reading":{"position":200,"progress":0.4,"finished":false,"updatedAt":now()}},{"id":22,"library":"Books","title":"The last station","authors":["Mira Vale"],"series":"The northern road","seriesIndex":2,"cover":"poster"}]}));
     b.put(Key::Options,json!({"settings":{"libraries":[{"name":"Shows","metadataProvider":"TMDB","managed":true}],"profiles":[{"name":"Default"}],"sources":[],"automation":{"defaultMonitor":"MISSING"}}}));
     if scene == "add" {
-        let result =
-            b.data(&Key::Discover(String::new(), String::new())).unwrap().discover.as_ref().unwrap().results[0].clone();
-        b.dialog = Some(super::Dialog::Pick(std::sync::Arc::new(result)));
+        let key = Key::AddMedia(String::new(), String::new(), String::new());
+        let item = b.data(&key).unwrap().add_media.as_ref().unwrap().shows[0].clone();
+        b.dialog = Some(super::Dialog::AddMedia(std::sync::Arc::new(item)));
         b.pick_library = "Shows".into();
-        b.put(Key::Aired("TMDB".into(), "20".into()), json!({"airedEpisodes":12}));
     }
     if scene == "releases" {
         b.dialog =
@@ -159,8 +156,8 @@ impl Browsing {
 /// only built with them):
 ///
 /// `cargo test --locked --release --config
-/// 'profile.release.package.tinystream-desktop.debug-assertions=true' --config 'profile.bench.
-/// package.tinystream-desktop.debug-assertions=true' bench::scroll -- --ignored --nocapture`
+/// 'profile.release.package.cobia-desktop.debug-assertions=true' --config 'profile.bench.
+/// package.cobia-desktop.debug-assertions=true' bench::scroll -- --ignored --nocapture`
 ///
 /// `BENCH_SCENES` (`home,library`), `BENCH_TITLES` (400), `BENCH_FRAMES` (120) and `BENCH_EVENTS`
 /// change what's measured: with events, every frame has that many wheel events from a touchpad;

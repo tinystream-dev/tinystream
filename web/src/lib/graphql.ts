@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Talking to tinystream's GraphQL API: queries and mutations over HTTP
+// Talking to Cobia's GraphQL API: queries and mutations over HTTP
 // (with file uploads), subscriptions over a WebSocket.
 
-import { type Client, createClient } from 'graphql-ws'
+import { type Client, CloseCode, createClient } from 'graphql-ws'
 import type { TypedDocumentString } from '../gql/graphql'
 
 const ENDPOINT = '/api/graphql'
@@ -65,12 +65,17 @@ export async function request<R, V>(
 
 let client: Client | null = null
 
+function closeCode(error: unknown) {
+  if (typeof error === 'object' && error && 'code' in error && 'reason' in error) return error.code
+}
+
 function ws() {
   client ??= createClient({
     url: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${ENDPOINT}`,
     lazy: true,
     retryAttempts: Infinity,
-    shouldRetry: () => true,
+    // graphql-ws already stops on its other fatal protocol close codes.
+    shouldRetry: (error) => closeCode(error) !== CloseCode.Forbidden,
   })
   return client
 }
@@ -81,18 +86,58 @@ export function subscribe<R, V>(
   variables: V,
   onData: (data: R) => void,
   onConnected?: () => void,
+  onAuthError?: () => void,
 ): () => void {
   const c = ws()
   const off = onConnected ? c.on('connected', onConnected) : () => {}
-  const stop = c.subscribe<R>(
-    { query: document.toString(), variables: variables as Record<string, unknown> },
-    {
-      next: (r) => r.data && onData(r.data),
-      error: (e) => console.warn('live updates:', e),
+  const payload = { query: document.toString(), variables: variables as Record<string, unknown> }
+  let stop: () => void
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let delay = 1000
+
+  const failed = (error: unknown) => {
+    if (stopped || client !== c || timer !== undefined) return
+    stop()
+    const code = closeCode(error)
+    if (
+      code === CloseCode.Unauthorized ||
+      code === CloseCode.Forbidden ||
+      (Array.isArray(error) && error.some((e) => e?.extensions?.code === 'UNAUTHENTICATED'))
+    ) {
+      off()
+      onAuthError?.()
+      return
+    }
+    console.warn('live updates:', error)
+    if (!Array.isArray(error)) {
+      off()
+      return
+    }
+    timer = setTimeout(() => {
+      timer = undefined
+      if (client === c) start()
+    }, delay)
+    delay = Math.min(delay * 2, 30_000)
+  }
+  const start = () => {
+    stop = c.subscribe<R>(payload, {
+      next: (r) => {
+        if (stopped || client !== c) return
+        if (r.errors?.length) failed(r.errors)
+        else if (r.data) {
+          delay = 1000
+          onData(r.data)
+        }
+      },
+      error: failed,
       complete: () => {},
-    },
-  )
+    })
+  }
+  start()
   return () => {
+    stopped = true
+    clearTimeout(timer)
     off()
     stop()
   }
@@ -100,6 +145,7 @@ export function subscribe<R, V>(
 
 /** Drops the live connection, e.g. after signing out, so the next one is made as whoever's signed in. */
 export function disconnect() {
-  void client?.dispose()
+  const previous = client
   client = null
+  void Promise.resolve(previous?.dispose()).catch(() => {})
 }

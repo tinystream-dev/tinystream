@@ -808,13 +808,13 @@ impl Session {
         })));
     }
 
-    /// #92 can dispatch incoming web and tinystream:// links through the same message.
+    /// #92 can dispatch incoming web and cobia:// links through the same message.
     fn open_link(&mut self, link: &str, effects: &mut Vec<Effect>) {
         let Ok(url) = url::Url::parse(link) else {
             self.error = Some("Paste the full invite or reset link.".into());
             return;
         };
-        if !matches!(url.scheme(), "http" | "https" | "tinystream")
+        if !matches!(url.scheme(), "http" | "https" | "cobia")
             || url.host_str().is_none()
             || !url.username().is_empty()
             || url.password().is_some()
@@ -838,7 +838,7 @@ impl Session {
             },
         };
         let matches = |origin: &url::Url| {
-            if url.scheme() == "tinystream" {
+            if url.scheme() == "cobia" {
                 origin.host_str() == url.host_str() && origin.port() == url.port()
             } else {
                 origin.origin() == url.origin()
@@ -857,7 +857,7 @@ impl Session {
             } else {
                 self.reset(effects);
                 self.screen = Screen::Connect;
-                self.address = if url.scheme() == "tinystream" {
+                self.address = if url.scheme() == "cobia" {
                     url.authority().to_string()
                 } else {
                     url.origin().ascii_serialization()
@@ -952,7 +952,7 @@ impl Session {
         self.busy = false;
         self.online = true;
         self.store = Store::open(
-            std::env::temp_dir().join(format!("tinystream-preview-{}", std::process::id())).join("servers.json"),
+            std::env::temp_dir().join(format!("cobia-preview-{}", std::process::id())).join("servers.json"),
             platform::Current::secrets(),
         )
         .await
@@ -979,13 +979,13 @@ impl Session {
             },
             crate::servers::Server {
                 id: 2,
-                url: "http://tinystream.lan:3000/".into(),
-                name: "tinystream.lan:3000".into(),
+                url: "http://cobia.lan:3000/".into(),
+                name: "cobia.lan:3000".into(),
                 user: Some(User { id: 2, username: "Mira".into(), avatar: None }),
             },
             crate::servers::Server {
                 id: 3,
-                url: "https://a-very-long-server-address.example.com/tinystream/".into(),
+                url: "https://a-very-long-server-address.example.com/cobia/".into(),
                 name: "a-very-long-server-address.example.com".into(),
                 user: None,
             },
@@ -1115,7 +1115,7 @@ mod tests {
             .await;
             let mut session =
                 Session { api: Some(Api::new(origin.clone(), None).unwrap()), busy: false, ..Session::default() };
-            let link = format!("tinystream://{}/reset#fragment-token", origin.authority());
+            let link = format!("cobia://{}/reset#fragment-token", origin.authority());
             let mut effects = vec![];
             session.update(Message::Link(link), &mut effects);
             finish(&mut session, effects).await;

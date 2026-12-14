@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Views: what an extension shows in tinystream's clients, built only from tinystream's own
+//! Views: what an extension shows in Cobia's clients, built only from Cobia's own
 //! components, which every client draws natively.
 //!
 //! Buttons carry the extension's own action type, `A`, an enum with
@@ -325,7 +325,7 @@ pub enum Reply<A> {
     Refresh,
     /// This view is shown instead.
     Replace(View<A>),
-    /// Opens a tinystream path like `/requests`, or an absolute URL.
+    /// Opens a Cobia path like `/requests`, or an absolute URL.
     Navigate(String),
     /// A short message that goes away by itself.
     Toast(String),

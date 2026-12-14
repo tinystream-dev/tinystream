@@ -5,8 +5,8 @@
 // overflow sheet.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { airs, duration, shortDate, speed } from '@tinystream/shared/downloads'
-import { remaining, runtime } from '@tinystream/shared/format'
+import { airs, duration, shortDate, speed } from '@cobia/shared/downloads'
+import { remaining, runtime } from '@cobia/shared/format'
 import { useLocalSearchParams } from 'expo-router'
 import { Check, CheckCheck, CircleCheck, EllipsisVertical, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Wand2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'

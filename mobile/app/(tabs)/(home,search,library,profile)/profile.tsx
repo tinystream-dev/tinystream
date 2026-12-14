@@ -3,7 +3,7 @@
 // and account menu, gated as web gates it (Shell.tsx).
 
 import { useQuery } from '@tanstack/react-query'
-import { speed } from '@tinystream/shared/downloads'
+import { speed } from '@cobia/shared/downloads'
 import { ArrowDownToLine, Bell, CalendarDays, Inbox, ListTodo, LogOut, Scissors, Server, Settings } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import { Avatar } from '../../../src/components/Avatar'

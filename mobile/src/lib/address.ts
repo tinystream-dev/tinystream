@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// What someone types to reach a server ("tiny.lan", "10.0.0.2:3000",
+// What someone types to reach a server ("cobia.lan", "10.0.0.2:3000",
 // "https://tv.example.com/") as the origins to try, https first.
 
 /** `scheme://host[:port]`, lowercased, without a path or trailing slash. */
@@ -24,4 +24,13 @@ export const encrypted = (origin: Origin) => origin.startsWith('https://')
 /** A path the server gave (`/api/images/…`) on that server; full URLs stay as they are. */
 export function resolve(origin: Origin, path: string) {
   return /^[a-z][a-z0-9+.-]*:/i.test(path) ? path : `${origin}${path.startsWith('/') ? '' : '/'}${path}`
+}
+
+export function sameOrigin(origin: Origin, uri: string) {
+  try {
+    const url = new URL(uri)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === new URL(origin).origin
+  } catch {
+    return false
+  }
 }

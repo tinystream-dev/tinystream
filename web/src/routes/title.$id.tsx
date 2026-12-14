@@ -2,9 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Check, CheckCheck, CircleCheck, Ellipsis, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Users, Wand2 } from 'lucide-react'
+import { Captions, Check, CheckCheck, CircleCheck, Download, Ellipsis, ImageUp, Play, RefreshCw, RotateCcw, Search, Undo2, Users, Wand2 } from 'lucide-react'
 import { type CSSProperties, Fragment, useEffect, useRef, useState } from 'react'
-import { remaining, runtime } from '@tinystream/shared/format'
+import { remaining, runtime } from '@cobia/shared/format'
 import { DiscoverShelf } from '../components/DiscoverCard'
 import { ReleaseDialog, StateBadge, useLookForAgain } from '../components/downloads'
 import { NextEpisode, SeriesPanel, useItemSeries } from '../components/SeriesPanel'
@@ -20,10 +20,10 @@ import { TitleSkeleton } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
 import { Button, ButtonLink, IconButton, Input, MenuItem, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { graphql } from '../gql'
-import type { TitleDownloadsQuery } from '../gql/graphql'
+import type { SearchSubtitlesQuery, TitleDownloadsQuery } from '../gql/graphql'
 import { type Episode, type Item, type Provider, type SeriesEpisode, request } from '../lib/api'
 import { airs, duration, shortDate, speed, useFeatures } from '../lib/downloads'
-import { useMe } from '../lib/hooks'
+import { useMe, useSubtitlesOn } from '../lib/hooks'
 import { remember } from '../lib/recents'
 import { useThemeSongs } from '../lib/themeSongs'
 import { preload, useFetching } from '../lib/refreshing'
@@ -133,6 +133,36 @@ const MatchTitle = graphql(`
   }
 `)
 
+const SearchSubtitles = graphql(`
+  query SearchSubtitles($videoId: Int!, $languages: [String!], $query: String) {
+    searchSubtitles(videoId: $videoId, languages: $languages, query: $query) {
+      fileId
+      fileName
+      language
+      release
+      fps
+      downloadCount
+      hearingImpaired
+      foreignPartsOnly
+      aiTranslated
+      machineTranslated
+      fromTrusted
+      moviehashMatch
+      uploader
+    }
+  }
+`)
+
+const DownloadSubtitle = graphql(`
+  mutation DownloadSubtitle($input: DownloadSubtitleInput!) {
+    downloadSubtitle(input: $input) {
+      filename
+      remaining
+      resetTime
+    }
+  }
+`)
+
 /** A title's details, cached under ['item', id]; null when it's gone. */
 export const titleQuery = (id: number) => ({
   queryKey: ['item', id],
@@ -161,9 +191,11 @@ function TitlePage() {
   const { data: item, error } = useQuery(titleQuery(Number(id)))
   const [season, setSeason] = useState<number | null>(null)
   const [matching, setMatching] = useState(false)
+  const [subtitleTarget, setSubtitleTarget] = useState<{ videoId: number; label: string } | null>(null)
   const [backdropBroken, setBackdropBroken] = useState(false)
   useEffect(() => setBackdropBroken(false), [item?.backdrop])
   const features = useFeatures()
+  const subtitlesOn = useSubtitlesOn()
   const themeSongs = useThemeSongs()
   const { data: series } = useItemSeries(Number(id), !!features && item?.kind === 'SHOW', !!me?.permissions.manageShows)
   const [searchEpisode, setSearchEpisode] = useState<SeriesEpisode | null>(null)
@@ -414,6 +446,11 @@ function TitlePage() {
             onWatched={toggleWatched}
             onMatch={() => setMatching(true)}
             onRefresh={() => refresh.mutate()}
+            onSubtitles={
+              can?.editMetadata && subtitlesOn && item.movie
+                ? () => setSubtitleTarget({ videoId: item.movie!.id, label: item.name })
+                : undefined
+            }
           />
         </div>
 
@@ -463,6 +500,11 @@ function TitlePage() {
                       next={!allWatched && next?.video.id === e.id}
                       scrollTo={!allWatched && next?.video.id === e.id && i > 4}
                       onWatched={(w) => setEpisodes.mutate({ ids: [e.id], watched: w })}
+                      onSubtitles={
+                        can?.editMetadata && subtitlesOn
+                          ? () => setSubtitleTarget({ videoId: e.id, label: [e.label, e.name].filter(Boolean).join(' · ') || item.name })
+                          : undefined
+                      }
                       onWatchedUpTo={
                         list.slice(0, i).some((x) => !x.finished) || !e.finished
                           ? () => {
@@ -521,7 +563,12 @@ function TitlePage() {
                   <div className="-mx-3 space-y-0.5">
                     {extras.map((e, i) => (
                       <EpisodeRow key={e.id} e={e} order={5 + regular.length + i} next={next?.video.id === e.id}
-                        canEditArtwork={!!can?.editMetadata} scrollTo={false} onWatched={(w) => setEpisodes.mutate({ ids: [e.id], watched: w })} />
+                        canEditArtwork={!!can?.editMetadata} scrollTo={false} onWatched={(w) => setEpisodes.mutate({ ids: [e.id], watched: w })}
+                        onSubtitles={
+                          can?.editMetadata && subtitlesOn
+                            ? () => setSubtitleTarget({ videoId: e.id, label: [e.label, e.name].filter(Boolean).join(' · ') || item.name })
+                            : undefined
+                        } />
                     ))}
                   </div>
                 </>
@@ -540,6 +587,9 @@ function TitlePage() {
       </div>
 
       {matching && <MatchDialog item={item} onClose={() => setMatching(false)} />}
+      {subtitleTarget && (
+        <SubtitlesDialog videoId={subtitleTarget.videoId} title={subtitleTarget.label} onClose={() => setSubtitleTarget(null)} />
+      )}
       {searchEpisode && series && (
         <ReleaseDialog
           seriesId={series.id}
@@ -625,13 +675,14 @@ function TitleBar({ item }: { item: Item }) {
 }
 
 /** What's done to a title less often: marking all of it watched, its artwork and its details. */
-function TitleMenu({ item, watched, canEdit, onWatched, onMatch, onRefresh }: {
+function TitleMenu({ item, watched, canEdit, onWatched, onMatch, onRefresh, onSubtitles }: {
   item: Item
   watched: boolean
   canEdit: boolean
   onWatched: () => void
   onMatch: () => void
   onRefresh: () => void
+  onSubtitles?: () => void
 }) {
   const poster = useArtwork({ titleId: item.id, kind: 'POSTER' })
   const backdrop = useArtwork({ titleId: item.id, kind: 'BACKDROP' })
@@ -673,6 +724,7 @@ function TitleMenu({ item, watched, canEdit, onWatched, onMatch, onRefresh }: {
                   </Fragment>
                 ))}
                 <div className="my-1 h-px bg-line" />
+                {onSubtitles && entry(<Captions className="size-3.5 shrink-0" />, 'Download subtitles', onSubtitles, close)}
                 {entry(<Wand2 className="size-3.5 shrink-0" />, 'Fix match', onMatch, close)}
                 {entry(<RefreshCw className="size-3.5 shrink-0" />, 'Refresh details', onRefresh, close)}
               </>
@@ -718,6 +770,7 @@ function EpisodeRow({
   scrollTo,
   onWatched,
   canEditArtwork,
+  onSubtitles,
   onWatchedUpTo,
   onUnwatchedFrom,
 }: {
@@ -727,6 +780,7 @@ function EpisodeRow({
   next: boolean
   scrollTo: boolean
   onWatched: (w: boolean) => void
+  onSubtitles?: () => void
   onWatchedUpTo?: () => void
   onUnwatchedFrom?: () => void
 }) {
@@ -795,6 +849,15 @@ function EpisodeRow({
         </div>
       )}
       <div className="absolute top-3 right-3 flex gap-0.5">
+        {onSubtitles && (
+          <IconButton
+            label="Download subtitles"
+            onClick={onSubtitles}
+            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+          >
+            <Captions className="size-4.5" />
+          </IconButton>
+        )}
         {onWatchedUpTo && (
           <IconButton
             label="Mark watched up to here"
@@ -965,6 +1028,118 @@ function MatchDialog({ item, onClose }: { item: Item; onClose: () => void }) {
                   </Squircle>
                 </button>
               ))}
+          </div>
+        </Panel>
+      </div>
+    </div>
+  )
+}
+
+function SubtitlesDialog({ videoId, title, onClose }: { videoId: number; title: string; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [queryInput, setQueryInput] = useState('')
+  const [langsInput, setLangsInput] = useState('')
+  const [submitted, setSubmitted] = useState<{ query: string | null; languages: string[] | null }>({ query: null, languages: null })
+  const [downloaded, setDownloaded] = useState<Set<number>>(() => new Set())
+
+  const { data, isFetching, error } = useQuery({
+    queryKey: ['subtitles-search', videoId, submitted.languages, submitted.query],
+    queryFn: async () => (await request(SearchSubtitles, { videoId, languages: submitted.languages, query: submitted.query })).searchSubtitles,
+  })
+
+  const download = useMutation({
+    mutationFn: (c: SearchSubtitlesQuery['searchSubtitles'][number]) =>
+      request(DownloadSubtitle, {
+        input: {
+          videoId,
+          fileId: c.fileId,
+          language: c.language,
+          hearingImpaired: c.hearingImpaired,
+          foreignPartsOnly: c.foreignPartsOnly,
+        },
+      }),
+    onSuccess: ({ downloadSubtitle }, c) => {
+      setDownloaded((prev) => new Set(prev).add(c.fileId))
+      toast({
+        title: `Saved ${downloadSubtitle.filename}`,
+        body: downloadSubtitle.remaining != null ? `${downloadSubtitle.remaining} remaining today` : undefined,
+        tone: 'ok',
+      })
+      void qc.invalidateQueries({ queryKey: ['playback', videoId] })
+      void qc.invalidateQueries({ queryKey: ['item'] })
+    },
+    onError: toastError,
+  })
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-shade/50 px-4 pt-[10vh] animate-[fade_120ms_ease-out]"
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    >
+      <div className="w-full max-w-2xl animate-[pop_140ms_ease-out]">
+        <Panel radius={18} className="p-4">
+          <p className="text-[15px] font-medium">Download subtitles for “{title}”</p>
+          <form
+            className="mt-4 flex flex-wrap gap-2 sm:flex-nowrap"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const langs = langsInput.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean)
+              setSubmitted({ query: queryInput.trim() || null, languages: langs.length ? langs : null })
+            }}
+          >
+            <div className="min-w-0 flex-1">
+              <Input value={queryInput} onChange={(e) => setQueryInput(e.target.value)} placeholder="Filter by title or release (optional)" />
+            </div>
+            <div className="w-36 shrink-0">
+              <Input value={langsInput} onChange={(e) => setLangsInput(e.target.value)} placeholder="en, es" />
+            </div>
+            <Button variant="primary" type="submit">
+              <Search className="size-4" />
+            </Button>
+          </form>
+          <div className="mt-3 max-h-[55vh] space-y-1 overflow-y-auto">
+            {isFetching && (
+              <div className="grid place-items-center py-10 text-ink-3">
+                <Spinner />
+              </div>
+            )}
+            {error && <p className="py-6 text-center text-sm text-danger">{(error as Error).message}</p>}
+            {!isFetching && !error && data?.length === 0 && (
+              <p className="py-6 text-center text-sm text-ink-3">No subtitles found.</p>
+            )}
+            {!isFetching &&
+              data?.map((c) => {
+                const done = downloaded.has(c.fileId)
+                const pending = download.isPending && download.variables?.fileId === c.fileId
+                return (
+                  <Squircle key={c.fileId} radius={12} className="flex items-center gap-3 p-2.5 transition-colors hover:bg-hover">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{c.release ?? c.fileName}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                        <span className="rounded bg-panel px-1.5 py-0.5 font-medium uppercase text-ink-2">{c.language}</span>
+                        {c.moviehashMatch && <span className="rounded bg-ok/15 px-1.5 py-0.5 font-medium text-ok">Exact match</span>}
+                        {c.hearingImpaired && <span className="rounded bg-panel px-1.5 py-0.5 text-ink-2">SDH</span>}
+                        {c.foreignPartsOnly && <span className="rounded bg-panel px-1.5 py-0.5 text-ink-2">Forced</span>}
+                        {c.fromTrusted && <span className="rounded bg-panel px-1.5 py-0.5 text-ink-2">Trusted</span>}
+                        {(c.aiTranslated || c.machineTranslated) && <span className="rounded bg-panel px-1.5 py-0.5 text-ink-2">AI</span>}
+                        <span>{c.downloadCount.toLocaleString()} downloads</span>
+                        {c.fps && <span>· {c.fps} fps</span>}
+                        {c.uploader && <span className="truncate">· {c.uploader}</span>}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={done ? 'plain' : 'quiet'}
+                      disabled={done || pending}
+                      onClick={() => download.mutate(c)}
+                    >
+                      {done ? <Check className="size-3.5" /> : <Download className="size-3.5" />}
+                      {done ? 'Saved' : pending ? 'Saving…' : 'Download'}
+                    </Button>
+                  </Squircle>
+                )
+              })}
           </div>
         </Panel>
       </div>

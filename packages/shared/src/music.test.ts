@@ -179,5 +179,5 @@ test('picks up the queue where it was left, paused', async () => {
 test('remembers settings', () => {
   const { player, store } = setup()
   player.music.settings({ crossfade: 4 })
-  expect(JSON.parse(store.get('tinystream.music')!).crossfade).toBe(4)
+  expect(JSON.parse(store.get('cobia.music')!).crossfade).toBe(4)
 })

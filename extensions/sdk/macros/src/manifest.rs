@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The manifest, from `Cargo.toml`: name, version, license, description and authors from
-//! `[package]`, the ID and capabilities from `[package.metadata.tinystream]`.
+//! `[package]`, the ID and capabilities from `[package.metadata.cobia]`.
 
 use std::path::PathBuf;
 
@@ -10,7 +10,7 @@ use quote::quote;
 use serde_json::{Map, Value, json};
 use syn::{Error, LitByteStr, Result};
 
-const WHERE: &str = "[package.metadata.tinystream] in Cargo.toml";
+const WHERE: &str = "[package.metadata.cobia] in Cargo.toml";
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.trim().is_empty())
@@ -35,7 +35,7 @@ pub fn read() -> Result<String> {
     let metadata = toml
         .get("package")
         .and_then(|p| p.get("metadata"))
-        .and_then(|m| m.get("tinystream"))
+        .and_then(|m| m.get("cobia"))
         .and_then(|t| t.as_table())
         .ok_or_else(|| fail(format!("give the extension an ID in {WHERE}, like `id = \"dev.example.ntfy\"`")))?;
 
@@ -152,15 +152,15 @@ fn check_host(key: &str, host: &str) -> Result<()> {
     }
 }
 
-/// A part of the manifest, embedded in the component's `tinystream:manifest` section. The linker
-/// joins the parts each `#[export]` writes, and tinystream reads them as one manifest.
+/// A part of the manifest, embedded in the component's `cobia:manifest` section. The linker
+/// joins the parts each `#[export]` writes, and Cobia reads them as one manifest.
 pub fn section(json: &str) -> TokenStream {
     let bytes = LitByteStr::new(json.as_bytes(), Span::call_site());
     let len = json.len();
     quote! {
         #[cfg(target_arch = "wasm32")]
         const _: () = {
-            #[unsafe(link_section = "tinystream:manifest")]
+            #[unsafe(link_section = "cobia:manifest")]
             static MANIFEST: [u8; #len] = *#bytes;
         };
     }

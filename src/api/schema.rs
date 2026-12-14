@@ -22,6 +22,7 @@ use super::listen::{ListenMutation, ListenQuery};
 use super::music::{MusicMutation, MusicQuery};
 use super::notifications::{NotificationMutation, NotificationQuery};
 use super::settings::{SettingsMutation, SettingsQuery};
+use super::subtitles::{SubtitleMutation, SubtitleQuery};
 use super::together::{RoomMutation, RoomQuery};
 use super::users::{UserMutation, UserQuery};
 use crate::auth::User;
@@ -45,6 +46,7 @@ pub struct Query(
     RoomQuery,
     ListenQuery,
     ClipQuery,
+    SubtitleQuery,
     NotificationQuery,
     SettingsQuery,
     AppearanceQuery,
@@ -67,6 +69,7 @@ pub struct Query(
     RoomQuery,
     ListenQuery,
     ClipQuery,
+    SubtitleQuery,
     NotificationQuery,
     SettingsQuery,
     AppearanceQuery,
@@ -87,6 +90,7 @@ pub struct Mutation(
     RoomMutation,
     ListenMutation,
     ClipMutation,
+    SubtitleMutation,
     NotificationMutation,
     SettingsMutation,
     AppearanceMutation,
@@ -108,6 +112,7 @@ pub struct Mutation(
     RoomMutation,
     ListenMutation,
     ClipMutation,
+    SubtitleMutation,
     NotificationMutation,
     SettingsMutation,
     AppearanceMutation,
@@ -145,6 +150,7 @@ pub struct Session {
     pub token: Option<String>,
     pub headers: HeaderMap,
     pub ip: Option<std::net::IpAddr>,
+    pub secure: bool,
 }
 
 pub trait Ctx {
@@ -339,7 +345,7 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/packages/shared/schema.graphql");
         let sdl = super::sdl();
 
-        if std::env::var_os("TINYSTREAM_WRITE_SCHEMA").is_some() {
+        if std::env::var_os("COBIA_WRITE_SCHEMA").is_some() {
             std::fs::write(path, &sdl).unwrap();
             return;
         }
@@ -348,7 +354,7 @@ mod tests {
 
         assert!(
             current == sdl,
-            "packages/shared/schema.graphql is out of date; run `TINYSTREAM_WRITE_SCHEMA=1 cargo test schema_file_is_current`, \
+            "packages/shared/schema.graphql is out of date; run `COBIA_WRITE_SCHEMA=1 cargo test schema_file_is_current`, \
              then `bun run codegen` in web/"
         );
     }

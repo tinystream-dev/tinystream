@@ -3,7 +3,7 @@
 // `bg-canvas` or `text-ink-2` mean the same in both apps. Their values are
 // the scheme in use, set as variables at the root by ThemeProvider.
 
-import { TOKENS } from '@tinystream/shared/theme'
+import { TOKENS } from '@cobia/shared/theme'
 import type { Config } from 'tailwindcss'
 import { MEDIA } from './src/theme/vars'
 

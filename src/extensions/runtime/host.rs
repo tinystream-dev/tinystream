@@ -20,10 +20,10 @@ use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
-use super::bindings::tinystream::ext::library::{LibraryInfo, Title};
-use super::bindings::tinystream::ext::types::Error;
-use super::bindings::tinystream::ext::users::{Invite, NewInvite, NewRequest, Request};
-use super::bindings::tinystream::ext::{
+use super::bindings::cobia::ext::library::{LibraryInfo, Title};
+use super::bindings::cobia::ext::types::Error;
+use super::bindings::cobia::ext::users::{Invite, NewInvite, NewRequest, Request};
+use super::bindings::cobia::ext::{
     accounts, forms, http, library, log, server, store, timers, types, ui, users, views, websocket,
 };
 use super::{Call, Env, net};
@@ -35,7 +35,7 @@ use crate::extensions::store as kv;
 const MOST_TIMERS: usize = 256;
 const SHORTEST_TIMER: u64 = 10;
 
-/// What extensions reach in the rest of tinystream.
+/// What extensions reach in the rest of Cobia.
 pub trait Backend: Send + Sync + 'static {
     fn public_url(&self) -> Option<String>;
 
@@ -323,7 +323,13 @@ impl views::Host for State {
 
 impl timers::Host for State {
     fn set(&mut self, name: String, delay_ms: u64, every_ms: Option<u64>) {
-        if !self.timers.contains_key(&name) && self.timers.len() >= MOST_TIMERS {
+        self.timers.retain(|_, timer| !timer.is_finished());
+
+        if let Some(old) = self.timers.remove(&name) {
+            old.abort();
+        }
+
+        if self.timers.len() >= MOST_TIMERS {
             self.host.log(Level::Warn, format!("can't set timer {name:?}: an extension has at most {MOST_TIMERS}"));
             return;
         }
@@ -347,9 +353,7 @@ impl timers::Host for State {
             }
         });
 
-        if let Some(old) = self.timers.insert(name, task.abort_handle()) {
-            old.abort();
-        }
+        self.timers.insert(name, task.abort_handle());
     }
 
     fn cancel(&mut self, name: String) {
@@ -578,7 +582,7 @@ impl accounts::HostWithStore<State> for Ext {
         }
 
         let base = host.env.backend.public_url().ok_or_else(|| {
-            Error::Refused("tinystream doesn't know the address people open it at; set it in Settings → Network".into())
+            Error::Refused("Cobia doesn't know the address people open it at; set it in Settings → Network".into())
         })?;
         let code =
             links::code(&host.env.db, &host.id, &Identity { id: identity.id, name: identity.name.trim().into() })
@@ -604,5 +608,105 @@ impl accounts::HostWithStore<State> for Ext {
         host.allow("accounts")?;
         links::unlink(&host.env.db, &host.id, user).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::secrets::Secrets;
+
+    struct DummyBackend;
+
+    impl Backend for DummyBackend {
+        fn public_url(&self) -> Option<String> {
+            None
+        }
+
+        fn libraries(&self) -> Vec<LibraryInfo> {
+            Vec::new()
+        }
+
+        fn find_titles<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<Vec<Title>, Error>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn request(&self, _: i64, _: NewRequest) -> BoxFuture<'_, Result<Request, Error>> {
+            Box::pin(async { Err(Error::Refused("no".into())) })
+        }
+
+        fn invite(&self, _: i64, _: NewInvite) -> BoxFuture<'_, Result<Invite, Error>> {
+            Box::pin(async { Err(Error::Refused("no".into())) })
+        }
+
+        fn get_request(&self, _: i64) -> BoxFuture<'_, Result<Option<Request>, Error>> {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn decide(&self, _: i64, _: i64, _: bool) -> BoxFuture<'_, Result<Request, Error>> {
+            Box::pin(async { Err(Error::Refused("no".into())) })
+        }
+
+        fn view_changed(&self, _: &str, _: Option<i64>) {}
+    }
+
+    async fn test_state() -> (State, mpsc::UnboundedReceiver<Call>) {
+        let (db, key) = crate::secrets::tests::setup().await;
+        let secrets = Arc::new(Secrets::open(&key, &db).await.unwrap());
+        let dir = key.parent().unwrap().join("extensions");
+        let logs = Logs::new(db.clone());
+        let env = Arc::new(Env { db, secrets, backend: Arc::new(DummyBackend), dir, maintainers: Vec::new() });
+        let (tx, rx) = mpsc::unbounded_channel();
+        let ctx = Arc::new(Context::new("test.ext", Capabilities::default(), &Map::new(), env, logs, tx).unwrap());
+        (State::new(ctx, 1 << 20), rx)
+    }
+
+    #[tokio::test]
+    async fn finished_one_shot_timers_are_pruned_before_limit_check() {
+        let (mut state, mut rx) = test_state().await;
+
+        for i in 0..MOST_TIMERS {
+            timers::Host::set(&mut state, format!("t-{i}"), 0, None);
+        }
+
+        for _ in 0..MOST_TIMERS {
+            let call = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap();
+            assert!(matches!(call, Call::Fired(_)));
+        }
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !state.timers.values().all(AbortHandle::is_finished) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+
+        timers::Host::set(&mut state, "after".into(), 0, None);
+        assert_eq!(state.timers.len(), 1);
+        assert!(state.timers.contains_key("after"));
+
+        let call = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(call, Call::Fired(name) if name == "after"));
+    }
+
+    #[tokio::test]
+    async fn replacing_existing_timer_at_limit_succeeds() {
+        let (mut state, mut rx) = test_state().await;
+
+        for i in 0..MOST_TIMERS {
+            timers::Host::set(&mut state, format!("t-{i}"), 60_000, None);
+        }
+        assert_eq!(state.timers.len(), MOST_TIMERS);
+
+        timers::Host::set(&mut state, "overflow".into(), 60_000, None);
+        assert!(!state.timers.contains_key("overflow"));
+        assert_eq!(state.timers.len(), MOST_TIMERS);
+
+        timers::Host::set(&mut state, "t-0".into(), 0, None);
+        assert_eq!(state.timers.len(), MOST_TIMERS);
+
+        let call = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap();
+        assert!(matches!(call, Call::Fired(name) if name == "t-0"));
     }
 }

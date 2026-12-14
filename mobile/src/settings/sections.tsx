@@ -64,13 +64,13 @@ export function useSections(): SectionGroup[] {
       sections: [
         { id: 'account', label: 'Account', icon: CircleUser },
         { id: 'appearance', label: 'Appearance', icon: Palette },
+        { id: 'music', label: 'Music', icon: Music },
       ],
     },
     admin && {
       title: 'Library',
       sections: [
         { id: 'libraries', label: 'Libraries', icon: Library },
-        { id: 'music', label: 'Music', icon: Music },
         { id: 'clips', label: 'Clips', icon: Scissors },
         { id: 'skipped', label: 'Skipped files', icon: FileX },
       ],

@@ -150,7 +150,7 @@ impl Runner {
 
     fn open(&mut self, event_loop: &ActiveEventLoop) -> Result<Window, String> {
         let attributes =
-            conversion::window_attributes(self.settings.clone(), "tinystream", 1.0, event_loop.primary_monitor(), None);
+            conversion::window_attributes(self.settings.clone(), "Cobia", 1.0, event_loop.primary_monitor(), None);
         let raw = Arc::new(event_loop.create_window(attributes).map_err(|error| error.to_string())?);
 
         let instance = self.gpu.as_ref().map(|gpu| gpu.instance.clone()).unwrap_or_else(|| {
@@ -206,7 +206,7 @@ impl Runner {
         };
 
         let descriptor = wgpu::DeviceDescriptor {
-            label: Some("tinystream"),
+            label: Some("cobia"),
             required_features: adapter.features() & wgpu::Features::SHADER_F16 | crate::gpu_time::features(&adapter),
             required_limits: wgpu::Limits { max_non_sampler_bindings: 2048, ..wgpu::Limits::default() }
                 .using_resolution(adapter.limits()),
@@ -859,7 +859,7 @@ impl Window {
             );
             self.frame = self.readback.then(|| {
                 self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("tinystream frame"),
+                    label: Some("Cobia frame"),
                     size: wgpu::Extent3d { width: size.width, height: size.height, depth_or_array_layers: 1 },
                     mip_level_count: 1,
                     sample_count: 1,
@@ -895,7 +895,7 @@ impl Window {
                 self.renderer.present(Some(background), self.format, &view, &self.viewport);
                 let mut encoder = self
                     .device
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tinystream present") });
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("Cobia present") });
                 encoder.copy_texture_to_texture(frame.as_image_copy(), surface.texture.as_image_copy(), frame.size());
                 self.queue.submit([encoder.finish()]);
             },
@@ -1300,10 +1300,10 @@ mod tests {
             fn resumed(&mut self, event_loop: &ActiveEventLoop) {
                 let window = self.runner.open(event_loop).unwrap();
                 self.runner.window = Some(window);
-                if let Ok(origin) = std::env::var("TINYSTREAM_TEST_SERVER") {
-                    let token = std::env::var("TINYSTREAM_TEST_TOKEN").ok().map(crate::api::Token);
+                if let Ok(origin) = std::env::var("COBIA_TEST_SERVER") {
+                    let token = std::env::var("COBIA_TEST_TOKEN").ok().map(crate::api::Token);
                     let api = crate::api::Api::new(origin.parse().unwrap(), token).unwrap();
-                    let id = std::env::var("TINYSTREAM_TEST_VIDEO_ID").unwrap_or_else(|_| "1".into()).parse().unwrap();
+                    let id = std::env::var("COBIA_TEST_VIDEO_ID").unwrap_or_else(|_| "1".into()).parse().unwrap();
                     self.runner.app.history.replace(Route::Watch(id as u64, None));
                     self.runner.app.player = Some(crate::player::tests::live_player(
                         api,
@@ -1356,7 +1356,7 @@ mod tests {
                     return;
                 }
                 assert!(self.rendered, "PiP did not present a frame");
-                if std::env::var_os("TINYSTREAM_TEST_SERVER").is_some() {
+                if std::env::var_os("COBIA_TEST_SERVER").is_some() {
                     let player = self.runner.app.player.as_ref().unwrap();
                     assert!(player.started, "the detached decoder did not start");
                     assert!(player.failure().is_none(), "{:?}", player.failure());
@@ -1375,7 +1375,7 @@ mod tests {
                         .iter()
                         .find(|window| {
                             window["pid"].as_u64() == Some(u64::from(std::process::id()))
-                                && window["app_id"] == "dev.tinystream.app.PiP"
+                                && window["app_id"] == "org.getcobia.app.PiP"
                         })
                         .unwrap();
                     assert_eq!(window["is_floating"], true);

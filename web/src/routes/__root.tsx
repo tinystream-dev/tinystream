@@ -27,7 +27,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
-      { title: 'tinystream' },
+      { title: 'Cobia' },
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
@@ -141,7 +141,7 @@ function useLiveUpdates(enabled: boolean) {
             break
           case 'QueueChanged':
             // Another app moved the queue on; follow it unless we're the ones playing.
-            if (e.by !== 'tinystream') void refreshFromServer()
+            if (e.by !== 'cobia') void refreshFromServer()
             break
           case 'PlaybackChanged':
             void followRemote(e.client, e.trackId ?? null, e.position, e.paused)
@@ -227,6 +227,7 @@ function useLiveUpdates(enabled: boolean) {
         }
       },
       onConnected,
+      () => invalidate(['auth']),
     )
   }, [enabled, qc])
 }
@@ -239,7 +240,7 @@ function Gate() {
   const path = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname })
   const fullscreen = path === '/link' || path.startsWith('/watch/') || path.startsWith('/together/') || path.startsWith('/listen/')
   const video = path.startsWith('/watch/') || path.startsWith('/together/')
-  useLiveUpdates(!!data?.viewer)
+  useLiveUpdates(!!data?.viewer && path !== '/reset')
   useAppearance(data?.viewer?.id ?? null, !isPending)
   useFavicon()
   useEffect(() => {

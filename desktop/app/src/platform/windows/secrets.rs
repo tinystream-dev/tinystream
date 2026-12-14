@@ -19,13 +19,15 @@ pub struct WindowsSecrets {
     lock: tokio::sync::Mutex<()>,
 }
 
-fn target(id: u64) -> HSTRING {
-    HSTRING::from(format!("tinystream/server-{id}"))
+const SERVICE: &str = "cobia";
+
+fn target(service: &str, id: u64) -> HSTRING {
+    HSTRING::from(format!("{service}/server-{id}"))
 }
 
-fn read(id: u64) -> Result<Option<Token>> {
+fn read(service: &str, id: u64) -> Result<Option<Token>> {
     let mut credential = std::ptr::null_mut();
-    if let Err(error) = unsafe { CredReadW(&target(id), CRED_TYPE_GENERIC, None, &mut credential) } {
+    if let Err(error) = unsafe { CredReadW(&target(service, id), CRED_TYPE_GENERIC, None, &mut credential) } {
         if error.code() == ERROR_NOT_FOUND.to_hresult() {
             return Ok(None);
         }
@@ -42,8 +44,8 @@ fn read(id: u64) -> Result<Option<Token>> {
     Ok(Some(Token(token.map_err(|_| anyhow!("Invalid saved credential."))?)))
 }
 
-fn write(id: u64, token: Option<Token>) -> Result<()> {
-    let target = target(id);
+fn write(service: &str, id: u64, token: Option<Token>) -> Result<()> {
+    let target = target(service, id);
     let Some(token) = token else {
         return match unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) } {
             Err(error) if error.code() != ERROR_NOT_FOUND.to_hresult() => {
@@ -53,7 +55,7 @@ fn write(id: u64, token: Option<Token>) -> Result<()> {
         };
     };
     let mut blob = token.0.into_bytes();
-    let mut user: Vec<u16> = "tinystream".encode_utf16().chain([0]).collect();
+    let mut user: Vec<u16> = "cobia".encode_utf16().chain([0]).collect();
     let credential = CREDENTIALW {
         Flags: CRED_FLAGS(0),
         Type: CRED_TYPE_GENERIC,
@@ -73,7 +75,11 @@ impl Secrets for WindowsSecrets {
     fn get(&self, id: u64) -> BoxFuture<'_, Result<Stored>> {
         Box::pin(async move {
             let _guard = self.lock.lock().await;
-            let token = tokio::task::spawn_blocking(move || read(id)).await??;
+            let token = tokio::task::spawn_blocking(move || match read(SERVICE, id)? {
+                None => read("tinystream", id),
+                token => Ok(token),
+            })
+            .await??;
             Ok(Stored { token, fallback: false })
         })
     }
@@ -81,7 +87,13 @@ impl Secrets for WindowsSecrets {
     fn set(&self, id: u64, token: Option<Token>) -> BoxFuture<'_, Result<bool>> {
         Box::pin(async move {
             let _guard = self.lock.lock().await;
-            tokio::task::spawn_blocking(move || write(id, token)).await??;
+            tokio::task::spawn_blocking(move || {
+                if token.is_none() {
+                    write("tinystream", id, None)?;
+                }
+                write(SERVICE, id, token)
+            })
+            .await??;
             Ok(false)
         })
     }

@@ -36,7 +36,7 @@ pub struct Batch<'a> {
 
 fn part_path(dst: &Path) -> PathBuf {
     let name = dst.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    dst.with_file_name(format!(".{name}.tinystream-part"))
+    dst.with_file_name(format!(".{name}.cobia-part"))
 }
 
 impl<'a> Batch<'a> {
@@ -72,8 +72,11 @@ impl<'a> Batch<'a> {
         }
 
         for d in missing.into_iter().rev() {
-            std::fs::create_dir(&d).with_context(|| format!("can't create {}", d.display()))?;
-            self.record("mkdir", None, &d).await?;
+            match std::fs::create_dir(&d) {
+                Ok(()) => self.record("mkdir", None, &d).await?,
+                Err(e) if e.kind() == ErrorKind::AlreadyExists && d.is_dir() => {},
+                Err(e) => return Err(anyhow::Error::from(e).context(format!("can't create {}", d.display()))),
+            }
         }
 
         Ok(())
@@ -509,5 +512,28 @@ mod tests {
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert!(dir.join("lib/Season 01/Show S01E01.mkv").exists());
         assert!(!dir.join("lib/Season 02").exists());
+    }
+
+    #[tokio::test]
+    async fn concurrent_mkdirs_succeeds_and_records_once() {
+        let db = db().await;
+        let dir = std::env::temp_dir().join(format!("ts-fsops-mkdirs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let show = dir.join("Show");
+        let season = show.join("Season 01");
+        let b1 = Batch::new(&db, "m1", "test");
+        let b2 = Batch::new(&db, "m2", "test");
+
+        let (r1, r2) = tokio::join!(b1.mkdirs(&season), b2.mkdirs(&season));
+        r1.unwrap();
+        r2.unwrap();
+        assert!(season.is_dir());
+
+        let recorded: Vec<String> = sqlx::query_scalar("SELECT dst FROM file_ops WHERE kind = 'mkdir' ORDER BY dst")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        assert_eq!(recorded, vec![show.to_string_lossy().into_owned(), season.to_string_lossy().into_owned()]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

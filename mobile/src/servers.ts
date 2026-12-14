@@ -83,7 +83,9 @@ const caches = new Map<string, QueryClient>()
 export function apiOf(server: Server) {
   let api = apis.get(server.id)
   if (!api) {
-    api = connect(server.url, tokenOf(server.id), () => forget(server.id))
+    api = connect(server.url, tokenOf(server.id), () => {
+      if (apis.get(server.id) === api) forget(server.id)
+    })
     apis.set(server.id, api)
   }
   return api

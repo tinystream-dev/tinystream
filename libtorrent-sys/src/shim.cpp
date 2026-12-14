@@ -16,7 +16,7 @@
 #include <libtorrent/version.hpp>
 #include <libtorrent/write_resume_data.hpp>
 
-namespace tinystream {
+namespace cobia {
 
 namespace {
 
@@ -282,4 +282,4 @@ rust::Vec<Event> Session::poll() const {
   return out;
 }
 
-} // namespace tinystream
+} // namespace cobia

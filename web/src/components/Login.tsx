@@ -12,8 +12,8 @@ import { Avatar } from './Avatar'
 import { Logo } from './Logo'
 import { Button, ButtonLink, Field, Input, Panel, Spinner } from './ui'
 
-const LAST_USER = 'tinystream.lastUsername'
-const LAST_PROFILE = 'tinystream.lastProfile'
+const LAST_USER = 'cobia.lastUsername'
+const LAST_PROFILE = 'cobia.lastProfile'
 
 const ProfilesQuery = graphql(`
   query SignInProfiles {
@@ -98,7 +98,7 @@ export function Login({ setup }: { setup: boolean }) {
 
   if (setup || byName || !profiles?.length)
     return (
-      <Frame title={setup ? 'Welcome to tinystream' : 'Sign in'} subtitle={setup ? 'Create the admin account.' : undefined}>
+      <Frame title={setup ? 'Welcome to cobia' : 'Sign in'} subtitle={setup ? 'Create the admin account.' : undefined}>
         <UsernameForm setup={setup} onDone={done} onBack={profiles?.length ? () => setByName(false) : undefined} />
       </Frame>
     )

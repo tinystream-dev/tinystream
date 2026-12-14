@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createPlayer, DECODES, type Player, type State } from '@tinystream/shared/music'
+import { createPlayer, DECODES, type Player, type State } from '@cobia/shared/music'
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AppState } from 'react-native'
 import { Audio } from '../../modules/audio'

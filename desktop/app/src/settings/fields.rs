@@ -50,6 +50,13 @@ pub fn fields(name: &str) -> &'static [(&'static str, &'static str)] {
         ],
         "LogConfigInput" => &[("level", "String!")],
         "MetadataConfigInput" => &[("tmdbApiKey", "String"), ("language", "String!")],
+        "SubtitlesConfigInput" => &[
+            ("apiKey", "String"),
+            ("username", "String"),
+            ("password", "String"),
+            ("languages", "[String!]!"),
+            ("autoDownload", "Boolean!"),
+        ],
         "MusicConfigInput" => {
             &[("onlineLyrics", "Boolean!"), ("lyricsUrl", "String!"), ("analyzeLoudness", "Boolean!")]
         },

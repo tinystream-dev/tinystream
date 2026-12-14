@@ -11,9 +11,9 @@
 
 set -eu
 
-shared='(target_os|CARGO_CFG_TARGET_OS) *[!=]?=? *"linux"|cfg\(not\(target_os|CARGO_CFG_TARGET_(OS|FAMILY|VENDOR)'
-windows_code="$shared|\"windows\"|cfg\((not\()?windows|windows-gnu|windows-msvc|mingw|\b[Ww]ine\b"
-macos_code="$shared|\"macos\"|\"apple\"|apple-darwin|cfg\((not\()?unix|macOS"
+shared='(target_os|CARGO_CFG_TARGET_OS) *[!=]?=? *"linux"|cfg!?\(not\(target_os|CARGO_CFG_TARGET_(OS|FAMILY|VENDOR)'
+windows_code="$shared|\"windows\"|cfg!?\((not\()?windows|windows-gnu|windows-msvc|mingw|\b[Ww]ine\b"
+macos_code="$shared|\"macos\"|\"apple\"|apple-darwin|cfg!?\((not\()?unix|macOS"
 
 windows=false
 macos=false

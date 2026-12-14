@@ -56,14 +56,13 @@ impl Decoder {
     }
 
     /// When `pkt` is, in seconds.
-    pub fn time(&self, pkt: &Packet) -> f64 {
+    pub fn time(&self, pkt: &Packet) -> Option<f64> {
         let p = pkt.get();
         let ts = if p.pts != ffi::AV_NOPTS_VALUE { p.pts } else { p.dts };
-        ts as f64 * ff::q2d(self.time_base)
+        (ts != ffi::AV_NOPTS_VALUE).then(|| ts as f64 * ff::q2d(self.time_base))
     }
 
     pub fn decode(&mut self, pkt: &Packet) -> Option<Shown> {
-        let at = self.time(pkt);
         let mut sub: ffi::AVSubtitle = unsafe { std::mem::zeroed() };
         let mut got = 0;
         let r = unsafe { ffi::avcodec_decode_subtitle2(self.dec.0, &mut sub, &mut got, pkt.0) };
@@ -71,6 +70,14 @@ impl Decoder {
         if r < 0 || got == 0 {
             return None;
         }
+
+        let Some(at) = self
+            .time(pkt)
+            .or_else(|| (sub.pts != ffi::AV_NOPTS_VALUE).then(|| sub.pts as f64 / ffi::AV_TIME_BASE as f64))
+        else {
+            unsafe { ffi::avsubtitle_free(&mut sub) };
+            return None;
+        };
 
         let canvas = match (self.dec.get().width, self.dec.get().height) {
             (w, h) if w > 0 && h > 0 => (w, h),

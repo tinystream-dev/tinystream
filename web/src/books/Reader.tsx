@@ -19,7 +19,7 @@ import {
   pieces,
   positionOf,
   styleOf,
-} from '@tinystream/shared/books'
+} from '@cobia/shared/books'
 import { Empty, Page } from '../components/Page'
 import { IconButton, Panel, Popover, Spinner } from '../components/ui'
 import { request } from '../lib/api'
@@ -487,16 +487,24 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
   }, [doc, placed, goTo])
 
   // Opened from a quote: go to it, and point it out.
-  const shownQuote = useRef(false)
+  const shownQuote = useRef<number | null>(null)
   useEffect(() => {
+    if (quote == null) {
+      shownQuote.current = null
+      return
+    }
     const m = marks.find((m) => m.quote.id === quote)
-    if (!placed || !m || shownQuote.current) return
-    shownQuote.current = true
+    if (!placed || !m || shownQuote.current === quote) return
+    shownQuote.current = quote
     goTo(m.start)
     setFlash(m.quote.id)
+  }, [placed, marks, quote, goTo])
+
+  useEffect(() => {
+    if (flash === null) return
     const t = setTimeout(() => setFlash(null), 2200)
     return () => clearTimeout(t)
-  }, [placed, marks, quote, goTo])
+  }, [flash])
 
   // A new text size moves everything (and focus mode moves the reading line): stay on the same sentence.
   const laid = useRef({ size: text.size, focus })

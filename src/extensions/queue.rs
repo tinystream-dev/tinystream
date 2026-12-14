@@ -10,6 +10,7 @@ use sqlx::SqlitePool;
 
 /// How many calls wait for an extension at most; the oldest go past it.
 const MOST_WAITING: i64 = 10_000;
+const MAX_BATCH_ITEMS: i64 = 500;
 /// How many failed calls are kept for each extension.
 const MOST_FAILED: i64 = 1000;
 const LONGEST_ERROR: usize = 4096;
@@ -104,28 +105,29 @@ pub async fn push(
     let item = item.to_string();
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
 
-    let mut open: Option<(i64, i64, i64)> = match batch {
+    let mut open: Option<(i64, i64, i64, i64)> = match batch {
         Some((key, _)) => {
-            sqlx::query_as("SELECT id, created_at, due_at FROM extension_queue WHERE extension_id = ? AND batch = ?")
-                .bind(extension)
-                .bind(key)
-                .fetch_optional(&mut *tx)
-                .await?
+            sqlx::query_as(
+                "SELECT id, created_at, due_at, json_array_length(items)
+                 FROM extension_queue WHERE extension_id = ? AND batch = ?",
+            )
+            .bind(extension)
+            .bind(key)
+            .fetch_optional(&mut *tx)
+            .await?
         },
         None => None,
     };
 
-    // A batch whose window closed while the extension wasn't running takes nothing more, so it
-    // can't grow without end.
-    if let Some((id, _, due_at)) = open
-        && due_at <= now
+    if let Some((id, _, due_at, count)) = open
+        && (due_at <= now || count >= MAX_BATCH_ITEMS)
     {
         sqlx::query("UPDATE extension_queue SET batch = NULL WHERE id = ?").bind(id).execute(&mut *tx).await?;
         open = None;
     }
 
     match (open, batch) {
-        (Some((id, created_at, _)), Some((_, window))) => {
+        (Some((id, created_at, _, _)), Some((_, window))) => {
             let due = (created_at + ms(window.at_most)).min(now + ms(window.quiet));
             sqlx::query(
                 "UPDATE extension_queue SET items = json_insert(items, '$[#]', json(?)), due_at = ? WHERE id = ?",
@@ -338,6 +340,21 @@ mod tests {
         done(&db, due.id).await.unwrap();
         assert!(next(&db, "a", 1300).await.unwrap().is_none());
         assert_eq!(next(&db, "a", 2300).await.unwrap().unwrap().items, [json!(5)]);
+    }
+
+    #[tokio::test]
+    async fn full_batches_roll_over_without_extending_their_deadline() {
+        let (db, _) = setup().await;
+        for n in 0..MAX_BATCH_ITEMS {
+            event(&db, n, Some("item:1"), 0).await;
+        }
+        event(&db, MAX_BATCH_ITEMS, Some("item:1"), 100).await;
+
+        let first = next(&db, "a", 1000).await.unwrap().unwrap();
+        assert_eq!(first.items, (0..MAX_BATCH_ITEMS).map(Value::from).collect::<Vec<_>>());
+        done(&db, first.id).await.unwrap();
+        assert_eq!(next_due(&db, "a").await.unwrap(), Some(1100));
+        assert_eq!(next(&db, "a", 1100).await.unwrap().unwrap().items, [json!(MAX_BATCH_ITEMS)]);
     }
 
     #[tokio::test]

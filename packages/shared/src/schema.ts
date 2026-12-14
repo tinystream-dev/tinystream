@@ -26,6 +26,63 @@ export type AccountLink = {
   identity: Scalars['String']['output'];
 };
 
+export type AddMediaCatalog = {
+  books: Array<AddMediaItem>;
+  errors: Array<Scalars['String']['output']>;
+  hasSources: Scalars['Boolean']['output'];
+  libraries: Array<AddMediaLibrary>;
+  movies: Array<AddMediaItem>;
+  music: Array<AddMediaItem>;
+  recommendations: Array<AddMediaItem>;
+  shows: Array<AddMediaItem>;
+  sources: Array<Scalars['String']['output']>;
+};
+
+export type AddMediaDownloadInput = {
+  kind: AddMediaKind;
+  library: Scalars['String']['input'];
+  poster?: InputMaybe<Scalars['String']['input']>;
+  release: ReleaseInput;
+  title: Scalars['String']['input'];
+};
+
+export type AddMediaItem = {
+  because?: Maybe<Scalars['String']['output']>;
+  downloading: Scalars['Boolean']['output'];
+  format?: Maybe<Scalars['String']['output']>;
+  genres: Array<Scalars['String']['output']>;
+  id: Scalars['String']['output'];
+  inLibrary: Scalars['Boolean']['output'];
+  infoHash?: Maybe<Scalars['String']['output']>;
+  kind: AddMediaKind;
+  leechers?: Maybe<Scalars['Int']['output']>;
+  link: Scalars['String']['output'];
+  overview?: Maybe<Scalars['String']['output']>;
+  page?: Maybe<Scalars['String']['output']>;
+  poster?: Maybe<Scalars['String']['output']>;
+  published?: Maybe<Scalars['Int']['output']>;
+  rawTitle: Scalars['String']['output'];
+  seeders?: Maybe<Scalars['Int']['output']>;
+  similarityScore?: Maybe<Scalars['Float']['output']>;
+  size?: Maybe<Scalars['Int']['output']>;
+  source: Scalars['String']['output'];
+  subtitle?: Maybe<Scalars['String']['output']>;
+  title: Scalars['String']['output'];
+  year?: Maybe<Scalars['Int']['output']>;
+};
+
+export type AddMediaKind =
+  | 'BOOK'
+  | 'MOVIE'
+  | 'MUSIC'
+  | 'SHOW';
+
+export type AddMediaLibrary = {
+  kind: LibraryKind;
+  managed: Scalars['Boolean']['output'];
+  name: Scalars['String']['output'];
+};
+
 export type Album = {
   addedAt: Scalars['Int']['output'];
   artist: Scalars['String']['output'];
@@ -75,7 +132,7 @@ export type AppPassword = {
   name: Scalars['String']['output'];
 };
 
-/** How tinystream looks for whoever's asking. */
+/** How Cobia looks for whoever's asking. */
 export type Appearance = {
   dark: ColorScheme;
   /** The scheme for the system's light mode; the only one in single mode. */
@@ -437,6 +494,7 @@ export type ConfigPatch = {
   scan?: InputMaybe<ScanConfigInput>;
   signIn?: InputMaybe<SignInConfigInput>;
   smtp?: InputMaybe<SmtpConfigInput>;
+  subtitles?: InputMaybe<SubtitlesConfigInput>;
   tailscale?: InputMaybe<TailscaleConfigInput>;
   transcode?: InputMaybe<TranscodeConfigInput>;
 };
@@ -471,13 +529,13 @@ export type ContrastWarning = {
   ratio: Scalars['Float']['output'];
 };
 
-/** A page or section an extension adds to tinystream. */
+/** A page or section an extension adds to Cobia. */
 export type Contribution = {
   extension: Scalars['String']['output'];
   extensionName: Scalars['String']['output'];
 };
 
-/** What extensions add to tinystream for you. */
+/** What extensions add to Cobia for you. */
 export type Contributions = {
   /** Extensions' settings pages, for people who manage extensions. */
   settingsPages: Array<Contribution>;
@@ -578,6 +636,21 @@ export type DownloadState =
   | 'REMOVED'
   | 'SEEDING';
 
+export type DownloadSubtitleInput = {
+  fileId: Scalars['Int']['input'];
+  foreignPartsOnly?: Scalars['Boolean']['input'];
+  hearingImpaired?: Scalars['Boolean']['input'];
+  language: Scalars['String']['input'];
+  videoId: Scalars['Int']['input'];
+};
+
+export type DownloadedSubtitle = {
+  filename: Scalars['String']['output'];
+  remaining?: Maybe<Scalars['Int']['output']>;
+  resetTime?: Maybe<Scalars['String']['output']>;
+  track: SubtitleTrack;
+};
+
 export type DownloadsConfig = {
   bindInterface?: Maybe<Scalars['String']['output']>;
   dht: Scalars['Boolean']['output'];
@@ -663,7 +736,7 @@ export type Expose =
   | 'MANUAL'
   /** Serve and Funnel put it on the internet too. */
   | 'PUBLIC'
-  /** Serve puts tinystream behind HTTPS on the tailnet. */
+  /** Serve puts Cobia behind HTTPS on the tailnet. */
   | 'TAILNET';
 
 export type ExtensionCallKind =
@@ -716,7 +789,7 @@ export type ExtensionReply = {
 };
 
 export type ExtensionReplyKind =
-  /** Open `to`: a tinystream path like `/requests`, or an absolute URL. */
+  /** Open `to`: a Cobia path like `/requests`, or an absolute URL. */
   | 'NAVIGATE'
   /** Ask for the view again. */
   | 'REFRESH'
@@ -740,7 +813,7 @@ export type ExtensionSettings = {
 export type ExtensionSigning = {
   /** The author key it's signed with, in base64. */
   author?: Maybe<Scalars['String']['output']>;
-  /** The tinystream maintainers who reviewed it and signed it. */
+  /** The Cobia maintainers who reviewed it and signed it. */
   maintainers: Array<Scalars['String']['output']>;
   /** The author key its updates have to be signed with. */
   pinned?: Maybe<Scalars['String']['output']>;
@@ -1141,6 +1214,7 @@ export type MusicSearch = {
 export type Mutation = {
   acceptInvite: SignedIn;
   addLibrary: Settings;
+  addMediaDownload: Download;
   addProfile: Settings;
   addSeries: Series;
   addSource: Settings;
@@ -1173,6 +1247,7 @@ export type Mutation = {
   deleteScheme: Scalars['String']['output'];
   deleteUser: Scalars['Int']['output'];
   dismissRenames: Scalars['Boolean']['output'];
+  downloadSubtitle: DownloadedSubtitle;
   dropClipRenders: Scalars['Int']['output'];
   /**
    * Presses a button with `action` in an extension's section in your settings. `values` holds
@@ -1205,7 +1280,7 @@ export type Mutation = {
   /** Measures a track's loudness now, if that's still to be done, for whoever's about to hear it. */
   measureLoudness: Track;
   /**
-   * What's playing in tinystream's own player right now (the web's, or `client`, the app's), so
+   * What's playing in Cobia's own player right now (the web's, or `client`, the app's), so
    * other apps see it; no track means it stopped.
    */
   nowPlaying: Scalars['Boolean']['output'];
@@ -1262,7 +1337,7 @@ export type Mutation = {
    * none, or changes what it gets. `recipient` is its form filled in, as a JSON object.
    */
   saveNotificationChannel: NotificationChannel;
-  /** Saves the queue of tinystream's own player: the web's, or `client`, the app's. */
+  /** Saves the queue of Cobia's own player: the web's, or `client`, the app's. */
   savePlayQueue: PlayQueue;
   /**
    * Where someone got to, now or `at` (unix seconds) for an app catching up on what was watched
@@ -1329,6 +1404,11 @@ export type MutationAcceptInviteArgs = {
 
 export type MutationAddLibraryArgs = {
   input: LibraryInput;
+};
+
+
+export type MutationAddMediaDownloadArgs = {
+  input: AddMediaDownloadInput;
 };
 
 
@@ -1474,6 +1554,11 @@ export type MutationDeleteUserArgs = {
 
 export type MutationDismissRenamesArgs = {
   ids: Array<Scalars['Int']['input']>;
+};
+
+
+export type MutationDownloadSubtitleArgs = {
+  input: DownloadSubtitleInput;
 };
 
 
@@ -2316,12 +2401,13 @@ export type ProviderTitle = {
 
 export type Query = {
   accountLink?: Maybe<AccountLink>;
+  addMedia: AddMediaCatalog;
   airedEpisodes: Scalars['Int']['output'];
   album?: Maybe<Album>;
   albums: Array<Album>;
   allSeries: Array<Series>;
   appPasswords: Array<AppPassword>;
-  /** How tinystream should look right now. Works signed out too, with the server's defaults. */
+  /** How Cobia should look right now. Works signed out too, with the server's defaults. */
   appearance: Appearance;
   appearanceSettings: AppearanceSettings;
   artist?: Maybe<Artist>;
@@ -2373,7 +2459,7 @@ export type Query = {
   musicSearch: MusicSearch;
   /** The books added last to each book library. */
   newBooks: Array<BookShelf>;
-  /** The extensions you can get notifications through, besides tinystream's own inbox. */
+  /** The extensions you can get notifications through, besides Cobia's own inbox. */
   notificationChannels: Array<NotificationChannel>;
   notifications: Inbox;
   /** Whose password a reset link is for, while it still works. */
@@ -2389,6 +2475,7 @@ export type Query = {
   requests: Array<Request>;
   room: Room;
   search: SearchResults;
+  searchSubtitles: Array<SubtitleCandidate>;
   series?: Maybe<Series>;
   server: Server;
   serverAppearance: ServerAppearance;
@@ -2414,6 +2501,13 @@ export type Query = {
 
 export type QueryAccountLinkArgs = {
   code: Scalars['String']['input'];
+};
+
+
+export type QueryAddMediaArgs = {
+  kind?: InputMaybe<AddMediaKind>;
+  query?: InputMaybe<Scalars['String']['input']>;
+  source?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -2593,6 +2687,13 @@ export type QuerySearchArgs = {
 };
 
 
+export type QuerySearchSubtitlesArgs = {
+  languages?: InputMaybe<Array<Scalars['String']['input']>>;
+  query?: InputMaybe<Scalars['String']['input']>;
+  videoId: Scalars['Int']['input'];
+};
+
+
 export type QuerySeriesArgs = {
   id: Scalars['Int']['input'];
 };
@@ -2678,6 +2779,7 @@ export type RecipeInput = {
 };
 
 export type Release = {
+  categories: Array<Scalars['String']['output']>;
   infoHash?: Maybe<Scalars['String']['output']>;
   leechers?: Maybe<Scalars['Int']['output']>;
   link: Scalars['String']['output'];
@@ -2709,6 +2811,7 @@ export type ReleaseCandidate = {
 };
 
 export type ReleaseInput = {
+  categories?: Array<Scalars['String']['input']>;
   infoHash?: InputMaybe<Scalars['String']['input']>;
   leechers?: InputMaybe<Scalars['Int']['input']>;
   link: Scalars['String']['input'];
@@ -2987,6 +3090,7 @@ export type Server = {
   signInStyle: SignInStyle;
   smtp: Scalars['Boolean']['output'];
   sources: Scalars['Int']['output'];
+  subtitles: Scalars['Boolean']['output'];
   transcoding: Transcoding;
   version: Scalars['String']['output'];
 };
@@ -3027,6 +3131,7 @@ export type Settings = {
   signIn: SignInConfig;
   smtp: SmtpConfig;
   sources: Array<Source>;
+  subtitles: SubtitlesConfig;
   tailscale: TailscaleConfig;
   tailscaleStatus: TailscaleStatus;
   transcode: TranscodeConfig;
@@ -3038,13 +3143,13 @@ export type Shelf = {
 };
 
 export type SignInConfig = {
-  /** Keeps showing profile pictures while Funnel has tinystream open to the internet. */
+  /** Keeps showing profile pictures while Funnel has Cobia open to the internet. */
   publicProfiles: Scalars['Boolean']['output'];
   style: SignInStyle;
 };
 
 export type SignInConfigInput = {
-  /** Keeps showing profile pictures while Funnel has tinystream open to the internet. */
+  /** Keeps showing profile pictures while Funnel has Cobia open to the internet. */
   publicProfiles: Scalars['Boolean']['input'];
   style: SignInStyle;
 };
@@ -3135,6 +3240,22 @@ export type Subscription = {
   events: Event;
 };
 
+export type SubtitleCandidate = {
+  aiTranslated: Scalars['Boolean']['output'];
+  downloadCount: Scalars['Int']['output'];
+  fileId: Scalars['Int']['output'];
+  fileName: Scalars['String']['output'];
+  foreignPartsOnly: Scalars['Boolean']['output'];
+  fps?: Maybe<Scalars['Float']['output']>;
+  fromTrusted: Scalars['Boolean']['output'];
+  hearingImpaired: Scalars['Boolean']['output'];
+  language: Scalars['String']['output'];
+  machineTranslated: Scalars['Boolean']['output'];
+  moviehashMatch: Scalars['Boolean']['output'];
+  release?: Maybe<Scalars['String']['output']>;
+  uploader?: Maybe<Scalars['String']['output']>;
+};
+
 export type SubtitleTrack = {
   codec: Scalars['String']['output'];
   default: Scalars['Boolean']['output'];
@@ -3144,6 +3265,22 @@ export type SubtitleTrack = {
   language?: Maybe<Scalars['String']['output']>;
   supported: Scalars['Boolean']['output'];
   title?: Maybe<Scalars['String']['output']>;
+};
+
+export type SubtitlesConfig = {
+  apiKey?: Maybe<Scalars['String']['output']>;
+  autoDownload: Scalars['Boolean']['output'];
+  languages: Array<Scalars['String']['output']>;
+  password?: Maybe<Scalars['String']['output']>;
+  username?: Maybe<Scalars['String']['output']>;
+};
+
+export type SubtitlesConfigInput = {
+  apiKey?: InputMaybe<Scalars['String']['input']>;
+  autoDownload: Scalars['Boolean']['input'];
+  languages: Array<Scalars['String']['input']>;
+  password?: InputMaybe<Scalars['String']['input']>;
+  username?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type TailscaleConfig = {
@@ -3174,13 +3311,13 @@ export type TailscaleStatus = {
   dnsName?: Maybe<Scalars['String']['output']>;
   /** Funnel opens that to the internet. */
   funnel: Scalars['Boolean']['output'];
-  /** Tailscale Serve puts tinystream behind HTTPS. */
+  /** Tailscale Serve puts Cobia behind HTTPS. */
   https: Scalars['Boolean']['output'];
   ips: Array<Scalars['String']['output']>;
   /** Why `[tailscale] expose` couldn't be set up. */
   serveError?: Maybe<Scalars['String']['output']>;
   state: TailscaleState;
-  /** Where the tailnet reaches tinystream, when it can. */
+  /** Where the tailnet reaches Cobia, when it can. */
   url?: Maybe<Scalars['String']['output']>;
   warning?: Maybe<Scalars['String']['output']>;
 };
@@ -3427,7 +3564,7 @@ export type ViewButtonStyle =
   | 'NORMAL'
   | 'PRIMARY';
 
-/** tinystream's components extensions build their views from. */
+/** Cobia's components extensions build their views from. */
 export type ViewComponent = ViewButton | ViewInput | ViewList | ViewNotice | ViewRow | ViewSection | ViewText;
 
 /** A form field. Every input's value goes back with the action of the button pressed. */

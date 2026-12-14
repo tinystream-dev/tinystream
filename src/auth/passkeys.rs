@@ -41,7 +41,7 @@ const TTL: Duration = Duration::from_secs(300);
 /// Challenges kept at once. Starting a sign-in needs no account, so past this the oldest go.
 const MAX_PENDING: usize = 1000;
 
-const LOGIN_FAILED: &str = "that passkey didn't work";
+pub const LOGIN_FAILED: &str = "that passkey didn't work";
 
 impl Challenges {
     fn put(&self, pending: Pending) -> String {
@@ -65,6 +65,13 @@ impl Challenges {
         (t.elapsed() < TTL).then_some(p)
     }
 
+    pub fn revoke_for_user(&self, user_id: i64) {
+        self.pending.lock().unwrap().retain(|_, (_, pending)| match pending {
+            Pending::Register { user_id: id, .. } | Pending::Login { user_id: id, .. } => *id != user_id,
+            Pending::Decoy => true,
+        });
+    }
+
     fn decoy_key(&self, account: &str) -> Vec<u8> {
         let half = |i: u8| Sha256::new().chain_update(self.decoy).chain_update([i]).chain_update(account).finalize();
         [half(0), half(1)].concat()
@@ -86,7 +93,7 @@ pub fn webauthn_for(headers: &HeaderMap) -> ApiResult<Webauthn> {
     let (rp_id, origin) = origin(headers)?;
 
     WebauthnBuilder::new(&rp_id, &origin)
-        .and_then(|b| b.rp_name("tinystream").danger_set_user_presence_only_security_keys(true).build())
+        .and_then(|b| b.rp_name("Cobia").danger_set_user_presence_only_security_keys(true).build())
         .map_err(|e| ApiError::bad_request(format!("passkeys need a secure page (https, or http://localhost): {e}")))
 }
 
@@ -191,7 +198,7 @@ mod tests {
     use super::*;
 
     fn headers() -> HeaderMap {
-        HeaderMap::from_iter([(header::ORIGIN, "https://tiny.example".parse().unwrap())])
+        HeaderMap::from_iter([(header::ORIGIN, "https://cobia.example".parse().unwrap())])
     }
 
     fn allowed(rcr: &RequestChallengeResponse) -> serde_json::Value {
@@ -209,7 +216,7 @@ mod tests {
         assert_eq!(allowed(&a), allowed(&again));
         assert_ne!(allowed(&a), allowed(&other));
         assert_ne!(a.public_key.challenge, again.public_key.challenge);
-        assert_eq!(a.public_key.rp_id, "tiny.example");
+        assert_eq!(a.public_key.rp_id, "cobia.example");
         assert!(matches!(challenges.take(&first), Some(Pending::Decoy)));
     }
 
@@ -224,5 +231,22 @@ mod tests {
 
         assert_eq!(challenges.pending.lock().unwrap().len(), MAX_PENDING);
         assert!(challenges.take(&first).is_none());
+    }
+
+    #[test]
+    fn revoke_for_user_clears_only_that_users_pending_challenges() {
+        let challenges = Challenges::default();
+        let wa = webauthn_for(&headers()).unwrap();
+        let (reg_alice, _) =
+            start_registration(&challenges, &wa, 1, Uuid::new_v4(), "alice", "Key".into(), Vec::new()).unwrap();
+        let (reg_bob, _) =
+            start_registration(&challenges, &wa, 2, Uuid::new_v4(), "bob", "Key".into(), Vec::new()).unwrap();
+        let (decoy, _) = start_decoy_login(&challenges, &headers(), "username:charlie").unwrap();
+
+        challenges.revoke_for_user(1);
+
+        assert!(challenges.take(&reg_alice).is_none());
+        assert!(matches!(challenges.take(&reg_bob), Some(Pending::Register { user_id: 2, .. })));
+        assert!(matches!(challenges.take(&decoy), Some(Pending::Decoy)));
     }
 }

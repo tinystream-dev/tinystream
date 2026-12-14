@@ -28,8 +28,7 @@ fn volume(s: &str) -> Option<(String, f64)> {
 /// The series and which book in it, from `title`, or else from the file's name.
 pub fn guess(title: &str, path: &str) -> Option<(String, f64)> {
     volume(title).or_else(|| {
-        let name = Path::new(path).file_name()?.to_string_lossy();
-        let stem = name.split('.').next().unwrap_or_default().replace('_', " ");
+        let stem = Path::new(path).file_stem()?.to_string_lossy().replace('_', " ");
         volume(&TAGS.replace_all(&stem, " "))
     })
 }
@@ -68,6 +67,8 @@ mod tests {
 
     #[test]
     fn or_else_the_file_name_does() {
+        assert_eq!(guess("Book", "/x/Example Vol. 02.epub"), Some(("Example".into(), 2.0)));
+        assert_eq!(guess("Book", "/x/Dr. Stone_Vol._4.5.epub"), Some(("Dr. Stone".into(), 4.5)));
         assert_eq!(
             guess("Roshidere", "/Light Novels/Alya/Roshidere #004 [Glucose TL].epub"),
             Some(("Roshidere".into(), 4.0))

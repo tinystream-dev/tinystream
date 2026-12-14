@@ -1,1 +1,1 @@
-{"platforms":["android"],"android":{"modules":["dev.tinystream.audio.AudioModule"]}}
+{"platforms":["android"],"android":{"modules":["org.getcobia.audio.AudioModule"]}}

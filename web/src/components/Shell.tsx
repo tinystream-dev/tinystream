@@ -27,7 +27,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { shortcut } from '@tinystream/shared/format'
+import { shortcut } from '@cobia/shared/format'
 import { graphql } from '../gql'
 import { type Library, type User, librariesQuery, request } from '../lib/api'
 import { disconnect } from '../lib/graphql'
@@ -334,8 +334,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
       {!focus && (
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-raised/60 px-2.5 py-3 [view-transition-name:chrome] md:flex">
           <div className="flex items-center gap-2.5 pb-3 pl-2.5">
-            <Logo size={20} />
-            <span className="flex-1 text-[15px] font-semibold tracking-tight">tinystream</span>
+            <Logo size={20} className="mr-auto" />
             {wide && <NotificationsMenu align="start" />}
           </div>
           <button onClick={() => setSearching(true)} className="mb-3 block w-full outline-none">
@@ -387,8 +386,8 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         {/* Small screens: a slim top bar, and tabs along the bottom. */}
         {!focus && (
           <header className="sticky top-0 z-30 flex h-12 items-center gap-1 material-bar border-b border-line bg-canvas/85 px-3 backdrop-blur-xl [view-transition-name:chrome-top] md:hidden">
-            <Link to="/" className="flex items-center gap-2 px-1.5 text-sm font-semibold">
-              <Logo size={20} /> tinystream
+            <Link to="/" aria-label="Home" className="flex items-center px-1.5">
+              <Logo size={20} />
             </Link>
             <div className="flex-1" />
             {!wide && <NotificationsMenu />}
@@ -444,9 +443,9 @@ function DownloadsNav({ user, transfers }: { user: User; transfers: Transfers })
         <NavLink to="/calendar" icon={<CalendarDays />}>
           Calendar
         </NavLink>
-        {(can.request || can.manageShows) && (
+        {(can.request || can.manageShows || can.downloads) && (
           <NavLink to="/discover" icon={<Plus />}>
-            {can.manageShows ? 'Discover' : 'Request titles'}
+            {can.manageShows || can.downloads ? 'Add media' : 'Request media'}
           </NavLink>
         )}
         {(can.request || can.manageRequests) && (
@@ -551,8 +550,8 @@ function TabBar({ user, transfers, onMore }: { user: User; transfers: Transfers;
     <nav className="fixed inset-x-0 bottom-0 z-40 flex material-bar border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl [view-transition-name:chrome-bottom] md:hidden">
       <Tab to="/" icon={<House />} label="Home" />
       {features && <Tab to="/calendar" icon={<CalendarDays />} label="Calendar" />}
-      {features && (user.permissions.request || user.permissions.manageShows) && (
-        <Tab to="/discover" icon={<Plus />} label={user.permissions.manageShows ? 'Add' : 'Request'} />
+      {features && (user.permissions.request || user.permissions.manageShows || user.permissions.downloads) && (
+        <Tab to="/discover" icon={<Plus />} label={user.permissions.manageShows || user.permissions.downloads ? 'Add' : 'Request'} />
       )}
       {features && user.permissions.downloads && (
         <Tab
@@ -703,8 +702,8 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
       { key: 'p/', group: 'Go to', title: 'Home', icon: <House />, go: go('/'), meta: 'G H' },
       ...(clipsOn ? [{ key: 'p/clips', group: 'Go to', title: 'Clips', icon: <Scissors />, go: go('/clips'), meta: 'G X' }] : []),
       ...(features ? [{ key: 'p/calendar', group: 'Go to', title: 'Calendar', icon: <CalendarDays />, go: go('/calendar'), meta: 'G C' }] : []),
-      ...(features && (can.request || can.manageShows)
-        ? [{ key: 'p/discover', group: 'Go to', title: can.manageShows ? 'Discover' : 'Request titles', icon: <Plus />, go: go('/discover'), meta: 'G A' }]
+      ...(features && (can.request || can.manageShows || can.downloads)
+        ? [{ key: 'p/discover', group: 'Go to', title: can.manageShows || can.downloads ? 'Add media' : 'Request media', icon: <Plus />, go: go('/discover'), meta: 'G A' }]
         : []),
       ...(features && can.downloads
         ? [{ key: 'p/downloads', group: 'Go to', title: 'Downloads', icon: <ArrowDownToLine />, go: go('/downloads'), meta: 'G D' }]
@@ -809,8 +808,8 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
               {
                 key: 'discover',
                 group: 'Elsewhere',
-                title: `${can.manageShows ? 'Add' : 'Request'} “${q.trim()}”`,
-                meta: 'Search AniList or TMDB',
+                title: `${can.manageShows || can.downloads ? 'Add' : 'Request'} “${q.trim()}”`,
+                meta: 'Search RSS & Torznab sources',
                 icon: <Plus />,
                 go: () => void navigate({ to: '/discover', search: { q: q.trim() } }),
               },
@@ -901,7 +900,7 @@ const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ['N', 'Notifications'],
       ['G then H', 'Home'],
       ['G then C', 'Calendar'],
-      ['G then A', 'Discover'],
+      ['G then A', 'Add media'],
       ['G then R', 'Requests'],
       ['G then D', 'Downloads'],
       ['G then W', 'Wanted'],

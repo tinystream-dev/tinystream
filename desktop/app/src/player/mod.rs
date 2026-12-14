@@ -17,7 +17,7 @@ use crate::ui::video::Screen;
 
 mod clip;
 pub mod clip_player;
-mod engine;
+pub(crate) mod engine;
 pub mod local;
 pub mod room;
 pub mod stream;
@@ -398,7 +398,7 @@ impl Player {
         player.apply_volume();
         if let Some(engine) = &player.engine {
             engine.set("speed", player.rate);
-            let listener = engine.listener();
+            let listener = engine.listener(player.screen.as_ref());
             let alive = engine.alive();
             effects.push(Effect::Listen(Box::new(move |send| {
                 let updates = send.clone();
@@ -465,7 +465,7 @@ impl Player {
     /// The active player exposed to desktop media controls.
     pub fn desktop_media(&self) -> crate::platform::integration::Media {
         let mut media = crate::platform::integration::Media {
-            track: format!("/dev/tinystream/track/{}_{}", self.serial, self.id),
+            track: format!("/org/getcobia/track/{}_{}", self.serial, self.id),
             length: self.duration(),
             position: self.time,
             playing: self.playback_active(),
@@ -767,17 +767,10 @@ impl Player {
                 self.muted = !self.muted;
                 self.apply_volume();
             },
-            Message::Audio(index) => {
-                self.menu = None;
-                self.choose_audio(index);
-            },
+            Message::Audio(index) => self.choose_audio(index),
             Message::CycleSubtitles => self.cycle_subtitles(effects),
-            Message::Subtitle(id) => {
-                self.menu = None;
-                self.choose_subtitle(id, effects);
-            },
+            Message::Subtitle(id) => self.choose_subtitle(id, effects),
             Message::Quality(quality) => {
-                self.menu = None;
                 if quality != self.quality {
                     self.quality = quality;
                     self.rebuild();
@@ -1729,9 +1722,8 @@ pub(crate) mod tests {
         use iced_core::{Event, Point, Size, mouse};
 
         let dir = crate::test_support::Directory::new("player-render");
-        let output = std::env::var_os("TINYSTREAM_TEST_ARTIFACT_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| dir.0.clone());
+        let output =
+            std::env::var_os("COBIA_TEST_ARTIFACT_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| dir.0.clone());
         std::fs::create_dir_all(&output).unwrap();
         let mut app =
             crate::app::App::new(crate::route::Route::Watch(1, None), crate::window_state::WindowState::default());
@@ -1771,6 +1763,32 @@ pub(crate) mod tests {
         assert!(!app.player.as_ref().unwrap().playing);
         app.player.as_mut().unwrap().menu = Some(Menu::Quality);
         draw(&mut app, "quality.png", None, &[]);
+        let trigger = Some(Point::new(1064.0, 764.0));
+        crate::snapshot::snapshot_frames(
+            &mut app,
+            Size::new(1280, 800),
+            1.0,
+            trigger,
+            &output.join("quality-pressed.png"),
+            &[Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))],
+            0,
+        )
+        .unwrap();
+        assert_eq!(app.player.as_ref().unwrap().menu, Some(Menu::Quality));
+        let panel = |name| image::open(output.join(name)).unwrap().crop_imm(850, 510, 210, 210).to_rgba8();
+        assert!(panel("quality.png") == panel("quality-pressed.png"), "panel disappeared on mouse down");
+        let messages = draw(
+            &mut app,
+            "quality-closed.png",
+            trigger,
+            &[
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ],
+        );
+        assert!(messages.iter().any(|message| matches!(message, AppMessage::Player(_, Message::Menu(None)))));
+        let below_button = |name| image::open(output.join(name)).unwrap().crop_imm(1040, 785, 48, 15).to_rgba8();
+        assert!(below_button("quality.png") == below_button("quality-closed.png"), "tooltip flashed on close");
         app.player.as_mut().unwrap().menu = Some(Menu::Tracks);
         draw(&mut app, "tracks.png", None, &[]);
         let player = app.player.as_mut().unwrap();
@@ -1839,6 +1857,18 @@ pub(crate) mod tests {
         player.update(Message::Mpv(Update::Eof(true)), &mut effects);
         assert!(player.ended);
         assert_eq!(player.countdown_left(), Some(COUNTDOWN));
+    }
+
+    #[test]
+    fn selections_keep_the_player_menu_open() {
+        let mut player = player();
+        let mut effects = Vec::new();
+        player.menu = Some(Menu::Tracks);
+        player.update(Message::Subtitle(None), &mut effects);
+        assert_eq!(player.menu, Some(Menu::Tracks));
+        player.menu = Some(Menu::Quality);
+        player.update(Message::Quality(Quality::Height(720)), &mut effects);
+        assert_eq!(player.menu, Some(Menu::Quality));
     }
 
     #[test]

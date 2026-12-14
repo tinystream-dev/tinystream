@@ -4,7 +4,7 @@
 // follows unless they have their own setting.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { relative } from '@tinystream/shared/downloads'
+import { relative } from '@cobia/shared/downloads'
 import {
   ArrowDownToLine,
   ChevronRight,

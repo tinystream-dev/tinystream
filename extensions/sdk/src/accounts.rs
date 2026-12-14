@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Linking tinystream accounts to accounts somewhere else, like Discord. tinystream owns the page
+//! Linking Cobia accounts to accounts somewhere else, like Discord. Cobia owns the page
 //! people confirm a link on, and the table of linked identities. It needs `accounts = true` in the
 //! extension's `Cargo.toml`.
 //!
-//! Each tinystream account links to at most one identity per extension, and each identity to one
-//! tinystream account. Linking again replaces the old link.
+//! Each Cobia account links to at most one identity per extension, and each identity to one
+//! Cobia account. Linking again replaces the old link.
 
 use crate::{Result, User};
 
@@ -23,13 +23,13 @@ impl Identity {
     }
 }
 
-/// A link that works once, for 10 minutes. Whoever opens it while signed in to tinystream links
+/// A link that works once, for 10 minutes. Whoever opens it while signed in to Cobia links
 /// `identity` to their account.
 pub async fn link_url(identity: Identity) -> Result<String> {
     Ok(crate::sys::link_url(identity).await?)
 }
 
-/// The tinystream account linked to the identity with this ID.
+/// The Cobia account linked to the identity with this ID.
 pub async fn user_of(identity: &str) -> Result<Option<User>> {
     Ok(crate::sys::user_of(identity).await?)
 }

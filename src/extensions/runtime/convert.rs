@@ -2,12 +2,12 @@
 
 //! Between the server's types and the ones in the WIT package.
 
-use super::bindings::exports::tinystream::ext::{event_hook, notifier};
-use super::bindings::tinystream::ext::{forms as wit, ui};
+use super::bindings::cobia::ext::{forms as wit, ui};
+use super::bindings::exports::cobia::ext::{event_hook, notifier};
 use crate::extensions::channels::Queued;
 use crate::extensions::forms::{Choice, Field, Kind, PerLibrary, Range};
 use crate::extensions::hooks::{self, Hooked};
-use crate::extensions::ui::{ButtonStyle, Component, Node, NoticeLevel, Reply};
+use crate::extensions::ui::{ButtonStyle, Component, Node, NoticeLevel, Reply, validate_navigate_target};
 
 impl From<hooks::Request> for event_hook::Request {
     fn from(r: hooks::Request) -> Self {
@@ -167,8 +167,29 @@ impl TryFrom<ui::Reply> for Reply {
         Ok(match reply {
             ui::Reply::Refresh => Reply::Refresh,
             ui::Reply::Replace(nodes) => Reply::Replace(view(nodes)?),
-            ui::Reply::Navigate(to) => Reply::Navigate(to),
+            ui::Reply::Navigate(to) => {
+                validate_navigate_target(&to)?;
+                Reply::Navigate(to)
+            },
             ui::Reply::Toast(text) => Reply::Toast(text),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigate_reply_validates_target() {
+        assert_eq!(Reply::try_from(ui::Reply::Navigate("/requests".into())), Ok(Reply::Navigate("/requests".into())));
+        assert_eq!(
+            Reply::try_from(ui::Reply::Navigate("https://example.com/auth".into())),
+            Ok(Reply::Navigate("https://example.com/auth".into())),
+        );
+        assert!(Reply::try_from(ui::Reply::Navigate("javascript:alert(1)".into())).is_err());
+        assert!(Reply::try_from(ui::Reply::Navigate("data:text/html,hi".into())).is_err());
+        assert!(Reply::try_from(ui::Reply::Navigate("//evil.example".into())).is_err());
+        assert!(Reply::try_from(ui::Reply::Navigate("/\\evil.example".into())).is_err());
     }
 }

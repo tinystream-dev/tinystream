@@ -64,6 +64,7 @@ struct FoundMedia {
 
 #[derive(Default)]
 struct Walk {
+    download_dirs: Vec<PathBuf>,
     items: Vec<FoundItem>,
     skipped: Vec<(PathBuf, String)>,
     failures: Vec<PathBuf>,
@@ -124,7 +125,7 @@ fn is_download_dir(path: &Path, download_dirs: &[PathBuf]) -> bool {
 }
 
 fn walk(root: &Path, download_dirs: &[PathBuf]) -> std::io::Result<Walk> {
-    let mut walk = Walk::default();
+    let mut walk = Walk { download_dirs: download_dirs.to_vec(), ..Default::default() };
 
     for entry in sorted_entries(root)? {
         let path = entry.path();
@@ -181,6 +182,9 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             let dir_name = entry.file_name().to_string_lossy().to_string();
 
             match parse::season_number(&dir_name) {
@@ -289,6 +293,9 @@ fn walk_season_folder(
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             if !entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
                 walk_extras(&path, folder_season, media, walk);
             }
@@ -371,6 +378,9 @@ fn walk_extras(dir: &Path, season: u32, media: &mut Vec<FoundMedia>, walk: &mut 
             continue;
         };
         if metadata.is_dir() {
+            if is_download_dir(&path, &walk.download_dirs) {
+                continue;
+            }
             if !entry.file_type().is_ok_and(|ft| ft.is_symlink()) {
                 walk_extras(&path, season, media, walk);
             }
@@ -807,7 +817,7 @@ mod tests {
 
     impl Library {
         fn new(files: &[&str]) -> Self {
-            let root = std::env::temp_dir().join(format!("tinystream-scan-{}", uuid::Uuid::new_v4()));
+            let root = std::env::temp_dir().join(format!("cobia-scan-{}", uuid::Uuid::new_v4()));
 
             for file in files {
                 let path = root.join(file);
@@ -844,6 +854,25 @@ mod tests {
             assert!(scan.ensure_complete().unwrap_err().to_string().contains("keeping the existing catalog"));
         }
         assert!(library.scan().ensure_complete().is_ok());
+    }
+
+    #[test]
+    fn download_roots_are_excluded_at_every_depth() {
+        let library = Library::new(&[
+            "Staging/Movie.mkv",
+            "Show/Season 02/Show S02E01.mkv",
+            "Show/Season 01/Staging/temp.mkv",
+            "Show/Season 01/Extras/Staging/temp.mkv",
+            "Show/Season 01/Extras/Regular.mkv",
+            "Show/Season 01/Show S01E01.mkv",
+        ]);
+        let dirs = ["Staging", "Show/Season 02", "Show/Season 01/Staging", "Show/Season 01/Extras/Staging"]
+            .map(|dir| library.0.join(dir).canonicalize().unwrap());
+        let scan = walk(&library.0, &dirs).unwrap();
+        assert_eq!(scan.items.len(), 1);
+        assert_eq!(scan.items[0].media.len(), 2);
+        assert!(scan.items[0].media.iter().any(|m| m.path.ends_with("Regular.mkv")));
+        assert!(scan.skipped.is_empty());
     }
 
     #[test]

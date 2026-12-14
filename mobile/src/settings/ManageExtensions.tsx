@@ -4,7 +4,7 @@
 // left to web and desktop.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@tinystream/shared/extensions'
+import { type ExtensionStatus, type Trust, shortKey, signedBy, status } from '@cobia/shared/extensions'
 import { ChevronRight, KeyRound, Plus, RotateCcw, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react-native'
 import { type ReactNode, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
@@ -150,7 +150,7 @@ export function InstalledExtensions() {
     <>
       <Card
         title="Installed"
-        description="Extensions add to tinystream, like a Discord bot or another place to get notifications. Each one only gets what you allow when you install it."
+        description="Extensions add to Cobia, like a Discord bot or another place to get notifications. Each one only gets what you allow when you install it."
         aside={
           <Button variant="primary" icon={<Plus size={16} color={tokens['on-accent']} />} onPress={() => setInstalling(true)}>
             Install

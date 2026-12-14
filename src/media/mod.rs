@@ -241,7 +241,7 @@ mod tests {
 
     #[tokio::test]
     async fn cached_probes_refresh_external_subtitles() {
-        let dir = std::env::temp_dir().join(format!("tinystream-probe-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("cobia-probe-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("Movie.mkv");
         let service = MediaService::new(dir.clone());

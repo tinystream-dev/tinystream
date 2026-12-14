@@ -9,7 +9,7 @@ use super::schema::Ctx;
 use crate::auth::{invites, permissions};
 use crate::config::{
     Automation, Clips, Config, Downloads, LibraryInput, LibraryKind, Log, Metadata, Music, Network, Profile, Provider,
-    Requests, Scan, SettingsPatch, SignIn, Smtp, Source, Tailscale, Transcode,
+    Requests, Scan, SettingsPatch, SignIn, Smtp, Source, Subtitles, Tailscale, Transcode,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::paths::resolve_config_path;
@@ -72,6 +72,10 @@ impl Settings {
 
     async fn metadata(&self) -> &Metadata {
         &self.0.metadata
+    }
+
+    async fn subtitles(&self) -> &Subtitles {
+        &self.0.subtitles
     }
 
     async fn transcode(&self) -> &Transcode {
@@ -266,7 +270,7 @@ fn check_library(state: &AppState, input: &LibraryInput) -> ApiResult<()> {
         .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
 
     if !path.is_dir() {
-        return Err(ApiError::bad_request(format!("{} isn't a folder tinystream can see", path.display())));
+        return Err(ApiError::bad_request(format!("{} isn't a folder Cobia can see", path.display())));
     }
 
     Ok(())

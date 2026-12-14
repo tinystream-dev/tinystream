@@ -1,6 +1,6 @@
 [package]
-name = "tinystream-subtitle-renderer"
-description = "Shared rustyass rendering and RGBA composition for tinystream players"
+name = "cobia-subtitle-renderer"
+description = "Shared rustyass rendering and RGBA composition for Cobia players"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,4 +9,4 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-rustyass = "=0.1.0"
+rustyass = "=0.1.1"

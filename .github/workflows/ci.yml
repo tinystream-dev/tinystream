@@ -68,11 +68,13 @@ jobs:
               - '{package.json,bun.lock,bunfig.toml}'
               - '.github/workflows/ci.yml'
             mobile:
+              - 'decoder/core/**'
               - '{mobile,packages}/**'
               - '{package.json,bun.lock,bunfig.toml}'
               - '.github/actions/android/**'
               - '.github/workflows/ci.yml'
             desktop:
+              - 'decoder/core/**'
               - 'desktop/**'
               - 'native/**'
               - '.github/actions/native-deps/**'
@@ -133,9 +135,9 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.126,cargo-about
       # The workspace is installed from the root; web only needs its own packages.
-      - run: bun install --frozen-lockfile --filter tinystream-web --filter @tinystream/shared
+      - run: bun install --frozen-lockfile --filter cobia-web --filter @cobia/shared
         working-directory: .
-      - run: cargo test -p tinystream-subtitle-renderer -p tinystream-subtitles --locked
+      - run: cargo test -p cobia-subtitle-renderer -p cobia-subtitles --locked
         working-directory: .
       - run: bun run typecheck
       - run: bun run test
@@ -223,16 +225,16 @@ jobs:
       - name: Package desktop test build
         working-directory: .
         run: |
-          name=tinystream-desktop-linux-x86_64-test
+          name=cobia-desktop-linux-x86_64-test
           mkdir -p "dist/$name"
-          cp desktop/target/debug/tinystream-desktop LICENSE desktop/docs/player-validation.md "dist/$name/"
+          cp desktop/target/debug/cobia-desktop LICENSE desktop/docs/player-validation.md "dist/$name/"
           licenses/collect.sh .native x86_64-unknown-linux-gnu desktop > "dist/$name/THIRD_PARTY_LICENSES"
           printf 'Commit: %s\nProfile: debug (unoptimized)\n' "$GITHUB_SHA" > "dist/$name/BUILD.txt"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-linux-x86_64-test-${{ github.sha }}
-          path: dist/tinystream-desktop-linux-x86_64-test.tar.gz
+          path: dist/cobia-desktop-linux-x86_64-test.tar.gz
           retention-days: 14
 
   # The Windows app, cross-compiled like its release, with the tests run under Wine.
@@ -266,7 +268,7 @@ jobs:
       - run: cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu
       - run: cargo test --locked --target x86_64-pc-windows-gnu
       - run: cargo build --locked --target x86_64-pc-windows-gnu
-      - run: packaging/check-dlls.sh target/x86_64-pc-windows-gnu/debug/tinystream-desktop.exe
+      - run: packaging/check-dlls.sh target/x86_64-pc-windows-gnu/debug/cobia-desktop.exe
 
   # The macOS app, on Apple silicon like its release.
   desktop-macos:
@@ -293,7 +295,7 @@ jobs:
       - run: cargo clippy --locked --all-targets
       - run: cargo test --locked
       - run: cargo build --locked
-      - run: packaging/macos/check-dylibs.sh target/debug/tinystream-desktop
+      - run: packaging/macos/check-dylibs.sh target/debug/cobia-desktop
 
   # One job for the server: the feature sets share the build's dependencies, native libraries and
   # cache, so checking each alone after it costs little more than the server itself.
@@ -303,7 +305,7 @@ jobs:
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-24.04
     env:
-      TINYSTREAM_SKIP_WEB_BUILD: "1"
+      COBIA_SKIP_WEB_BUILD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-deps
@@ -338,7 +340,7 @@ jobs:
     if: needs.changes.outputs.server == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04-arm
     env:
-      TINYSTREAM_SKIP_WEB_BUILD: "1"
+      COBIA_SKIP_WEB_BUILD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-deps
@@ -366,7 +368,7 @@ jobs:
     if: needs.changes.outputs.server == 'true' && needs.changes.outputs.macos == 'true' && !github.event.pull_request.draft
     runs-on: macos-15
     env:
-      TINYSTREAM_SKIP_WEB_BUILD: "1"
+      COBIA_SKIP_WEB_BUILD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-deps
@@ -393,7 +395,7 @@ jobs:
     if: needs.changes.outputs.server == 'true' && needs.changes.outputs.windows == 'true'
     runs-on: ubuntu-24.04
     env:
-      TINYSTREAM_SKIP_WEB_BUILD: "1"
+      COBIA_SKIP_WEB_BUILD: "1"
       CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine
       WINEDEBUG: -all
     steps:

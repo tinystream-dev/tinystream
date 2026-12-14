@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# `docker build .` builds tinystream from source, which takes a while: FFmpeg, libtorrent and the rest
+# `docker build .` builds Cobia from source, which takes a while: FFmpeg, libtorrent and the rest
 # are built too. Releases use the `prebuilt` target instead, with an unpacked release archive as the
 # context:
 #
-#   docker build -f Dockerfile --target prebuilt tinystream-<version>-<target>/
+#   docker build -f Dockerfile --target prebuilt cobia-<version>-<target>/
 
 FROM debian:trixie-slim AS runtime
 
@@ -16,29 +16,30 @@ RUN set -eu; \
     fi; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
+        ca-certificates \
         libstdc++6 libgcc-s1 libssl3t64 zlib1g libbz2-1.0 liblzma5 \
         libva2 libva-drm2 $drivers; \
     rm -rf /var/lib/apt/lists/*; \
-    useradd --uid 1000 --user-group --create-home tinystream; \
+    useradd --uid 1000 --user-group --create-home cobia; \
     mkdir -p /config /data; \
-    chown tinystream:tinystream /config /data
+    chown cobia:cobia /config /data
 
-LABEL org.opencontainers.image.source=https://github.com/tinystream-dev/tinystream \
+LABEL org.opencontainers.image.source=https://github.com/getcobia/cobia \
       org.opencontainers.image.licenses=AGPL-3.0-or-later
 
-ENV TINYSTREAM_CONFIG=/config/config.toml \
-    TINYSTREAM_DATA_DIR=/data
+ENV COBIA_CONFIG=/config/config.toml \
+    COBIA_DATA_DIR=/data
 
 VOLUME ["/config", "/data"]
 EXPOSE 3000/tcp 6881/tcp 6881/udp
-USER tinystream
-ENTRYPOINT ["tinystream"]
+USER cobia
+ENTRYPOINT ["cobia"]
 CMD ["serve"]
 
 FROM runtime AS prebuilt
 
-COPY tinystream /usr/local/bin/tinystream
-COPY LICENSE THIRD_PARTY_LICENSES /usr/share/doc/tinystream/
+COPY cobia /usr/local/bin/cobia
+COPY LICENSE THIRD_PARTY_LICENSES /usr/share/doc/cobia/
 
 FROM debian:trixie AS build
 
@@ -64,19 +65,19 @@ RUN cargo install --locked wasm-bindgen-cli@0.2.126 cargo-about@0.9.2
 
 COPY . .
 
-ENV TINYSTREAM_NATIVE_DIR=/native
+ENV COBIA_NATIVE_DIR=/native
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     --mount=type=cache,target=/native \
     set -eu; \
-    bun install --frozen-lockfile --filter tinystream-web --filter @tinystream/shared; \
+    bun install --frozen-lockfile --filter cobia-web --filter @cobia/shared; \
     cargo build --release --locked; \
     mkdir -p /out; \
-    cp target/release/tinystream LICENSE /out/; \
+    cp target/release/cobia LICENSE /out/; \
     licenses/collect.sh /native "$(rustc -vV | sed -n 's/^host: //p')" > /out/THIRD_PARTY_LICENSES
 
 FROM runtime
 
-COPY --from=build /out/tinystream /usr/local/bin/tinystream
-COPY --from=build /out/LICENSE /out/THIRD_PARTY_LICENSES /usr/share/doc/tinystream/
+COPY --from=build /out/cobia /usr/local/bin/cobia
+COPY --from=build /out/LICENSE /out/THIRD_PARTY_LICENSES /usr/share/doc/cobia/

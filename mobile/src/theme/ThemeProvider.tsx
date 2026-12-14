@@ -4,7 +4,7 @@
 // the last look this device saw (web's `bootstrap`) and changes when a
 // server sends one (`setLook`).
 
-import { type Tokens, isDark } from '@tinystream/shared/theme'
+import { type Tokens, isDark } from '@cobia/shared/theme'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { vars } from 'nativewind'

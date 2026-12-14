@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Things that happen in tinystream, which an extension hears about by implementing [`Events`].
+//! Things that happen in Cobia, which an extension hears about by implementing [`Events`].
 
 use crate::{Extension, Library, Result, User};
 
-/// Hears about things that happen in tinystream. Mark the impl with
+/// Hears about things that happen in Cobia. Mark the impl with
 /// [`#[export]`](crate::export), and write the methods for the events the extension cares about:
 /// it only subscribes to those, and the admin approves each kind at install.
 ///
@@ -122,7 +122,7 @@ pub struct Episode {
 }
 
 impl Episode {
-    /// Says which episodes these are as tinystream's notifications do: `S01E03`, `S01E03–E05` for
+    /// Says which episodes these are as Cobia's notifications do: `S01E03`, `S01E03–E05` for
     /// a run in one season, or `4 episodes`.
     pub fn label(episodes: &[Episode]) -> String {
         let mut episodes: Vec<(u32, u32)> = episodes.iter().map(|e| (e.season, e.number)).collect();

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! What the extension may use, from its manifest, checked as tinystream checks it.
+//! What the extension may use, from its manifest, checked as Cobia checks it.
 
 use serde_json::{Map, Value};
 use url::Url;
 
 use crate::HostError;
 
-const WHERE: &str = "[package.metadata.tinystream] in Cargo.toml";
+const WHERE: &str = "[package.metadata.cobia] in Cargo.toml";
 
 /// Whether the manifest asks for `capability`.
 pub fn has(manifest: &Value, capability: &str) -> bool {

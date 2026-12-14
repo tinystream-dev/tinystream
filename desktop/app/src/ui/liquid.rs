@@ -120,6 +120,7 @@ pub fn draw(renderer: &mut iced_widget::Renderer, clip: Rectangle, bounds: Recta
 pub struct Liquid {
     blobs: Vec<Blob>,
     material: Material,
+    opacity: f32,
     /// The pointer, relative to where the glass is drawn: its light leans that way.
     pointer: Option<Point>,
     /// What it may bend, relative to where it's drawn.
@@ -141,11 +142,19 @@ impl Liquid {
         Self {
             blobs: blobs.into_iter().take(MOST).collect(),
             material,
+            opacity: 1.0,
             pointer,
             within: None,
             laid_out: None,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
+    }
+
+    /// Fade the glass and its bridge as the menu collapses into the trigger.
+    pub fn morph(mut self, opened: f32) -> Self {
+        self.opacity = (opened / 0.3).clamp(0.0, 1.0);
+        self.material.merge = 20.0 * self.opacity;
+        self
     }
 
     /// Bends only what's inside `within`, relative to where it's drawn, as when it's clipped to
@@ -288,6 +297,7 @@ impl Primitive for Liquid {
             values[64 + i * 4..68 + i * 4].copy_from_slice(&[corner, exponent, blob.lift, blob.stretch]);
         }
         values[96] = if m.beyond { 1.0 } else { 0.0 };
+        values[97] = self.opacity;
         values[100..104].copy_from_slice(&self.within.map_or([0.0, 0.0, fw, fh], |r| {
             let (x, y) = (left + r.x * inner, top + r.y * inner);
             [x, y, x + r.width * inner, y + r.height * inner]
@@ -330,7 +340,7 @@ impl Primitive for Liquid {
                     group: &wgpu::BindGroup,
                     first: bool| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("tinystream liquid"),
+                label: Some("Cobia liquid"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     depth_slice: None,
@@ -357,7 +367,7 @@ impl Primitive for Liquid {
         }
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("tinystream liquid glass"),
+            label: Some("Cobia liquid glass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
@@ -406,7 +416,7 @@ impl Slot {
     fn new(device: &wgpu::Device) -> Self {
         let params = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("tinystream liquid params"),
+                label: Some("Cobia liquid params"),
                 size: (PARAMS * 4) as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
@@ -439,7 +449,7 @@ impl Slot {
         }
         if self.size != size || self.generation != frame.generation || self.sharp.is_none() {
             self.sharp = Some(device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("tinystream liquid behind"),
+                label: Some("Cobia liquid behind"),
                 size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
@@ -458,7 +468,7 @@ impl Slot {
         let sharp = self.sharp.as_ref().expect("a copy").create_view(&Default::default());
         let group = |params: &wgpu::Buffer, source: &wgpu::TextureView, blurred: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tinystream liquid"),
+                label: Some("Cobia liquid"),
                 layout,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
@@ -482,7 +492,7 @@ impl Slot {
 fn scratch(device: &wgpu::Device, (width, height): (u32, u32)) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
-            label: Some("tinystream liquid scratch"),
+            label: Some("Cobia liquid scratch"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -518,7 +528,7 @@ impl primitive::Pipeline for Pipeline {
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("tinystream liquid"),
+            label: Some("Cobia liquid"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -549,17 +559,17 @@ impl primitive::Pipeline for Pipeline {
             ..Default::default()
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("tinystream liquid"),
+            label: Some("Cobia liquid"),
             source: wgpu::ShaderSource::Wgsl(include_str!("liquid.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("tinystream liquid"),
+            label: Some("Cobia liquid"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let render = |vertex: &str, fragment: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("tinystream liquid"),
+                label: Some("Cobia liquid"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
