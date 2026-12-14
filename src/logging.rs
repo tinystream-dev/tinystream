@@ -17,6 +17,12 @@ pub struct LogHandle {
 }
 
 impl LogHandle {
+    #[cfg(test)]
+    pub fn noop() -> Self {
+        let (_, reload) = reload::Layer::new(EnvFilter::new("warn"));
+        Self { reload, env_override: true }
+    }
+
     pub fn set_level(&self, level: &str) {
         if self.env_override {
             return;

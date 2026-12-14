@@ -25,6 +25,9 @@ use crate::events::Event;
 use crate::notifications;
 use crate::state::AppState;
 
+#[cfg(test)]
+mod test_support;
+
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
 }
@@ -1007,8 +1010,8 @@ pub(crate) async fn create_request(state: &Arc<AppState>, user: &User, input: Ne
     }
 
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO requests (user_id, provider, provider_id, title, kind, year, poster, overview, library, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO requests (user_id, provider, provider_id, title, kind, year, poster, overview, library, note, created_at, approval_token)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, randomblob(16)) RETURNING id",
     )
     .bind(user.id)
     .bind(provider.as_str())
@@ -1071,7 +1074,7 @@ fn library_provider(state: &AppState, library: &str) -> ApiResult<Provider> {
 }
 
 async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Option<String>) -> ApiResult<()> {
-    let (provider, provider_id, title, year, poster, overview, req_library, kind, status): (
+    let (provider, provider_id, title, year, poster, overview, req_library, kind, status, approval_token): (
         String,
         String,
         String,
@@ -1081,8 +1084,9 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
         Option<String>,
         String,
         String,
+        Option<Vec<u8>>,
     ) = sqlx::query_as(
-        "SELECT provider, provider_id, title, year, poster, overview, library, kind, state FROM requests WHERE id = ?",
+        "SELECT provider, provider_id, title, year, poster, overview, library, kind, state, approval_token FROM requests WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -1104,7 +1108,7 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
         tx.commit().await?;
         state.automation.wake();
     } else {
-        let series_id = series::create(
+        let prepared = series::PreparedSeries::prepare(
             state,
             series::NewSeries {
                 library,
@@ -1124,8 +1128,22 @@ async fn approve(state: &Arc<AppState>, id: i64, admin: Option<i64>, library: Op
         )
         .await
         .map_err(bad)?;
-        let mut db = state.db.acquire().await?;
-        decide_approval(&mut db, id, admin, Some(series_id), None).await?;
+        let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+        let pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM requests WHERE id = ? AND state = 'pending' AND approval_token IS ?)",
+        )
+        .bind(id)
+        .bind(approval_token)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !pending {
+            return Err(ApiError::conflict("this request is no longer pending"));
+        }
+
+        let created = prepared.apply(&mut tx).await.map_err(bad)?;
+        decide_approval(&mut tx, id, admin, Some(created.id), None).await?;
+        tx.commit().await?;
+        created.publish(state);
     }
 
     state.events.send(Event::RequestDecided { request_id: id, approved: true });
@@ -1156,6 +1174,9 @@ async fn decide_approval(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod request_race_tests;
 
 async fn decline(state: &AppState, id: i64, admin: &User, note: Option<String>) -> ApiResult<()> {
     let result = sqlx::query(

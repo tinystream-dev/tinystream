@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 
 use super::matching::Numbering;
 use super::naming::{self, Style};
@@ -96,7 +97,12 @@ pub async fn art(state: &AppState, item_id: i64, kind: &str) -> anyhow::Result<O
     }))
 }
 
-pub async fn ensure_for_item(state: &Arc<AppState>, item_id: i64) -> anyhow::Result<i64> {
+pub async fn ensure_for_item(state: &AppState, item_id: i64) -> anyhow::Result<i64> {
+    let mut db = state.db.acquire().await?;
+    ensure_for_item_in(&mut db, item_id).await
+}
+
+async fn ensure_for_item_in(db: &mut SqliteConnection, item_id: i64) -> anyhow::Result<i64> {
     let (library, kind, path, title, year, provider, provider_id, poster, backdrop, overview): (
         String,
         String,
@@ -112,7 +118,7 @@ pub async fn ensure_for_item(state: &Arc<AppState>, item_id: i64) -> anyhow::Res
         "SELECT library, kind, path, title, year, provider, provider_id, poster, backdrop, overview FROM items WHERE id = ?",
     )
     .bind(item_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *db)
     .await?
     .context("no such title")?;
 
@@ -120,7 +126,9 @@ pub async fn ensure_for_item(state: &Arc<AppState>, item_id: i64) -> anyhow::Res
         bail!("only shows can be managed for now");
     }
 
-    if let Some(row) = by_path(state, &path).await? {
+    let existing: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM series WHERE path = ?").bind(&path).fetch_optional(&mut *db).await?;
+    if let Some(id) = existing {
         sqlx::query("UPDATE series SET title = ?, year = ?, provider = ?, provider_id = ?, poster = ?, backdrop = ?, overview = ?, library = ? WHERE id = ?")
             .bind(&title)
             .bind(year)
@@ -130,11 +138,11 @@ pub async fn ensure_for_item(state: &Arc<AppState>, item_id: i64) -> anyhow::Res
             .bind(&backdrop)
             .bind(&overview)
             .bind(&library)
-            .bind(row.id)
-            .execute(&state.db)
+            .bind(id)
+            .execute(&mut *db)
             .await?;
 
-        return Ok(row.id);
+        return Ok(id);
     }
 
     let id: i64 = sqlx::query_scalar(
@@ -151,7 +159,7 @@ pub async fn ensure_for_item(state: &Arc<AppState>, item_id: i64) -> anyhow::Res
     .bind(&backdrop)
     .bind(&overview)
     .bind(now())
-    .fetch_one(&state.db)
+    .fetch_one(db)
     .await?;
 
     Ok(id)
@@ -171,85 +179,133 @@ pub struct NewSeries {
     pub profile: Option<String>,
 }
 
-pub async fn create(state: &Arc<AppState>, mut new: NewSeries) -> anyhow::Result<i64> {
-    let config = state.config.current();
-    let library = config.library(&new.library).context("no such library")?;
-    let root = library.resolved_path(state.config.config_dir())?;
-    let mut found = find(state, &new).await?;
-    let mut stale = false;
+pub async fn create(state: &Arc<AppState>, new: NewSeries) -> anyhow::Result<i64> {
+    let prepared = PreparedSeries::prepare(state, new).await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let created = prepared.apply(&mut tx).await?;
+    tx.commit().await?;
 
-    if found.is_none() {
-        match state.metadata.first_season(new.provider, &new.provider_id).await {
-            Ok(Some(first)) if first.id != new.provider_id => {
-                new.provider_id = first.id;
-                new.title = first.title;
-                new.year = first.year;
-                new.poster = first.poster.or(new.poster);
-                new.overview = first.overview;
-                found = find(state, &new).await?;
-                stale = found.is_some();
-            },
-            Ok(_) => {},
-            Err(e) => tracing::warn!("first season of {}: {e:#}", new.title),
-        }
+    if created.needs_schedule {
+        refresh_schedule(state, created.id).await?;
     }
+    created.publish(state);
+    Ok(created.id)
+}
 
-    let id = if let Some(id) = found {
-        id
-    } else {
-        let years = naming::library_uses_years(&state.db, &new.library).await?;
-        let mut folder = naming::sanitize(&new.title);
+pub struct PreparedSeries {
+    new: NewSeries,
+    root: PathBuf,
+    monitor: Monitor,
+    resolved_first_season: bool,
+}
 
-        if years && let Some(y) = new.year {
-            folder = format!("{folder} ({y})");
-        }
+impl PreparedSeries {
+    pub async fn prepare(state: &AppState, mut new: NewSeries) -> anyhow::Result<Self> {
+        let config = state.config.current();
+        let library = config.library(&new.library).context("no such library")?;
+        let root = library.resolved_path(state.config.config_dir())?;
+        let found = {
+            let mut db = state.db.acquire().await?;
+            find(&mut db, &new).await?
+        };
+        let mut resolved_first_season = false;
 
-        let path = unique_path(&root.join(folder.trim()));
-
-        sqlx::query_scalar(
-            "INSERT INTO series (library, path, title, year, provider, provider_id, poster, overview, added_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-        )
-        .bind(&new.library)
-        .bind(path.to_string_lossy().to_string())
-        .bind(&new.title)
-        .bind(new.year)
-        .bind(new.provider.as_str())
-        .bind(&new.provider_id)
-        .bind(&new.poster)
-        .bind(&new.overview)
-        .bind(now())
-        .fetch_one(&state.db)
-        .await?
-    };
-
-    let monitor = new.monitor.unwrap_or(config.automation.default_monitor);
-
-    sqlx::query("UPDATE series SET profile = COALESCE(?, profile) WHERE id = ?")
-        .bind(&new.profile)
-        .bind(id)
-        .execute(&state.db)
-        .await?;
-
-    set_monitor(state, id, monitor).await?;
-
-    // The show is here but its schedule predates the season that was asked for.
-    if stale {
-        let state = state.clone();
-
-        tokio::spawn(async move {
-            if let Err(e) = refresh_schedule(&state, id).await {
-                tracing::warn!("schedule for series {id}: {e:#}");
+        if found.is_none() {
+            match state.metadata.first_season(new.provider, &new.provider_id).await {
+                Ok(Some(first)) if first.id != new.provider_id => {
+                    new.provider_id = first.id;
+                    new.title = first.title;
+                    new.year = first.year;
+                    new.poster = first.poster.or(new.poster);
+                    new.overview = first.overview;
+                    resolved_first_season = true;
+                },
+                Ok(_) => {},
+                Err(e) => tracing::warn!("first season of {}: {e:#}", new.title),
             }
-        });
+        }
+
+        let monitor = new.monitor.unwrap_or(config.automation.default_monitor);
+        Ok(Self { new, root, monitor, resolved_first_season })
     }
 
-    Ok(id)
+    pub async fn apply(self, db: &mut SqliteConnection) -> anyhow::Result<CreatedSeries> {
+        let new = self.new;
+        let found = find(db, &new).await?;
+        let id = match found {
+            Some(Existing::Item(item)) => ensure_for_item_in(db, item).await?,
+            Some(Existing::Series(id)) => id,
+            None => {
+                let years = naming::library_uses_years(&mut *db, &new.library).await?;
+                let mut folder = naming::sanitize(&new.title);
+
+                if years && let Some(y) = new.year {
+                    folder = format!("{folder} ({y})");
+                }
+
+                let path = unique_path(&self.root.join(folder.trim()));
+                sqlx::query_scalar(
+                    "INSERT INTO series (library, path, title, year, provider, provider_id, poster, overview, added_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                )
+                .bind(&new.library)
+                .bind(path.to_string_lossy().to_string())
+                .bind(&new.title)
+                .bind(new.year)
+                .bind(new.provider.as_str())
+                .bind(&new.provider_id)
+                .bind(&new.poster)
+                .bind(&new.overview)
+                .bind(now())
+                .fetch_one(&mut *db)
+                .await?
+            },
+        };
+
+        sqlx::query("UPDATE series SET profile = COALESCE(?, profile) WHERE id = ?")
+            .bind(&new.profile)
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+
+        let needs_schedule = update_monitor(db, id, self.monitor).await?;
+        Ok(CreatedSeries { id, needs_schedule, stale_schedule: self.resolved_first_season && found.is_some() })
+    }
+}
+
+pub struct CreatedSeries {
+    pub id: i64,
+    needs_schedule: bool,
+    stale_schedule: bool,
+}
+
+impl CreatedSeries {
+    pub fn publish(&self, state: &Arc<AppState>) {
+        let id = self.id;
+        publish_monitor(state, id);
+
+        // The worker picks up any missing schedule. Refresh an existing schedule if it may
+        // predate the season that was requested.
+        if self.stale_schedule && !self.needs_schedule {
+            let state = state.clone();
+            tokio::spawn(async move {
+                if let Err(e) = refresh_schedule(&state, id).await {
+                    tracing::warn!("schedule for series {id}: {e:#}");
+                }
+            });
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Existing {
+    Item(i64),
+    Series(i64),
 }
 
 /// The show `new` belongs to in its library, if it's already there, by its own id or any of its
 /// seasons'.
-async fn find(state: &Arc<AppState>, new: &NewSeries) -> anyhow::Result<Option<i64>> {
+async fn find(db: &mut SqliteConnection, new: &NewSeries) -> anyhow::Result<Option<Existing>> {
     let item: Option<i64> = sqlx::query_scalar(
         "SELECT i.id FROM items i WHERE i.provider = ?1 AND i.library = ?3 AND i.kind = 'show' AND (i.provider_id = ?2
             OR EXISTS (SELECT 1 FROM seasons s, json_each(s.provider_ids) WHERE s.item_id = i.id AND value = ?2))
@@ -258,11 +314,11 @@ async fn find(state: &Arc<AppState>, new: &NewSeries) -> anyhow::Result<Option<i
     .bind(new.provider.as_str())
     .bind(&new.provider_id)
     .bind(&new.library)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *db)
     .await?;
 
     if let Some(item) = item {
-        return Ok(Some(ensure_for_item(state, item).await?));
+        return Ok(Some(Existing::Item(item)));
     }
 
     Ok(sqlx::query_scalar(
@@ -274,8 +330,9 @@ async fn find(state: &Arc<AppState>, new: &NewSeries) -> anyhow::Result<Option<i
     .bind(new.provider.as_str())
     .bind(&new.provider_id)
     .bind(&new.library)
-    .fetch_optional(&state.db)
-    .await?)
+    .fetch_optional(db)
+    .await?
+    .map(Existing::Series))
 }
 
 fn unique_path(p: &Path) -> PathBuf {
@@ -286,7 +343,21 @@ fn unique_path(p: &Path) -> PathBuf {
 }
 
 pub async fn set_monitor(state: &Arc<AppState>, id: i64, monitor: Monitor) -> anyhow::Result<()> {
-    let row = get(state, id).await?;
+    let needs_schedule = {
+        let mut db = state.db.acquire().await?;
+        update_monitor(&mut db, id, monitor).await?
+    };
+    let result = if needs_schedule { refresh_schedule(state, id).await } else { Ok(()) };
+    publish_monitor(state, id);
+    result
+}
+
+async fn update_monitor(db: &mut SqliteConnection, id: i64, monitor: Monitor) -> anyhow::Result<bool> {
+    let row: Row = sqlx::query_as("SELECT * FROM series WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .context("no such show")?;
 
     if monitor != Monitor::None && row.provider_id.is_none() {
         bail!("this show isn't matched to AniList or TMDB yet, so there's no schedule to follow; fix its match first");
@@ -299,21 +370,22 @@ pub async fn set_monitor(state: &Arc<AppState>, id: i64, monitor: Monitor) -> an
         .bind(turning_on)
         .bind(now())
         .bind(id)
-        .execute(&state.db)
+        .execute(&mut *db)
         .await?;
 
     if monitor == Monitor::None {
         sqlx::query("UPDATE episodes SET state = 'idle', next_search = NULL WHERE series_id = ? AND state IN ('wanted', 'missing')")
             .bind(id)
-            .execute(&state.db)
+            .execute(&mut *db)
             .await?;
     }
 
-    let result = if row.should_refresh_on_enable(monitor) { refresh_schedule(state, id).await } else { Ok(()) };
+    Ok(row.should_refresh_on_enable(monitor))
+}
 
+fn publish_monitor(state: &AppState, id: i64) {
     state.automation.wake();
     state.events.send(Event::SeriesChanged { series_id: id });
-    result
 }
 
 pub(super) async fn record_schedule_failure(
