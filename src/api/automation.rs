@@ -1682,6 +1682,7 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
+            let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
             let (hash, current) = download_hash(state, id).await?;
 
             if !matches!(current.as_str(), "downloading" | "seeding") {
@@ -1707,6 +1708,7 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
+            let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
             let (hash, current) = download_hash(state, id).await?;
 
             if current != "paused" {
@@ -1767,17 +1769,18 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
+            let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
             let (hash, _) = download_hash(state, id).await?;
-
-            if let Some(h) = hash {
-                state.automation.engine.remove(&h, delete_files);
-            }
 
             sqlx::query("UPDATE downloads SET state = 'removed', removed_at = ? WHERE id = ?")
                 .bind(now())
                 .bind(id)
                 .execute(&state.db)
                 .await?;
+
+            if let Some(h) = hash {
+                state.automation.engine.remove(&h, delete_files);
+            }
         }
 
         state.events.send(Event::DownloadsChanged);
@@ -1791,15 +1794,14 @@ impl AutomationMutation {
         Series::load(state, user, series_id).await?;
         let show = series::get(state, series_id).await.map_err(bad)?;
 
-        let downloads: Vec<(i64, Option<String>, String, String)> =
-            sqlx::query_as("SELECT id, hash, state, episodes FROM downloads WHERE series_id = ?")
-                .bind(series_id)
-                .fetch_all(&state.db)
-                .await?;
+        let downloads: Vec<(i64, String)> = sqlx::query_as("SELECT id, episodes FROM downloads WHERE series_id = ?")
+            .bind(series_id)
+            .fetch_all(&state.db)
+            .await?;
 
         let mut report = UndoReport::default();
 
-        for (id, hash, current, episodes) in downloads {
+        for (id, episodes) in downloads {
             let seasons: Vec<u32> = serde_json::from_str::<Vec<(u32, u32)>>(&episodes)
                 .unwrap_or_default()
                 .into_iter()
@@ -1812,16 +1814,23 @@ impl AutomationMutation {
 
             let whole = season.is_none_or(|n| seasons.iter().all(|&s| s == n));
 
-            if whole && !matches!(current.as_str(), "removed" | "done") {
-                if let Some(h) = &hash {
-                    state.automation.engine.remove(h, true);
-                }
+            if whole {
+                let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
+                let hash: Option<Option<String>> = sqlx::query_scalar(
+                    "UPDATE downloads SET state = 'removed', removed_at = ?
+                     WHERE id = ? AND series_id = ? AND episodes = ? AND state NOT IN ('removed', 'done')
+                     RETURNING hash",
+                )
+                .bind(now())
+                .bind(id)
+                .bind(series_id)
+                .bind(&episodes)
+                .fetch_optional(&state.db)
+                .await?;
 
-                sqlx::query("UPDATE downloads SET state = 'removed', removed_at = ? WHERE id = ?")
-                    .bind(now())
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
+                if let Some(hash) = hash.flatten() {
+                    state.automation.engine.remove(&hash, true);
+                }
             }
 
             let placed = fsops::delete_placed(&state.db, &format!("import-{id}"), season).await.map_err(bad)?;

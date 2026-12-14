@@ -268,13 +268,20 @@ async fn run(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
     }
 
     if used == Transfer::Move && problems.is_empty() {
-        state.automation.engine.remove(&hash, false);
-
-        sqlx::query("UPDATE downloads SET state = 'done', removed_at = ? WHERE id = ?")
-            .bind(now())
-            .bind(id)
-            .execute(&state.db)
-            .await?;
+        let engine = &state.automation.engine;
+        let _turn = engine.download_turn().await?;
+        let updated = sqlx::query(
+            "UPDATE downloads SET state = 'done', removed_at = ?
+             WHERE id = ? AND hash = ? AND state IN ('downloading', 'seeding', 'paused') AND removed_at IS NULL",
+        )
+        .bind(now())
+        .bind(id)
+        .bind(&hash)
+        .execute(&state.db)
+        .await?;
+        if updated.rows_affected() != 0 {
+            engine.remove(&hash, false);
+        }
     }
 
     state.scanner.request(library_name);

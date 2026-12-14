@@ -199,7 +199,7 @@ impl Engine {
         self.session.add(params).map_err(|e| anyhow::anyhow!("{}", e.what()))
     }
 
-    pub(super) async fn download_turn(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, bool>> {
+    pub(crate) async fn download_turn(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, bool>> {
         let turn = self.turn.lock().await;
         if *turn {
             anyhow::bail!("the torrent engine is shutting down");
@@ -301,6 +301,13 @@ async fn restore(
     engine: &Engine,
     pending_imports: &mut HashMap<String, i64>,
 ) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE downloads SET state = 'removed'
+         WHERE state IN ('downloading', 'seeding', 'paused') AND removed_at IS NOT NULL",
+    )
+    .execute(&state.db)
+    .await?;
+
     let rows: Vec<Stored> = sqlx::query_as(
         "SELECT id, hash, link, save_path, state, torrent, resume,
                 (import_state = 'pending' AND (series_id IS NOT NULL OR movie_id IS NOT NULL OR target_library IS NOT NULL)
@@ -432,6 +439,30 @@ fn seeding_outcome(import_state: &str, import_mode: Option<&str>, then: SeedActi
     }
 }
 
+async fn record_seeding_outcome(
+    db: &sqlx::SqlitePool,
+    id: i64,
+    hash: &str,
+    outcome: SeedingOutcome,
+) -> sqlx::Result<bool> {
+    let (next, removed_at) = match outcome {
+        SeedingOutcome::Skip => return Ok(false),
+        SeedingOutcome::Pause => ("paused", None),
+        SeedingOutcome::Remove { .. } => ("done", Some(now())),
+    };
+    let result = sqlx::query(
+        "UPDATE downloads SET state = ?, removed_at = ?
+         WHERE id = ? AND hash = ? AND state = 'seeding' AND removed_at IS NULL",
+    )
+    .bind(next)
+    .bind(removed_at)
+    .bind(id)
+    .bind(hash)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() != 0)
+}
+
 async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     let config = state.config.current();
 
@@ -455,22 +486,20 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
         let rules = rules(seeding.as_deref(), &config);
         let Some(why) = seeding_done(&rules, &status) else { continue };
 
-        match seeding_outcome(&import_state, import_mode.as_deref(), rules.then) {
+        let outcome = seeding_outcome(&import_state, import_mode.as_deref(), rules.then);
+        if !record_seeding_outcome(&state.db, id, &hash, outcome).await? {
+            continue;
+        }
+
+        match outcome {
             SeedingOutcome::Skip => continue,
             SeedingOutcome::Remove { delete_files } => {
                 tracing::info!("done seeding {} ({why}); removing it", status.name);
                 engine.remove(&hash, delete_files);
-
-                sqlx::query("UPDATE downloads SET state = 'done', removed_at = ? WHERE id = ?")
-                    .bind(now())
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
             },
             SeedingOutcome::Pause => {
                 tracing::info!("done seeding {} ({why}); pausing it", status.name);
                 engine.pause(&hash);
-                sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ?").bind(id).execute(&state.db).await?;
             },
         }
 
@@ -546,8 +575,11 @@ pub fn spawn(state: Arc<AppState>) {
         let engine = &state.automation.engine;
         let mut pending_imports = HashMap::new();
 
-        if let Err(e) = restore(&state, engine, &mut pending_imports).await {
-            tracing::error!("restoring downloads: {e:#}");
+        {
+            let Ok(_turn) = engine.download_turn().await else { return };
+            if let Err(e) = restore(&state, engine, &mut pending_imports).await {
+                tracing::error!("restoring downloads: {e:#}");
+            }
         }
 
         let mut last_rules = Instant::now();
@@ -727,6 +759,46 @@ mod tests {
             assert_eq!(resumed["resumeDownloads"][0]["state"], "SEEDING");
             assert_eq!(resumed["resumeDownloads"][0]["finishedAt"], finished);
         }
+        fixture.close().await;
+    }
+
+    #[tokio::test]
+    async fn stale_seeding_actions_leave_a_manually_removed_download_out_of_restore() {
+        let fixture = Fixture::new("", reqwest::Client::new()).await;
+        let mut admin = user(true);
+        admin.permissions.downloads = true;
+        let state = &fixture.state;
+        let db = &state.db;
+        let engine = &state.automation.engine;
+        let hash = "0000000000000000000000000000000000000001";
+        sqlx::query(
+            "INSERT INTO downloads (id, hash, name, link, save_path, state, import_state, added_at)
+             VALUES (1, ?1, 'Release', 'magnet:?xt=urn:btih:' || ?1, ?2, 'seeding', 'done', 1),
+                    (2, '0000000000000000000000000000000000000002', 'Legacy',
+                     'magnet:?xt=urn:btih:0000000000000000000000000000000000000002', ?2, 'paused', 'done', 1)",
+        )
+        .bind(hash)
+        .bind(state.paths.data_dir.to_string_lossy().as_ref())
+        .execute(db)
+        .await
+        .unwrap();
+
+        let response = fixture.execute(admin, "mutation { removeDownloads(ids: [1]) }").await;
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+
+        for outcome in [SeedingOutcome::Pause, SeedingOutcome::Remove { delete_files: true }] {
+            assert!(!record_seeding_outcome(db, 1, hash, outcome).await.unwrap());
+        }
+        sqlx::query("UPDATE downloads SET removed_at = 2 WHERE id = 2").execute(db).await.unwrap();
+        restore(state, engine, &mut HashMap::new()).await.unwrap();
+        let (current, removed_at): (String, i64) =
+            sqlx::query_as("SELECT state, removed_at FROM downloads WHERE id = 1").fetch_one(db).await.unwrap();
+        assert_eq!(current, "removed");
+        assert!(removed_at > 0);
+        let legacy: (String, i64) =
+            sqlx::query_as("SELECT state, removed_at FROM downloads WHERE id = 2").fetch_one(db).await.unwrap();
+        assert_eq!(legacy, ("removed".to_owned(), 2));
+        assert!(engine.session.statuses().is_empty());
         fixture.close().await;
     }
 
