@@ -114,7 +114,7 @@ function DownloadsPage() {
   useTitle('Downloads')
   const [category, setCategory] = useState('')
   const qc = useQueryClient()
-  const { data, dataUpdatedAt } = useQuery({
+  const { data, dataUpdatedAt, isLoadingError, isFetching, refetch } = useQuery({
     queryKey: ['downloads'],
     staleTime: 0,
     refetchOnMount: 'always',
@@ -151,6 +151,19 @@ function DownloadsPage() {
     onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
   })
   const arrived = useArrived(!!data && !enginePending)
+
+  if (isLoadingError) {
+    return (
+      <Page>
+        <PageTitle>Downloads</PageTitle>
+        <Empty title="Couldn’t load downloads">
+          <Button size="sm" onClick={() => void refetch()} disabled={isFetching}>
+            Retry
+          </Button>
+        </Empty>
+      </Page>
+    )
+  }
 
   if (!data || enginePending) return <ListSkeleton rows={3} />
 
