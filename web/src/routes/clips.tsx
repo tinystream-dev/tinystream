@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookOpen, Camera, Check, Copy, Download, Link2, Pencil, Play, Quote, RotateCw, Scissors, Trash2, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -74,7 +74,7 @@ const HideClip = graphql(`
 `)
 
 const SCOPES: Record<Scope, ClipScope> = { mine: 'MINE', received: 'RECEIVED', sent: 'SENT' }
-import { clipName, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
+import { type ClipNameDraft, clipName, clipNameDraftAfterSave, clipNameDraftToSave, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
 import { bytes, relative } from '../lib/downloads'
 import { useCanClip, useOrigin } from '../lib/hooks'
 import { useTitle } from '../lib/title'
@@ -437,7 +437,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
 
       <div className="mt-5 flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          {c.canManage ? <Title clip={c} onSaved={refresh} /> : <p className="text-lg font-semibold tracking-tight">{clipName(c)}</p>}
+          {c.canManage ? <Title key={c.id} clip={c} onSaved={refresh} /> : <p className="text-lg font-semibold tracking-tight">{clipName(c)}</p>}
           <p className="mt-1 text-[13px] text-ink-2">
             {c.source.title ? (
               <Link to="/title/$id" params={{ id: String(c.source.title.id) }} className="hover:text-ink hover:underline">
@@ -591,20 +591,27 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
 }
 
 function Title({ clip: c, onSaved }: { clip: Clip; onSaved: (c: Clip) => void }) {
-  const [text, setText] = useState(c.name)
-  useEffect(() => setText(c.name), [c.name])
+  const [draft, setDraft] = useState<ClipNameDraft | null>(null)
+  const update = useMutation({
+    scope: { id: `clip-name-${c.id}` },
+    mutationFn: async ({ text }: ClipNameDraft) => (await request(UpdateClip, { id: c.id, input: { name: text } })).updateClip,
+    onSuccess: (clip, saved) => {
+      onSaved(clip)
+      setDraft((current) => clipNameDraftAfterSave(current, saved))
+    },
+    onError: toastError,
+  })
   const save = () => {
-    if (text.trim() === c.name) return
-    request(UpdateClip, { id: c.id, input: { name: text } })
-      .then((r) => onSaved(r.updateClip))
-      .catch(toastError)
+    const next = clipNameDraftToSave(draft, update.isPending ? update.variables : undefined, c.name)
+    if (next) update.mutate(next)
+    else if (!update.isPending) setDraft(null)
   }
   return (
     <Input
-      value={text}
+      value={draft?.text ?? c.name}
       maxLength={120}
       placeholder={c.quote ? 'Add a note' : clipName({ ...c, name: '' })}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => setDraft({ text: e.target.value })}
       onBlur={save}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       className="!h-10 !px-2.5 text-[17px] font-semibold tracking-tight"
