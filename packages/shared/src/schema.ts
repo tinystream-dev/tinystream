@@ -2910,6 +2910,8 @@ export type ScanConfigInput = {
 
 export type ScanFinished = {
   library: Scalars['String']['output'];
+  /** The scanner kept the previous catalog because it could not safely replace it. */
+  preserved: Scalars['Boolean']['output'];
   skipped: Scalars['Int']['output'];
   titles: Scalars['Int']['output'];
   videos: Scalars['Int']['output'];

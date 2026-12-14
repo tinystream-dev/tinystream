@@ -11,9 +11,9 @@ use regex::Regex;
 use serde::Serialize;
 
 use super::parse;
+use super::scanner::{ScanOutcome, preserve_catalog};
 use crate::db::now;
-use crate::events::Event;
-use crate::state::AppState;
+use crate::events::{Event, Events};
 
 pub const AUDIO_EXTENSIONS: &[&str] =
     &["flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "ape", "wv", "mpc"];
@@ -324,7 +324,13 @@ fn json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "[]".into())
 }
 
-pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
+pub(super) async fn scan(
+    db: &sqlx::SqlitePool,
+    events: &Events,
+    name: &str,
+    root: &Path,
+    download_dirs: Vec<PathBuf>,
+) -> anyhow::Result<ScanOutcome> {
     let started = std::time::Instant::now();
 
     let found = {
@@ -338,8 +344,6 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         .await??
     };
 
-    let db = &state.db;
-
     let known: Vec<(i64, String, i64, i64)> =
         sqlx::query_as("SELECT id, path, size, mtime FROM tracks WHERE library = ?").bind(name).fetch_all(db).await?;
 
@@ -351,7 +355,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
             known.len()
         );
 
-        return Ok(());
+        return Ok(preserve_catalog(events, name, 0));
     }
 
     let unchanged: HashMap<&str, (i64, i64)> = known.iter().map(|(_, p, s, m)| (p.as_str(), (*s, *m))).collect();
@@ -505,19 +509,19 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
+    events.send(Event::ScanFinished {
         library: name.to_string(),
         items: albums as usize,
         media: tracks as usize,
         skipped: skipped.len(),
+        preserved: false,
     });
 
     if changed {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+        events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
-    crate::music::loudness::wake(state);
-    Ok(())
+    Ok(ScanOutcome::Applied)
 }
 
 #[derive(sqlx::FromRow)]

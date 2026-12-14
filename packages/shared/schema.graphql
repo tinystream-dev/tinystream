@@ -2321,6 +2321,10 @@ type ScanFinished {
 	titles: Int!
 	videos: Int!
 	skipped: Int!
+	"""
+	The scanner kept the previous catalog because it could not safely replace it.
+	"""
+	preserved: Boolean!
 }
 
 type ScanStarted {

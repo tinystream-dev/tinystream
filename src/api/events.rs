@@ -27,6 +27,8 @@ pub struct ScanFinished {
     titles: usize,
     videos: usize,
     skipped: usize,
+    /// The scanner kept the previous catalog because it could not safely replace it.
+    preserved: bool,
 }
 
 #[derive(SimpleObject)]
@@ -162,9 +164,15 @@ fn translate(event: Event, viewer: &Viewer) -> Option<ServerEvent> {
         Event::ScanStarted { library } => {
             viewer.sees(&library).then_some(ServerEvent::ScanStarted(ScanStarted { library }))
         },
-        Event::ScanFinished { library, items, media, skipped } => viewer
-            .sees(&library)
-            .then_some(ServerEvent::ScanFinished(ScanFinished { library, titles: items, videos: media, skipped })),
+        Event::ScanFinished { library, items, media, skipped, preserved } => {
+            viewer.sees(&library).then_some(ServerEvent::ScanFinished(ScanFinished {
+                library,
+                titles: items,
+                videos: media,
+                skipped,
+                preserved,
+            }))
+        },
         Event::LibraryChanged { library } => {
             viewer.sees(&library).then_some(ServerEvent::LibraryChanged(LibraryChanged { library }))
         },
@@ -272,12 +280,23 @@ mod tests {
     }
 
     #[test]
+    fn empty_scan_outcomes_reach_subscribers() {
+        for preserved in [false, true] {
+            let event = Event::ScanFinished { library: "Movies".into(), items: 0, media: 0, skipped: 0, preserved };
+            assert!(matches!(
+                translate(event, &viewer(false)),
+                Some(ServerEvent::ScanFinished(scan)) if scan.preserved == preserved
+            ));
+        }
+    }
+
+    #[test]
     fn library_events_only_reach_who_sees_the_library() {
         let events = |library: &str| {
             let library = library.to_string();
             [
                 Event::ScanStarted { library: library.clone() },
-                Event::ScanFinished { library: library.clone(), items: 1, media: 1, skipped: 0 },
+                Event::ScanFinished { library: library.clone(), items: 1, media: 1, skipped: 0, preserved: false },
                 Event::LibraryChanged { library: library.clone() },
                 Event::Imported { library, show: "Show".into(), item_id: None, episodes: vec![(1, 1)] },
             ]
