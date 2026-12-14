@@ -480,32 +480,28 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
     Ok(())
 }
 
+async fn record_completion(db: &sqlx::SqlitePool, hash: &str) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar(
+        "UPDATE downloads SET state = 'seeding', finished_at = COALESCE(finished_at, ?), error = NULL
+         WHERE hash = ? AND state = 'downloading' RETURNING id",
+    )
+    .bind(now())
+    .bind(hash)
+    .fetch_optional(db)
+    .await
+}
+
 async fn handle_events(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     for e in engine.session.poll() {
         match e.kind {
             1 => {
-                let updated = sqlx::query(
-                    "UPDATE downloads SET state = 'seeding', finished_at = COALESCE(finished_at, ?) WHERE hash = ? AND state = 'downloading'",
-                )
-                .bind(now())
-                .bind(&e.hash)
-                .execute(&state.db)
-                .await?
-                .rows_affected();
+                let id = record_completion(&state.db, &e.hash).await?;
 
                 engine.session.save_resume(&e.hash);
 
-                if updated > 0 {
+                if let Some(id) = id {
                     state.events.send(Event::DownloadsChanged);
-
-                    let id: Option<i64> = sqlx::query_scalar("SELECT id FROM downloads WHERE hash = ?")
-                        .bind(&e.hash)
-                        .fetch_optional(&state.db)
-                        .await?;
-
-                    if let Some(id) = id {
-                        queue_import(state, id, None);
-                    }
+                    queue_import(state, id, None);
                 }
             },
             2 => {
@@ -655,6 +651,34 @@ pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn database() -> sqlx::SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn completion_clears_the_torrent_error_and_preserves_a_later_import_failure() {
+        let db = database().await;
+        sqlx::query(
+            "INSERT INTO downloads (id, hash, name, link, save_path, added_at, error)
+             VALUES (1, 'hash', 'Release', 'magnet:', '.', 1, 'temporary disk error')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        assert_eq!(record_completion(&db, "hash").await.unwrap(), Some(1));
+        sqlx::query("UPDATE downloads SET import_state = 'failed', import_error = 'library unavailable' WHERE id = 1")
+            .execute(&db)
+            .await
+            .unwrap();
+        let (error, import_error): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT error, import_error FROM downloads WHERE id = 1").fetch_one(&db).await.unwrap();
+        assert_eq!(error, None);
+        assert_eq!(import_error.as_deref(), Some("library unavailable"));
+    }
 
     #[test]
     fn paused_import_requires_verified_files_and_a_finished_torrent() {

@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::test_support::{Fixture, user};
+use super::{DownloadState, torrent_error};
 use crate::db::now;
 
 async fn query(fixture: &Fixture, query: &str) -> Value {
@@ -62,4 +63,38 @@ async fn history_uses_removal_and_completion_times_with_legacy_fallback() {
     fixture.close().await;
     assert_eq!(data["downloads"], json!([{ "id": 1 }, { "id": 2 }, { "id": 3 }, { "id": 6 }]));
     assert_eq!(data["download"], json!({ "id": 4 }));
+}
+
+#[test]
+fn current_torrent_status_takes_precedence_over_a_stored_error() {
+    let mut status = libtorrent_sys::Status::default();
+    assert_eq!(torrent_error(DownloadState::Seeding, Some("old error".into()), Some(&status)), None);
+    status.error = "current error".into();
+    assert_eq!(
+        torrent_error(DownloadState::Seeding, Some("old error".into()), Some(&status)).as_deref(),
+        Some("current error")
+    );
+    assert_eq!(
+        torrent_error(DownloadState::Failed, Some("could not restore".into()), None).as_deref(),
+        Some("could not restore")
+    );
+}
+
+#[tokio::test]
+async fn finished_history_shows_the_import_failure_after_a_torrent_recovers() {
+    let fixture = Fixture::new("", reqwest::Client::new()).await;
+    sqlx::query(
+        "INSERT INTO downloads (id, name, link, save_path, state, added_at, error, import_state, import_error)
+         VALUES (1, 'Release', 'magnet:', '.', 'done', 1, 'old error', 'failed', 'library unavailable')",
+    )
+    .execute(&fixture.state.db)
+    .await
+    .unwrap();
+
+    let data = query(&fixture, "{ download(id: 1) { error importState importError } }").await;
+    fixture.close().await;
+    assert_eq!(
+        data["download"],
+        json!({ "error": null, "importState": "FAILED", "importError": "library unavailable" })
+    );
 }

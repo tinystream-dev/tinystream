@@ -102,6 +102,18 @@ fn eta(s: &libtorrent_sys::Status) -> Option<i64> {
     (s.download_rate > 0 && s.total_wanted > s.total_done).then(|| (s.total_wanted - s.total_done) / s.download_rate)
 }
 
+fn torrent_error(
+    state: DownloadState,
+    stored: Option<String>,
+    live: Option<&libtorrent_sys::Status>,
+) -> Option<String> {
+    match live {
+        Some(status) => (!status.error.is_empty()).then(|| status.error.clone()),
+        None if state == DownloadState::Done => None,
+        None => stored,
+    }
+}
+
 #[derive(SimpleObject)]
 pub struct TorrentStatus {
     stage: TorrentStage,
@@ -258,6 +270,7 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
         };
 
         let episodes: Vec<(u32, u32)> = serde_json::from_str(&r.episodes).unwrap_or_default();
+        let download_state = DownloadState::parse(&r.state);
 
         out.push(Download {
             category: if r.movie_id.is_some() {
@@ -278,11 +291,11 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
             source: r.source,
             size: live.as_ref().map(|s| s.total_wanted).filter(|s| *s > 0).or(r.size),
             save_path: r.save_path,
-            state: DownloadState::parse(&r.state),
+            state: download_state,
             import_state: ImportState::parse(&r.import_state),
             import_error: r.import_error,
             import_mode: r.import_mode,
-            error: r.error.or_else(|| live.as_ref().map(|s| s.error.clone()).filter(|e| !e.is_empty())),
+            error: torrent_error(download_state, r.error, live.as_ref()),
             added_at: r.added_at,
             finished_at: r.finished_at,
             imported_at: r.imported_at,
