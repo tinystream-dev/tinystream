@@ -13,6 +13,7 @@ pub async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
+        .collation("genre_nocase", |left, right| focaccia::CaseFold::Full.casecmp(left, right))
         .busy_timeout(std::time::Duration::from_secs(10))
         .pragma("cache_size", "-32000")
         .pragma("mmap_size", "268435456")
