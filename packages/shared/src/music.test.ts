@@ -138,6 +138,19 @@ test('keeps lining up as each track starts', async () => {
   expect(last.items.map((i) => i.url)).toEqual(['/file/3', '/file/4', '/file/5'])
 })
 
+test('personal Repeat One does not change room order and survives leaving', async () => {
+  const { player, engine } = setup()
+  await player.music.play([track(1), track(2)])
+  player.music.repeat('ONE')
+  await player.music.enterRoom('room', { play() {}, pause() {}, seek() {}, skip() {}, add() {}, remove() {}, move() {} })
+  await player.music.follow([track(4), track(5)], 0, 10, true)
+  expect(engine.loaded.at(-1)!.items.map((i) => i.url)).toEqual(['/file/4', '/file/5'])
+  await player.music.leaveRoom()
+  expect(player.getState().repeat).toBe('ONE')
+  await player.music.play([track(1), track(2)])
+  expect(engine.loaded.at(-1)!.items.map((i) => i.url)).toEqual(['/file/1', '/file/1'])
+})
+
 test('repeating one track plays it again', async () => {
   const { engine, player } = setup()
   await player.music.play([track(1), track(2)], 0)
