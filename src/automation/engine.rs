@@ -482,8 +482,9 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
 
 async fn record_completion(db: &sqlx::SqlitePool, hash: &str) -> sqlx::Result<Option<i64>> {
     sqlx::query_scalar(
-        "UPDATE downloads SET state = 'seeding', finished_at = COALESCE(finished_at, ?), error = NULL
-         WHERE hash = ? AND state = 'downloading' RETURNING id",
+        "UPDATE downloads SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'seeding' END,
+                              finished_at = ?, error = NULL
+         WHERE hash = ? AND state IN ('downloading', 'paused') AND finished_at IS NULL RETURNING id",
     )
     .bind(now())
     .bind(hash)
@@ -651,6 +652,7 @@ pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::automation::test_support::{Fixture, user};
 
     async fn database() -> sqlx::SqlitePool {
         let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
@@ -678,6 +680,54 @@ mod tests {
             sqlx::query_as("SELECT error, import_error FROM downloads WHERE id = 1").fetch_one(&db).await.unwrap();
         assert_eq!(error, None);
         assert_eq!(import_error.as_deref(), Some("library unavailable"));
+    }
+
+    #[tokio::test]
+    async fn pause_and_completion_preserve_the_pause_and_schedule_import_in_either_order() {
+        let fixture = Fixture::new("", reqwest::Client::new()).await;
+        let mut admin = user(true);
+        admin.permissions.downloads = true;
+        let db = &fixture.state.db;
+
+        for (id, pause_first) in [(1_i64, true), (2, false)] {
+            let hash = format!("{id:040x}");
+            sqlx::query(
+                "INSERT INTO downloads (id, hash, name, link, save_path, added_at)
+                 VALUES (?, ?, 'Release', 'magnet:', '.', 1)",
+            )
+            .bind(id)
+            .bind(&hash)
+            .execute(db)
+            .await
+            .unwrap();
+
+            if !pause_first {
+                assert_eq!(record_completion(db, &hash).await.unwrap(), Some(id));
+            }
+            let pause =
+                fixture.execute(admin.clone(), format!("mutation {{ pauseDownloads(ids: [{id}]) {{ state }} }}")).await;
+            assert!(pause.errors.is_empty(), "{:?}", pause.errors);
+            assert_eq!(pause.data.into_json().unwrap()["pauseDownloads"][0]["state"], "PAUSED");
+            if pause_first {
+                assert_eq!(record_completion(db, &hash).await.unwrap(), Some(id));
+            }
+            assert_eq!(record_completion(db, &hash).await.unwrap(), None);
+            let (paused, finished): (String, i64) =
+                sqlx::query_as("SELECT state, finished_at FROM downloads WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(db)
+                    .await
+                    .unwrap();
+            assert_eq!(paused, "paused");
+            let resume = fixture
+                .execute(admin.clone(), format!("mutation {{ resumeDownloads(ids: [{id}]) {{ state finishedAt }} }}"))
+                .await;
+            assert!(resume.errors.is_empty(), "{:?}", resume.errors);
+            let resumed = resume.data.into_json().unwrap();
+            assert_eq!(resumed["resumeDownloads"][0]["state"], "SEEDING");
+            assert_eq!(resumed["resumeDownloads"][0]["finishedAt"], finished);
+        }
+        fixture.close().await;
     }
 
     #[test]

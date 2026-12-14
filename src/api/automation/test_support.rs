@@ -14,7 +14,7 @@ use crate::events::Events;
 use crate::paths::Paths;
 use crate::state::AppState;
 
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     pub state: Arc<AppState>,
     schema: AppSchema,
     dir: PathBuf,
@@ -88,7 +88,7 @@ impl Fixture {
     }
 }
 
-pub(super) fn user(manager: bool) -> User {
+pub(crate) fn user(manager: bool) -> User {
     let (id, name) = if manager { (1, "manager") } else { (2, "owner") };
     User {
         id,

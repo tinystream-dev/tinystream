@@ -28,7 +28,7 @@ use crate::state::AppState;
 #[cfg(test)]
 mod download_tests;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
@@ -1717,17 +1717,13 @@ impl AutomationMutation {
                 state.automation.engine.resume(&h);
             }
 
-            let finished: Option<i64> = sqlx::query_scalar("SELECT finished_at FROM downloads WHERE id = ?")
-                .bind(id)
-                .fetch_one(&state.db)
-                .await?;
-
-            let next = if finished.is_some() { "seeding" } else { "downloading" };
-            sqlx::query("UPDATE downloads SET state = ? WHERE id = ? AND state = 'paused'")
-                .bind(next)
-                .bind(id)
-                .execute(&state.db)
-                .await?;
+            sqlx::query(
+                "UPDATE downloads SET state = CASE WHEN finished_at IS NULL THEN 'downloading' ELSE 'seeding' END
+                 WHERE id = ? AND state = 'paused'",
+            )
+            .bind(id)
+            .execute(&state.db)
+            .await?;
         }
 
         state.events.send(Event::DownloadsChanged);
