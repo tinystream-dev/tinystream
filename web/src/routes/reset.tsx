@@ -8,6 +8,7 @@ import { Frame } from '../components/Login'
 import { Button, ButtonLink, Field, Input, Panel } from '../components/ui'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
+import { disconnect } from '../lib/graphql'
 
 export const Route = createFileRoute('/reset')({ component: ResetPage })
 
@@ -119,6 +120,7 @@ function NewPassword({ token }: { token: string }) {
     setError(null)
     try {
       await request(ResetPassword, { token, password })
+      disconnect()
       history.replaceState(history.state, '', location.pathname)
       qc.removeQueries({ queryKey: ['password-reset'] })
       await qc.invalidateQueries()
