@@ -674,7 +674,9 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
 
         let dir = release_dir(Path::new(&first.path)).0;
         let cover = tracks.iter().find(|t| t.embedded_art).map(|t| t.id);
-        let sort_title = first.album_sort.clone().unwrap_or_else(|| parse::sort_title(&title));
+        let sort_title = most_common(tracks.iter().filter_map(|t| t.album_sort.as_deref()))
+            .map(str::to_lowercase)
+            .unwrap_or_else(|| parse::sort_title(&title));
         let added = tracks.iter().map(|t| t.added_at).min().unwrap_or(ts);
 
         let album_id: i64 = sqlx::query_scalar(
@@ -834,6 +836,20 @@ async fn derive(tx: &mut sqlx::SqliteConnection, library: &str, ts: i64) -> anyh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn album_sort_uses_the_most_common_tag_across_tracks() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        sqlx::query("INSERT INTO tracks (library, path, size, mtime, album_key, album_sort, title, artist, album, duration, codec, suffix, added_at)
+                     SELECT 'Music', key, 1, 0, 'album', value, 'song', 'artist', 'The Record', 60, 'mp3', 'mp3', 0
+                     FROM json_each('[null, \"Other\", \"ÉCOLE\", \"ÉCOLE\"]')")
+            .execute(&mut *tx).await.unwrap();
+        derive(&mut tx, "Music", 1).await.unwrap();
+        let sort: String = sqlx::query_scalar("SELECT sort_title FROM albums").fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(sort, "école");
+    }
 
     #[test]
     fn disc_folders_fold_into_the_release() {
