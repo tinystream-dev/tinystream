@@ -105,7 +105,9 @@ export class ListenClient {
   }
 
   private send(m: Outgoing) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m))
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    this.ws.send(JSON.stringify(m))
+    return true
   }
 
   private now() {
@@ -223,7 +225,7 @@ export class ListenClient {
   }
 
   command(m: Outgoing) {
-    this.send(m)
+    return this.send(m)
   }
 }
 
