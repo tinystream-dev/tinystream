@@ -45,6 +45,10 @@ async fn enter_with_token(state: &AppState, code: &str, token: Option<&str>) -> 
         return Err(ApiError::not_found("room"));
     }
 
+    if !host.libraries(state).await?.contains(&info.library) {
+        return Err(ApiError::not_found("room"));
+    }
+
     let public = info.public && host.permissions.share_links;
 
     let allowed = public

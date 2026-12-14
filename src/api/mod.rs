@@ -58,6 +58,24 @@ struct Api {
     schema: AppSchema,
 }
 
+fn health(db: sqlx::SqlitePool, path: std::path::PathBuf) -> Router {
+    Router::new().route("/healthz", get(|| async { StatusCode::NO_CONTENT })).route(
+        "/readyz",
+        get(move || async move {
+            let check = async {
+                let file = tokio::fs::metadata(path).await?;
+                anyhow::ensure!(file.is_file() && !file.permissions().readonly());
+                sqlx::query("SELECT id FROM users LIMIT 1").fetch_optional(&db).await?;
+                Ok::<_, anyhow::Error>(())
+            };
+            match tokio::time::timeout(std::time::Duration::from_secs(2), check).await {
+                Ok(Ok(())) => StatusCode::NO_CONTENT,
+                _ => StatusCode::SERVICE_UNAVAILABLE,
+            }
+        }),
+    )
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     let api = Api { state: state.clone(), schema: schema::build(state.clone()) };
     let graphql = Router::new().route("/graphql", get(graphql_get).post(graphql_post)).with_state(api);
@@ -119,7 +137,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), clips::rate_limit))
         .with_state(state.clone());
 
-    let app = Router::new().nest("/api", api).merge(public).merge(subsonic::router(state.clone()));
+    let app = health(state.db.clone(), state.paths.database())
+        .nest("/api", api)
+        .merge(public)
+        .merge(subsonic::router(state.clone()));
 
     #[cfg(feature = "web-ui")]
     let app = app.merge(crate::web::router());
@@ -316,6 +337,27 @@ async fn cors(State(state): State<Arc<AppState>>, req: Request, next: Next) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn health_checks_are_empty_and_readiness_requires_storage() {
+        use tower::ServiceExt;
+
+        let path = std::env::temp_dir().join(format!("health-{}.db", uuid::Uuid::new_v4()));
+        let db = crate::db::open(&path).await.unwrap();
+        let app = health(db.clone(), path.clone());
+        let probe = async |app: Router, uri: &'static str, expected: StatusCode| {
+            let req = Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            let response = app.oneshot(req).await.unwrap();
+            assert_eq!(response.status(), expected);
+            assert!(axum::body::to_bytes(response.into_body(), 1).await.unwrap().is_empty());
+        };
+        probe(app.clone(), "/readyz", StatusCode::NO_CONTENT).await;
+        probe(health(db.clone(), path.with_extension("missing")), "/readyz", StatusCode::SERVICE_UNAVAILABLE).await;
+        db.close().await;
+        probe(app.clone(), "/readyz", StatusCode::SERVICE_UNAVAILABLE).await;
+        probe(app, "/healthz", StatusCode::NO_CONTENT).await;
+        std::fs::remove_file(path).unwrap();
+    }
 
     fn ok_with(ct: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
