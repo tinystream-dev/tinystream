@@ -1289,6 +1289,13 @@ export type DeleteNotificationsMutationVariables = Exact<{
 
 export type DeleteNotificationsMutation = { deleteNotifications: { unread: number, items: Array<{ id: number, kind: NotificationKind, priority: boolean, title: string, body: string | null, image: string | null, link: string | null, createdAt: number, expiresAt: number | null, readAt: number | null, actor: { id: number, username: string, avatar: string | null } | null }> } };
 
+export type ClearNotificationsMutationVariables = Exact<{
+  throughId: number;
+}>;
+
+
+export type ClearNotificationsMutation = { deleteNotifications: { unread: number, items: Array<{ id: number, kind: NotificationKind, priority: boolean, title: string, body: string | null, image: string | null, link: string | null, createdAt: number, expiresAt: number | null, readAt: number | null, actor: { id: number, username: string, avatar: string | null } | null }> } };
+
 export type PlaybackQueryVariables = Exact<{
   id: number;
 }>;
@@ -5089,6 +5096,38 @@ fragment NotificationFields on Notification {
   expiresAt
   readAt
 }`) as unknown as TypedDocumentString<DeleteNotificationsMutation, DeleteNotificationsMutationVariables>;
+export const ClearNotificationsDocument = new TypedDocumentString(`
+    mutation ClearNotifications($throughId: Int!) {
+  deleteNotifications(throughId: $throughId) {
+    ...InboxFields
+  }
+}
+    fragment InboxFields on Inbox {
+  items {
+    ...NotificationFields
+  }
+  unread
+}
+fragment Person on User {
+  id
+  username
+  avatar
+}
+fragment NotificationFields on Notification {
+  id
+  kind
+  priority
+  title
+  body
+  image
+  link
+  actor {
+    ...Person
+  }
+  createdAt
+  expiresAt
+  readAt
+}`) as unknown as TypedDocumentString<ClearNotificationsMutation, ClearNotificationsMutationVariables>;
 export const PlaybackDocument = new TypedDocumentString(`
     query Playback($id: Int!) {
   video(id: $id) {

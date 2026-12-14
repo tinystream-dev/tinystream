@@ -3,6 +3,7 @@
 // to go where it points; swipe it away to delete it.
 
 import { relative } from '@cobia/shared/downloads'
+import { clearThrough } from '@cobia/shared/notifications'
 import { BellOff, CircleCheck, CirclePlay, CircleX, Inbox as InboxIcon, type LucideIcon, Radio, Scissors, Send, Trash2, Users } from 'lucide-react-native'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
@@ -64,7 +65,10 @@ export default function Notifications() {
           <Button
             size="sm"
             variant="plain"
-            onPress={async () => (await ask({ title: 'Clear every notification?', confirm: 'Clear', danger: true })) && remove.mutate('all')}
+            onPress={async () => {
+              const removal = clearThrough(items)
+              if (await ask({ title: 'Clear every notification?', confirm: 'Clear', danger: true })) remove.mutate(removal)
+            }}
           >
             Clear
           </Button>

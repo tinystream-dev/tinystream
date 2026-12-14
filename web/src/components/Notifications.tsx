@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { clearThrough } from '@cobia/shared/notifications'
 import { useNavigate } from '@tanstack/react-router'
 import { Bell, BellOff, CircleCheck, CirclePlay, CircleX, Inbox as InboxIcon, Radio, Scissors, Send, Users, X } from 'lucide-react'
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -111,12 +112,13 @@ function InboxPanel({ items, renders, unread, onClose }: { items: Notice[]; rend
   const follow = useFollow()
   const now = useNow(30_000)
   const [gone, setGone] = useState<Set<number> | 'all'>(new Set())
+  const [clearingThrough, setClearingThrough] = useState(0)
   const [cleared, setCleared] = useState(false)
   const fresh = items.filter((n) => n.readAt == null)
   const earlier = items.filter((n) => n.readAt != null)
   const headed = [renders, fresh, earlier].filter((l) => l.length > 0).length > 1
   const clearing = gone === 'all'
-  const leaving = (id: number) => clearing || gone.has(id)
+  const leaving = (id: number) => clearing ? id <= clearingThrough : gone.has(id)
   const later = (fn: () => void, ms: number) =>
     matchMedia('(prefers-reduced-motion: reduce)').matches ? fn() : setTimeout(fn, ms)
   const drop = (id: number) => {
@@ -125,7 +127,13 @@ function InboxPanel({ items, renders, unread, onClose }: { items: Notice[]; rend
   }
   const clear = () => {
     setGone('all')
-    later(() => (remove.mutate('all'), setGone(new Set()), setCleared(true)), FOLD + Math.min(items.length + 2, CASCADE) * 40)
+    const removal = clearThrough(items)
+    setClearingThrough(removal.throughId)
+    later(() => {
+      remove.mutate(removal)
+      setGone(new Set())
+      setCleared(true)
+    }, FOLD + Math.min(items.length + 2, CASCADE) * 40)
   }
   // Rows and headings, top to bottom, so a cascade can go in order.
   let i = 0
@@ -166,7 +174,7 @@ function InboxPanel({ items, renders, unread, onClose }: { items: Notice[]; rend
         ) : (
           <>
             {fresh.length > 0 && headed && (
-              <Fold gone={clearing} i={order()}>
+              <Fold gone={clearing && fresh.every((n) => n.id <= clearingThrough)} i={order()}>
                 <Heading>New</Heading>
               </Fold>
             )}
@@ -176,7 +184,7 @@ function InboxPanel({ items, renders, unread, onClose }: { items: Notice[]; rend
               </Fold>
             ))}
             {earlier.length > 0 && headed && (
-              <Fold gone={clearing} i={order()}>
+              <Fold gone={clearing && earlier.every((n) => n.id <= clearingThrough)} i={order()}>
                 <Heading>Earlier</Heading>
               </Fold>
             )}

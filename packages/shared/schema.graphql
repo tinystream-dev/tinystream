@@ -1557,7 +1557,7 @@ type Mutation {
 	dropClipRenders: Int!
 	downloadSubtitle(input: DownloadSubtitleInput!): DownloadedSubtitle!
 	markNotificationsRead(ids: [Int!]): Inbox!
-	deleteNotifications(id: Int): Inbox!
+	deleteNotifications(id: Int, throughId: Int): Inbox!
 	updateSettings(patch: ConfigPatch!): Settings!
 	replaceConfig(text: String!): Settings!
 	addLibrary(input: LibraryInput!): Settings!

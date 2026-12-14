@@ -135,6 +135,7 @@ type Documents = {
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": typeof types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": typeof types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": typeof types.DeleteNotificationsDocument,
+    "\n  mutation ClearNotifications($throughId: Int!) {\n    deleteNotifications(throughId: $throughId) {\n      ...InboxFields\n    }\n  }\n": typeof types.ClearNotificationsDocument,
     "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!) {\n    albums(library: $library, sort: $sort, limit: 5000) {\n      ...AlbumCard\n    }\n  }\n": typeof types.LibraryAlbumsDocument,
     "\n  query LibraryArtists($library: String!) {\n    artists(library: $library) {\n      ...ArtistCard\n    }\n  }\n": typeof types.LibraryArtistsDocument,
     "\n  query LibrarySongs($library: String!, $query: String!) {\n    songs(library: $library, query: $query, limit: 300) {\n      ...MusicTrack\n    }\n  }\n": typeof types.LibrarySongsDocument,
@@ -356,6 +357,7 @@ const documents: Documents = {
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": types.DeleteNotificationsDocument,
+    "\n  mutation ClearNotifications($throughId: Int!) {\n    deleteNotifications(throughId: $throughId) {\n      ...InboxFields\n    }\n  }\n": types.ClearNotificationsDocument,
     "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!) {\n    albums(library: $library, sort: $sort, limit: 5000) {\n      ...AlbumCard\n    }\n  }\n": types.LibraryAlbumsDocument,
     "\n  query LibraryArtists($library: String!) {\n    artists(library: $library) {\n      ...ArtistCard\n    }\n  }\n": types.LibraryArtistsDocument,
     "\n  query LibrarySongs($library: String!, $query: String!) {\n    songs(library: $library, query: $query, limit: 300) {\n      ...MusicTrack\n    }\n  }\n": types.LibrarySongsDocument,
@@ -937,6 +939,10 @@ export function graphql(source: "\n  mutation MarkNotificationsRead($ids: [Int!]
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n"): typeof import('./graphql').DeleteNotificationsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ClearNotifications($throughId: Int!) {\n    deleteNotifications(throughId: $throughId) {\n      ...InboxFields\n    }\n  }\n"): typeof import('./graphql').ClearNotificationsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

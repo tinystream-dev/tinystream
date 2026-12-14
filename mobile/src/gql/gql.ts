@@ -105,6 +105,7 @@ type Documents = {
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": typeof types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": typeof types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": typeof types.DeleteNotificationsDocument,
+    "\n  mutation ClearNotifications($throughId: Int!) {\n    deleteNotifications(throughId: $throughId) {\n      ...InboxFields\n    }\n  }\n": typeof types.ClearNotificationsDocument,
     "\n  query Playback($id: Int!) {\n    video(id: $id) {\n      ...Playback\n    }\n    server {\n      transcoding {\n        ...TranscodingFields\n      }\n    }\n  }\n": typeof types.PlaybackDocument,
     "\n  mutation SaveProgress($videoId: Int!, $position: Float!, $duration: Float!) {\n    saveProgress(videoId: $videoId, position: $position, duration: $duration) {\n      id\n    }\n  }\n": typeof types.SaveProgressDocument,
     "\n  mutation TakeScreenshot($input: NewScreenshot!) {\n    takeScreenshot(input: $input) {\n      ...ClipFields\n    }\n  }\n": typeof types.TakeScreenshotDocument,
@@ -282,6 +283,7 @@ const documents: Documents = {
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": types.DeleteNotificationsDocument,
+    "\n  mutation ClearNotifications($throughId: Int!) {\n    deleteNotifications(throughId: $throughId) {\n      ...InboxFields\n    }\n  }\n": types.ClearNotificationsDocument,
     "\n  query Playback($id: Int!) {\n    video(id: $id) {\n      ...Playback\n    }\n    server {\n      transcoding {\n        ...TranscodingFields\n      }\n    }\n  }\n": types.PlaybackDocument,
     "\n  mutation SaveProgress($videoId: Int!, $position: Float!, $duration: Float!) {\n    saveProgress(videoId: $videoId, position: $position, duration: $duration) {\n      id\n    }\n  }\n": types.SaveProgressDocument,
     "\n  mutation TakeScreenshot($input: NewScreenshot!) {\n    takeScreenshot(input: $input) {\n      ...ClipFields\n    }\n  }\n": types.TakeScreenshotDocument,
@@ -729,6 +731,10 @@ export function graphql(source: "\n  mutation MarkNotificationsRead($ids: [Int!]
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n"): typeof import('./graphql').DeleteNotificationsDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ClearNotifications($throughId: Int!) {\n    deleteNotifications(throughId: $throughId) {\n      ...InboxFields\n    }\n  }\n"): typeof import('./graphql').ClearNotificationsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
