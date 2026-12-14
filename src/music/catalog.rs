@@ -540,12 +540,12 @@ pub async fn album_artists_index(db: &SqlitePool, libraries: &[String]) -> sqlx:
 
 fn words(query: &str) -> Vec<String> {
     let q = query.trim().trim_matches('"').trim();
-    q.split_whitespace().map(|w| format!("%{}%", w.to_lowercase().replace(['%', '_'], ""))).collect()
+    q.split_whitespace().map(str::to_lowercase).collect()
 }
 
 fn push_words(q: &mut QueryBuilder<Sqlite>, columns: &str, words: &[String]) {
     for w in words {
-        q.push(format!(" AND lower({columns}) LIKE ")).push_bind(w.clone());
+        q.push(format!(" AND instr(lower({columns}), ")).push_bind(w.clone()).push(") > 0");
     }
 }
 
@@ -898,4 +898,43 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     set_playlist_paths(&mut tx, id, paths).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod literal_search_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn search_preserves_literal_wildcards_and_blank_browsing() {
+        let path = std::env::temp_dir().join(format!("cobia-search-{}.db", uuid::Uuid::new_v4()));
+        let db = crate::db::open(&path).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO artists (library, key, name, sort_name, added_at)
+             VALUES ('m', 'a_b', 'A_B', 'a_b', 0), ('m', 'ab', 'AB', 'ab', 0);
+             INSERT INTO albums (library, key, title, sort_title, artist, dir, added_at)
+             VALUES ('m', '1', '100%', '100%', 'A_B', '/', 0), ('m', '2', '1000', '1000', 'AB', '/', 0);
+             INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES ('m', '1', 0, 0, '1', 'One', 'A_B', '100%', 1, 'mp3', 'mp3', 0),
+                    ('m', '2', 0, 0, '2', 'Two', 'AB', '1000', 1, 'mp3', 'mp3', 0);",
+        ).execute(&db).await.unwrap();
+
+        let libs = ["m".to_owned()];
+        let artists = search_artists(&db, &libs, "A_B", 0, 10).await.unwrap();
+        assert_eq!(artists.len(), 1);
+        assert_eq!(artists[0].name, "A_B");
+        let albums = search_albums(&db, &libs, "100%", 0, 10).await.unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].title, "100%");
+        for query in ["_", "%", "00% a_", "onE _B"] {
+            let tracks = search_tracks(&db, &libs, query, 0, 10).await.unwrap();
+            assert_eq!(tracks.len(), 1, "{query}");
+            assert_eq!(tracks[0].title, "One");
+        }
+        assert!(search_tracks(&db, &libs, "Two _", 0, 10).await.unwrap().is_empty());
+        let page = search_tracks(&db, &libs, "   ", 1, 1).await.unwrap();
+        assert_eq!(page[0].title, "Two");
+
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
 }
