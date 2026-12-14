@@ -9,8 +9,8 @@ import { Spinner } from '../components/ui'
 import { ApiError, request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { Player } from '../player/Player'
-import { type RoomContext, RoomInfoQuery, guestName, useSync } from '../player/Room'
-import { SyncClient } from '../player/sync'
+import { type RoomContext, guestName, useSync } from '../player/Room'
+import { RoomInfoQuery, SyncClient } from '../player/sync'
 
 export const Route = createFileRoute('/together/$code')({ component: Together })
 

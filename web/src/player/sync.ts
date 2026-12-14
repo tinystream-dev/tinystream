@@ -8,7 +8,27 @@
 // control loop then steers the video there: small drift is absorbed by
 // briefly nudging the playback rate, which nobody notices; big drift is a seek.
 
+import { graphql } from '../gql'
 import type { Playback } from '../lib/api'
+import { ApiError, request } from '../lib/graphql'
+
+/** What a room is, and what you may do in it. */
+export const RoomInfoQuery = graphql(`
+  query Room($code: String!) {
+    room(code: $code) {
+      code
+      signedIn
+      isHost
+      canShare
+      canInvite
+      title {
+        id
+        name
+        backdrop
+      }
+    }
+  }
+`)
 
 export type Status = 'joining' | 'loading' | 'ready' | 'buffering' | 'blocked'
 
@@ -186,6 +206,7 @@ export class SyncClient {
   private listeners = new Set<() => void>()
   private ws: WebSocket | null = null
   private closed = true
+  private checking: Promise<unknown> | null = null
   private retry = 0
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   private pingTimer: ReturnType<typeof setInterval> | undefined
@@ -236,6 +257,7 @@ export class SyncClient {
 
   close() {
     this.closed = true
+    this.checking = null
     clearTimeout(this.retryTimer)
     clearInterval(this.pingTimer)
     this.ws?.close()
@@ -252,6 +274,7 @@ export class SyncClient {
     this.ws = ws
     ws.onopen = () => {
       this.retry = 0
+      this.checking = null
       this.samples = []
       this.set({ connected: true })
       // A quick burst to lock onto the server's clock, then a steady trickle.
@@ -268,6 +291,23 @@ export class SyncClient {
       // Back off, but not by much: people are waiting.
       const wait = Math.min(5000, 400 * 2 ** this.retry++)
       this.retryTimer = setTimeout(() => this.open(), wait)
+      if (this.retry >= 3) void this.checkRoom()
+    }
+  }
+
+  /** A rejected upgrade gives us no reason, and we may have missed the end of the room. */
+  private async checkRoom() {
+    if (this.checking) return
+    const check = request(RoomInfoQuery, { code: this.code })
+    this.checking = check
+    try {
+      await check
+    } catch (error) {
+      if (this.checking === check && error instanceof ApiError && error.code === 'NOT_FOUND') {
+        this.receive({ type: 'ended' })
+      }
+    } finally {
+      if (this.checking === check) this.checking = null
     }
   }
 
