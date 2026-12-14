@@ -4,6 +4,20 @@ type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
 import type { DocumentTypeDecoration } from '@graphql-typed-document-node/core';
+export type AddMediaDownloadInput = {
+  kind: AddMediaKind;
+  library: string;
+  poster?: string | null | undefined;
+  release: ReleaseInput;
+  title: string;
+};
+
+export type AddMediaKind =
+  | 'BOOK'
+  | 'MOVIE'
+  | 'MUSIC'
+  | 'SHOW';
+
 export type AlbumSort =
   | 'ARTIST'
   | 'FREQUENT'
@@ -442,6 +456,7 @@ export type RecipeInput = {
 };
 
 export type ReleaseInput = {
+  categories?: Array<string>;
   infoHash?: string | null | undefined;
   leechers?: number | null | undefined;
   link: string;
@@ -785,21 +800,6 @@ export type ResumeDownloadsMutationVariables = Exact<{
 
 export type ResumeDownloadsMutation = { resumeDownloads: Array<{ id: number }> };
 
-export type DiscoverQueryVariables = Exact<{
-  library?: string | null | undefined;
-  query?: string | null | undefined;
-}>;
-
-
-export type DiscoverQuery = { discover: { library: string, results: Array<{ category: MediaCategory, provider: Provider, id: string, name: string, romaji: string | null, year: number | null, poster: string | null, overview: string | null, library: string, titleId: number | null, seriesId: number | null, monitor: Monitor | null, requestState: RequestState | null, because: string | null }> } };
-
-export type ForYouQueryVariables = Exact<{
-  library?: string | null | undefined;
-}>;
-
-
-export type ForYouQuery = { forYou: { library: string, shelves: Array<{ key: string, name: string, results: Array<{ category: MediaCategory, provider: Provider, id: string, name: string, romaji: string | null, year: number | null, poster: string | null, overview: string | null, library: string, titleId: number | null, seriesId: number | null, monitor: Monitor | null, requestState: RequestState | null, because: string | null }> }> } };
-
 export type SimilarQueryVariables = Exact<{
   id: number;
 }>;
@@ -934,6 +934,24 @@ export type RefreshBookMutationVariables = Exact<{
 
 
 export type RefreshBookMutation = { refreshBook: { id: number } };
+
+export type AddMediaQueryVariables = Exact<{
+  query?: string | null | undefined;
+  kind?: AddMediaKind | null | undefined;
+  source?: string | null | undefined;
+}>;
+
+
+export type AddMediaQuery = { addMedia: { hasSources: boolean, sources: Array<string>, errors: Array<string>, libraries: Array<{ name: string, kind: LibraryKind, managed: boolean }>, recommendations: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, shows: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, movies: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, books: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }>, music: Array<{ id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean }> } };
+
+export type AddMediaItemFieldsFragment = { id: string, kind: AddMediaKind, title: string, rawTitle: string, subtitle: string | null, year: number | null, poster: string | null, overview: string | null, format: string | null, source: string, size: number | null, seeders: number | null, leechers: number | null, published: number | null, page: string | null, link: string, infoHash: string | null, because: string | null, inLibrary: boolean, downloading: boolean };
+
+export type AddMediaDownloadMutationVariables = Exact<{
+  input: AddMediaDownloadInput;
+}>;
+
+
+export type AddMediaDownloadMutation = { addMediaDownload: { id: number } };
 
 export type SetTitleArtworkMutationVariables = Exact<{
   id: number;
@@ -1923,6 +1941,30 @@ export class TypedDocumentString<TResult, TVariables>
     return this.value;
   }
 }
+export const AddMediaItemFieldsFragmentDoc = new TypedDocumentString(`
+    fragment AddMediaItemFields on AddMediaItem {
+  id
+  kind
+  title
+  rawTitle
+  subtitle
+  year
+  poster
+  overview
+  format
+  source
+  size
+  seeders
+  leechers
+  published
+  page
+  link
+  infoHash
+  because
+  inLibrary
+  downloading
+}
+    `, {"fragmentName":"AddMediaItemFields"}) as unknown as TypedDocumentString<AddMediaItemFieldsFragment, unknown>;
 export const MusicTrackFragmentDoc = new TypedDocumentString(`
     fragment MusicTrack on Track {
   id
@@ -3541,60 +3583,6 @@ export const ResumeDownloadsDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<ResumeDownloadsMutation, ResumeDownloadsMutationVariables>;
-export const DiscoverDocument = new TypedDocumentString(`
-    query Discover($library: String, $query: String) {
-  discover(library: $library, query: $query) {
-    library
-    results {
-      ...DiscoverResultFields
-    }
-  }
-}
-    fragment DiscoverResultFields on DiscoverResult {
-  category
-  provider
-  id
-  name
-  romaji
-  year
-  poster
-  overview
-  library
-  titleId
-  seriesId
-  monitor
-  requestState
-  because
-}`) as unknown as TypedDocumentString<DiscoverQuery, DiscoverQueryVariables>;
-export const ForYouDocument = new TypedDocumentString(`
-    query ForYou($library: String) {
-  forYou(library: $library) {
-    library
-    shelves {
-      key
-      name
-      results {
-        ...DiscoverResultFields
-      }
-    }
-  }
-}
-    fragment DiscoverResultFields on DiscoverResult {
-  category
-  provider
-  id
-  name
-  romaji
-  year
-  poster
-  overview
-  library
-  titleId
-  seriesId
-  monitor
-  requestState
-  because
-}`) as unknown as TypedDocumentString<ForYouQuery, ForYouQueryVariables>;
 export const SimilarDocument = new TypedDocumentString(`
     query Similar($id: Int!) {
   title(id: $id) {
@@ -3946,6 +3934,63 @@ export const RefreshBookDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<RefreshBookMutation, RefreshBookMutationVariables>;
+export const AddMediaDocument = new TypedDocumentString(`
+    query AddMedia($query: String, $kind: AddMediaKind, $source: String) {
+  addMedia(query: $query, kind: $kind, source: $source) {
+    hasSources
+    sources
+    errors
+    libraries {
+      name
+      kind
+      managed
+    }
+    recommendations {
+      ...AddMediaItemFields
+    }
+    shows {
+      ...AddMediaItemFields
+    }
+    movies {
+      ...AddMediaItemFields
+    }
+    books {
+      ...AddMediaItemFields
+    }
+    music {
+      ...AddMediaItemFields
+    }
+  }
+}
+    fragment AddMediaItemFields on AddMediaItem {
+  id
+  kind
+  title
+  rawTitle
+  subtitle
+  year
+  poster
+  overview
+  format
+  source
+  size
+  seeders
+  leechers
+  published
+  page
+  link
+  infoHash
+  because
+  inLibrary
+  downloading
+}`) as unknown as TypedDocumentString<AddMediaQuery, AddMediaQueryVariables>;
+export const AddMediaDownloadDocument = new TypedDocumentString(`
+    mutation AddMediaDownload($input: AddMediaDownloadInput!) {
+  addMediaDownload(input: $input) {
+    id
+  }
+}
+    `) as unknown as TypedDocumentString<AddMediaDownloadMutation, AddMediaDownloadMutationVariables>;
 export const SetTitleArtworkDocument = new TypedDocumentString(`
     mutation SetTitleArtwork($id: Int!, $kind: TitleArtwork!, $image: Upload) {
   setTitleArtwork(id: $id, kind: $kind, image: $image) {

@@ -34,8 +34,8 @@ pub fn palette(app: &App) -> Vec<PaletteItem> {
         .into_iter()
         .filter(|(_, route)| allowed(b, route))
         .map(|(label, route)| PaletteItem {
-            label: if route == Route::Discover && !b.can().manage_shows {
-                "Request shows".into()
+            label: if route == Route::Discover && !b.can().manage_shows && !b.can().downloads {
+                "Request media".into()
             } else {
                 label.into()
             },
@@ -128,9 +128,10 @@ pub fn palette(app: &App) -> Vec<PaletteItem> {
             }
         }
     }
-    if !needle.is_empty() && b.features() && (b.can().manage_shows || b.can().request) {
+    if !needle.is_empty() && b.features() && (b.can().manage_shows || b.can().downloads || b.can().request) {
+        let add = b.can().manage_shows || b.can().downloads;
         items.push(PaletteItem {
-            label: format!("{} “{}”", if b.can().manage_shows { "Add" } else { "Request" }, app.query.trim()),
+            label: format!("{} “{}”", if add { "Add" } else { "Request" }, app.query.trim()),
             target: PaletteTarget::Discover(app.query.trim().into()),
             group: "Discover",
             image: None,
@@ -417,6 +418,85 @@ pub fn dialog<'a>(app: &'a App, look: &Look) -> Option<View<'a>> {
                     button("Request", look)
                         .primary()
                         .on_press_maybe((!b.busy).then(|| act(b, Action::Request(r.clone(), b.note.clone()))))
+                        .boxed(),
+                );
+            }
+        },
+        Dialog::AddMedia(item) => {
+            let can_download = b.can().manage_shows || b.can().downloads;
+            let (width, height) = if item.kind == "MUSIC" { (80.0, 80.0) } else { (80.0, 120.0) };
+            let mut about = column![text(&item.title, ty::S15, look.ink).font(SEMIBOLD)].spacing(4).width(Fill);
+            if let Some(subtitle) = &item.subtitle {
+                about = about.push(text(subtitle, ty::SM, look.ink_2).boxed());
+            }
+            about = about.push(text(super::discover::media_facts(item), ty::SM, look.ink_3).boxed());
+            if let Some(overview) = &item.overview {
+                about = about.push(
+                    container(text(overview, ty::S13, look.ink_2))
+                        .padding(Padding { top: 4.0, ..Padding::ZERO })
+                        .boxed(),
+                );
+            }
+            content = content
+                .push(row![picture(b, item.poster.as_deref(), width, height, 10.0, look), about].spacing(16).boxed());
+            let mut source = row![text(super::discover::media_source(item), ty::XS, look.ink_3)]
+                .spacing(8)
+                .align_y(Alignment::Center);
+            if let Some(page) = &item.page {
+                source = source.push(
+                    button("Source", look).small().plain().on_press(msg(b, Message::OpenPage(page.clone()))).boxed(),
+                );
+            }
+            content = content.push(column![text(&item.raw_title, ty::XS, look.ink_2), source].spacing(4).boxed());
+            if can_download {
+                let libraries = b.media_libraries(&item.kind);
+                if libraries.is_empty() {
+                    content = content.push(
+                        text(
+                            format!(
+                                "No {} library exists yet. Add one in Settings → Libraries first.",
+                                super::discover::kind_label(&item.kind).to_lowercase()
+                            ),
+                            ty::SM,
+                            look.ink_2,
+                        )
+                        .boxed(),
+                    );
+                } else {
+                    let names: Vec<String> = libraries.iter().map(|l| l.name.clone()).collect();
+                    content = content.push(field(
+                        "Library",
+                        crate::ui::select::select(
+                            (!b.pick_library.is_empty()).then(|| b.pick_library.clone()),
+                            names,
+                            Clone::clone,
+                            move |name| msg(b, Message::PickLibrary(name)),
+                            look,
+                        ),
+                        None,
+                        look,
+                    ));
+                    if libraries.iter().find(|l| l.name == b.pick_library).is_some_and(|l| !l.managed) {
+                        content = content.push(
+                            text(
+                                format!(
+                                    "{} isn't managed; can't import into it until Managed is turned on in Settings.",
+                                    b.pick_library
+                                ),
+                                ty::XS,
+                                look.warn,
+                            )
+                            .boxed(),
+                        );
+                    }
+                }
+                footer.push(
+                    button(if item.downloading { "Downloading" } else { "Download" }, look)
+                        .primary()
+                        .on_press_maybe(
+                            (!b.busy && !item.downloading && !b.pick_library.is_empty())
+                                .then(|| act(b, Action::AddMediaDownload(item.clone(), b.pick_library.clone()))),
+                        )
                         .boxed(),
                 );
             }

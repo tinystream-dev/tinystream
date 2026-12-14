@@ -191,7 +191,17 @@ async fn find_release(state: &Arc<AppState>, movie: &Movie) -> anyhow::Result<()
         }
         match grab(
             state,
-            Grab { release, movie_id: Some(movie.id), series_id: None, episodes: Vec::new(), requested_by: None },
+            Grab {
+                release,
+                movie_id: Some(movie.id),
+                series_id: None,
+                episodes: Vec::new(),
+                requested_by: None,
+                target_library: None,
+                media_kind: None,
+                media_title: None,
+                media_poster: None,
+            },
         )
         .await
         {
