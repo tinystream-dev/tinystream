@@ -288,6 +288,17 @@ impl Books {
         self.observed_ms = now.max(self.observed_ms + 1);
     }
 
+    fn save_position(&mut self, position: usize, effects: &mut Vec<Effect>) {
+        if position != self.position {
+            self.observe(position);
+            let revision = self.observed_ms;
+            self.request(effects, async move {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                Message::Save(revision)
+            });
+        }
+    }
+
     pub fn flush(&mut self, effects: &mut Vec<Effect>) {
         let (Some(id), Some(api)) = (self.id, self.api.clone()) else { return };
         if self.position == self.known {
@@ -385,20 +396,20 @@ impl Books {
                 self.viewport = height;
                 if let Some(doc) = &self.document {
                     let position = self.metrics.lock().unwrap().position(doc, y, height, self.anchor());
-                    if position != self.position {
-                        self.observe(position);
-                        let revision = self.observed_ms;
-                        self.request(effects, async move {
-                            tokio::time::sleep(Duration::from_millis(1500)).await;
-                            Message::Save(revision)
-                        });
-                    }
+                    self.save_position(position, effects);
                 }
             },
             Message::LaidOut => {
                 if let Some(doc) = &self.document {
-                    let y = self.metrics.lock().unwrap().y(doc, self.position);
-                    self.scroll(y - self.anchor(), effects);
+                    let (fits, y) = {
+                        let metrics = self.metrics.lock().unwrap();
+                        (metrics.fits(self.viewport), metrics.y(doc, self.position))
+                    };
+                    if self.reading && fits {
+                        self.save_position(doc.length, effects);
+                    } else {
+                        self.scroll(y - self.anchor(), effects);
+                    }
                 }
             },
             Message::Jump(position) => {
@@ -642,6 +653,27 @@ mod tests {
         assert!(books.document.is_none());
         books.update(Message::Document(2, Ok(document())), &mut Vec::new());
         assert!(books.document.is_some());
+    }
+
+    #[test]
+    fn a_book_that_fits_is_saved_as_complete_without_scrolling() {
+        let doc = document();
+        let mut books = Books { id: Some(1), document: Some(doc.clone()), reading: true, ..Books::default() };
+        let mut effects = vec![];
+        books.update(Message::Viewport(500.0), &mut effects);
+        for height in [0.0, 501.0] {
+            books.metrics.lock().unwrap().total = height;
+            books.update(Message::LaidOut, &mut effects);
+            assert_eq!(books.position, 0);
+            assert!(matches!(effects.pop(), Some(Effect::Operate(_))));
+        }
+
+        books.metrics.lock().unwrap().total = 500.0;
+        books.update(Message::LaidOut, &mut effects);
+        assert_eq!(books.position, doc.length);
+        assert!(matches!(effects.pop(), Some(Effect::Request(_))));
+        books.update(Message::LaidOut, &mut effects);
+        assert!(effects.is_empty());
     }
     #[test]
     fn selection_and_keyboard_navigation_use_character_positions() {
