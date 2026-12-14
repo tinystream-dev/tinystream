@@ -96,7 +96,8 @@ function run(action: Action, ids: number[]): Promise<unknown> {
 }
 import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
-import { mediaLabels, mediaOptions, ofMediaType } from '@cobia/shared/media'
+import { downloadsForCategory } from '@cobia/shared/downloads'
+import { mediaLabels, mediaOptions } from '@cobia/shared/media'
 import { useTitle } from '../lib/title'
 import { POSTER_WIDTH, sizedImage } from '../components/Img'
 import { Link } from '../components/Link'
@@ -132,21 +133,14 @@ function DownloadsPage() {
       return e && (e.active > 0 || e.downloadRate > 0 || e.uploadRate > 0) ? POLL : 30_000
     },
   })
-  const filtered = ofMediaType(data ?? [], category)
+  const { filtered, runningIds, pausedIds } = downloadsForCategory(data ?? [], category)
   const active = filtered.filter((d) => d.state === 'DOWNLOADING' || (d.state === 'PAUSED' && !d.finishedAt))
   const seeding = filtered.filter((d) => d.state === 'SEEDING' || (d.state === 'PAUSED' && d.finishedAt))
   const gone = filtered.filter((d) => d.state === 'FAILED' || d.state === 'REMOVED')
   const finished = filtered.filter((d) => d.state === 'DONE')
-  const running = data?.filter((d) => d.state === 'DOWNLOADING' || d.state === 'SEEDING') ?? []
-  const paused = data?.filter((d) => d.state === 'PAUSED') ?? []
-
   const bulk = useMutation({
-    mutationFn: async (action: 'pause' | 'resume') => {
-      const targets = action === 'pause' ? running : paused
-      await run(action, targets.map((d) => d.id))
-      return targets.length
-    },
-    onSuccess: (n, action) => toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${n} download${n === 1 ? '' : 's'}`, tone: 'ok' }),
+    mutationFn: ({ action, ids }: { action: 'pause' | 'resume'; ids: number[] }) => run(action, ids),
+    onSuccess: (_, { action, ids }) => toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${ids.length} download${ids.length === 1 ? '' : 's'}`, tone: 'ok' }),
     onError: toastError,
     onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
   })
@@ -162,13 +156,13 @@ function DownloadsPage() {
             <div className="w-48">
               <Select value={category} options={mediaOptions} onChange={setCategory} />
             </div>
-            {running.length > 0 && (
-              <Button size="sm" variant="plain" onClick={() => bulk.mutate('pause')} disabled={bulk.isPending}>
+            {runningIds.length > 0 && (
+              <Button size="sm" variant="plain" onClick={() => bulk.mutate({ action: 'pause', ids: runningIds })} disabled={bulk.isPending}>
                 <Pause className="size-3.5" /> Pause all
               </Button>
             )}
-            {paused.length > 0 && (
-              <Button size="sm" variant="plain" onClick={() => bulk.mutate('resume')} disabled={bulk.isPending}>
+            {pausedIds.length > 0 && (
+              <Button size="sm" variant="plain" onClick={() => bulk.mutate({ action: 'resume', ids: pausedIds })} disabled={bulk.isPending}>
                 <Play className="size-3.5" /> Resume all
               </Button>
             )}

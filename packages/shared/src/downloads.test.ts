@@ -1,7 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from 'bun:test'
-import { bytes, countdown, duration, episodeCode, relative, speed } from './downloads'
+import { bytes, countdown, downloadsForCategory, duration, episodeCode, relative, speed } from './downloads'
+import type { Download } from './schema'
+
+test('bulk actions select only eligible downloads in the visible category', () => {
+  const downloads: Pick<Download, 'id' | 'category' | 'state'>[] = [
+    { id: 1, category: 'EPISODES', state: 'DOWNLOADING' },
+    { id: 2, category: 'EPISODES', state: 'SEEDING' },
+    { id: 3, category: 'EPISODES', state: 'PAUSED' },
+    { id: 4, category: 'MOVIES', state: 'SEEDING' },
+    { id: 5, category: 'MOVIES', state: 'PAUSED' },
+    { id: 6, category: 'EPISODES', state: 'DONE' },
+    { id: 7, category: 'SPECIALS', state: 'FAILED' },
+  ]
+
+  const { filtered, runningIds, pausedIds } = downloadsForCategory(downloads, 'EPISODES')
+  expect(filtered.map((d) => d.id)).toEqual([1, 2, 3, 6])
+  expect(runningIds).toEqual([1, 2])
+  expect(pausedIds).toEqual([3])
+
+  expect(downloadsForCategory(downloads, '')).toEqual({ filtered: downloads, runningIds: [1, 2, 4], pausedIds: [3, 5] })
+  expect(downloadsForCategory(downloads, 'SPECIALS')).toEqual({ filtered: [downloads[6]], runningIds: [], pausedIds: [] })
+  expect(downloadsForCategory(downloads, 'OTHER')).toEqual({ filtered: [], runningIds: [], pausedIds: [] })
+})
 
 test('sizes and speeds', () => {
   expect(bytes(null)).toBe('—')

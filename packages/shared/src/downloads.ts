@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Sizes, speeds, times and episode states as both apps write them.
 
-import type { EpisodeState } from './schema'
+import { ofMediaType } from './media'
+import type { Download, EpisodeState } from './schema'
+
+export function downloadsForCategory<T extends Pick<Download, 'id' | 'category' | 'state'>>(items: T[], category: string) {
+  const filtered = ofMediaType(items, category)
+  const runningIds: number[] = []
+  const pausedIds: number[] = []
+  for (const { id, state } of filtered) {
+    if (state === 'DOWNLOADING' || state === 'SEEDING') runningIds.push(id)
+    if (state === 'PAUSED') pausedIds.push(id)
+  }
+  return { filtered, runningIds, pausedIds }
+}
 
 export function bytes(n: number | null | undefined) {
   if (n == null || !Number.isFinite(n)) return '—'
