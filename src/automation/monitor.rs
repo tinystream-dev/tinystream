@@ -140,28 +140,27 @@ async fn announce_aired(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn refresh_schedules(state: &Arc<AppState>) -> anyhow::Result<()> {
-    let t = now();
+const SCHEDULE_RETRY: i64 = 3600;
 
-    let due: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM series WHERE provider_id IS NOT NULL AND (schedule_at IS NULL OR (monitor != 'none'
+async fn due_schedules(db: &sqlx::SqlitePool, t: i64) -> sqlx::Result<Vec<i64>> {
+    sqlx::query_scalar(
+        "SELECT id FROM series WHERE provider_id IS NOT NULL
+           AND (schedule_failed_at IS NULL OR schedule_failed_at <= ?1 - ?2)
+           AND (schedule_at IS NULL OR (monitor != 'none'
             AND ((COALESCE(status, 'airing') IN ('airing', 'upcoming', 'hiatus') AND schedule_at < ?1 - 12 * 3600)
                 OR schedule_at < ?1 - 7 * 86400)))
-         ORDER BY schedule_at LIMIT 3",
+         ORDER BY COALESCE(schedule_failed_at, schedule_at), id LIMIT 3",
     )
     .bind(t)
-    .fetch_all(&state.db)
-    .await?;
+    .bind(SCHEDULE_RETRY)
+    .fetch_all(db)
+    .await
+}
 
-    for id in due {
+async fn refresh_schedules(state: &Arc<AppState>) -> anyhow::Result<()> {
+    for id in due_schedules(&state.db, now()).await? {
         if let Err(e) = series::refresh_schedule(state, id).await {
             tracing::warn!("refreshing the schedule of show {id}: {e:#}");
-
-            sqlx::query("UPDATE series SET schedule_at = ? WHERE id = ?")
-                .bind(t - 11 * 3600)
-                .bind(id)
-                .execute(&state.db)
-                .await?;
         }
     }
 
@@ -580,5 +579,44 @@ mod tests {
 
         db.close().await;
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn failed_initial_schedule_is_retried_even_with_monitoring_off() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let migrations = sqlx::migrate!("./migrations");
+        let before_fix = sqlx::migrate::Migrator {
+            migrations: migrations.iter().filter(|m| m.version < 24).cloned().collect::<Vec<_>>().into(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        before_fix.run(&db).await.unwrap();
+        let t = 50_000;
+
+        sqlx::query(
+            "INSERT INTO series (id, library, path, title, provider, provider_id, added_at)
+             VALUES (1, 'tv', 'show', 'Show', 'anilist', '1', 1),
+                    (2, 'tv', 'old', 'Old', 'anilist', '2', 1),
+                    (3, 'tv', 'complete', 'Complete', 'anilist', '3', 1)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        sqlx::query("UPDATE series SET schedule_at = 100 WHERE id IN (2, 3)").execute(&db).await.unwrap();
+        sqlx::query("UPDATE series SET status = 'finished' WHERE id = 3").execute(&db).await.unwrap();
+        migrations.run(&db).await.unwrap();
+
+        assert_eq!(due_schedules(&db, t).await.unwrap(), vec![1, 2]);
+        series::record_schedule_failure(&db, 1, t, t).await.unwrap();
+        assert_eq!(due_schedules(&db, t + SCHEDULE_RETRY - 1).await.unwrap(), vec![2]);
+        assert_eq!(due_schedules(&db, t + SCHEDULE_RETRY).await.unwrap(), vec![2, 1]);
+
+        let row: series::Row = sqlx::query_as("SELECT * FROM series WHERE id = 1").fetch_one(&db).await.unwrap();
+        assert!(row.should_refresh_on_enable(crate::config::Monitor::Missing));
     }
 }
