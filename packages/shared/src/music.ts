@@ -228,7 +228,10 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
   const subscribers = new Set<() => void>()
 
+  let queueRevision = 0
+
   function set(patch: Partial<State<T>>) {
+    if ('queue' in patch || 'index' in patch || 'resumeAt' in patch || 'playing' in patch || 'repeat' in patch) queueRevision++
     state = { ...state, ...patch }
     subscribers.forEach((f) => f())
   }
@@ -448,8 +451,10 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
   /** Another app changed the queue; take it over unless something's playing here. */
   async function refreshFromServer() {
-    if (state.playing) return
+    if (state.playing || state.room) return
+    const revision = ++queueRevision
     const q = await host.queue()
+    if (revision !== queueRevision) return
     // While mirroring, stay on what the other app last said it's playing.
     const r = state.remote
     const index = r ? q.tracks.findIndex((t) => t.id === r.track) : q.current
@@ -538,6 +543,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
       const e = current()
       if (!e) return
       const s = sound()
+      queueRevision++
       if (state.suspended) set({ suspended: false })
       if (!s.position()) return jump(state.index, true, false, position()?.time ?? state.resumeAt)
       await s.play()

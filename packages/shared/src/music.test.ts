@@ -110,6 +110,27 @@ function setup(queue: MusicTrack[] = []) {
   return { engine, player, saved, store }
 }
 
+test('refresh cannot overwrite a newer play or a paused queue edit', async () => {
+  const { player, engine } = setup([track(8), track(9)])
+  await player.music.play([track(1)])
+  player.music.pause()
+  await player.refreshFromServer()
+  await player.music.play([track(7)])
+  expect(player.current()?.track.id).toBe(7)
+  player.music.pause()
+  await Promise.all([player.refreshFromServer(), player.music.play([track(6)])])
+  expect(player.current()?.track.id).toBe(6)
+  expect(engine.loaded.at(-1)!.items[0].url).toBe('/file/6')
+  player.music.pause()
+  await Promise.all([player.refreshFromServer(), player.music.resume()])
+  expect(player.current()?.track.id).toBe(6)
+  player.music.pause()
+  const pending = player.refreshFromServer()
+  player.music.add([track(5)])
+  await pending
+  expect(player.getState().queue.map((e) => e.track.id)).toEqual([6, 5])
+})
+
 test('plays from the track asked for, with what comes next lined up', async () => {
   const { engine, player } = setup()
   await player.music.play([track(1), track(2, { codec: 'wavpack', suffix: 'wv' }), track(3)], 0)
