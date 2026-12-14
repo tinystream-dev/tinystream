@@ -139,6 +139,7 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
   private var session: MediaSession? = null
   private var sessions = 0
   private var attempt = 0
+  private val earlyEndRetry = EarlyEndRetry(RETRY_MS)
   private var retrying: Runnable? = null
   private var failed = false
 
@@ -161,7 +162,7 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
     player.addListener(object : Player.Listener {
       override fun onPlaybackStateChanged(state: Int) {
         if (state == Player.STATE_READY) attempt = 0
-        if (state == Player.STATE_ENDED && endedEarly()) restart()
+        if (state == Player.STATE_ENDED && endedEarly()) retryEarlyEnd()
         else status()
       }
 
@@ -201,6 +202,7 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
     cancelRetry()
     failed = false
     attempt = 0
+    earlyEndRetry.reset()
     source?.release()
     load = next
     source = StreamSource(client, next.url, next.headers, next.plan, next.duration)
@@ -219,8 +221,10 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
   }
 
   fun play() {
-    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-    if (failed) restart()
+    if (failed) {
+      earlyEndRetry.reset()
+      restart()
+    } else if (retrying == null && player.playbackState == Player.STATE_ENDED) player.seekTo(0)
     player.play()
   }
 
@@ -228,8 +232,9 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
 
   fun seek(seconds: Double) {
     val duration = load?.duration?.takeIf { it > 0 } ?: Double.MAX_VALUE
+    earlyEndRetry.reset()
     player.seekTo((seconds.coerceIn(0.0, duration) * 1000).toLong())
-    if (failed) restart()
+    if (failed || retrying != null) restart()
     progress()
   }
 
@@ -275,6 +280,18 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
     return duration > 0 && player.currentPosition / 1000.0 < duration - 2
   }
 
+  private fun retryEarlyEnd() {
+    if (retrying != null) return
+    val wait = earlyEndRetry.nextDelay(player.currentPosition)
+    if (wait != null) {
+      scheduleRetry(wait)
+      return
+    }
+    failed = true
+    onPlaybackError(mapOf("message" to "the stream ended before the video finished", "retrying" to false))
+    status()
+  }
+
   private fun failed(error: PlaybackException) {
     Log.e(TAG, "playback failed (${error.errorCodeName})", error)
     var cause: Throwable? = error
@@ -282,14 +299,17 @@ class VideoView(context: Context, appContext: AppContext) : ExpoView(context, ap
     val network = cause == null && error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED until PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
     if (network && attempt < RETRY_MS.size) {
       onPlaybackError(mapOf("message" to describe(error), "retrying" to true))
-      val wait = RETRY_MS[attempt++]
-      retrying = Runnable { restart() }.also { handler.postDelayed(it, wait) }
-      status()
+      scheduleRetry(RETRY_MS[attempt++])
       return
     }
     failed = true
     val message = (cause as? ServerError)?.message ?: if (network) "the connection to the server was lost" else "this device could not play this stream"
     onPlaybackError(mapOf("message" to message, "retrying" to false, "detail" to describe(error)))
+    status()
+  }
+
+  private fun scheduleRetry(wait: Long) {
+    retrying = Runnable { restart() }.also { handler.postDelayed(it, wait) }
     status()
   }
 
