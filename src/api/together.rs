@@ -42,6 +42,10 @@ pub(super) async fn enter(state: &AppState, code: &str, headers: &HeaderMap) -> 
         return Err(ApiError::not_found("room"));
     }
 
+    if !host.libraries(state).await?.contains(&info.library) {
+        return Err(ApiError::not_found("room"));
+    }
+
     let public = info.public && host.permissions.share_links;
 
     let allowed = public
