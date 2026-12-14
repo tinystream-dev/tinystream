@@ -416,7 +416,24 @@ fn media_controls(window: HWND, send: Sender) -> windows::core::Result<SystemMed
 }
 
 fn span(seconds: f64) -> TimeSpan {
-    TimeSpan::from(Duration::from_secs_f64(seconds.max(0.0)))
+    let ticks = Duration::try_from_secs_f64(seconds).map_or(0, |duration| duration.as_nanos() / 100);
+    TimeSpan { Duration: ticks.min(i64::MAX as u128) as i64 }
+}
+
+fn cover_art(art: &str) -> Option<RandomAccessStreamReference> {
+    let url = url::Url::parse(art).ok()?;
+    let result = match url.scheme() {
+        "file" => {
+            let path = url.to_file_path().ok()?;
+            StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))
+                .and_then(|load| load.join())
+                .and_then(|file| RandomAccessStreamReference::CreateFromFile(&file))
+        },
+        "http" | "https" => Uri::CreateUri(&HSTRING::from(url.as_str()))
+            .and_then(|uri| RandomAccessStreamReference::CreateFromUri(&uri)),
+        _ => return None,
+    };
+    result.inspect_err(|error| tracing::debug!("media controls cover art: {error}")).ok()
 }
 
 async fn media_loop(window: isize, controls: Option<SystemMediaTransportControls>, mut state: watch::Receiver<Media>) {
@@ -524,20 +541,10 @@ fn update_controls(
             video.SetTitle(&HSTRING::from(&current.title))?;
             video.SetSubtitle(&HSTRING::from(&current.artist))?;
         }
-        match url::Url::parse(&current.art) {
-            // Covers from the server are the copies on disk.
-            Ok(url) if url.scheme() == "file" => match url.to_file_path() {
-                Ok(path) => {
-                    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))?.join()?;
-                    updater.SetThumbnail(&RandomAccessStreamReference::CreateFromFile(&file)?)?;
-                },
-                Err(()) => updater.SetThumbnail(None)?,
-            },
-            Ok(url) if matches!(url.scheme(), "http" | "https") => {
-                let uri = Uri::CreateUri(&HSTRING::from(url.as_str()))?;
-                updater.SetThumbnail(&RandomAccessStreamReference::CreateFromUri(&uri)?)?;
-            },
-            _ => updater.SetThumbnail(None)?,
+        let art = cover_art(&current.art);
+        if let Err(error) = updater.SetThumbnail(art.as_ref()) {
+            tracing::debug!("media controls thumbnail: {error}");
+            let _ = updater.SetThumbnail(None);
         }
         updater.Update()?;
     }
@@ -553,6 +560,26 @@ fn update_controls(
         controls.UpdateTimelineProperties(&properties)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_timeline_durations_are_zero() {
+        for seconds in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -1.0, f64::MAX] {
+            assert_eq!(span(seconds).Duration, 0);
+        }
+        assert_eq!(span(1.25).Duration, 12_500_000);
+    }
+
+    #[test]
+    fn missing_cached_cover_is_optional() {
+        let cache = crate::test_support::Directory::new("smtc");
+        let art = url::Url::from_file_path(cache.0.join("missing.png")).unwrap();
+        assert!(cover_art(art.as_str()).is_none());
+    }
 }
 
 fn escape(text: &str) -> String {
