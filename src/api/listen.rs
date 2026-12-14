@@ -235,14 +235,21 @@ pub async fn socket(
     Ok(ws.on_upgrade(move |socket| connection(state, room, user, name, socket)))
 }
 
-async fn connection(state: Arc<AppState>, room: Arc<Room>, user: Option<User>, name: String, socket: WebSocket) {
+async fn connection(state: Arc<AppState>, room: Arc<Room>, user: Option<User>, name: String, mut socket: WebSocket) {
     let mut updates = room.subscribe();
-    let me = room.join(name, user.as_ref().map(|u| u.id), user.as_ref().and_then(|u| u.avatar));
+    let Some(me) = room.join(name, user.as_ref().map(|u| u.id), user.as_ref().and_then(|u| u.avatar)) else {
+        let _ = socket.send(Message::Text(ENDED.into())).await;
+        return;
+    };
     let (mut out, mut incoming) = socket.split();
     let welcome = json!({ "type": "welcome", "you": me, "serverTime": now_ms() }).to_string();
 
-    let mut ok = out.send(Message::Text(welcome.into())).await.is_ok()
-        && out.send(Message::Text(room.current().to_string().into())).await.is_ok();
+    let mut ok = out.send(Message::Text(welcome.into())).await.is_ok();
+
+    if ok {
+        let snapshot = room.current();
+        ok = out.send(Message::Text(snapshot.to_string().into())).await.is_ok() && &*snapshot != ENDED;
+    }
 
     while ok {
         tokio::select! {
@@ -255,16 +262,13 @@ async fn connection(state: Arc<AppState>, room: Arc<Room>, user: Option<User>, n
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 Some(Ok(_)) => {}
             },
-            update = updates.recv() => match update {
-                Ok(snapshot) => {
-                    ok = out.send(Message::Text(snapshot.to_string().into())).await.is_ok();
-
-                    if &*snapshot == ENDED {
-                        break;
-                    }
-                }
-                Err(RecvError::Lagged(_)) => ok = out.send(Message::Text(room.current().to_string().into())).await.is_ok(),
-                Err(RecvError::Closed) => break,
+            update = updates.recv() => {
+                let snapshot = match update {
+                    Ok(snapshot) => snapshot,
+                    Err(RecvError::Lagged(_)) => room.current(),
+                    Err(RecvError::Closed) => break,
+                };
+                ok = out.send(Message::Text(snapshot.to_string().into())).await.is_ok() && &*snapshot != ENDED;
             },
         }
     }

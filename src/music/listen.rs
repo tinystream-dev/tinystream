@@ -96,6 +96,7 @@ pub struct Info {
 }
 
 struct State {
+    ended: bool,
     info: Info,
     durations: HashMap<i64, f64>,
     host_name: String,
@@ -232,32 +233,43 @@ impl Room {
     }
 
     pub fn current(&self) -> Arc<str> {
-        self.lock().snapshot(&self.code).into()
+        let st = self.lock();
+
+        if st.ended { ENDED.into() } else { st.snapshot(&self.code).into() }
     }
 
-    fn change<R>(&self, f: impl FnOnce(&mut State, f64) -> R) -> R {
+    fn change<R>(&self, f: impl FnOnce(&mut State, f64) -> R) -> Result<R, Refusal> {
         let mut st = self.lock();
+
+        if st.ended {
+            return Err("this room has ended");
+        }
+
         let t = now_ms();
         st.advance(t);
         let r = f(&mut st, t);
         st.settle(t);
         let _ = self.tx.send(st.snapshot(&self.code).into());
-        r
+        Ok(r)
     }
 
     pub fn close(&self) {
-        let _ = self.tx.send(Arc::from(ENDED));
+        let mut st = self.lock();
+
+        if !st.ended {
+            st.ended = true;
+            let _ = self.tx.send(ENDED.into());
+        }
     }
 
-    pub fn join(&self, name: String, user_id: Option<i64>, avatar: Option<i64>) -> u64 {
-        let id = self.next_member.fetch_add(1, Ordering::Relaxed);
-
+    pub fn join(&self, name: String, user_id: Option<i64>, avatar: Option<i64>) -> Option<u64> {
         self.change(|st, _| {
+            let id = self.next_member.fetch_add(1, Ordering::Relaxed);
             st.members.push(Member { id, name, user_id, avatar, status: Status::Joining, since: Instant::now() });
             st.act(id, "join");
-        });
-
-        id
+            id
+        })
+        .ok()
     }
 
     pub fn leave(&self, member: u64) -> bool {
@@ -266,6 +278,7 @@ impl Room {
             st.members.retain(|m| m.id != member);
             st.members.is_empty()
         })
+        .unwrap_or(false)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -309,7 +322,7 @@ impl Room {
                 self.change(|st, t| {
                     st.clock = Clock { paused: false, running: false, position, at: t, rate: 1.0 };
                     st.act(member, "play");
-                });
+                })
             },
             Command::Pause { position } => {
                 let position = valid(position)?;
@@ -317,7 +330,7 @@ impl Room {
                 self.change(|st, t| {
                     st.clock = Clock { paused: true, running: false, position, at: t, rate: 1.0 };
                     st.act(member, "pause");
-                });
+                })
             },
             Command::Seek { position } => {
                 let position = valid(position)?;
@@ -333,7 +346,7 @@ impl Room {
                     }
 
                     st.act(member, "seek");
-                });
+                })
             },
             Command::Skip { index, from } => self.change(|st, t| {
                 if st.info.current != from || index >= st.info.queue.len() {
@@ -410,7 +423,7 @@ impl Room {
                     if let Some(m) = st.members.iter_mut().find(|m| m.id == member && m.user_id.is_none()) {
                         m.name = name.to_string();
                     }
-                });
+                })
             },
             Command::Ping { .. }
             | Command::Queue { .. }
@@ -419,13 +432,11 @@ impl Room {
             | Command::Invite { .. }
             | Command::End => unreachable!("handled by the socket"),
         }
-
-        Ok(())
     }
 
     /// Changes what's queued; the tracks have been checked already, and come with how long each is.
     pub fn set_queue(&self, member: u64, tracks: Vec<(i64, f64)>, current: usize, position: f64) {
-        self.change(|st, t| {
+        let _ = self.change(|st, t| {
             st.durations.extend(tracks.iter().copied());
             st.info.queue = tracks.into_iter().map(|(id, _)| id).collect();
             st.info.current = current.min(st.info.queue.len().saturating_sub(1));
@@ -436,7 +447,7 @@ impl Room {
     }
 
     pub fn add(&self, member: u64, tracks: Vec<(i64, f64)>, next: bool) {
-        self.change(|st, _| {
+        let _ = self.change(|st, _| {
             st.durations.extend(tracks.iter().copied());
             let at = if next { (st.info.current + 1).min(st.info.queue.len()) } else { st.info.queue.len() };
             let was_empty = st.info.queue.is_empty();
@@ -457,7 +468,7 @@ impl Room {
         wait_for_all: Option<bool>,
         public: Option<bool>,
     ) {
-        self.change(|st, _| {
+        let _ = self.change(|st, _| {
             if let Some(c) = control {
                 st.settings.control = c;
             }
@@ -488,10 +499,16 @@ impl Room {
             st.info.invited.push(user_id);
             true
         })
+        .unwrap_or(false)
     }
 
     fn tick(&self) {
         let mut st = self.lock();
+
+        if st.ended {
+            return;
+        }
+
         let t = now_ms();
         let before = (st.clock.running, st.info.current);
         let moved = st.advance(t);
@@ -553,6 +570,7 @@ impl Rooms {
         Room {
             code,
             st: Mutex::new(State {
+                ended: false,
                 info,
                 durations,
                 host_name,
@@ -652,6 +670,9 @@ impl Rooms {
     pub async fn save(&self, db: &SqlitePool, room: &Room) -> sqlx::Result<()> {
         let (info, settings, clock) = {
             let st = room.lock();
+            if st.ended {
+                return Ok(());
+            }
             (st.info.clone(), st.settings.clone(), st.clock)
         };
 
@@ -736,6 +757,50 @@ impl Rooms {
 mod tests {
     use super::*;
 
+    fn room() -> Room {
+        Rooms::room(
+            "test".into(),
+            Info { host_id: 1, public: false, invited: vec![], queue: vec![2], current: 0 },
+            HashMap::from([(2, 180.0)]),
+            "host".into(),
+            Settings::default(),
+            Clock { paused: true, running: false, position: 0.0, at: now_ms(), rate: 1.0 },
+        )
+    }
+
+    #[test]
+    fn ended_room_rejects_late_joins() {
+        let room = room();
+        room.close();
+        let mut updates = room.subscribe();
+
+        assert_eq!(room.join("late".into(), None, None), None);
+
+        assert!(room.is_empty());
+        assert_eq!(&*room.current(), ENDED);
+        assert_eq!(updates.try_recv(), Err(broadcast::error::TryRecvError::Empty));
+    }
+
+    #[test]
+    fn ended_room_recovers_lagged_subscribers() {
+        let room = room();
+        let mut updates = room.subscribe();
+        let member = room.join("host".into(), Some(1), None).unwrap();
+
+        for _ in 0..64 {
+            room.command(member, Command::Play { position: 0.0 }).unwrap();
+        }
+
+        let mut live_updates = room.subscribe();
+        room.close();
+
+        assert_eq!(live_updates.try_recv().as_deref(), Ok(ENDED));
+        assert!(matches!(updates.try_recv(), Err(broadcast::error::TryRecvError::Lagged(_))));
+        assert_eq!(&*room.current(), ENDED);
+        assert!(room.command(member, Command::Pause { position: 10.0 }).is_err());
+        assert_eq!(live_updates.try_recv(), Err(broadcast::error::TryRecvError::Empty));
+    }
+
     #[tokio::test]
     async fn cleanup_keeps_occupied_rooms_and_refreshes_last_active() {
         let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
@@ -778,7 +843,7 @@ mod tests {
 
         let rooms = Rooms::default();
         let occupied = rooms.open(&db, "occupied").await.unwrap().unwrap();
-        occupied.join("host".into(), Some(1), None);
+        occupied.join("host".into(), Some(1), None).unwrap();
         rooms.open(&db, "empty").await.unwrap().unwrap();
 
         sqlx::query("UPDATE listen_rooms SET last_active = ?").bind(stale).execute(&db).await.unwrap();
