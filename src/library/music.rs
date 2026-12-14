@@ -914,4 +914,79 @@ mod tests {
         assert_eq!(year_of("2004-05-01"), Some(2004));
         assert_eq!(year_of("abc"), None);
     }
+
+    #[tokio::test]
+    #[ignore]
+    async fn bench_music_derive() {
+        let albums = 200usize;
+        let tracks_per_album = 10usize;
+        let root = std::env::temp_dir().join(format!("cobia-bench-music-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db = crate::db::open(&root.join("cobia.db")).await.unwrap();
+        let ts = now();
+
+        let mut tx = db.begin().await.unwrap();
+        for a in 0..albums {
+            let key = format!("album-{a:04}");
+            let artist = format!("Artist {:03}", a % 50);
+            let album = format!("Album {a:04}");
+            let artists_json = format!("[\"{artist}\"]");
+            for t in 1..=tracks_per_album {
+                let path = format!("/music/{artist}/{album}/{t:02} Track.flac");
+                sqlx::query(
+                    "INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, artists, album,
+                        album_artist, album_artists, disc, number, year, genres, duration, codec, suffix, added_at)
+                     VALUES ('Music', ?, 30000000, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 2024, '[\"Electronic\"]', 210.0, 'flac', 'flac', ?)",
+                )
+                .bind(&path)
+                .bind(ts)
+                .bind(&key)
+                .bind(format!("Track {t}"))
+                .bind(&artist)
+                .bind(&artists_json)
+                .bind(&album)
+                .bind(&artist)
+                .bind(&artists_json)
+                .bind(t as i64)
+                .bind(ts)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            }
+        }
+        tx.commit().await.unwrap();
+
+        // 1. Initial full derive (200 albums, 2,000 tracks)
+        let t0 = std::time::Instant::now();
+        let mut tx = db.begin().await.unwrap();
+        derive(&mut tx, "Music", ts).await.unwrap();
+        tx.commit().await.unwrap();
+        let d_full = t0.elapsed();
+
+        // 2. Simulate 1 track added to album-0000 and re-derive
+        let t0 = std::time::Instant::now();
+        let mut tx = db.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO tracks (library, path, size, mtime, album_key, title, artist, artists, album,
+                album_artist, album_artists, disc, number, year, genres, duration, codec, suffix, added_at)
+             VALUES ('Music', '/music/Artist 000/Album 0000/11 Bonus.flac', 30000000, ?, 'album-0000', 'Bonus',
+                'Artist 000', '[\"Artist 000\"]', 'Album 0000', 'Artist 000', '[\"Artist 000\"]', 1, 11, 2024,
+                '[\"Electronic\"]', 210.0, 'flac', 'flac', ?)",
+        )
+        .bind(ts)
+        .bind(ts)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        derive(&mut tx, "Music", ts).await.unwrap();
+        tx.commit().await.unwrap();
+        let d_inc = t0.elapsed();
+
+        println!("\n=== Music Catalog Derive Benchmarks ({albums} albums, {} tracks) ===", albums * tracks_per_album);
+        println!("1. initial full derive:              {:.2}ms", d_full.as_secs_f64() * 1000.0);
+        println!("2. incremental derive (+1 track):    {:.2}ms", d_inc.as_secs_f64() * 1000.0);
+
+        db.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
