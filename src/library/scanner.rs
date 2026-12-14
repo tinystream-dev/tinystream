@@ -9,23 +9,46 @@ use notify::{RecursiveMode, Watcher};
 use tokio::sync::mpsc;
 
 use super::parse::{self, FileKind};
+use crate::config::{Config, LibraryKind};
 use crate::db::now;
 use crate::events::Event;
 use crate::state::AppState;
 
+#[derive(PartialEq)]
+pub enum Request {
+    Prune,
+    Scan(String),
+}
+
+type ScanTarget = (String, String, LibraryKind);
+
+fn scan_targets(config: &Config) -> Vec<ScanTarget> {
+    config.libraries.iter().map(|l| (l.name.clone(), l.path.clone(), l.kind)).collect()
+}
+
 #[derive(Clone)]
 pub struct Scanner {
-    tx: mpsc::UnboundedSender<String>,
+    tx: mpsc::UnboundedSender<Request>,
 }
 
 impl Scanner {
-    pub fn new() -> (Self, mpsc::UnboundedReceiver<String>) {
+    pub fn new() -> (Self, mpsc::UnboundedReceiver<Request>) {
         let (tx, rx) = mpsc::unbounded_channel();
         (Self { tx }, rx)
     }
 
     pub fn request(&self, library: &str) {
-        let _ = self.tx.send(library.to_string());
+        let _ = self.tx.send(Request::Scan(library.to_string()));
+    }
+
+    fn reconcile(&self, previous: &[ScanTarget], current: &[ScanTarget]) {
+        let _ = self.tx.send(Request::Prune);
+
+        for target in current {
+            if !previous.contains(target) {
+                self.request(&target.0);
+            }
+        }
     }
 }
 
@@ -396,7 +419,7 @@ fn walk_extras(dir: &Path, season: u32, media: &mut Vec<FoundMedia>, walk: &mut 
     }
 }
 
-pub fn spawn_worker(state: Arc<AppState>, mut rx: mpsc::UnboundedReceiver<String>) {
+pub fn spawn_worker(state: Arc<AppState>, mut rx: mpsc::UnboundedReceiver<Request>) {
     tokio::spawn(async move {
         while let Some(first) = rx.recv().await {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -408,7 +431,14 @@ pub fn spawn_worker(state: Arc<AppState>, mut rx: mpsc::UnboundedReceiver<String
                 }
             }
 
-            for library in pending {
+            for request in pending {
+                let Request::Scan(library) = request else {
+                    if let Err(e) = prune_removed_libraries(&state.db, &state.config.current().libraries).await {
+                        tracing::error!("pruning library catalogs failed: {e:#}");
+                    }
+                    continue;
+                };
+
                 if let Err(e) = scan_library(&state, &library).await {
                     tracing::error!("scanning {library:?} failed: {e:#}");
                 }
@@ -652,51 +682,37 @@ async fn apply_scan(
     Ok(())
 }
 
-async fn prune_removed_libraries(state: &AppState, names: &[String]) -> anyhow::Result<()> {
-    let placeholders = vec!["?"; names.len().max(1)].join(",");
-    let sql = format!("DELETE FROM items WHERE library NOT IN ({placeholders})");
-    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.clone()));
-    let skipped_sql = sql.replace("items", "skipped");
-    let mut q2 = sqlx::query(sqlx::AssertSqlSafe(skipped_sql));
+async fn prune_removed_libraries(db: &sqlx::SqlitePool, libraries: &[crate::config::Library]) -> anyhow::Result<()> {
+    let mut tx = db.begin().await?;
 
-    if names.is_empty() {
-        q = q.bind("");
-        q2 = q2.bind("");
-    }
+    for (table, kind) in [
+        ("items", Some(LibraryKind::Video)),
+        ("tracks", Some(LibraryKind::Music)),
+        ("albums", Some(LibraryKind::Music)),
+        ("artists", Some(LibraryKind::Music)),
+        ("books", Some(LibraryKind::Books)),
+        ("skipped", None),
+    ] {
+        let names: Vec<_> =
+            libraries.iter().filter(|lib| kind.is_none_or(|k| lib.kind == k)).map(|lib| &lib.name).collect();
+        let sql = format!("DELETE FROM {table} WHERE library NOT IN (SELECT value FROM json_each(?))");
+        let deleted =
+            sqlx::query(sqlx::AssertSqlSafe(sql)).bind(serde_json::to_string(&names)?).execute(&mut *tx).await?;
 
-    for n in names {
-        q = q.bind(n);
-        q2 = q2.bind(n);
-    }
-
-    let removed = q.execute(&state.db).await?.rows_affected();
-    q2.execute(&state.db).await?;
-
-    for table in ["tracks", "albums", "artists", "books"] {
-        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.replace("items", table)));
-
-        if names.is_empty() {
-            q = q.bind("");
+        if table == "items" && deleted.rows_affected() > 0 {
+            tracing::info!("forgot {} titles from libraries removed from config.toml", deleted.rows_affected());
         }
-
-        for n in names {
-            q = q.bind(n);
-        }
-
-        q.execute(&state.db).await?;
     }
 
-    if removed > 0 {
-        tracing::info!("forgot {removed} titles from libraries removed from config.toml");
-    }
-
+    tx.commit().await?;
     Ok(())
 }
 
 pub fn spawn_triggers(state: Arc<AppState>) {
     tokio::spawn(async move {
         let mut rx = state.config.subscribe();
-        let mut previous: Vec<(String, String, bool)> = Vec::new();
+        let mut previous = Vec::new();
+        let mut previous_watch = None;
         let mut watchers: Option<notify::RecommendedWatcher> = None;
         let (fs_tx, mut fs_rx) = mpsc::unbounded_channel::<PathBuf>();
         let mut interval_task: Option<tokio::task::JoinHandle<()>> = None;
@@ -706,24 +722,11 @@ pub fn spawn_triggers(state: Arc<AppState>) {
             let config = rx.borrow_and_update().clone();
             let config_dir = state.config.config_dir().to_path_buf();
 
-            let current: Vec<(String, String, bool)> =
-                config.libraries.iter().map(|l| (l.name.clone(), l.path.clone(), config.scan.watch)).collect();
+            let current = scan_targets(&config);
 
-            if current != previous {
-                let names: Vec<String> = config.libraries.iter().map(|l| l.name.clone()).collect();
-
-                if let Err(e) = prune_removed_libraries(&state, &names).await {
-                    tracing::error!("{e:#}");
-                }
-
-                for lib in &config.libraries {
-                    let unchanged = previous.iter().any(|(n, p, _)| n == &lib.name && p == &lib.path);
-
-                    if !unchanged || previous.is_empty() {
-                        state.scanner.request(&lib.name);
-                    }
-                }
-
+            if current != previous || previous_watch != Some(config.scan.watch) {
+                state.scanner.reconcile(&previous, &current);
+                previous_watch = Some(config.scan.watch);
                 watchers = None;
 
                 if config.scan.watch {
@@ -827,6 +830,51 @@ fn watch_libraries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn changing_kind_rescans_and_retires_only_the_old_catalog() {
+        let mut config = crate::config::Config::default();
+        for (name, kind) in [("Mixed", "video"), ("Movies", "video"), ("Books", "books")] {
+            config.libraries.push(
+                serde_json::from_value(serde_json::json!({
+                    "name": name, "path": name, "kind": kind
+                }))
+                .unwrap(),
+            );
+        }
+        let previous = scan_targets(&config);
+        config.libraries[0].kind = LibraryKind::Music;
+        let (scanner, mut rx) = Scanner::new();
+        scanner.reconcile(&previous, &scan_targets(&config));
+        assert!(matches!(rx.try_recv(), Ok(Request::Prune)));
+        assert!(matches!(rx.try_recv(), Ok(Request::Scan(name)) if name == "Mixed"));
+        assert!(rx.try_recv().is_err());
+
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        for table in ["items", "tracks", "albums", "artists", "books", "skipped", "reading"] {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE TABLE {table} (library TEXT);
+                INSERT INTO {table} VALUES ('Mixed'), ('Movies'), ('Books'), ('Removed');"
+            )))
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        prune_removed_libraries(&db, &config.libraries).await.unwrap();
+        for (table, expected) in [
+            ("items", "Movies"),
+            ("tracks", "Mixed"),
+            ("albums", "Mixed"),
+            ("artists", "Mixed"),
+            ("books", "Books"),
+            ("skipped", "Mixed,Movies,Books"),
+            ("reading", "Mixed,Movies,Books,Removed"),
+        ] {
+            let sql = format!("SELECT group_concat(library) FROM {table}");
+            let names: String = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&db).await.unwrap();
+            assert_eq!(names, expected, "{table}");
+        }
+    }
 
     struct Library(PathBuf);
 
