@@ -3,9 +3,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { type Download, type EngineOverview } from '../src/lib/api'
+import type { DownloadsQuery } from '../src/gql/graphql'
+import type { EngineOverview } from '../src/lib/api'
 import { canImportDownload } from '../src/lib/downloads'
 import { Route } from '../src/routes/downloads'
+
+type Download = DownloadsQuery['downloads'][number]
 
 const DownloadsPage = Route.options.component!
 
@@ -91,7 +94,7 @@ function download(fields: Partial<Download> = {}): Download {
     importedAt: 3,
     requestedBy: null,
     live: null,
-    seedGoal: { ratio: null, seconds: null },
+    seedGoal: { ratio: null, seconds: null, idleSeconds: null },
     ...fields,
   }
 }
@@ -125,4 +128,44 @@ test('a completed paused download with a failed import can be imported again', (
   expect(canImportDownload(paused)).toBe(true)
   expect(canImportDownload({ ...paused, finishedAt: null })).toBe(false)
   expect(canImportDownload({ ...paused, importState: 'DONE' })).toBe(false)
+})
+
+function renderSeeding(goal: Download['seedGoal']) {
+  const seeding = download({
+    state: 'SEEDING',
+    seedGoal: goal,
+    live: {
+      stage: 'SEEDING',
+      paused: false,
+      progress: 1,
+      downloadRate: 0,
+      uploadRate: 0,
+      done: 100,
+      uploaded: 50,
+      ratio: 0.5,
+      peers: 0,
+      seeds: 0,
+      seedingSeconds: 120,
+      eta: null,
+      pieces: [],
+    },
+  })
+  return render(client([seeding]))
+}
+
+test('shows an idle-only cutoff and reserves no end set for unlimited seeding', () => {
+  const idle = renderSeeding({ ratio: null, seconds: null, idleSeconds: 300 })
+  expect(idle).toContain('idle cutoff 5 min')
+  expect(idle).not.toContain('no end set')
+
+  const unlimited = renderSeeding({ ratio: null, seconds: null, idleSeconds: null })
+  expect(unlimited).toContain('no end set')
+})
+
+test('shows the ratio, time and idle cutoff together when all are configured', () => {
+  const combined = renderSeeding({ ratio: 2, seconds: 3600, idleSeconds: 300 })
+  expect(combined).toContain('ratio 0.50 of 2.0')
+  expect(combined).toContain('time limit 1 h')
+  expect(combined).toContain('idle cutoff 5 min')
+  expect(combined).not.toContain('no end set')
 })

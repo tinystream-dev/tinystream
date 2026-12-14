@@ -28,6 +28,43 @@ use crate::state::AppState;
 #[cfg(test)]
 mod test_support;
 
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::test_support::{Fixture, user};
+
+    #[tokio::test]
+    async fn downloads_expose_effective_seeding_goals() {
+        let fixture = Fixture::new("[downloads.seeding]\nidle = '5min'", reqwest::Client::new()).await;
+        sqlx::query(
+            "INSERT INTO downloads (id, name, link, save_path, state, added_at, seeding) VALUES
+             (1, 'Default rules', '', '', 'seeding', 3, NULL),
+             (2, 'Unlimited override', '', '', 'seeding', 2, '{}'),
+             (3, 'Combined override', '', '', 'seeding', 1, ?)",
+        )
+        .bind(json!({ "ratio": 2.0, "time": "1h", "idle": "10min" }).to_string())
+        .execute(&fixture.state.db)
+        .await
+        .unwrap();
+
+        let mut manager = user(true);
+        manager.permissions.downloads = true;
+        let response = fixture.execute(manager, "{ downloads { id seedGoal { ratio seconds idleSeconds } } }").await;
+        fixture.close().await;
+
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        assert_eq!(
+            response.data.into_json().unwrap()["downloads"],
+            json!([
+                { "id": 1, "seedGoal": { "ratio": null, "seconds": null, "idleSeconds": 300 } },
+                { "id": 2, "seedGoal": { "ratio": null, "seconds": null, "idleSeconds": null } },
+                { "id": 3, "seedGoal": { "ratio": 2.0, "seconds": 3600, "idleSeconds": 600 } }
+            ])
+        );
+    }
+}
+
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
 }
@@ -125,6 +162,7 @@ pub struct TorrentStatus {
 pub struct SeedGoal {
     ratio: Option<f64>,
     seconds: Option<u64>,
+    idle_seconds: Option<u64>,
 }
 
 #[derive(SimpleObject)]
@@ -225,11 +263,7 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
     let mut out = Vec::new();
 
     for r in rows {
-        let rules: Seeding = r
-            .seeding
-            .as_deref()
-            .and_then(|j| serde_json::from_str(j).ok())
-            .unwrap_or_else(|| config.downloads.seeding.clone());
+        let rules = automation::engine::seeding_rules(r.seeding.as_deref(), &config);
 
         let live = r.hash.as_deref().and_then(|h| state.automation.engine.status(h));
 
@@ -293,7 +327,11 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
                 eta: eta(&s),
                 pieces: s.pieces.clone(),
             }),
-            seed_goal: SeedGoal { ratio: rules.ratio, seconds: rules.time.map(|t| t.as_secs()) },
+            seed_goal: SeedGoal {
+                ratio: rules.ratio,
+                seconds: rules.time.map(|t| t.as_secs()),
+                idle_seconds: rules.idle.map(|t| t.as_secs()),
+            },
             hash: r.hash,
         });
     }

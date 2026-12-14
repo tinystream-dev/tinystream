@@ -2987,6 +2987,7 @@ export type SeedAction =
   | 'REMOVE';
 
 export type SeedGoal = {
+  idleSeconds?: Maybe<Scalars['Int']['output']>;
   ratio?: Maybe<Scalars['Float']['output']>;
   seconds?: Maybe<Scalars['Int']['output']>;
 };

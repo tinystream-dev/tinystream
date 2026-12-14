@@ -2409,6 +2409,7 @@ enum SeedAction {
 type SeedGoal {
 	ratio: Float
 	seconds: Int
+	idleSeconds: Int
 }
 
 type Seeding {
