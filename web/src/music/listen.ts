@@ -76,6 +76,7 @@ export class ListenClient {
   private snap: ListenSnapshot = { room: null, you: null, connected: false, ended: false, error: null }
   private watchers = new Set<() => void>()
   private ws: WebSocket | null = null
+  private roomSocket: WebSocket | null = null
   private closed = false
   private retry = 0
   private offset = 0
@@ -147,13 +148,16 @@ export class ListenClient {
     const q = this.name ? `?name=${encodeURIComponent(this.name)}` : ''
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/listen/${this.code}/ws${q}`)
     this.ws = ws
+    this.status = null
     ws.onopen = () => {
       this.retry = 0
       this.samples = []
       this.set({ connected: true })
       this.measure()
     }
-    ws.onmessage = (e) => this.receive(JSON.parse(e.data))
+    ws.onmessage = (e) => {
+      if (this.ws === ws) this.receive(JSON.parse(e.data))
+    }
     ws.onclose = () => {
       this.set({ connected: false })
       if (this.closed || this.snap.ended) return
@@ -181,11 +185,13 @@ export class ListenClient {
       }
       case 'state': {
         const room = m as unknown as ListenState
+        const first = this.roomSocket !== this.ws
+        this.roomSocket = this.ws
         // Someone's status changing isn't a reason to touch the player.
         const before = this.snap.room
         const moved = !before || before.current !== room.current || before.queue.join() !== room.queue.join() || JSON.stringify(before.clock) !== JSON.stringify(room.clock)
         this.set({ room })
-        if (moved) this.sync()
+        if (moved || first) this.sync()
         break
       }
       case 'ended':
@@ -200,17 +206,19 @@ export class ListenClient {
   }
 
   private tell(status: Status) {
+    if (this.roomSocket !== this.ws || this.ws?.readyState !== WebSocket.OPEN) return
     if (status === this.status) {
       const me = this.snap.room?.members.find((member) => member.id === this.snap.you)
       if (status !== 'ready' || me?.status !== 'loading') return
     }
-    this.status = status
     this.send({ type: 'status', status })
+    this.status = status
   }
 
   /** Brings the player in line with the room, one change at a time. */
   private sync() {
     this.following = this.following.then(async () => {
+      const ws = this.ws
       const r = this.snap.room
       const at = this.where()
       if (!r || !at || !r.queue.length) return
@@ -219,9 +227,9 @@ export class ListenClient {
       const tracks = changed ? await this.tracks(r.queue) : queue.map((e) => e.track)
       if (tracks.length !== r.queue.length) return
       const loading = getState().index !== at.index
-      if (loading) this.tell('loading')
+      if (loading && this.ws === ws) this.tell('loading')
       await music.follow(tracks, at.index, at.time, at.playing)
-      this.tell(getState().waiting && getState().playing ? 'buffering' : 'ready')
+      if (this.ws === ws) this.tell(getState().waiting && getState().playing ? 'buffering' : 'ready')
     })
   }
 
