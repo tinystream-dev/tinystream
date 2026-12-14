@@ -281,6 +281,7 @@ impl UserMutation {
 
         sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&state.db).await?;
         sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&state.db).await?;
+        state.passkeys.revoke_for_user(id);
         state.together.forget_host(id);
         state.events.send(Event::UsersChanged);
         Ok(id)
