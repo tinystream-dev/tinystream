@@ -573,45 +573,153 @@ async fn apply_scan(
     started: std::time::Instant,
 ) -> anyhow::Result<()> {
     let ts = now();
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let last_media_id: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM media").fetch_one(&mut *tx).await?;
-    let mut keep_items = HashSet::new();
-    let mut removed_media = 0;
-    let mut new_media = 0usize;
-    let mut media_count = 0usize;
 
-    for item in &walk.items {
-        let path = item.path.to_string_lossy().to_string();
+    // Pre-load current catalog state outside any write transaction so no-op and small incremental
+    // scans never contend on SQLite's writer lock.
+    let existing_items_rows: Vec<(i64, String, String, String, Option<i64>)> =
+        sqlx::query_as("SELECT id, path, kind, folder_title, folder_year FROM items WHERE library = ?")
+            .bind(name)
+            .fetch_all(db)
+            .await?;
+    let existing_items: HashMap<String, (i64, String, String, Option<i64>)> = existing_items_rows
+        .into_iter()
+        .map(|(id, path, kind, title, year)| (path, (id, kind, title, year)))
+        .collect();
 
-        let item_id: i64 = sqlx::query_scalar(
-            "INSERT INTO items (library, kind, path, folder_title, folder_year, title, sort_title, year, added_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?4, ?6, ?5, ?7, ?7)
-             ON CONFLICT(path) DO UPDATE SET
-                library = excluded.library,
-                kind = excluded.kind,
-                folder_title = excluded.folder_title,
-                folder_year = excluded.folder_year,
-                title = CASE WHEN items.match_state IN ('pending', 'unmatched') THEN excluded.title ELSE items.title END,
-                sort_title = CASE WHEN items.match_state IN ('pending', 'unmatched') THEN excluded.sort_title ELSE items.sort_title END
-             RETURNING id",
+    let existing_media_rows: Vec<(i64, i64, String, Option<i64>, Option<i64>, Option<i64>, i64, i64)> =
+        sqlx::query_as(
+            "SELECT m.id, m.item_id, m.path, m.season, m.episode, m.episode_end, m.size, m.mtime
+             FROM media m JOIN items i ON i.id = m.item_id WHERE i.library = ?",
         )
         .bind(name)
-        .bind(item.kind.as_str())
-        .bind(&path)
-        .bind(&item.title)
-        .bind(item.year)
-        .bind(parse::sort_title(&item.title))
-        .bind(ts)
-        .fetch_one(&mut *tx)
+        .fetch_all(db)
         .await?;
+    let existing_media: HashMap<String, (i64, i64, Option<i64>, Option<i64>, Option<i64>, i64, i64)> =
+        existing_media_rows
+            .into_iter()
+            .map(|(id, item_id, path, s, e, ee, sz, mt)| (path, (id, item_id, s, e, ee, sz, mt)))
+            .collect();
 
-        keep_items.insert(item_id);
+    let previous_skipped: HashMap<String, String> =
+        sqlx::query_as::<_, (String, String)>("SELECT path, reason FROM skipped WHERE library = ?")
+            .bind(name)
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .collect();
 
-        let mut keep_media = Vec::new();
+    let mut media_count = 0usize;
+    let mut keep_item_ids: HashSet<i64> = HashSet::with_capacity(walk.items.len());
+    let mut keep_media_ids: HashSet<i64> = HashSet::with_capacity(existing_media.len());
 
-        for m in &item.media {
+    let mut items_to_upsert: Vec<usize> = Vec::new();
+    let mut media_to_upsert: Vec<(usize, Option<i64>, usize)> = Vec::new();
+
+    for (item_idx, item) in walk.items.iter().enumerate() {
+        let item_path = item.path.to_string_lossy();
+        let existing_id = match existing_items.get(item_path.as_ref()) {
+            Some((id, kind, title, year)) => {
+                keep_item_ids.insert(*id);
+                if kind != item.kind.as_str() || title != &item.title || year != &item.year {
+                    items_to_upsert.push(item_idx);
+                }
+                Some(*id)
+            },
+            None => {
+                items_to_upsert.push(item_idx);
+                None
+            },
+        };
+
+        for (m_idx, m) in item.media.iter().enumerate() {
             media_count += 1;
+            let (season, episode, episode_end) = match m.ep {
+                Some(ep) => (m.season.map(i64::from), Some(ep.episode as i64), ep.episode_end.map(|e| e as i64)),
+                None => (m.season.map(i64::from), None, None),
+            };
+            let m_path = m.path.to_string_lossy();
+            let unchanged = existing_id.is_some()
+                && existing_media.get(m_path.as_ref()).is_some_and(|&(mid, iid, s, e, ee, sz, mt)| {
+                    if Some(iid) == existing_id
+                        && s == season
+                        && e == episode
+                        && ee == episode_end
+                        && sz == m.size
+                        && mt == m.mtime
+                    {
+                        keep_media_ids.insert(mid);
+                        true
+                    } else {
+                        false
+                    }
+                });
 
+            if !unchanged {
+                media_to_upsert.push((item_idx, existing_id, m_idx));
+            }
+        }
+    }
+
+    let delete_item_ids: Vec<i64> =
+        existing_items.values().map(|(id, ..)| *id).filter(|id| !keep_item_ids.contains(id)).collect();
+    let delete_media_ids: Vec<i64> = existing_media
+        .values()
+        .filter(|(mid, iid, ..)| keep_item_ids.contains(iid) && !keep_media_ids.contains(mid))
+        .map(|(mid, ..)| *mid)
+        .collect();
+
+    let skipped_changed = walk.skipped.len() != previous_skipped.len()
+        || walk.skipped.iter().any(|(p, r)| previous_skipped.get(p.to_string_lossy().as_ref()) != Some(r));
+
+    let mut new_media = 0usize;
+    let mut removed_media = 0u64;
+    let mut removed = 0u64;
+
+    if !items_to_upsert.is_empty()
+        || !media_to_upsert.is_empty()
+        || !delete_item_ids.is_empty()
+        || !delete_media_ids.is_empty()
+        || skipped_changed
+    {
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        let last_media_id: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM media").fetch_one(&mut *tx).await?;
+        let mut resolved_item_ids: HashMap<usize, i64> = HashMap::with_capacity(items_to_upsert.len());
+
+        for item_idx in items_to_upsert {
+            let item = &walk.items[item_idx];
+            let path = item.path.to_string_lossy().to_string();
+
+            let item_id: i64 = sqlx::query_scalar(
+                "INSERT INTO items (library, kind, path, folder_title, folder_year, title, sort_title, year, added_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?4, ?6, ?5, ?7, ?7)
+                 ON CONFLICT(path) DO UPDATE SET
+                    library = excluded.library,
+                    kind = excluded.kind,
+                    folder_title = excluded.folder_title,
+                    folder_year = excluded.folder_year,
+                    title = CASE WHEN items.match_state IN ('pending', 'unmatched') THEN excluded.title ELSE items.title END,
+                    sort_title = CASE WHEN items.match_state IN ('pending', 'unmatched') THEN excluded.sort_title ELSE items.sort_title END
+                 RETURNING id",
+            )
+            .bind(name)
+            .bind(item.kind.as_str())
+            .bind(&path)
+            .bind(&item.title)
+            .bind(item.year)
+            .bind(parse::sort_title(&item.title))
+            .bind(ts)
+            .fetch_one(&mut *tx)
+            .await?;
+
+            resolved_item_ids.insert(item_idx, item_id);
+        }
+
+        let mut upserted_media_ids: HashSet<i64> = HashSet::with_capacity(media_to_upsert.len());
+
+        for (item_idx, existing_id, m_idx) in media_to_upsert {
+            let item_id = existing_id.unwrap_or_else(|| resolved_item_ids[&item_idx]);
+            let m = &walk.items[item_idx].media[m_idx];
             let (season, episode, episode_end) = match m.ep {
                 Some(ep) => (m.season.map(i64::from), Some(ep.episode as i64), ep.episode_end.map(|e| e as i64)),
                 None => (m.season.map(i64::from), None, None),
@@ -644,60 +752,51 @@ async fn apply_scan(
             if id > last_media_id {
                 new_media += 1;
             }
-
-            keep_media.push(id);
+            upserted_media_ids.insert(id);
         }
 
-        let ids = keep_media.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-
-        removed_media +=
-            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM media WHERE item_id = ? AND id NOT IN ({ids})")))
-                .bind(item_id)
+        let stale_media: Vec<i64> =
+            delete_media_ids.into_iter().filter(|id| !upserted_media_ids.contains(id)).collect();
+        for chunk in stale_media.chunks(500) {
+            let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+            removed_media += sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM media WHERE id IN ({ids})")))
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
-    }
-
-    let ids = keep_items.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-
-    let removed = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM items WHERE library = ? AND id NOT IN ({})",
-        if ids.is_empty() { "-1".to_string() } else { ids }
-    )))
-    .bind(name)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-
-    let previous: HashMap<String, String> =
-        sqlx::query_as::<_, (String, String)>("SELECT path, reason FROM skipped WHERE library = ?")
-            .bind(name)
-            .fetch_all(&mut *tx)
-            .await?
-            .into_iter()
-            .collect();
-
-    sqlx::query("DELETE FROM skipped WHERE library = ?").bind(name).execute(&mut *tx).await?;
-
-    for (path, reason) in &walk.skipped {
-        let path = path.to_string_lossy().to_string();
-
-        if previous.get(&path) == Some(reason) {
-            tracing::debug!("skipped {path}: {reason}");
-        } else {
-            tracing::warn!("skipped {path}: {reason}");
         }
 
-        sqlx::query("INSERT OR REPLACE INTO skipped (path, library, reason, seen_at) VALUES (?, ?, ?, ?)")
-            .bind(&path)
-            .bind(name)
-            .bind(reason)
-            .bind(ts)
-            .execute(&mut *tx)
-            .await?;
-    }
+        for chunk in delete_item_ids.chunks(500) {
+            let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+            removed += sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM items WHERE id IN ({ids})")))
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        }
 
-    tx.commit().await?;
+        if skipped_changed {
+            sqlx::query("DELETE FROM skipped WHERE library = ?").bind(name).execute(&mut *tx).await?;
+
+            for (path, reason) in &walk.skipped {
+                let path = path.to_string_lossy().to_string();
+
+                if previous_skipped.get(&path) == Some(reason) {
+                    tracing::debug!("skipped {path}: {reason}");
+                } else {
+                    tracing::warn!("skipped {path}: {reason}");
+                }
+
+                sqlx::query("INSERT OR REPLACE INTO skipped (path, library, reason, seen_at) VALUES (?, ?, ?, ?)")
+                    .bind(&path)
+                    .bind(name)
+                    .bind(reason)
+                    .bind(ts)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+
+        tx.commit().await?;
+    }
 
     let shows = walk.items.iter().filter(|i| i.kind == Kind::Show).count();
     let movies = walk.items.len() - shows;
