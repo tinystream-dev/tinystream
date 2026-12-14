@@ -42,6 +42,17 @@ const DeletePlaylist = graphql(`
   }
 `)
 
+export async function deletePlaylist(id: number, confirm: () => Promise<boolean>, onDeleted: () => void) {
+  if (!(await confirm())) return
+  try {
+    await request(DeletePlaylist, { id })
+  } catch (e) {
+    toastError(e)
+    return
+  }
+  onDeleted()
+}
+
 function PlaylistPage() {
   const id = Number(Route.useParams().id)
   const qc = useQueryClient()
@@ -108,12 +119,15 @@ function PlaylistPage() {
                 <Button
                   size="lg"
                   variant="danger"
-                  onClick={async () => {
-                    if (!(await ask({ title: `Delete “${list.name}”?`, body: 'The songs stay; only the list goes.', confirm: 'Delete', danger: true }))) return
-                    await request(DeletePlaylist, { id }).catch(toastError)
-                    void qc.invalidateQueries({ queryKey: ['music'] })
-                    void navigate({ to: '/' })
-                  }}
+                  aria-label="Delete playlist"
+                  onClick={() => deletePlaylist(
+                    id,
+                    () => ask({ title: `Delete “${list.name}”?`, body: 'The songs stay; only the list goes.', confirm: 'Delete', danger: true }),
+                    () => {
+                      void qc.invalidateQueries({ queryKey: ['music'] })
+                      void navigate({ to: '/' })
+                    },
+                  )}
                 >
                   <Trash2 className="size-4.5" />
                 </Button>
