@@ -9,4 +9,4 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-rustyass = "=0.1.0"
+rustyass = "=0.1.1"

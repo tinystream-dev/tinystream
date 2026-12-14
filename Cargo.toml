@@ -72,6 +72,7 @@ encoding_rs = "0.8"
 ffmpeg-sys = { path = "ffmpeg-sys" }
 libtorrent-sys = { path = "libtorrent-sys", optional = true }
 futures = "0.3"
+http-body-util = "0.1"
 humantime = "2"
 humantime-serde = "1"
 lettre = { version = "0.11", optional = true, default-features = false, features = [
@@ -83,12 +84,13 @@ lettre = { version = "0.11", optional = true, default-features = false, features
 lofty = "0.25"
 md-5 = "0.10"
 mime_guess = "2"
+multer = "3"
 notify = "8"
 nucleo-matcher = "0.3"
 quick-xml = { version = "0.41", features = ["escape-html"] }
 rand = "0.9"
 rust-embed = { version = "8", optional = true }
-rustyass = "0.1"
+rustyass = "0.1.1"
 same-file = "1"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = [
@@ -168,7 +170,7 @@ async-graphql = { version = "7.2.1", default-features = false, features = [
 ] }
 async-graphql-axum = "7.2.1"
 
-[target.'cfg(target_vendor = "apple")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # webauthn-rs needs OpenSSL, which Windows doesn't have and only Homebrew has on macOS; openssl-sys

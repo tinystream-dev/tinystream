@@ -9,7 +9,7 @@ use super::schema::Ctx;
 use crate::auth::{invites, permissions};
 use crate::config::{
     Automation, Clips, Config, Downloads, LibraryInput, LibraryKind, Log, Metadata, Music, Network, Profile, Provider,
-    Requests, Scan, SettingsPatch, SignIn, Smtp, Source, Tailscale, Transcode,
+    Requests, Scan, SettingsPatch, SignIn, Smtp, Source, Subtitles, Tailscale, Transcode,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::paths::resolve_config_path;
@@ -72,6 +72,10 @@ impl Settings {
 
     async fn metadata(&self) -> &Metadata {
         &self.0.metadata
+    }
+
+    async fn subtitles(&self) -> &Subtitles {
+        &self.0.subtitles
     }
 
     async fn transcode(&self) -> &Transcode {
@@ -311,10 +315,11 @@ impl SettingsMutation {
         let old = state.config.current().libraries[index].clone();
         let new_name = input.name.trim().to_string();
 
-        if old.name != new_name {
-            let mut tx = state.db.begin().await?;
+        let provider_changed = old.metadata_provider != input.metadata_provider;
+        let mut tx = state.db.begin().await?;
 
-            for table in ["items", "skipped", "tracks", "albums", "artists"] {
+        if old.name != new_name {
+            for table in ["items", "skipped", "tracks", "albums", "artists", "books"] {
                 sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} SET library = ? WHERE library = ?")))
                     .bind(&new_name)
                     .bind(&old.name)
@@ -332,19 +337,22 @@ impl SettingsMutation {
                 .execute(&mut *tx)
                 .await?;
             }
-
-            tx.commit().await?;
-            permissions::rename_library(state, &old.name, &new_name).await?;
         }
 
-        if old.metadata_provider != input.metadata_provider {
+        if provider_changed {
             sqlx::query("UPDATE items SET match_state = 'pending' WHERE library = ? AND match_state != 'manual'")
                 .bind(&new_name)
-                .execute(&state.db)
+                .execute(&mut *tx)
                 .await?;
         }
 
         state.config.update_library(index, input).await.map_err(ApiError::bad_request)?;
+        tx.commit().await?;
+
+        if old.name != new_name {
+            permissions::rename_library(state, &old.name, &new_name).await?;
+        }
+
         state.metadata.wake();
         Ok(Settings::now(state))
     }

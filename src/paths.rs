@@ -11,6 +11,7 @@ use crate::cli::Cli;
 pub enum Source {
     Flag,
     Default,
+    LegacyDefault,
 }
 
 impl fmt::Display for Source {
@@ -18,6 +19,7 @@ impl fmt::Display for Source {
         f.write_str(match self {
             Source::Flag => "flag/env",
             Source::Default => "default",
+            Source::LegacyDefault => "tinystream default",
         })
     }
 }
@@ -29,44 +31,53 @@ pub struct Paths {
     pub data_dir: PathBuf,
     pub data_source: Source,
     pub secret_key: PathBuf,
+    database: PathBuf,
+    pub other_databases: Vec<PathBuf>,
 }
 
 impl Paths {
     pub fn resolve(cli: &Cli) -> anyhow::Result<Self> {
-        let (config_file, config_source) = match &cli.config {
+        let legacy_config = legacy_env("TINYSTREAM_CONFIG");
+        let (config_file, config_source) = match cli.config.as_ref().or(legacy_config.as_ref()) {
             Some(p) => (absolute(p)?, Source::Flag),
             None => {
                 let base = dirs::config_local_dir()
                     .context("can't find a config directory: set $HOME (or $XDG_CONFIG_HOME), or pass --config")?;
-
-                (base.join("cobia").join("config.toml"), Source::Default)
+                default_config(&base)?
             },
         };
 
-        let (data_dir, data_source) = match &cli.data_dir {
-            Some(p) => (absolute(p)?, Source::Flag),
+        let legacy_data = legacy_env("TINYSTREAM_DATA_DIR");
+        let (data_dir, fallback) = match cli.data_dir.as_ref().or(legacy_data.as_ref()) {
+            Some(p) => (absolute(p)?, None),
             None => {
                 let base = dirs::data_local_dir()
                     .context("can't find a data directory: set $HOME (or $XDG_DATA_HOME), or pass --data-dir")?;
-
-                (base.join("cobia"), Source::Default)
+                (base.join("cobia"), Some(base.join("tinystream")))
             },
         };
+        let (database, other_databases) = find_database(&data_dir, fallback.as_deref())?;
+        let (data_dir, data_source) = match fallback {
+            Some(legacy) if database.starts_with(&legacy) => (legacy, Source::LegacyDefault),
+            Some(_) => (data_dir, Source::Default),
+            None => (data_dir, Source::Flag),
+        };
 
-        let secret_key = match &cli.secret_key_file {
+        let legacy_key = legacy_env("TINYSTREAM_SECRET_KEY_FILE");
+        let secret_key = match cli.secret_key_file.as_ref().or(legacy_key.as_ref()) {
             Some(p) => absolute(p)?,
             None => data_dir.join("secret.key"),
         };
 
-        Ok(Self { config_file, config_source, data_dir, data_source, secret_key })
+        Ok(Self { config_file, config_source, data_dir, data_source, secret_key, database, other_databases })
     }
 
     pub fn config_dir(&self) -> &Path {
         self.config_file.parent().unwrap_or(Path::new("/"))
     }
 
-    pub fn database(&self) -> PathBuf {
-        self.data_dir.join("cobia.db")
+    pub fn database(&self) -> &Path {
+        &self.database
     }
 
     pub fn current_log(&self) -> PathBuf {
@@ -85,6 +96,41 @@ impl Paths {
     pub fn extensions_dir(&self) -> PathBuf {
         self.data_dir.join("extensions")
     }
+}
+
+fn legacy_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
+fn default_config(base: &Path) -> anyhow::Result<(PathBuf, Source)> {
+    let current = base.join("cobia/config.toml");
+    let legacy = base.join("tinystream/config.toml");
+    if !exists(&current)? && exists(&legacy)? {
+        Ok((legacy, Source::LegacyDefault))
+    } else {
+        Ok((current, Source::Default))
+    }
+}
+
+fn find_database(data_dir: &Path, fallback: Option<&Path>) -> anyhow::Result<(PathBuf, Vec<PathBuf>)> {
+    let current = data_dir.join("cobia.db");
+    let mut existing = Vec::new();
+    for dir in std::iter::once(data_dir).chain(fallback) {
+        for name in ["cobia.db", "tinystream.db"] {
+            let path = dir.join(name);
+            if exists(&path)? {
+                existing.push(path);
+            }
+        }
+    }
+
+    let mut existing = existing.into_iter();
+    let database = existing.next().unwrap_or(current);
+    Ok((database, existing.collect()))
+}
+
+fn exists(path: &Path) -> anyhow::Result<bool> {
+    path.try_exists().with_context(|| format!("can't check {}", path.display()))
 }
 
 fn absolute(p: &Path) -> anyhow::Result<PathBuf> {
@@ -118,4 +164,45 @@ pub fn expand_tilde(p: &Path) -> anyhow::Result<PathBuf> {
 pub fn resolve_config_path(raw: &str, config_dir: &Path) -> anyhow::Result<PathBuf> {
     let p = expand_tilde(Path::new(raw))?;
     Ok(if p.is_absolute() { p } else { config_dir.join(p) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_existing_database_and_config_without_moving_them() {
+        let root = std::env::temp_dir().join(format!("cobia-paths-{}", uuid::Uuid::new_v4()));
+        let current = root.join("cobia");
+        let legacy = root.join("tinystream");
+        std::fs::create_dir_all(&current).unwrap();
+        std::fs::create_dir_all(&legacy).unwrap();
+
+        let before = find_database(&current, Some(&legacy)).unwrap();
+        assert_eq!(before, (current.join("cobia.db"), Vec::new()));
+
+        let old_config = legacy.join("config.toml");
+        let old_database = legacy.join("tinystream.db");
+        std::fs::write(&old_config, "old config").unwrap();
+        std::fs::write(&old_database, "old database").unwrap();
+        assert_eq!(default_config(&root).unwrap().0, old_config);
+        assert_eq!(find_database(&current, Some(&legacy)).unwrap(), (old_database.clone(), Vec::new()));
+        assert_eq!(find_database(&legacy, None).unwrap(), (old_database.clone(), Vec::new()));
+        assert_eq!(find_database(&current, None).unwrap(), before);
+
+        let new_config = current.join("config.toml");
+        let new_database = current.join("cobia.db");
+        let same_dir_legacy = current.join("tinystream.db");
+        std::fs::write(&new_config, "new config").unwrap();
+        std::fs::write(&same_dir_legacy, "mounted database").unwrap();
+        assert_eq!(default_config(&root).unwrap().0, new_config);
+        assert_eq!(find_database(&current, None).unwrap(), (same_dir_legacy.clone(), Vec::new()));
+        std::fs::write(&new_database, "new database").unwrap();
+        assert_eq!(
+            find_database(&current, Some(&legacy)).unwrap(),
+            (new_database, vec![same_dir_legacy, old_database.clone()])
+        );
+        assert_eq!(std::fs::read_to_string(old_database).unwrap(), "old database");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

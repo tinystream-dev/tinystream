@@ -28,6 +28,9 @@ pub struct Release {
     pub published: Option<i64>,
 
     pub page: Option<String>,
+    #[serde(default)]
+    #[graphql(default)]
+    pub categories: Vec<String>,
 }
 
 pub enum Torrent {
@@ -404,6 +407,7 @@ fn channel_title(text: &str) -> Option<String> {
 struct Item {
     fields: HashMap<String, String>,
     attrs: HashMap<String, String>,
+    categories: Vec<String>,
     enclosure: Option<(String, Option<i64>)>,
 }
 
@@ -449,7 +453,11 @@ pub fn parse_feed(text: &str, source: &str) -> anyhow::Result<Vec<Release>> {
                         },
                         b"attr" => {
                             if let (Some(n), Some(v)) = (attr(&e, "name"), attr(&e, "value")) {
-                                it.attrs.insert(n.to_ascii_lowercase(), v);
+                                let key = n.to_ascii_lowercase();
+                                if key == "category" && !v.trim().is_empty() {
+                                    it.categories.push(v.trim().to_string());
+                                }
+                                it.attrs.insert(key, v);
                             }
                         },
                         b"link" => {
@@ -494,6 +502,9 @@ pub fn parse_feed(text: &str, source: &str) -> anyhow::Result<Vec<Release>> {
                     let value = buf.trim().to_string();
 
                     if !value.is_empty() {
+                        if matches!(f.as_str(), "category" | "categoryId") {
+                            it.categories.push(value.clone());
+                        }
                         it.fields.entry(f).or_insert(value);
                     }
 
@@ -551,7 +562,21 @@ fn to_release(it: Item, source: &str) -> Option<Release> {
         .map(|t| t.unix_timestamp());
 
     let page = f("comments").or(f("guid").filter(is_http)).filter(|p| !p.ends_with(".torrent")).map(str::to_string);
-    Some(Release { title, source: source.to_string(), link, info_hash, size, seeders, leechers, published, page })
+    let mut categories = it.categories;
+    categories.sort();
+    categories.dedup();
+    Some(Release {
+        title,
+        source: source.to_string(),
+        link,
+        info_hash,
+        size,
+        seeders,
+        leechers,
+        published,
+        page,
+        categories,
+    })
 }
 
 fn looks_like_page(link: &str, guid: Option<&str>) -> bool {
