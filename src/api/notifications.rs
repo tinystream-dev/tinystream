@@ -114,7 +114,7 @@ pub struct Inbox {
 }
 
 async fn inbox(ctx: &Context<'_>, limit: i64) -> ApiResult<Inbox> {
-    let (items, unread) = notifications::list(ctx.state(), ctx.user()?.id, limit).await?;
+    let (items, unread) = notifications::list(&ctx.state().db, ctx.user()?.id, limit).await?;
     Ok(Inbox { items, unread })
 }
 
