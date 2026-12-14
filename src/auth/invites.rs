@@ -188,6 +188,21 @@ async fn edit_libraries(db: &SqlitePool, edit: impl Fn(&mut Vec<String>) -> bool
     Ok(())
 }
 
+fn username_taken(username: &str) -> ApiError {
+    ApiError::conflict(format!("{:?} is taken", username.trim()))
+}
+
+pub async fn check_username(db: &SqlitePool, username: &str) -> ApiResult<()> {
+    let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE username = ?)")
+        .bind(username.trim())
+        .fetch_one(db)
+        .await?;
+    if taken {
+        return Err(username_taken(username));
+    }
+    Ok(())
+}
+
 pub async fn redeem(db: &SqlitePool, token: &str, username: &str, hash: &str, handle: &str) -> ApiResult<i64> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let (_, _, scope, invite_id) =
@@ -204,7 +219,7 @@ pub async fn redeem(db: &SqlitePool, token: &str, username: &str, hash: &str, ha
     .bind(now())
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(|| ApiError::conflict(format!("{:?} is taken", username.trim())))?;
+    .ok_or_else(|| username_taken(username))?;
     tx.commit().await?;
     Ok(id)
 }
@@ -287,6 +302,14 @@ mod tests {
         assert!(redeem(&db, &token, " admin ", "hash", "other").await.is_err());
         assert_eq!(available(&db, &token).await.unwrap().unwrap().1, 1);
         redeem(&db, &token, "Guest", "hash", "guest").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn check_username_uses_the_same_normalization_as_redemption() {
+        let db = database().await;
+        let error = check_username(&db, " admin ").await.unwrap_err();
+        assert_eq!(error.status, axum::http::StatusCode::CONFLICT);
+        assert!(check_username(&db, "Guest").await.is_ok());
     }
 
     #[tokio::test]
