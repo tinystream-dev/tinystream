@@ -673,8 +673,9 @@ async fn apply_scan(
     let mut removed_media = 0u64;
     let mut removed = 0u64;
 
+    let media_changed = !media_to_upsert.is_empty();
     if !items_to_upsert.is_empty()
-        || !media_to_upsert.is_empty()
+        || media_changed
         || !delete_item_ids.is_empty()
         || !delete_media_ids.is_empty()
         || skipped_changed
@@ -814,7 +815,7 @@ async fn apply_scan(
         skipped: walk.skipped.len(),
     });
 
-    if new_media > 0 || removed_media > 0 || removed > 0 {
+    if media_changed || removed_media > 0 || removed > 0 {
         events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
@@ -1164,6 +1165,31 @@ mod tests {
         let episodes: Vec<_> = show.media.iter().map(|m| (m.season, m.ep.unwrap().episode)).collect();
         assert_eq!(episodes, [(Some(1), 1), (Some(1), 2)]);
         assert!(scan.skipped.is_empty());
+    }
+
+    #[tokio::test]
+    async fn replacing_video_at_the_same_path_notifies_once() {
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM media").fetch_one(&db).await.unwrap();
+        let mut rx = events.subscribe();
+
+        std::fs::write(library.0.join("Movie/Movie.mp4"), b"replacement").unwrap();
+        for changed in [true, false] {
+            apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+            assert!(matches!(rx.try_recv(), Ok(Event::ScanFinished { items: 1, media: 1, .. })));
+            if changed {
+                assert!(matches!(rx.try_recv(), Ok(Event::LibraryChanged { library }) if library == "Movies"));
+            }
+            assert!(rx.try_recv().is_err());
+            assert_eq!(
+                sqlx::query_as::<_, (i64, i64)>("SELECT id, size FROM media").fetch_one(&db).await.unwrap(),
+                (id, 11)
+            );
+        }
     }
 
     #[test]
