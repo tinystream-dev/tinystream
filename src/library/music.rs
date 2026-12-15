@@ -353,6 +353,19 @@ async fn update_index_revision(
 }
 
 pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
+    if scan_catalog(&state.db, &state.events, name, root, download_dirs).await? {
+        crate::music::loudness::wake(state);
+    }
+    Ok(())
+}
+
+async fn scan_catalog(
+    db: &sqlx::SqlitePool,
+    events: &crate::events::Events,
+    name: &str,
+    root: &Path,
+    download_dirs: Vec<PathBuf>,
+) -> anyhow::Result<bool> {
     let started = std::time::Instant::now();
 
     let found = {
@@ -365,8 +378,6 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         })
         .await??
     };
-
-    let db = &state.db;
 
     let known: Vec<(i64, String, i64, i64, String)> =
         sqlx::query_as("SELECT id, path, size, mtime, album_key FROM tracks WHERE library = ?")
@@ -382,7 +393,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
             known.len()
         );
 
-        return Ok(());
+        return Ok(false);
     }
 
     let unchanged: HashMap<&str, (i64, i64, &str)> =
@@ -410,13 +421,20 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         .collect();
 
     if changed.is_empty() && gone.is_empty() {
+        let albums: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM albums WHERE library = ?").bind(name).fetch_one(db).await?;
         tracing::info!(
-            "scanned {name:?} in {:.1?}: {} tracks (0 new, 0 removed), 0 skipped",
+            "scanned {name:?} in {:.1?}: {albums} albums, {} tracks (0 new, 0 removed), 0 skipped",
             started.elapsed(),
             same.len()
         );
-        state.events.send(Event::ScanFinished { library: name.to_string(), items: 0, media: same.len(), skipped: 0 });
-        return Ok(());
+        events.send(Event::ScanFinished {
+            library: name.to_string(),
+            items: albums as usize,
+            media: same.len(),
+            skipped: 0,
+        });
+        return Ok(false);
     }
 
     let read = tokio::task::spawn_blocking(move || read_all(changed)).await?;
@@ -568,7 +586,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
+    events.send(Event::ScanFinished {
         library: name.to_string(),
         items: albums as usize,
         media: tracks as usize,
@@ -576,11 +594,10 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
     });
 
     if changed {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+        events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
-    crate::music::loudness::wake(state);
-    Ok(())
+    Ok(true)
 }
 
 #[derive(sqlx::FromRow)]
@@ -981,6 +998,78 @@ async fn derive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::Events;
+
+    struct MusicLibrary(PathBuf);
+
+    impl MusicLibrary {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!("cobia-music-scan-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+
+        fn wav(&self, file: &str) -> PathBuf {
+            let path = self.0.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+            let mut wav = b"RIFF".to_vec();
+            wav.extend(16036u32.to_le_bytes());
+            wav.extend(b"WAVEfmt ");
+            wav.extend(16u32.to_le_bytes());
+            wav.extend(1u16.to_le_bytes()); // PCM
+            wav.extend(1u16.to_le_bytes()); // mono
+            wav.extend(8000u32.to_le_bytes());
+            wav.extend(16000u32.to_le_bytes());
+            wav.extend(2u16.to_le_bytes());
+            wav.extend(16u16.to_le_bytes());
+            wav.extend(b"data");
+            wav.extend(16000u32.to_le_bytes());
+            wav.resize(16044, 0);
+            std::fs::write(&path, wav).unwrap();
+            path
+        }
+
+        async fn scan(&self, db: &sqlx::SqlitePool, events: &Events) {
+            scan_catalog(db, events, "Music", &self.0, Vec::new()).await.unwrap();
+        }
+    }
+
+    impl Drop for MusicLibrary {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn music_db() -> sqlx::SqlitePool {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn unchanged_scan_reports_catalog_totals_without_notifying_a_change() {
+        let library = MusicLibrary::new();
+        library.wav("Alpha/1.wav");
+        library.wav("Beta/1.wav");
+        library.wav("Beta/2.wav");
+        let db = music_db().await;
+        let events = Events::new();
+        let mut rx = events.subscribe();
+
+        for changed in [true, false] {
+            library.scan(&db, &events).await;
+            let Event::ScanFinished { library, items, media, skipped } = rx.try_recv().unwrap() else {
+                panic!("expected ScanFinished");
+            };
+            assert_eq!(library, "Music");
+            assert_eq!((items, media, skipped), (2, 3, 0));
+            if changed {
+                assert!(matches!(rx.try_recv(), Ok(Event::LibraryChanged { .. })));
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
 
     #[tokio::test]
     async fn index_revision_advances_on_removal_and_retag_only_for_changed_libraries() {
