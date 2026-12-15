@@ -440,7 +440,7 @@ async fn scan_catalog(
     let read = tokio::task::spawn_blocking(move || read_all(changed)).await?;
 
     let ts = now();
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut skipped = Vec::new();
     let mut new_tracks = 0usize;
 
@@ -538,16 +538,11 @@ async fn scan_catalog(
         }
     }
 
-    for chunk in gone.chunks(500) {
-        let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM tracks WHERE id IN ({ids})"))).execute(&mut *tx).await?;
-    }
-
     let changed = !read.is_empty() || !gone.is_empty();
 
     if changed {
         let scope = if known.is_empty() { None } else { Some(&affected_albums) };
-        derive(&mut tx, name, ts, scope).await?;
+        derive(&mut tx, name, ts, scope, &gone).await?;
         update_index_revision(&mut tx, name, read.len() - skipped.len(), gone.len()).await?;
     }
 
@@ -654,127 +649,220 @@ struct ArtistInfo {
     mbid: Option<String>,
 }
 
+struct TrackCredits {
+    id: i64,
+    artists: Vec<ArtistInfo>,
+    composers: Vec<ArtistInfo>,
+}
+
+struct AlbumCredits {
+    artist: String,
+    compilation: bool,
+    artists: Vec<ArtistInfo>,
+    tracks: Vec<TrackCredits>,
+}
+
+impl AlbumCredits {
+    fn artists(&self) -> impl Iterator<Item = &ArtistInfo> {
+        self.artists.iter().chain(self.tracks.iter().flat_map(|t| t.artists.iter().chain(&t.composers)))
+    }
+}
+
+fn artist_credits(names: Vec<String>, sort: Option<&String>, mbids: Vec<String>) -> Vec<ArtistInfo> {
+    let sort = sort.filter(|_| names.len() == 1);
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| ArtistInfo { name, sort: sort.cloned(), mbid: mbids.get(i).cloned() })
+        .collect()
+}
+
+fn album_credits(tracks: &[Row]) -> AlbumCredits {
+    let first = &tracks[0];
+    let tagged_artist = most_common(tracks.iter().filter_map(|t| t.album_artist.as_deref()));
+    let flagged = tracks.iter().any(|t| t.compilation);
+    let one_artist = tracks.iter().all(|t| t.artist == first.artist);
+
+    let (artist, album_artists, compilation) = match tagged_artist {
+        Some(a) => {
+            let names = tracks
+                .iter()
+                .find(|t| t.album_artist.as_deref() == Some(a))
+                .map(|t| list(&t.album_artists))
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| vec![a.to_string()]);
+
+            (a.to_string(), names, flagged)
+        },
+        None if !flagged && one_artist && !first.artist.is_empty() => {
+            let names = list(&first.artists);
+            (first.artist.clone(), if names.is_empty() { vec![first.artist.clone()] } else { names }, false)
+        },
+        None => (VARIOUS_ARTISTS.to_string(), vec![VARIOUS_ARTISTS.to_string()], true),
+    };
+
+    let source = tracks.iter().find(|t| t.album_artist.as_deref() == Some(artist.as_str())).unwrap_or(first);
+
+    let artists = artist_credits(album_artists, source.album_artist_sort.as_ref(), list(&source.album_artist_mbids));
+    let tracks = tracks
+        .iter()
+        .map(|t| {
+            let mut names = list(&t.artists);
+            if names.is_empty() && !t.artist.is_empty() {
+                names.push(t.artist.clone());
+            }
+            let artists = artist_credits(names, t.artist_sort.as_ref(), list(&t.artist_mbids));
+            let composers = artist_credits(list(&t.composers), None, Vec::new());
+            TrackCredits { id: t.id, artists, composers }
+        })
+        .collect();
+
+    AlbumCredits { artist, compilation, artists, tracks }
+}
+
+async fn album_tracks(
+    tx: &mut sqlx::SqliteConnection,
+    library: &str,
+    keys: Option<&HashSet<String>>,
+) -> sqlx::Result<Vec<Row>> {
+    let filter = if keys.is_some() { "AND album_key IN (SELECT value FROM json_each(?2))" } else { "" };
+    let sql = format!(
+        "SELECT id, path, album_key, artist, artists, artist_sort, album, album_artist, album_artists,
+                album_artist_sort, album_sort, composers, compilation, disc, disc_subtitle, year, release_date,
+                original_date, genres, release_types, labels, album_mbid, artist_mbids, album_artist_mbids,
+                embedded_art, added_at
+         FROM tracks WHERE library = ?1 {filter} ORDER BY album_key, disc, number, path"
+    );
+    let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(library);
+    if let Some(keys) = keys {
+        query = query.bind(json(keys));
+    }
+    query.fetch_all(tx).await
+}
+
+async fn previous_artist_keys(
+    tx: &mut sqlx::SqliteConnection,
+    library: &str,
+    albums: &HashSet<String>,
+) -> sqlx::Result<HashSet<String>> {
+    let keys = sqlx::query_scalar(
+        "WITH affected_albums AS (
+             SELECT id FROM albums WHERE library = ?1 AND key IN (SELECT value FROM json_each(?2))
+         )
+         SELECT key FROM artists WHERE id IN (
+             SELECT artist_id FROM album_artists WHERE album_id IN (SELECT id FROM affected_albums)
+             UNION
+             SELECT ta.artist_id FROM tracks t JOIN track_artists ta ON ta.track_id = t.id
+             WHERE t.album_id IN (SELECT id FROM affected_albums)
+         )",
+    )
+    .bind(library)
+    .bind(json(albums))
+    .fetch_all(tx)
+    .await?;
+
+    Ok(keys.into_iter().collect())
+}
+
+async fn related_album_keys(
+    tx: &mut sqlx::SqliteConnection,
+    library: &str,
+    artists: &HashSet<String>,
+) -> sqlx::Result<HashSet<String>> {
+    let keys = sqlx::query_scalar(
+        "WITH affected_artists AS (
+             SELECT id FROM artists WHERE library = ?1 AND key IN (SELECT value FROM json_each(?2))
+         )
+         SELECT key FROM albums WHERE library = ?1 AND id IN (
+             SELECT album_id FROM album_artists WHERE artist_id IN (SELECT id FROM affected_artists)
+             UNION
+             SELECT t.album_id FROM track_artists ta JOIN tracks t ON t.id = ta.track_id
+             WHERE ta.artist_id IN (SELECT id FROM affected_artists)
+         )",
+    )
+    .bind(library)
+    .bind(json(artists))
+    .fetch_all(tx)
+    .await?;
+
+    Ok(keys.into_iter().collect())
+}
+
 /// Works out albums and artists from the tracks' tags, and links them up.
-/// When `affected` is `Some(keys)`, only those album keys are re-derived instead of rebuilding
-/// the entire library catalog.
+/// An incremental derivation rebuilds affected albums and refreshes the artists they credit.
 async fn derive(
     tx: &mut sqlx::SqliteConnection,
     library: &str,
     ts: i64,
     affected: Option<&HashSet<String>>,
+    gone: &[i64],
 ) -> anyhow::Result<()> {
-    let rows: Vec<Row> = match affected {
-        None => {
-            sqlx::query_as(
-                "SELECT id, path, album_key, artist, artists, artist_sort, album, album_artist, album_artists,
-                        album_artist_sort, album_sort, composers, compilation, disc, disc_subtitle, year, release_date,
-                        original_date, genres, release_types, labels, album_mbid, artist_mbids, album_artist_mbids,
-                        embedded_art, added_at
-                 FROM tracks WHERE library = ? ORDER BY album_key, disc, number, path",
-            )
-            .bind(library)
-            .fetch_all(&mut *tx)
-            .await?
-        },
-        Some(keys) => {
-            if keys.is_empty() {
-                return Ok(());
-            }
-            let key_list: Vec<&str> = keys.iter().map(String::as_str).collect();
-            let mut fetched = Vec::new();
-            for chunk in key_list.chunks(500) {
-                let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
-                let sql = format!(
-                    "SELECT id, path, album_key, artist, artists, artist_sort, album, album_artist, album_artists,
-                            album_artist_sort, album_sort, composers, compilation, disc, disc_subtitle, year, release_date,
-                            original_date, genres, release_types, labels, album_mbid, artist_mbids, album_artist_mbids,
-                            embedded_art, added_at
-                     FROM tracks WHERE library = ? AND album_key IN ({placeholders})
-                     ORDER BY album_key, disc, number, path"
-                );
-                let mut q = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql)).bind(library);
-                for &k in chunk {
-                    q = q.bind(k);
-                }
-                fetched.extend(q.fetch_all(&mut *tx).await?);
-            }
-            fetched
-        },
+    let mut artist_keys = match affected {
+        Some(keys) if keys.is_empty() => return Ok(()),
+        Some(keys) => previous_artist_keys(tx, library, keys).await?,
+        None => HashSet::new(),
     };
 
-    let mut groups: Vec<(&str, Vec<&Row>)> = Vec::new();
+    for chunk in gone.chunks(500) {
+        let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM tracks WHERE id IN ({ids})"))).execute(&mut *tx).await?;
+    }
 
-    for r in &rows {
-        match groups.last_mut() {
-            Some((k, g)) if *k == r.album_key => g.push(r),
-            _ => groups.push((&r.album_key, vec![r])),
+    let rows = album_tracks(tx, library, affected).await?;
+    let groups: Vec<_> =
+        rows.chunk_by(|a, b| a.album_key == b.album_key).map(|tracks| (tracks, album_credits(tracks))).collect();
+
+    let related_rows = if let Some(keys) = affected {
+        artist_keys.extend(groups.iter().flat_map(|(_, credits)| credits.artists()).map(|a| a.name.to_lowercase()));
+        let mut related = related_album_keys(tx, library, &artist_keys).await?;
+        related.retain(|key| !keys.contains(key));
+        album_tracks(tx, library, Some(&related)).await?
+    } else {
+        Vec::new()
+    };
+
+    let related_credits: Vec<_> = related_rows
+        .chunk_by(|a, b| a.album_key == b.album_key)
+        .map(|tracks| (tracks, album_credits(tracks)))
+        .collect();
+
+    // Preserve full derivation's album order when several credits supply different tags.
+    let mut artists: HashMap<String, ArtistInfo> = HashMap::new();
+    let mut credits: Vec<_> = groups.iter().chain(&related_credits).collect();
+    if affected.is_some() {
+        credits.sort_unstable_by_key(|(tracks, _)| &tracks[0].album_key);
+    }
+    for (_, album) in credits {
+        for credit in album.artists() {
+            let key = credit.name.to_lowercase();
+            if affected.is_some() && !artist_keys.contains(&key) {
+                continue;
+            }
+
+            let a = artists.entry(key).or_default();
+            if a.name.is_empty() {
+                a.name.clone_from(&credit.name);
+            }
+            if a.sort.is_none() {
+                a.sort.clone_from(&credit.sort);
+            }
+            if a.mbid.is_none() {
+                a.mbid.clone_from(&credit.mbid);
+            }
         }
     }
 
-    let mut artists: HashMap<String, ArtistInfo> = HashMap::new();
-
-    let mut note = |name: &str, sort: Option<&String>, mbid: Option<&String>| {
-        let key = name.to_lowercase();
-        let a = artists.entry(key).or_default();
-
-        if a.name.is_empty() {
-            a.name = name.to_string();
-        }
-
-        if a.sort.is_none() {
-            a.sort = sort.cloned();
-        }
-
-        if a.mbid.is_none() {
-            a.mbid = mbid.cloned();
-        }
-    };
-
-    let mut album_links: Vec<(i64, Vec<String>)> = Vec::new();
-    let mut track_links: Vec<(i64, Vec<String>, Vec<String>)> = Vec::new();
     let mut keep_albums = Vec::new();
 
-    for (key, tracks) in &groups {
-        let first = tracks[0];
-        let title = most_common(tracks.iter().map(|t| t.album.as_str())).unwrap_or(&first.album).to_string();
-        let tagged_artist = most_common(tracks.iter().filter_map(|t| t.album_artist.as_deref()));
-        let flagged = tracks.iter().any(|t| t.compilation);
-        let one_artist = tracks.iter().all(|t| t.artist == first.artist);
-
-        let (artist, mut album_artists, compilation) = match tagged_artist {
-            Some(a) => {
-                let names = tracks
-                    .iter()
-                    .find(|t| t.album_artist.as_deref() == Some(a))
-                    .map(|t| list(&t.album_artists))
-                    .filter(|l| !l.is_empty())
-                    .unwrap_or_else(|| vec![a.to_string()]);
-
-                (a.to_string(), names, flagged)
-            },
-            None if !flagged && one_artist && !first.artist.is_empty() => {
-                let names = list(&first.artists);
-                (first.artist.clone(), if names.is_empty() { vec![first.artist.clone()] } else { names }, false)
-            },
-            None => (VARIOUS_ARTISTS.to_string(), vec![VARIOUS_ARTISTS.to_string()], true),
-        };
-
-        if album_artists.is_empty() {
-            album_artists.push(artist.clone());
-        }
-
-        let source = tracks.iter().find(|t| t.album_artist.as_deref() == Some(artist.as_str())).unwrap_or(&first);
-        let mbids = list(&source.album_artist_mbids);
-
-        for (i, a) in album_artists.iter().enumerate() {
-            let sort = (album_artists.len() == 1).then_some(source.album_artist_sort.as_ref()).flatten();
-            note(a, sort, mbids.get(i));
-        }
+    for (tracks, credits) in &groups {
+        let first = &tracks[0];
+        let key = &first.album_key;
+        let title = most_common(tracks.iter().map(|t| t.album.as_str())).unwrap_or(&first.album);
 
         let mut genres = Vec::new();
         let mut discs: Vec<(i64, String)> = Vec::new();
 
-        for t in tracks.iter() {
+        for t in *tracks {
             for g in list(&t.genres) {
                 if !genres.contains(&g) {
                     genres.push(g);
@@ -789,7 +877,7 @@ async fn derive(
 
         let dir = release_dir(Path::new(&first.path)).0;
         let cover = tracks.iter().find(|t| t.embedded_art).map(|t| t.id);
-        let sort_title = first.album_sort.clone().unwrap_or_else(|| parse::sort_title(&title));
+        let sort_title = first.album_sort.clone().unwrap_or_else(|| parse::sort_title(title));
         let added = tracks.iter().map(|t| t.added_at).min().unwrap_or(ts);
 
         let album_id: i64 = sqlx::query_scalar(
@@ -807,9 +895,9 @@ async fn derive(
         )
         .bind(library)
         .bind(key)
-        .bind(&title)
+        .bind(title)
         .bind(&sort_title)
-        .bind(&artist)
+        .bind(&credits.artist)
         .bind(tracks.iter().filter_map(|t| t.year).min())
         .bind(tracks.iter().find_map(|t| t.release_date.clone()))
         .bind(tracks.iter().find_map(|t| t.original_date.clone()))
@@ -824,7 +912,7 @@ async fn derive(
         )
         .bind(tracks.iter().map(|t| list(&t.labels)).find(|l| !l.is_empty()).map(|l| json(&l)).unwrap_or("[]".into()))
         .bind(json(&discs))
-        .bind(compilation)
+        .bind(credits.compilation)
         .bind(&first.album_mbid)
         .bind(dir.to_string_lossy().to_string())
         .bind(cover)
@@ -833,7 +921,6 @@ async fn derive(
         .await?;
 
         keep_albums.push(album_id);
-        album_links.push((album_id, album_artists));
 
         sqlx::query(
             "UPDATE tracks SET album_id = ? WHERE library = ? AND album_key = ? AND (album_id IS NULL OR album_id != ?)",
@@ -844,29 +931,6 @@ async fn derive(
         .bind(album_id)
         .execute(&mut *tx)
         .await?;
-
-        for t in tracks.iter() {
-            let mut names = list(&t.artists);
-
-            if names.is_empty() && !t.artist.is_empty() {
-                names.push(t.artist.clone());
-            }
-
-            let mbids = list(&t.artist_mbids);
-
-            for (i, a) in names.iter().enumerate() {
-                let sort = (names.len() == 1).then_some(t.artist_sort.as_ref()).flatten();
-                note(a, sort, mbids.get(i));
-            }
-
-            let composers = list(&t.composers);
-
-            for c in &composers {
-                note(c, None, None);
-            }
-
-            track_links.push((t.id, names, composers));
-        }
     }
 
     match affected {
@@ -881,7 +945,7 @@ async fn derive(
             .await?;
         },
         Some(keys) => {
-            let present_keys: HashSet<&str> = groups.iter().map(|(k, _)| *k).collect();
+            let present_keys: HashSet<&str> = groups.iter().map(|(tracks, _)| tracks[0].album_key.as_str()).collect();
             let gone_keys: Vec<&str> = keys.iter().map(String::as_str).filter(|k| !present_keys.contains(k)).collect();
             for chunk in gone_keys.chunks(500) {
                 let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
@@ -901,7 +965,7 @@ async fn derive(
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO artists (library, key, name, sort_name, mbid, added_at) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(library, key) DO UPDATE SET name = excluded.name, sort_name = excluded.sort_name,
-                mbid = COALESCE(excluded.mbid, artists.mbid)
+                mbid = excluded.mbid
              RETURNING id",
         )
         .bind(library)
@@ -944,7 +1008,7 @@ async fn derive(
                     .execute(&mut *tx)
                     .await?;
             }
-            let track_ids: Vec<i64> = track_links.iter().map(|(id, ..)| *id).collect();
+            let track_ids: Vec<i64> = groups.iter().flat_map(|(_, c)| c.tracks.iter().map(|t| t.id)).collect();
             for chunk in track_ids.chunks(500) {
                 let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
                 sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM track_artists WHERE track_id IN ({ids})")))
@@ -954,29 +1018,29 @@ async fn derive(
         },
     }
 
-    for (album_id, names) in &album_links {
-        for (i, n) in names.iter().enumerate() {
+    for (&album_id, (_, credits)) in keep_albums.iter().zip(&groups) {
+        for (i, artist) in credits.artists.iter().enumerate() {
             sqlx::query("INSERT OR IGNORE INTO album_artists (album_id, artist_id, position) VALUES (?, ?, ?)")
                 .bind(album_id)
-                .bind(artist_ids[&n.to_lowercase()])
+                .bind(artist_ids[&artist.name.to_lowercase()])
                 .bind(i as i64)
                 .execute(&mut *tx)
                 .await?;
         }
-    }
 
-    for (track_id, names, composers) in &track_links {
-        for (role, list) in [("artist", names), ("composer", composers)] {
-            for (i, n) in list.iter().enumerate() {
-                sqlx::query(
-                    "INSERT OR IGNORE INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, ?, ?)",
-                )
-                .bind(track_id)
-                .bind(artist_ids[&n.to_lowercase()])
-                .bind(role)
-                .bind(i as i64)
-                .execute(&mut *tx)
-                .await?;
+        for track in &credits.tracks {
+            for (role, artists) in [("artist", &track.artists), ("composer", &track.composers)] {
+                for (i, artist) in artists.iter().enumerate() {
+                    sqlx::query(
+                        "INSERT OR IGNORE INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, ?, ?)",
+                    )
+                    .bind(track.id)
+                    .bind(artist_ids[&artist.name.to_lowercase()])
+                    .bind(role)
+                    .bind(i as i64)
+                    .execute(&mut *tx)
+                    .await?;
+                }
             }
         }
     }
@@ -1113,6 +1177,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn incremental_artist_sort_matches_full_derivation_as_tags_change() {
+        use lofty::config::WriteOptions;
+        use lofty::tag::{Tag, TagType};
+
+        for sort_key in [ItemKey::TrackArtistSortOrder, ItemKey::AlbumArtistSortOrder] {
+            let library = MusicLibrary::new();
+            let mut timestamp = 0;
+            let mut write_track = |file, sort: Option<&str>| {
+                let path = library.wav(file);
+                let mut tag = Tag::new(TagType::Id3v2);
+                tag.insert_text(ItemKey::TrackArtist, "Ada Smith".into());
+                tag.insert_text(ItemKey::AlbumArtist, "Ada Smith".into());
+                if let Some(sort) = sort {
+                    tag.insert_text(sort_key, sort.into());
+                }
+                tag.save_to_path(&path, WriteOptions::default()).unwrap();
+                timestamp += 1;
+                std::fs::File::options()
+                    .write(true)
+                    .open(path)
+                    .unwrap()
+                    .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(timestamp))
+                    .unwrap();
+            };
+            write_track("Alpha/1.wav", Some("Smith, Ada"));
+            write_track("Beta/1.wav", None);
+
+            let db = music_db().await;
+            let events = Events::new();
+            library.scan(&db, &events).await;
+            let artist: (i64, String) =
+                sqlx::query_as("SELECT id, sort_name FROM artists").fetch_one(&db).await.unwrap();
+            assert_eq!(artist.1, "smith, ada");
+
+            for (file, tag, expected) in [
+                ("Beta/2.wav", None, "smith, ada"),
+                ("Beta/1.wav", Some("Ada, Smith"), "smith, ada"),
+                ("Alpha/1.wav", None, "ada, smith"),
+                ("Alpha/1.wav", Some("Smith, Ada"), "smith, ada"),
+                ("Beta/1.wav", None, "smith, ada"),
+                ("Alpha/1.wav", None, "ada smith"),
+                ("Beta/1.wav", Some("Ada, Smith"), "ada, smith"),
+            ] {
+                write_track(file, tag);
+                library.scan(&db, &events).await;
+                let incremental: (i64, String) =
+                    sqlx::query_as("SELECT id, sort_name FROM artists").fetch_one(&db).await.unwrap();
+                assert_eq!(incremental, (artist.0, expected.to_string()), "{sort_key:?} on {file} with {tag:?}");
+
+                let mut tx = db.begin().await.unwrap();
+                derive(&mut tx, "Music", now(), None, &[]).await.unwrap();
+                let full: (i64, String) =
+                    sqlx::query_as("SELECT id, sort_name FROM artists").fetch_one(&mut *tx).await.unwrap();
+                assert_eq!(incremental, full);
+                tx.rollback().await.unwrap();
+            }
+
+            std::fs::remove_file(library.0.join("Beta/1.wav")).unwrap();
+            std::fs::remove_file(library.0.join("Beta/2.wav")).unwrap();
+            library.scan(&db, &events).await;
+            let remaining: (i64, String) =
+                sqlx::query_as("SELECT id, sort_name FROM artists").fetch_one(&db).await.unwrap();
+            assert_eq!(remaining, (artist.0, "ada smith".to_string()));
+        }
+    }
+
+    #[tokio::test]
     async fn index_revision_advances_on_removal_and_retag_only_for_changed_libraries() {
         let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
         sqlx::migrate!("./migrations").run(&db).await.unwrap();
@@ -1215,7 +1346,7 @@ mod tests {
         // 1. Initial full derive (200 albums, 2,000 tracks)
         let t0 = std::time::Instant::now();
         let mut tx = db.begin().await.unwrap();
-        derive(&mut tx, "Music", ts, None).await.unwrap();
+        derive(&mut tx, "Music", ts, None, &[]).await.unwrap();
         tx.commit().await.unwrap();
         let d_full = t0.elapsed();
 
@@ -1235,7 +1366,7 @@ mod tests {
         .execute(&mut *tx)
         .await
         .unwrap();
-        derive(&mut tx, "Music", ts, Some(&affected)).await.unwrap();
+        derive(&mut tx, "Music", ts, Some(&affected), &[]).await.unwrap();
         tx.commit().await.unwrap();
         let d_inc = t0.elapsed();
 
