@@ -1125,6 +1125,48 @@ mod tests {
     }
 
     #[test]
+    fn movie_special_features_do_not_replace_the_main_film() {
+        let library = Library::new(&["Movie/Movie (2025).mp4", "Movie/Special Features/Trailer.mp4"]);
+        let scan = library.scan();
+        let [movie] = scan.items.as_slice() else { panic!("expected one movie") };
+        assert_eq!(movie.kind, Kind::Movie);
+        let [main] = movie.media.as_slice() else { panic!("expected only the main film") };
+        assert!(main.path.ends_with("Movie (2025).mp4"));
+        assert_eq!(main.season, None);
+    }
+
+    #[test]
+    fn episode_title_can_contain_sample() {
+        let library = Library::new(&[
+            "Life/Season 01/Life S01E01.mkv",
+            "Life/Season 01/Life S01E02 - The Sample.mkv",
+            "Life/Season 01/Life S01E03 [Sample].mkv",
+            "Life/Season 01/Life.S01E04-sample.mkv",
+            "Life/Season 01/Life.S01E05.Sample.1080p.mkv",
+            "Life/Season 01/The Sample S01E06.mkv",
+            "Life/Season 01/Sample.mkv",
+        ]);
+        let scan = library.scan();
+        let [show] = scan.items.as_slice() else { panic!("expected one show") };
+        let episodes: Vec<_> = show.media.iter().map(|m| m.ep.unwrap().episode).collect();
+        assert_eq!(episodes, [1, 2, 6]);
+        assert_eq!(scan.skipped.len(), 4);
+        assert!(scan.skipped.iter().all(|(_, reason)| reason == "sample file"));
+    }
+
+    #[test]
+    fn underscore_delimited_season_folder_is_scanned() {
+        let library =
+            Library::new(&["Story/Story_S01_1080p/Story_S01E01.mp4", "Story/Story_S01_1080p/Story_S01E02.mp4"]);
+        let scan = library.scan();
+        let [show] = scan.items.as_slice() else { panic!("expected one show") };
+        assert_eq!(show.kind, Kind::Show);
+        let episodes: Vec<_> = show.media.iter().map(|m| (m.season, m.ep.unwrap().episode)).collect();
+        assert_eq!(episodes, [(Some(1), 1), (Some(1), 2)]);
+        assert!(scan.skipped.is_empty());
+    }
+
+    #[test]
     fn numbered_and_unnumbered_specials() {
         for folder in ["S00", "Season 00", "Special", "Specials"] {
             let library = Library::new(&[&format!("Show/{folder}/Show S00E01.mkv"), &format!("Show/{folder}/OVA.mkv")]);
