@@ -982,6 +982,10 @@ async fn derive(
     }
 
     if affected.is_some() {
+        for album in keep_albums {
+            crate::music::loudness::refresh_album(tx, album).await?;
+        }
+
         sqlx::query(
             "DELETE FROM artists WHERE library = ?
                AND id NOT IN (SELECT artist_id FROM album_artists)
@@ -1069,6 +1073,43 @@ mod tests {
             }
             assert!(rx.try_recv().is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn scan_refreshes_measured_album_loudness_when_tracks_change() {
+        let library = MusicLibrary::new();
+        library.wav("Album/01 - Quiet.wav");
+        let louder = library.wav("Album/02 - Loud.wav");
+        let db = music_db().await;
+        let events = Events::new();
+        library.scan(&db, &events).await;
+        sqlx::query("UPDATE tracks SET loudness = CASE WHEN number = 1 THEN -30 ELSE -10 END, analyzed = 1")
+            .execute(&db)
+            .await
+            .unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let album: i64 = sqlx::query_scalar("SELECT id FROM albums").fetch_one(&mut *tx).await.unwrap();
+        crate::music::loudness::refresh_album(&mut tx, album).await.unwrap();
+        tx.commit().await.unwrap();
+        let loudness: f64 = sqlx::query_scalar("SELECT loudness FROM albums").fetch_one(&db).await.unwrap();
+        assert!((loudness + 12.967).abs() < 0.001);
+
+        std::fs::remove_file(louder).unwrap();
+        library.scan(&db, &events).await;
+        let loudness: Option<f64> = sqlx::query_scalar("SELECT loudness FROM albums").fetch_one(&db).await.unwrap();
+        assert_eq!(loudness, Some(-30.0));
+        let track: (i64, f64) = sqlx::query_as("SELECT analyzed, loudness FROM tracks").fetch_one(&db).await.unwrap();
+        assert_eq!(track, (1, -30.0));
+
+        let new_track = library.wav("Album/3.wav");
+        library.scan(&db, &events).await;
+        let loudness: Option<f64> = sqlx::query_scalar("SELECT loudness FROM albums").fetch_one(&db).await.unwrap();
+        assert_eq!(loudness, None);
+
+        std::fs::remove_file(new_track).unwrap();
+        library.scan(&db, &events).await;
+        let loudness: Option<f64> = sqlx::query_scalar("SELECT loudness FROM albums").fetch_one(&db).await.unwrap();
+        assert_eq!(loudness, Some(-30.0));
     }
 
     #[tokio::test]
