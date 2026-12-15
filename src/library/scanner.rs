@@ -1251,6 +1251,95 @@ mod tests {
         }
     }
 
+    async fn overlapping_duration_probes(stale_first: bool, replacement_duration: Option<f64>) {
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let path = library.0.join("Movie/Movie.mp4");
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM media").fetch_one(&db).await.unwrap();
+
+        let (started, mut probing) = mpsc::unbounded_channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let blocked = Arc::new(std::sync::Mutex::new(blocked));
+        let stale = tokio::spawn({
+            let db = db.clone();
+            async move {
+                crate::media::probe::fill_durations(&db, "Movies", move |_, _| {
+                    started.send(()).unwrap();
+                    blocked.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+                    Ok(Some(90.0))
+                })
+                .await;
+            }
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), probing.recv()).await.unwrap().unwrap();
+        std::fs::write(path, b"replacement").unwrap();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+
+        let measure = move |_: &Path, _: VideoRevision| Ok(replacement_duration);
+        if !stale_first {
+            crate::media::probe::fill_durations(&db, "Movies", measure).await;
+        }
+        release.send(()).unwrap();
+        stale.await.unwrap();
+        if stale_first {
+            let duration: Option<f64> = sqlx::query_scalar("SELECT duration FROM media").fetch_one(&db).await.unwrap();
+            assert_eq!(duration, None);
+            crate::media::probe::fill_durations(&db, "Movies", measure).await;
+        }
+        let current: (i64, Option<f64>) =
+            sqlx::query_as("SELECT id, duration FROM media").fetch_one(&db).await.unwrap();
+        assert_eq!(current, (id, replacement_duration));
+    }
+
+    #[tokio::test]
+    async fn delayed_probe_cannot_overwrite_replacement_duration() {
+        overlapping_duration_probes(false, Some(180.0)).await;
+    }
+
+    #[tokio::test]
+    async fn stale_probe_finishing_first_leaves_replacement_available_to_probe() {
+        overlapping_duration_probes(true, Some(180.0)).await;
+    }
+
+    #[tokio::test]
+    async fn stale_probe_preserves_unknown_duration_on_replacement() {
+        overlapping_duration_probes(false, None).await;
+    }
+
+    #[tokio::test]
+    async fn duration_write_requires_the_current_unmeasured_revision() {
+        use crate::media::probe::store_duration;
+
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let path = library.0.join("Movie/Movie.mp4");
+        let second = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::open(&path).unwrap().set_modified(second + Duration::from_millis(100)).unwrap();
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        let scan = library.scan();
+        let revision = scan.items[0].media[0].revision;
+        apply_scan(&db, &events, "Movies", &scan, std::time::Instant::now()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM media").fetch_one(&db).await.unwrap();
+        let stored_path = path.to_str().unwrap();
+
+        store_duration(&db, id, stored_path, revision, 42.0).await.unwrap();
+        store_duration(&db, id, stored_path, revision, 90.0).await.unwrap();
+        let duration: Option<f64> = sqlx::query_scalar("SELECT duration FROM media").fetch_one(&db).await.unwrap();
+        assert_eq!(duration, Some(42.0));
+
+        std::fs::write(&path, b"other").unwrap();
+        std::fs::File::open(&path).unwrap().set_modified(second + Duration::from_millis(900)).unwrap();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        store_duration(&db, id, stored_path, revision, 90.0).await.unwrap();
+        let row: (i64, Option<f64>) = sqlx::query_as("SELECT id, duration FROM media").fetch_one(&db).await.unwrap();
+        assert_eq!(row, (id, None));
+    }
+
     #[test]
     fn numbered_and_unnumbered_specials() {
         for folder in ["S00", "Season 00", "Special", "Specials"] {

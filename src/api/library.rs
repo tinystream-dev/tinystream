@@ -762,16 +762,12 @@ impl Video {
         let state = ctx.state();
         let path = self.path();
 
-        let info = state.media.probe(&path).await.map_err(|e| {
+        let (info, revision) = state.media.probe_with_revision(&path).await.map_err(|e| {
             ApiError::new(axum::http::StatusCode::UNPROCESSABLE_ENTITY, format!("can't read this file: {e:#}"))
         })?;
 
-        if let Some(d) = info.duration {
-            sqlx::query("UPDATE media SET duration = ? WHERE id = ? AND duration IS NULL")
-                .bind(d)
-                .bind(self.ep.id)
-                .execute(&state.db)
-                .await?;
+        if let (Some(duration), Some(revision)) = (info.duration, revision) {
+            crate::media::probe::store_duration(&state.db, self.ep.id, &self.ep.path, revision, duration).await?;
         }
 
         state.media.prefetch_subtitles(path);
