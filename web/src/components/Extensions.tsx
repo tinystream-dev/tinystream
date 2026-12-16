@@ -472,9 +472,11 @@ export const KINDS: { kind: NotificationKind; label: string }[] = [
   { kind: 'CLIP_READY', label: 'Finished clips' },
 ]
 
+const channelsKey = ['notification-channels'] as const
+
 /** Extensions that deliver your notifications somewhere else too, like ntfy. */
 export function NotificationChannels() {
-  const { data } = useQuery({ queryKey: ['notification-channels'], queryFn: async () => (await request(ChannelsQuery)).notificationChannels })
+  const { data } = useQuery({ queryKey: channelsKey, queryFn: async () => (await request(ChannelsQuery)).notificationChannels })
   if (!data?.length) return null
   return (
     <Card title="Notification channels" description="Get your notifications somewhere else too, besides cobia.">
@@ -489,28 +491,35 @@ export function NotificationChannels() {
 
 function Channel({ channel }: { channel: ChannelFieldsFragment }) {
   const qc = useQueryClient()
-  const [open, setOpen] = useState(channel.on)
+  const [configuring, setConfiguring] = useState(false)
   const [recipient, setRecipient] = useState<Values>(channel.recipient as Values)
   const [kinds, setKinds] = useState<NotificationKind[] | null>(channel.kinds ?? null)
-  const [error, setError] = useState<string | null>(null)
-  const done = () => void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+  const open = channel.on || configuring
+  const refresh = () => qc.invalidateQueries({ queryKey: channelsKey })
+  const updateChannel = async (update: (current: ChannelFieldsFragment) => ChannelFieldsFragment) => {
+    await qc.cancelQueries({ queryKey: channelsKey })
+    qc.setQueryData<ChannelFieldsFragment[]>(channelsKey, (channels) =>
+      channels?.map((current) => current.extension === channel.extension ? update(current) : current),
+    )
+  }
   const save = useMutation({
     mutationFn: () => request(SaveChannel, { extension: channel.extension, recipient, kinds }),
-    onSuccess: () => {
-      setError(null)
+    onSuccess: async ({ saveNotificationChannel }) => {
+      await updateChannel(() => saveNotificationChannel)
       toast({ title: channel.on ? 'Saved' : `${channel.extensionName} is on`, tone: 'ok' })
-      done()
     },
-    onError: (e) => setError((e as Error).message),
+    onSettled: async () => {
+      await refresh()
+      setConfiguring(false)
+    },
   })
   const remove = useMutation({
     mutationFn: () => request(RemoveChannel, { extension: channel.extension }),
-    onSuccess: () => {
-      setOpen(false)
-      done()
-    },
+    onSuccess: () => updateChannel((current) => ({ ...current, on: false, recipient: {}, kinds: null })),
     onError: toastError,
+    onSettled: refresh,
   })
+  const busy = save.isPending || remove.isPending
   const picked = (k: NotificationKind) => kinds === null || kinds.includes(k)
   const pick = (k: NotificationKind) => {
     const next = picked(k) ? KINDS.map((x) => x.kind).filter((x) => x !== k && picked(x)) : [...(kinds ?? []), k]
@@ -520,10 +529,10 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
   return (
     <div>
       <Row label={channel.extensionName} hint={channel.on ? 'On' : undefined}>
-        <Toggle label={channel.extensionName} checked={open} onChange={(v) => (v ? setOpen(true) : channel.on ? remove.mutate() : setOpen(false))} />
+        <Toggle label={channel.extensionName} checked={open} disabled={busy} onChange={(v) => (channel.on ? remove.mutate() : setConfiguring(v))} />
       </Row>
       {open && (
-        <div className="mt-4 space-y-4 border-l-2 border-line pl-4">
+        <fieldset disabled={busy} className="min-w-0 mt-4 space-y-4 border-l-2 border-line pl-4">
           {channel.form.map((f) => (
             <FormInput key={f.name} field={f} value={recipient[f.name] ?? null} onChange={(v) => setRecipient({ ...recipient, [f.name]: v === '' ? null : v })} />
           ))}
@@ -538,13 +547,13 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
             </div>
           </div>
           <div className="flex items-center justify-end gap-3">
-            {error && <p className="text-sm text-danger">{error}</p>}
-            <Button variant="primary" disabled={save.isPending || kinds?.length === 0} onClick={() => save.mutate()}>
+            <Button variant="primary" disabled={busy || kinds?.length === 0} onClick={() => save.mutate()}>
               {channel.on ? 'Save' : 'Turn on'}
             </Button>
           </div>
-        </div>
+        </fieldset>
       )}
+      {save.error && <p role="alert" className="mt-2 text-sm text-danger">{save.error.message}</p>}
     </div>
   )
 }
