@@ -649,6 +649,9 @@ impl Player {
         } else {
             self.play_from(editor.at, true);
         }
+        if let Some(engine) = &self.engine {
+            engine.set("speed", self.rate);
+        }
         self.poke();
     }
 
@@ -1252,6 +1255,20 @@ mod tests {
         assert!(!player.accepts_still("api/clips/still/1?at=11.00&subtitles=s3"));
         player.clipping = None;
         assert!(!player.accepts_still(path));
+    }
+
+    #[test]
+    fn closing_the_editor_restores_mpv_playback_speed() {
+        let mut player = player();
+        player.can_clip = true;
+        player.engine = Some(super::super::engine::Engine::local().unwrap());
+        player.change_rate(1.5);
+
+        player.start_clip(&mut Vec::new());
+        assert_eq!(player.engine.as_ref().unwrap().mpv.get_property::<f64>("speed").unwrap(), 1.0);
+
+        player.close_clip(&mut Vec::new());
+        assert_eq!(player.engine.as_ref().unwrap().mpv.get_property::<f64>("speed").unwrap(), 1.5);
     }
 
     #[test]
