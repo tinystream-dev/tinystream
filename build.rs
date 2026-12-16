@@ -17,11 +17,14 @@ fn main() {
         "web/decoder",
         "decoder/core",
         "web/subtitles",
+        "subtitles",
         "assets/fonts",
         "web/scripts",
         "web/package.json",
         "web/vite.config.ts",
+        "web/tsconfig.json",
         "packages/shared",
+        "bun.lock",
     ] {
         println!("cargo:rerun-if-changed={p}");
     }
