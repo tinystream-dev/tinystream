@@ -28,6 +28,7 @@ class Bitmap {
 function setup() {
   const drawn: { id: number; at: number[] }[] = []
   const loads = new Map<number, (b: Bitmap) => void>()
+  const requests: { id: number; signal?: AbortSignal }[] = []
   const bitmaps: Bitmap[] = []
   const context = {
     canvas: { width: 960, height: 540 },
@@ -35,7 +36,10 @@ function setup() {
     clearRect() { drawn.length = 0 },
     drawImage(b: Bitmap, ...at: number[]) { drawn.push({ id: b.id, at }) },
   }
-  const renderer = new PictureRenderer(track, context as never, (id) => new Promise<Bitmap>((resolve) => loads.set(id, resolve)))
+  const renderer = new PictureRenderer(track, context as never, (id, signal?: AbortSignal) => {
+    requests.push({ id, signal })
+    return new Promise<Bitmap>((resolve) => loads.set(id, resolve))
+  })
   const arrive = async (id: number) => {
     const b = new Bitmap(id)
     bitmaps.push(b)
@@ -43,7 +47,7 @@ function setup() {
     await Promise.resolve()
     return b
   }
-  return { renderer, drawn, loads, bitmaps, arrive }
+  return { renderer, drawn, loads, requests, bitmaps, arrive }
 }
 
 test('the cue showing is the last one started, until it ends', () => {
@@ -77,7 +81,7 @@ test('pictures draw scaled once they arrive, and the ones ahead are fetched mean
 })
 
 test('pictures far behind are let go of, and late ones are closed', async () => {
-  const { renderer, arrive, bitmaps } = setup()
+  const { renderer, drawn, requests, arrive, bitmaps } = setup()
   renderer.draw(1.5, false)
   const first = await arrive(0)
   renderer.draw(15, false)
@@ -86,6 +90,23 @@ test('pictures far behind are let go of, and late ones are closed', async () => 
   expect(late.closed).toBe(true)
   const last = await arrive(8)
   renderer.destroy()
+  expect(requests.every(({ signal }) => signal?.aborted)).toBe(true)
+  const decodedAfterDestroy = await arrive(7)
+  expect(decodedAfterDestroy.closed).toBe(true)
   expect(last.closed).toBe(true)
+  expect(drawn.map((d) => d.id)).toEqual([8])
   expect(bitmaps.every((b) => b.closed)).toBe(true)
+})
+
+test('seeking in and out of the picture window reuses pending requests', async () => {
+  const { renderer, drawn, requests, arrive } = setup()
+  for (let i = 0; i < 5; i++) {
+    renderer.draw(1.5, false)
+    renderer.draw(15, false)
+  }
+  expect(requests.map(({ id }) => id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+  renderer.draw(1.5, false)
+  const first = await arrive(0)
+  expect(first.closed).toBe(false)
+  expect(drawn.map((d) => d.id)).toEqual([0])
 })

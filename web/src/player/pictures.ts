@@ -45,20 +45,23 @@ type Context = Pick<OffscreenCanvasRenderingContext2D, 'clearRect' | 'drawImage'
 
 export class PictureRenderer<B extends Bitmap = ImageBitmap> {
   /** Null once a picture couldn't be had, so it isn't asked for again. */
-  private bitmaps = new Map<number, B | Promise<void> | null>()
+  private bitmaps = new Map<number, B | null>()
+  private pending = new Set<number>()
+  private near = new Set<number>()
   private shown: Cue | null = null
   private complete = true
   private time = 0
-  private destroyed = false
+  private controller = new AbortController()
 
   constructor(
     private track: PictureTrack,
     private context: Context,
-    private load: (id: number) => Promise<B>,
+    private load: (id: number, signal: AbortSignal) => Promise<B>,
   ) {}
 
   /** Draws what shows at `time` (in seconds), if it isn't what's drawn already. */
   draw(time: number, force: boolean) {
+    if (this.controller.signal.aborted) return
     this.time = time
     this.fetch(time)
     const cue = showing(this.track, time)
@@ -72,7 +75,7 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
     this.context.imageSmoothingQuality = 'high'
     for (const p of cue.pictures) {
       const bitmap = this.bitmaps.get(p.id)
-      if (!bitmap || bitmap instanceof Promise) {
+      if (!bitmap) {
         this.complete &&= bitmap === null
         continue
       }
@@ -87,32 +90,38 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
     for (const cue of this.track.cues.slice(Math.max(0, from - BEHIND), Math.max(0, from + 1 + AHEAD))) {
       for (const p of cue.pictures) near.add(p.id)
     }
+    this.near = near
     for (const [id, bitmap] of this.bitmaps) {
       if (near.has(id)) continue
-      if (bitmap && !(bitmap instanceof Promise)) bitmap.close()
+      bitmap?.close()
       this.bitmaps.delete(id)
     }
+    const { signal } = this.controller
     for (const id of near) {
-      if (this.bitmaps.has(id)) continue
-      const loading: Promise<void> = this.load(id).then(
+      if (this.bitmaps.has(id) || this.pending.has(id)) continue
+      this.pending.add(id)
+      void this.load(id, signal).then(
         (bitmap) => {
-          if (this.destroyed || this.bitmaps.get(id) !== loading) return bitmap.close()
+          this.pending.delete(id)
+          if (signal.aborted || !this.near.has(id)) return bitmap.close()
           this.bitmaps.set(id, bitmap)
           if (this.shown?.pictures.some((p) => p.id === id)) this.draw(this.time, true)
         },
         (error) => {
-          if (this.bitmaps.get(id) !== loading) return
+          this.pending.delete(id)
+          if (signal.aborted || !this.near.has(id)) return
           console.warn('subtitles', error)
           this.bitmaps.set(id, null)
         },
       )
-      this.bitmaps.set(id, loading)
     }
   }
 
   destroy() {
-    this.destroyed = true
-    for (const bitmap of this.bitmaps.values()) if (bitmap && !(bitmap instanceof Promise)) bitmap.close()
+    this.controller.abort()
+    for (const bitmap of this.bitmaps.values()) bitmap?.close()
     this.bitmaps.clear()
+    this.pending.clear()
+    this.near.clear()
   }
 }
