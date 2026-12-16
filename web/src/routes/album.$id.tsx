@@ -61,7 +61,7 @@ function kindOf(types: string[], compilation: boolean): string {
 
 function AlbumPage() {
   const id = Number(Route.useParams().id)
-  const { data: album, isPending } = useQuery({ queryKey: ['music', 'album', id], queryFn: async () => (await request(AlbumQuery, { id })).album })
+  const { data: album, isPending, isError, refetch } = useQuery({ queryKey: ['music', 'album', id], queryFn: async () => (await request(AlbumQuery, { id })).album })
   useTitle(album?.name)
   const tint = album?.coverTint ?? null
   const firstArtist = album?.artists[0]?.id
@@ -75,6 +75,13 @@ function AlbumPage() {
   const playing = usePlayer((s) => s.playing)
 
   if (isPending) return <TitleSkeleton />
+  if (!album && isError) return (
+    <Page>
+      <Empty title="Couldn't load this album">
+        <Button onClick={() => void refetch()}>Try again</Button>
+      </Empty>
+    </Page>
+  )
   if (!album) return <Page><Empty title="This album isn't here anymore" /></Page>
 
   const tracks = album.tracks

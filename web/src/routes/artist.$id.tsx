@@ -36,12 +36,19 @@ const ArtistQuery = graphql(`
 
 function ArtistPage() {
   const id = Number(Route.useParams().id)
-  const { data: artist, isPending } = useQuery({ queryKey: ['music', 'artist', id], queryFn: async () => (await request(ArtistQuery, { id })).artist })
+  const { data: artist, isPending, isError, refetch } = useQuery({ queryKey: ['music', 'artist', id], queryFn: async () => (await request(ArtistQuery, { id })).artist })
   useTitle(artist?.name)
   const tint = artist?.coverTint ?? null
   const [all, setAll] = useState(false)
 
   if (isPending) return <TitleSkeleton />
+  if (!artist && isError) return (
+    <Page>
+      <Empty title="Couldn't load this artist">
+        <Button onClick={() => void refetch()}>Try again</Button>
+      </Empty>
+    </Page>
+  )
   if (!artist) return <Page><Empty title="This artist isn't here anymore" /></Page>
 
   const top = artist.topTracks
