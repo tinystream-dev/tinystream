@@ -360,9 +360,10 @@ impl Downloads {
                 return;
             },
             Message::Finished(serial, key, result) => {
-                if self.active.as_ref().is_some_and(|active| active.serial == serial) {
-                    self.active = None;
+                if !self.active.as_ref().is_some_and(|active| active.serial == serial && active.key == key) {
+                    return;
                 }
+                self.active = None;
                 store.change(|index| {
                     let Some(item) = index.items.get_mut(&key) else { return };
                     match result {
@@ -742,6 +743,33 @@ mod tests {
         let video = &index.answer(&store::answer_key("Playback", &json!({ "id": 7 }))).unwrap()["video"];
         assert_eq!(video["position"], 1390.0);
         assert_eq!(video["finished"], true);
+    }
+
+    #[test]
+    fn a_previous_servers_results_leave_the_current_download_alone() {
+        let dir = crate::test_support::Directory::new("switched");
+        let store = Arc::new(Store::open(dir.0.clone()));
+        let key = Key::Video(7);
+        store.change(|index| {
+            index.add(key, true);
+            set(index, key, State::Paused);
+        });
+        let mut downloads = Downloads { store: Some(store.clone()), ..Default::default() };
+        downloads.refresh();
+        let mut effects = Vec::new();
+        for serial in [None, Some(2)] {
+            downloads.active = serial.map(|serial| Active { key, done: 0, total: None, serial, stop: Arc::default() });
+            for result in [Ok(()), Err(fetch::Error::Failed("late".into())), Err(fetch::Error::Unreachable)] {
+                downloads.update(Message::Finished(1, key, result), &mut effects);
+                assert_eq!(store.read(|index| index.items[&key].state), State::Paused);
+                assert_eq!(downloads.active.as_ref().map(|active| active.serial), serial);
+                assert!(!downloads.waiting);
+                assert!(effects.is_empty());
+            }
+        }
+        downloads.update(Message::Finished(2, key, Ok(())), &mut effects);
+        assert!(downloads.active.is_none());
+        assert_eq!(downloads.status(key), Status::Done);
     }
 
     #[test]
