@@ -116,24 +116,23 @@ export function QualityBadge({ track }: { track: Pick<MusicTrack, 'codec' | 'los
 
 export function StarButton({ kind, id, starred, className = '' }: { kind: 'TRACK' | 'ALBUM' | 'ARTIST'; id: number; starred: boolean; className?: string }) {
   const qc = useQueryClient()
-  const [on, setOn] = useState(starred)
-  const [seen, setSeen] = useState(starred)
-  if (seen !== starred) {
-    setSeen(starred)
-    setOn(starred)
-  }
+  const key = `${kind}:${id}`
+  const [state, setState] = useState({ key, starred, on: starred })
+  if (state.key !== key || state.starred !== starred) setState({ key, starred, on: starred })
+  const { on } = state
   return (
     <button
       aria-label={on ? 'Unstar' : 'Star'}
       aria-pressed={on}
       onClick={async (e) => {
         e.stopPropagation()
-        setOn(!on)
+        const optimistic = { ...state, on: !on }
+        setState(optimistic)
         try {
-          await request(StarMutation, { kind, id, starred: !on })
+          await request(StarMutation, { kind, id, starred: optimistic.on })
           void qc.invalidateQueries({ queryKey: ['music'] })
         } catch (err) {
-          setOn(on)
+          setState((current) => current === optimistic ? state : current)
           toastError(err)
         }
       }}
