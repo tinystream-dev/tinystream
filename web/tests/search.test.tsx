@@ -10,6 +10,7 @@ import type { User } from '../src/lib/api'
 
 mock.module('../src/music/worklet.ts?worker&url', () => ({ default: 'worklet.js' }))
 const { Shell } = await import('../src/components/Shell')
+const { music } = await import('../src/music/player')
 const { Route: discoverRoute } = await import('../src/routes/discover')
 
 const user = {
@@ -26,11 +27,12 @@ const routeTree = rootRoute.addChildren([
   discoverRoute.update({ getParentRoute: () => rootRoute, path: '/discover' } as never),
 ])
 
-const searchResults = (titles: unknown[] = []) => ({
+const searchResults = (titles: unknown[] = [], tracks: unknown[] = []) => ({
   search: { titles, videos: [] },
-  musicSearch: { artists: [], albums: [], tracks: [] },
+  musicSearch: { artists: [], albums: [], tracks },
 })
 const title = (id: number, name: string) => ({ id, name, kind: 'MOVIE', poster: null })
+const track = (id: number, title: string, albumId: number | null) => ({ id, title, albumId, artist: 'Artist', album: 'Album', cover: null })
 const mediaResults = {
   addMedia: { hasSources: true, sources: [], errors: [], libraries: [], recommendations: [], shows: [], movies: [], books: [], music: [] },
 }
@@ -74,7 +76,7 @@ beforeEach(async () => {
     const { query, variables } = JSON.parse(String(init?.body))
     const operation = /^\s*query (\w+)/.exec(query)?.[1]
     if (operation === 'Inbox') return Response.json({ data: { notifications: { unread: 0, items: [] } } })
-    if (operation !== 'Search' && operation !== 'AddMedia') {
+    if (operation !== 'Search' && operation !== 'AddMedia' && operation !== 'AlbumTracks') {
       throw new Error(`Unexpected GraphQL operation: ${operation}`)
     }
     const pending = requests.get(operation) ?? []
@@ -264,4 +266,37 @@ test('shortening an Add media search hides its old results and clearing the inpu
   expect(addMediaTerms()).toEqual(['XY', null])
   await respond('AddMedia', 1, { data: mediaResults })
   expect(pageText()).toContain('No items returned from your sources')
+})
+
+async function selectTrack(song: ReturnType<typeof track>) {
+  const requestIndex = searchTerms().length
+  await press('/')
+  await search(song.title)
+  await wait(130)
+  await respond('Search', requestIndex, { data: searchResults([], [song]) })
+  await press('Enter')
+}
+
+test.each([[null], [2]])('a newer song selection wins over a late album lookup (new album: %s)', async (albumId) => {
+  const play = spyOn(music, 'play').mockResolvedValue(undefined)
+  await mount()
+  const older = track(1, 'Earlier song', 1)
+  const newer = track(2, 'Later song', albumId)
+  await selectTrack(older)
+  await selectTrack(newer)
+  if (albumId) await respond('AlbumTracks', 1, { data: { album: { tracks: [newer] } } })
+  expect(play.mock.calls.map(([tracks]) => tracks.map(({ id }) => id))).toEqual([[2]])
+
+  await respond('AlbumTracks', 0, { data: { album: { tracks: [older] } } })
+  expect(play.mock.calls.map(([tracks]) => tracks.map(({ id }) => id))).toEqual([[2]])
+})
+
+test('the selected song still plays with the rest of its album', async () => {
+  const play = spyOn(music, 'play').mockResolvedValue(undefined)
+  await mount()
+  const selected = track(2, 'Selected song', 1)
+  const tracks = [track(1, 'First song', 1), selected, track(3, 'Next song', 1)]
+  await selectTrack(selected)
+  await respond('AlbumTracks', 0, { data: { album: { tracks } } })
+  expect(play.mock.calls).toEqual([[tracks, 1]])
 })

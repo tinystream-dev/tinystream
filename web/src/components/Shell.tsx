@@ -637,10 +637,14 @@ function MoreSheet({
     document.body,
   )
 }
+let trackSelection = 0
+
 /** Plays a song from the search with the rest of its album after it. */
 async function playTrack(t: MusicTrack) {
+  const selection = ++trackSelection
   if (t.albumId == null) return music.play([t])
   const tracks = await albumTracks(t.albumId)
+  if (selection !== trackSelection) return
   const i = tracks.findIndex((x) => x.id === t.id)
   return i < 0 ? music.play([t]) : music.play(tracks, i)
 }
