@@ -197,7 +197,13 @@ function RoomMenu({ client, snap, info }: { client: ListenClient; snap: ListenSn
           )}
           <div className="my-1 border-t border-line" />
           {info.isHost ? (
-            <button className={`${row} !text-danger`} onClick={() => (client.command({ type: 'end' }), void navigate({ to: '/' }))}>
+            <button
+              className={`${row} !text-danger disabled:cursor-not-allowed disabled:opacity-50`}
+              disabled={!snap.connected}
+              onClick={() => {
+                if (!client.command({ type: 'end' })) toast({ title: 'Reconnect before ending the room.', tone: 'danger' })
+              }}
+            >
               <Power /> End the room
             </button>
           ) : (
