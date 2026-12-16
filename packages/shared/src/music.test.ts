@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { afterEach, expect, test } from 'bun:test'
-import { type AudioEngine, DEFAULT_SETTINGS, type EngineEvents, type Item, type MusicTrack, type QueueInput, createPlayer, fadeAfter, gainOf } from './music'
+import { type AudioEngine, DEFAULT_SETTINGS, type EngineEvents, type Item, type MusicTrack, type QueueInput, type RoomControl, createPlayer, fadeAfter, gainOf } from './music'
 
 const track = (id: number, more: Partial<MusicTrack> = {}): MusicTrack => ({
   id,
@@ -53,8 +53,11 @@ class FakeEngine implements AudioEngine {
   loaded: { items: Item[]; start: number }[] = []
   lined: { after: string; items: Item[] }[] = []
   playing = false
+  playCalls = 0
   here: { key: string; time: number } | null = null
   listeners = new Map<string, ((...args: never[]) => void)[]>()
+  onLoad?: (items: Item[], start: number) => Promise<void> | void
+  onPlay?: () => Promise<void> | void
   on<K extends keyof EngineEvents>(event: K, fn: EngineEvents[K]) {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), fn])
     return () => {}
@@ -67,6 +70,7 @@ class FakeEngine implements AudioEngine {
   }
   async load(items: Item[], start = 0) {
     this.loaded.push({ items, start })
+    await this.onLoad?.(items, start)
     this.here = { key: items[0].key, time: start }
   }
   upcoming(after: string, items: Item[]) {
@@ -74,6 +78,8 @@ class FakeEngine implements AudioEngine {
   }
   gain() {}
   async play() {
+    this.playCalls++
+    await this.onPlay?.()
     this.playing = true
   }
   pause() {
@@ -92,7 +98,7 @@ afterEach(() => {
   players = []
 })
 
-function setup(queue: MusicTrack[] = []) {
+function setup(queue: MusicTrack[] = [], overrides: { measure?: (id: number) => Promise<MusicTrack> } = {}) {
   const engine = new FakeEngine()
   const store = new Map<string, string>()
   const saved: QueueInput[] = []
@@ -101,7 +107,7 @@ function setup(queue: MusicTrack[] = []) {
     storage: { get: (k) => store.get(k) ?? null, set: (k, v) => (v == null ? store.delete(k) : store.set(k, v)) },
     queue: async () => ({ tracks: queue, current: 1, position: 42, shuffled: false, repeat: 'OFF' }),
     track: async (id) => track(id),
-    measure: async (id) => track(id),
+    measure: overrides.measure ?? (async (id) => track(id)),
     save: async (input) => saved.push(input),
     played: async () => {},
     nowPlaying: async () => {},
@@ -193,4 +199,157 @@ test('remembers settings', () => {
   const { player, store } = setup()
   player.music.settings({ crossfade: 4 })
   expect(JSON.parse(store.get('cobia.music')!).crossfade).toBe(4)
+})
+
+function deferred<T = void>() {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
+const pending = (id: number) => track(id, { gains: { trackGain: null, trackPeak: null, albumGain: null, albumPeak: null, pending: true } })
+
+const noopRoom: RoomControl<MusicTrack> = {
+  play() {},
+  pause() {},
+  seek() {},
+  skip() {},
+  add() {},
+  remove() {},
+  move() {},
+}
+
+test('rapid skips cancel stale in-flight jump during measure', async () => {
+  const measures = new Map<number, ReturnType<typeof deferred<MusicTrack>>>()
+  const { engine, player } = setup([], {
+    measure: (id) => {
+      const d = deferred<MusicTrack>()
+      measures.set(id, d)
+      return d.promise
+    },
+  })
+  const first = player.music.play([pending(1), track(2), track(3)], 0)
+  player.music.next()
+  await Bun.sleep(0)
+  expect(engine.loaded).toHaveLength(1)
+  expect(engine.loaded[0].items[0].url).toBe('/file/2')
+  expect(engine.playCalls).toBe(1)
+
+  measures.get(1)!.resolve(track(1))
+  await first
+  expect(engine.loaded).toHaveLength(1)
+  expect(engine.playCalls).toBe(1)
+  expect(player.getState().index).toBe(1)
+  expect(player.getState().playing).toBe(true)
+})
+
+test('rapid skips cancel stale in-flight jump during load', async () => {
+  const loads: ReturnType<typeof deferred<void>>[] = []
+  const { engine, player } = setup()
+  engine.onLoad = () => {
+    const d = deferred()
+    loads.push(d)
+    return d.promise
+  }
+  const first = player.music.play([track(1), track(2)], 0)
+  player.music.next()
+  expect(loads).toHaveLength(2)
+
+  loads[0].resolve()
+  await first
+  expect(engine.playCalls).toBe(0)
+  expect(player.getState().playing).toBe(false)
+
+  loads[1].resolve()
+  await Bun.sleep(0)
+  expect(engine.playCalls).toBe(1)
+  expect(player.getState().index).toBe(1)
+  expect(player.getState().playing).toBe(true)
+})
+
+test('pause cancels in-flight jump during measure and load', async () => {
+  const m = deferred<MusicTrack>()
+  const { engine, player } = setup([], { measure: () => m.promise })
+  const p1 = player.music.play([pending(1), track(2)], 0)
+  player.music.pause()
+  expect(player.getState().waiting).toBe(false)
+  m.resolve(track(1))
+  await p1
+  expect(engine.loaded).toHaveLength(0)
+  expect(engine.playCalls).toBe(0)
+  expect(player.getState().playing).toBe(false)
+
+  const l = deferred()
+  engine.onLoad = () => l.promise
+  const p2 = player.music.play([track(1), track(2)], 0)
+  player.music.pause()
+  l.resolve()
+  await p2
+  expect(engine.playCalls).toBe(0)
+  expect(player.getState().playing).toBe(false)
+  expect(player.getState().waiting).toBe(false)
+})
+
+test('clear cancels in-flight jump', async () => {
+  const m = deferred<MusicTrack>()
+  const { engine, player } = setup([], { measure: () => m.promise })
+  const p = player.music.play([pending(1)], 0)
+  player.music.clear()
+  m.resolve(track(1))
+  await p
+  expect(engine.loaded).toHaveLength(0)
+  expect(engine.playCalls).toBe(0)
+  expect(player.getState().queue).toHaveLength(0)
+  expect(player.getState().playing).toBe(false)
+})
+
+test('enterRoom and leaveRoom cancel in-flight jump', async () => {
+  const m1 = deferred<MusicTrack>()
+  const { engine, player } = setup([], { measure: () => m1.promise })
+  const p1 = player.music.play([pending(1)], 0)
+  await player.music.enterRoom('ABC', noopRoom)
+  m1.resolve(track(1))
+  await p1
+  expect(engine.loaded).toHaveLength(0)
+  expect(engine.playCalls).toBe(0)
+  expect(player.getState().room).toBe('ABC')
+  expect(player.getState().playing).toBe(false)
+
+  const l = deferred()
+  engine.onLoad = () => l.promise
+  const p2 = player.music.follow([track(2)], 0, 5, true)
+  await player.music.leaveRoom()
+  l.resolve()
+  await p2
+  expect(engine.loaded).toHaveLength(1)
+  expect(engine.playCalls).toBe(0)
+  expect(player.getState().room).toBeNull()
+  expect(player.getState().playing).toBe(false)
+})
+
+test('followRemote cancels in-flight jump', async () => {
+  const m = deferred<MusicTrack>()
+  const { engine, player } = setup([], { measure: () => m.promise })
+  const p = player.music.play([pending(1)], 0)
+  await player.followRemote('Feishin', 9, 15, false)
+  m.resolve(track(1))
+  await p
+  expect(engine.loaded).toHaveLength(0)
+  expect(engine.playCalls).toBe(0)
+  expect(player.getState().playing).toBe(false)
+  expect(player.getState().remote?.client).toBe('Feishin')
+})
+
+test('pause during play silences the engine when it finishes starting', async () => {
+  const { engine, player } = setup()
+  const gate = deferred()
+  engine.onPlay = () => gate.promise
+  const playing = player.music.play([track(1)], 0)
+  await Bun.sleep(0)
+  expect(engine.playCalls).toBe(1)
+  player.music.pause()
+  gate.resolve()
+  await playing
+  expect(player.getState().playing).toBe(false)
+  expect(engine.playing).toBe(false)
 })
