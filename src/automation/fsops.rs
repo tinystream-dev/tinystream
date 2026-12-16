@@ -276,21 +276,23 @@ pub async fn undo(db: &SqlitePool, batch: &str) -> anyhow::Result<UndoReport> {
 }
 
 /// Where `path` is now, following any renames made after it was put there.
-async fn current_path(db: &SqlitePool, path: String) -> anyhow::Result<String> {
+async fn current_path(db: &SqlitePool, path: String, mut after_id: i64) -> anyhow::Result<String> {
     let mut at = path;
 
-    for _ in 0..32 {
-        let next: Option<String> = sqlx::query_scalar(
-            "SELECT dst FROM file_ops WHERE kind = 'rename' AND src = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1",
-        )
-        .bind(&at)
-        .fetch_optional(db)
-        .await?;
-
-        match next {
-            Some(n) => at = n,
-            None => break,
-        }
+    while let Some((id, dst)) = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, dst || substr(?1, length(src) + 1) FROM file_ops
+         WHERE kind = 'rename' AND undone_at IS NULL AND id > ?2
+           AND (src = ?1 OR substr(?1, 1, length(src) + 1) = src || ?3)
+         ORDER BY id LIMIT 1",
+    )
+    .bind(&at)
+    .bind(after_id)
+    .bind(MAIN_SEPARATOR_STR)
+    .fetch_optional(db)
+    .await?
+    {
+        after_id = id;
+        at = dst;
     }
 
     Ok(at)
@@ -330,7 +332,7 @@ pub async fn delete_placed(db: &SqlitePool, batch: &str, season: Option<u32>) ->
     for (id, kind, dst) in ops {
         let result: anyhow::Result<()> = match kind.as_str() {
             "hardlink" | "copy" | "move" => {
-                let at = PathBuf::from(current_path(db, dst).await?);
+                let at = PathBuf::from(current_path(db, dst, id).await?);
 
                 if season.is_some() && season_of(db, &at).await? != season {
                     continue;
@@ -494,6 +496,51 @@ mod tests {
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert!(!renamed.exists() && !src.exists());
         assert!(!dir.join("lib").exists());
+    }
+
+    #[tokio::test]
+    async fn delete_placed_follows_parent_rename_for_selected_season() {
+        let db = db().await;
+        let dir = std::env::temp_dir().join(format!("ts-fsops-files-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let show = dir.join("Show");
+        let old_season = show.join("Season_%");
+        let new_season = show.join("Season 01");
+        let other_episode = show.join("Season_% Extra/episode.mkv");
+        let batch = Batch::new(&db, "import-3", "test");
+        sqlx::query("INSERT INTO items (id, library, kind, path, folder_title, title, sort_title, added_at, updated_at) VALUES (1, 'test', 'show', ?, 'Show', 'Show', 'Show', 0, 0)")
+            .bind(show.to_string_lossy().as_ref()).execute(&db).await.unwrap();
+
+        for (season, placed) in [(1, old_season.join("episode.mkv")), (2, other_episode.clone())] {
+            let src = dir.join(format!("download-{season}.mkv"));
+            std::fs::write(&src, b"video").unwrap();
+            batch.transfer(&src, &placed, &[Transfer::Copy]).await.unwrap();
+            sqlx::query("INSERT INTO media (item_id, path, size, mtime, added_at, season) VALUES (1, ?, 5, 0, 0, ?)")
+                .bind(placed.to_string_lossy().as_ref())
+                .bind(season)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+
+        let rename = Batch::new(&db, "rename-season", "test");
+        rename.rename(&old_season, &new_season).await.unwrap();
+        let renamed_episode = new_season.join("renamed.mkv");
+        rename.rename(&new_season.join("episode.mkv"), &renamed_episode).await.unwrap();
+        let report = delete_placed(&db, "import-3", Some(1)).await.unwrap();
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert!(!renamed_episode.exists());
+        assert!(other_episode.exists());
+        let catalog: Vec<String> = sqlx::query_scalar("SELECT path FROM media").fetch_all(&db).await.unwrap();
+        assert_eq!(catalog, vec![other_episode.to_string_lossy().into_owned()]);
+        let active_copies: Vec<String> = sqlx::query_scalar(
+            "SELECT dst FROM file_ops WHERE batch = 'import-3' AND kind = 'copy' AND undone_at IS NULL",
+        )
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        assert_eq!(active_copies, catalog);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
