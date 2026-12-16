@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { afterAll, afterEach, expect, test } from 'bun:test'
+import { afterAll, afterEach, expect, spyOn, test } from 'bun:test'
 import { StreamEngine } from '../src/player/engine'
 
-const original = { MediaSource: globalThis.MediaSource, fetch: globalThis.fetch }
+const original = { MediaSource: globalThis.MediaSource, fetch: globalThis.fetch, document: globalThis.document }
+const page = { visibilityState: 'visible' }
 const originalCreate = URL.createObjectURL
 const originalRevoke = URL.revokeObjectURL
 let source: MediaSourceStub
@@ -22,6 +23,7 @@ class MediaSourceStub extends EventTarget {
   endOfStream() { ended = true }
 }
 globalThis.MediaSource = MediaSourceStub as never
+globalThis.document = page as Document
 URL.createObjectURL = () => 'blob:test'
 URL.revokeObjectURL = () => {}
 const video = () => Object.assign(new EventTarget(), {
@@ -227,5 +229,66 @@ for (const event of ['waiting', 'stalled']) {
     } finally { engine.destroy() }
   })
 }
+
+async function watchFrames(sample: (v: HTMLVideoElement, tick: (seconds?: number) => void, page: { visibilityState: string }, failures: string[]) => void) {
+  const interval = globalThis.setInterval
+  let poll!: () => void
+  let elapsed = 0
+  const clock = spyOn(performance, 'now').mockImplementation(() => elapsed)
+  globalThis.setInterval = ((callback: () => void) => { poll = callback }) as never
+  globalThis.fetch = pendingHeaders as never
+  const v = Object.assign(video(), { playbackRate: 3, readyState: 3, HAVE_FUTURE_DATA: 3 })
+  const failures: string[] = []
+  const engine = new StreamEngine(v, '/media/1', 1800, plan, event => { if (event.failure) failures.push(event.failure.kind) })
+  try {
+    const started = engine.start(0)
+    source.dispatchEvent(new Event('sourceopen'))
+    await started
+    sample(v, (seconds = 1) => {
+      elapsed += seconds * 1000
+      poll()
+    }, page, failures)
+  } finally {
+    engine.destroy()
+    clock.mockRestore()
+    page.visibilityState = 'visible'
+    globalThis.setInterval = interval
+  }
+}
+
+for (const seconds of [1, 1.35]) {
+  test(`a frame stall at 3× is detected with ${seconds}s between samples`, async () => {
+    await watchFrames((v, tick, _page, failures) => {
+      for (let i = 0; i < 3; i++) {
+        v.currentTime += 3 * seconds
+        tick(seconds)
+      }
+      expect(failures).toEqual(['decode'])
+    })
+  })
+}
+
+test('frame stall detection skips seeks and hidden playback', async () => {
+  await watchFrames((v, tick, page, failures) => {
+    for (let i = 0; i < 3; i++) {
+      v.currentTime += 2.5
+      v.dispatchEvent(new Event('seeking'))
+      tick()
+    }
+    v.currentTime += 30
+    tick()
+    expect(failures).toEqual([])
+
+    page.visibilityState = 'hidden'
+    for (let i = 0; i < 3; i++) {
+      v.currentTime += 3
+      tick()
+    }
+    page.visibilityState = 'visible'
+    v.currentTime += 9
+    tick(3)
+    expect(failures).toEqual([])
+  })
+})
 
 afterAll(() => { Object.assign(globalThis, original); URL.createObjectURL = originalCreate; URL.revokeObjectURL = originalRevoke })

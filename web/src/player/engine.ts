@@ -175,7 +175,11 @@ export class StreamEngine {
   private front: number | null = null
   /** SourceBuffer operations, one at a time (see `exclusive`). */
   private queue = Promise.resolve()
-  private onSeeking = () => this.seeked()
+  private seekedSinceSample = false
+  private onSeeking = () => {
+    this.seekedSinceSample = true
+    this.seeked()
+  }
   private onBuffering = (e: Event) => {
     if (e.type === 'stalled' || !this.exhausted()) this.recover()
   }
@@ -274,15 +278,20 @@ export class StreamEngine {
       }
       next()
     }
-    let last = { time: v.currentTime, ...this.stats() }
+    const sample = () => ({ time: v.currentTime, wallTime: performance.now(), visible: document.visibilityState === 'visible', ...this.stats() })
+    let last = sample()
     let sinceDecoded = 0
     let sinceShown = 0
     let span = { decoded: 0, dropped: 0 }
     this.watch = setInterval(() => {
-      const now = { time: v.currentTime, ...this.stats() }
+      const now = sample()
       const dt = now.time - last.time
-      // Seeks jump, and hidden pages may stop drawing.
-      const watching = !v.paused && !v.seeking && v.readyState >= v.HAVE_FUTURE_DATA && document.visibilityState === 'visible' && dt > 0 && dt < 3
+      const expectedAdvance = ((now.wallTime - last.wallTime) / 1000) * v.playbackRate
+      // Allow timing drift while excluding seek jumps and hidden pages that may stop drawing.
+      const watching =
+        !v.paused && !v.seeking && !this.seekedSinceSample && v.readyState >= v.HAVE_FUTURE_DATA &&
+        last.visible && now.visible && dt > 0 && dt <= expectedAdvance + 1
+      this.seekedSinceSample = false
       sinceDecoded = now.decoded !== last.decoded ? 0 : sinceDecoded + (watching ? dt : 0)
       sinceShown = now.shown !== last.shown ? 0 : sinceShown + (watching ? dt : 0)
       if (watching) {
