@@ -176,6 +176,9 @@ export class StreamEngine {
   /** SourceBuffer operations, one at a time (see `exclusive`). */
   private queue = Promise.resolve()
   private onSeeking = () => this.seeked()
+  private onBuffering = (e: Event) => {
+    if (e.type === 'stalled' || !this.exhausted()) this.recover()
+  }
   private onError = () => this.fail(mediaFailure(this.video.error))
   private failed = false
   /** Frames the browser says it put on screen (null where it can't say). */
@@ -204,6 +207,8 @@ export class StreamEngine {
       if (this.duration) this.ms.duration = this.duration
       this.sb = this.ms.addSourceBuffer(this.streamPlan.mime)
       this.video.addEventListener('seeking', this.onSeeking)
+      this.video.addEventListener('waiting', this.onBuffering)
+      this.video.addEventListener('stalled', this.onBuffering)
       this.video.addEventListener('error', this.onError)
       this.video.currentTime = start
       this.watchFrames()
@@ -212,6 +217,8 @@ export class StreamEngine {
       if (!this.destroyed) {
         this.ctrl?.abort()
         this.video.removeEventListener('seeking', this.onSeeking)
+        this.video.removeEventListener('waiting', this.onBuffering)
+        this.video.removeEventListener('stalled', this.onBuffering)
         this.video.removeEventListener('error', this.onError)
         this.video.removeAttribute('src')
         this.video.load()
@@ -228,6 +235,8 @@ export class StreamEngine {
     clearInterval(this.watch)
     this.video.cancelVideoFrameCallback?.(this.frameCallback)
     this.video.removeEventListener('seeking', this.onSeeking)
+    this.video.removeEventListener('waiting', this.onBuffering)
+    this.video.removeEventListener('stalled', this.onBuffering)
     this.video.removeEventListener('error', this.onError)
     this.video.removeAttribute('src')
     this.video.load()
@@ -510,11 +519,11 @@ export class StreamEngine {
     return this.endReached && (!this.duration || this.video.currentTime >= this.duration - END_SLACK) && !this.isBuffered(this.video.currentTime)
   }
 
-  /** Called when the video stalls; restarts the stream if ours has ended early. */
-  recover() {
+  /** Restarts playback when the current request can't fill a gap at the playhead. */
+  private recover() {
     const t = this.video.currentTime
-    if (!this.isBuffered(t) && (this.endReached ? !this.duration || t < this.duration - 1 : false)) {
-      void this.load(t)
-    }
+    if (this.failed || this.isBuffered(t)) return
+    const behindStream = this.activeFrom !== null && t + 0.1 < (this.front === null ? this.activeFrom : this.filling()[0])
+    if (behindStream || (this.endReached && (!this.duration || t < this.duration - 1))) void this.load(t)
   }
 }

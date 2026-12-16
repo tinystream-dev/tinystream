@@ -308,7 +308,6 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
             onPlaying={() => setLoading(false)}
             onCanPlay={() => setLoading(false)}
             onSeeked={() => setLoading(false)}
-            onStalled={() => engine.current?.recover()}
             onEnded={(e) => {
               // A range that runs to the very end loops too.
               const v = e.currentTarget

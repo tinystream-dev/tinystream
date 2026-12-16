@@ -10,6 +10,7 @@ let source: MediaSourceStub
 let failSetup = false
 let bufferEnd = 0
 let ended = false
+let ranges: [number, number][] | null = null
 class MediaSourceStub extends EventTarget {
   readyState = 'open'
   duration = 0
@@ -26,11 +27,15 @@ URL.revokeObjectURL = () => {}
 const video = () => Object.assign(new EventTarget(), {
   src: '', currentTime: 0, paused: false, seeking: false, readyState: 0, error: null,
   getVideoPlaybackQuality: () => ({ totalVideoFrames: 0, droppedVideoFrames: 0 }),
-  buffered: { get length() { return bufferEnd ? 1 : 0 }, start: () => 0, end: () => bufferEnd },
+  buffered: {
+    get length() { return ranges?.length ?? (bufferEnd ? 1 : 0) },
+    start: (i: number) => ranges?.[i][0] ?? 0,
+    end: (i: number) => ranges?.[i][1] ?? bufferEnd,
+  },
   removeAttribute() {}, load() {},
 }) as unknown as HTMLVideoElement
 const plan = { mime: 'invalid', video: 'copy', height: 720, audio: null, audioMode: 'copy', describe: '' } as const
-afterEach(() => { failSetup = false })
+afterEach(() => { failSetup = false; ranges = null })
 const settle = () => new Promise(resolve => setTimeout(resolve, 10))
 
 test('setup failures notify the player', async () => {
@@ -125,5 +130,48 @@ test('paused playback does not restart a quiet response', async () => {
     expect(errors).toEqual([])
   } finally { engine.destroy(); globalThis.setTimeout = timeout }
 })
+
+for (const event of ['waiting', 'stalled']) {
+  test(`${event} resumes fetching after playing through a detached range`, async () => {
+    ranges = [[0, 50], [300, 359]]
+    const requests: number[] = []
+    const signals: AbortSignal[] = []
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      requests.push(Number(new URL(url, 'https://example.test').searchParams.get('start')))
+      signals.push(init.signal!)
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array([1])) },
+      }))
+    }) as never
+    const v = video()
+    const engine = new StreamEngine(v, '/media/1', 1800, plan, () => {})
+    try {
+      const started = engine.start(300)
+      source.dispatchEvent(new Event('sourceopen'))
+      await started
+      await settle()
+
+      ranges = [[0, 50], [300, 365]]
+      v.currentTime = 365
+      v.dispatchEvent(new Event(event))
+      await settle()
+      expect(requests).toEqual([300])
+
+      v.currentTime = 10
+      v.dispatchEvent(new Event('seeking'))
+      v.dispatchEvent(new Event(event))
+      await settle()
+      expect(requests).toEqual([300])
+
+      v.currentTime = 50
+      v.dispatchEvent(new Event(event))
+      v.dispatchEvent(new Event(event))
+      await settle()
+      expect(requests).toEqual([300, 50])
+      expect(signals[0].aborted).toBe(true)
+      expect(signals[1].aborted).toBe(false)
+    } finally { engine.destroy() }
+  })
+}
 
 afterAll(() => { Object.assign(globalThis, original); URL.createObjectURL = originalCreate; URL.revokeObjectURL = originalRevoke })
