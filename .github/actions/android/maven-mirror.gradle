@@ -1,12 +1,15 @@
+def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
 def mirror = { RepositoryHandler repositories ->
     repositories.withType(MavenArtifactRepository).configureEach { repository ->
         if (repository.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {
-            repository.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            repository.url = centralMirror
         }
     }
 }
 
 beforeSettings { settings ->
+    // Settings plugins in included builds otherwise resolve their classpath through the plugin portal.
+    settings.buildscript.repositories.maven { url = centralMirror }
     mirror(settings.pluginManagement.repositories)
     mirror(settings.dependencyResolutionManagement.repositories)
 }
