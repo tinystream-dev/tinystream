@@ -495,18 +495,22 @@ pub async fn albums(
             q.push(" ORDER BY a.sort_title, a.id");
         },
         AlbumOrder::Artist => {
-            q.push(" ORDER BY lower(a.artist), a.year, a.sort_title");
+            q.push(" ORDER BY lower(a.artist), a.year, a.sort_title, a.id");
         },
         AlbumOrder::Year => {
             let desc = filter.years.is_some_and(|(from, to)| from > to);
-            q.push(if desc { " ORDER BY a.year DESC, a.sort_title" } else { " ORDER BY a.year, a.sort_title" });
+            q.push(if desc {
+                " ORDER BY a.year DESC, a.sort_title, a.id"
+            } else {
+                " ORDER BY a.year, a.sort_title, a.id"
+            });
         },
         AlbumOrder::Random => {
             q.push(" ORDER BY random()");
         },
         AlbumOrder::Recent => {
             q.push(format!(" AND {played}")).push_bind(user_id).push(") IS NOT NULL");
-            q.push(format!(" ORDER BY {played}")).push_bind(user_id).push(") DESC");
+            q.push(format!(" ORDER BY {played}")).push_bind(user_id).push(") DESC, a.id");
         },
         AlbumOrder::Frequent => {
             let count = "(SELECT COUNT(*) FROM plays p JOIN tracks t ON t.path = p.track_path WHERE t.album_id = a.id AND p.user_id = ";
@@ -595,7 +599,7 @@ pub async fn search_tracks(
     if w.is_empty() {
         q.push(" ORDER BY t.id");
     } else {
-        q.push(" ORDER BY (lower(t.title) = ").push_bind(query.trim().to_lowercase()).push(") DESC, t.title");
+        q.push(" ORDER BY (lower(t.title) = ").push_bind(query.trim().to_lowercase()).push(") DESC, t.title, t.id");
     }
 
     q.push(" LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
@@ -933,6 +937,39 @@ mod literal_search_tests {
         assert!(search_tracks(&db, &libs, "Two _", 0, 10).await.unwrap().is_empty());
         let page = search_tracks(&db, &libs, "   ", 1, 1).await.unwrap();
         assert_eq!(page[0].title, "Two");
+
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn music_pages_break_sort_ties_by_id() {
+        let path = std::env::temp_dir().join(format!("cobia-music-pages-{}.db", uuid::Uuid::new_v4()));
+        let db = crate::db::open(&path).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO albums (id, library, key, title, sort_title, artist, year, dir, added_at)
+             VALUES (9, 'm', '1', 'Record', 'record', 'Artist', 2000, '/', 0),
+                    (2, 'm', '2', 'Record', 'record', 'Artist', 2000, '/', 0);
+             INSERT INTO tracks (id, library, album_id, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES (9, 'm', 9, '1', 0, 0, '1', 'Song', 'Artist', 'Record', 1, 'mp3', 'mp3', 0),
+                    (2, 'm', 2, '2', 0, 0, '2', 'Song', 'Artist', 'Record', 1, 'mp3', 'mp3', 0);
+             INSERT INTO users (id, handle, username, password_hash, created_at)
+             VALUES (1, 'listener', 'listener', '', 0);
+             INSERT INTO plays (user_id, track_path, played_at) VALUES (1, '1', 100), (1, '2', 100);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let libs = ["m".to_owned()];
+        for (offset, id) in [(0, 2), (1, 9)] {
+            let tracks = search_tracks(&db, &libs, "Song", offset, 1).await.unwrap();
+            assert_eq!(tracks[0].id, id);
+            for order in [AlbumOrder::Artist, AlbumOrder::Year, AlbumOrder::Recent] {
+                let page = albums(&db, &libs, 1, order, &AlbumFilter::default(), offset, 1).await.unwrap();
+                assert_eq!(page[0].id, id);
+            }
+        }
 
         db.close().await;
         std::fs::remove_file(path).unwrap();
