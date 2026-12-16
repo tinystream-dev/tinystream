@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link2 } from 'lucide-react'
 import { graphql } from '../gql'
-import { request } from '../lib/api'
+import { ApiError, request } from '../lib/api'
 import { Card } from './SettingsKit'
 import { Button } from './ui'
 
@@ -29,7 +29,7 @@ export function LinkedAccounts() {
   const { data } = useQuery({ queryKey: ['linked-accounts'], queryFn: async () => (await request(LinkedAccountsQuery)).linkedAccounts })
   const unlink = useMutation({
     mutationFn: (extension: string) => request(UnlinkAccount, { extension }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['linked-accounts'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['linked-accounts'] }),
   })
   if (!data?.length) return null
   const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
@@ -45,6 +45,11 @@ export function LinkedAccounts() {
               <p className="text-xs text-ink-3">
                 {a.extensionName}, linked {date(a.linkedAt)}
               </p>
+              {unlink.isError && unlink.variables === a.extension && (
+                <p role="alert" className="mt-1 text-sm text-danger">
+                  Couldn’t unlink this account. {unlink.error instanceof ApiError ? unlink.error.message : 'Check your connection and try again.'}
+                </p>
+              )}
             </div>
             <Button variant="plain" disabled={unlink.isPending} onClick={() => unlink.mutate(a.extension)}>
               Unlink
