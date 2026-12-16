@@ -176,6 +176,24 @@ test('picks up the queue where it was left, paused', async () => {
   expect(engine.loaded[0].items[0].url).toBe('/file/2')
 })
 
+test('room entry and a simultaneous lifecycle flush both finish after one save', async () => {
+  const { player, saved } = setup()
+  await player.music.play([track(1)])
+  const joining = player.music.enterRoom('room', { play() {}, pause() {}, seek() {}, skip() {}, add() {}, remove() {}, move() {} })
+  await Promise.all([joining, player.flush()])
+  expect(player.getState().room).toBe('room')
+  expect(saved.map((q) => q.tracks)).toEqual([[1]])
+}, 1000)
+
+test('disposing settles a pending flush without saving', async () => {
+  const { player, saved } = setup()
+  await player.music.play([track(1)])
+  const pending = player.flush()
+  player.dispose()
+  await pending
+  expect(saved).toHaveLength(0)
+}, 1000)
+
 test('remembers settings', () => {
   const { player, store } = setup()
   player.music.settings({ crossfade: 4 })

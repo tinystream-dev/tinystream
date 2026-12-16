@@ -405,25 +405,34 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
   }
 
   let saving: ReturnType<typeof setTimeout> | null = null
+  let pendingSave: { promise: Promise<void>; resolve: () => void } | null = null
 
   /** Writes the queue to the server soon, so other apps see it. */
   function save(soon = 1500): Promise<void> {
     if (saving) clearTimeout(saving)
-    return new Promise((resolve) => {
-      saving = setTimeout(async () => {
-        saving = null
-        if ((state.queue.length === 0 && !restored) || state.room || state.remote) return resolve()
-        const input = {
+    if (!pendingSave) {
+      let resolve!: () => void
+      const promise = new Promise<void>((done) => { resolve = done })
+      pendingSave = { promise, resolve }
+    }
+    const batch = pendingSave
+    saving = setTimeout(async () => {
+      saving = null
+      pendingSave = null
+      try {
+        if ((state.queue.length === 0 && !restored) || state.room || state.remote) return
+        await host.save({
           tracks: state.queue.map((e) => e.track.id),
           current: state.index,
           position: position()?.time ?? 0,
           shuffled: state.shuffled,
           repeat: state.repeat,
-        }
-        await host.save(input).catch(() => {})
-        resolve()
-      }, soon)
-    })
+        }).catch(() => {})
+      } finally {
+        batch.resolve()
+      }
+    }, soon)
+    return batch.promise
   }
 
   let restored = false
@@ -768,6 +777,9 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
     dispose() {
       timers.forEach(clearInterval)
       if (saving) clearTimeout(saving)
+      saving = null
+      pendingSave?.resolve()
+      pendingSave = null
       engine?.stop()
       host.playing?.(false)
       subscribers.clear()
