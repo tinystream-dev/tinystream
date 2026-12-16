@@ -105,10 +105,10 @@ pub(super) fn user(manager: bool) -> User {
 async fn series_options_are_available_to_show_managers() {
     let fixture = Fixture::new(
         "
-[[profiles]]
+[[profile]]
 name = 'HD'
 
-[[sources]]
+[[source]]
 name = 'Example'
 kind = 'torznab'
 url = 'https://example.invalid'
