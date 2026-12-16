@@ -93,7 +93,12 @@ export type MusicHost<T extends MusicTrack> = {
   progress?(entry: Entry<T>, time: number): void
 }
 
-export type Entry<T extends MusicTrack = MusicTrack> = { uid: string; track: T; fallback?: boolean }
+export type Entry<T extends MusicTrack = MusicTrack> = {
+  uid: string
+  track: T
+  fallback?: boolean
+  source?: { list: string; index: number }
+}
 
 /** Another app playing (Feishin, Symfonium…), shown here without a sound. */
 export type Remote = {
@@ -513,9 +518,9 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
 
   const music = {
     /** Plays these tracks, from the one at `start`. */
-    async play(tracks: T[], start = 0, shuffle = false) {
+    async play(tracks: T[], start = 0, shuffle = false, source?: string) {
       if (!tracks.length) return
-      let queue = tracks.map(entry)
+      let queue = tracks.map((track, index) => source === undefined ? entry(track) : { ...entry(track), source: { list: source, index } })
       let index = Math.max(0, Math.min(start, queue.length - 1))
       let unshuffled: Entry<T>[] | null = null
       if (shuffle) {

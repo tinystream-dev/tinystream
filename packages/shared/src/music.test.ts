@@ -127,6 +127,23 @@ test('follows the engine to the next track', async () => {
   expect(player.getState().index).toBe(1)
 })
 
+test('repeated tracks keep their original list occurrences and play from the chosen one', async () => {
+  const { engine, player } = setup()
+  const tracks = [track(1), track(2), track(1)]
+  await player.music.play(tracks, 0, false, 'playlist:7')
+  expect(player.current()?.source).toEqual({ list: 'playlist:7', index: 0 })
+  expect(engine.loaded[0].items.map((item) => item.url)).toEqual(['/file/1', '/file/2', '/file/1'])
+  const first = player.current()?.uid
+
+  await player.music.play(tracks, 2, false, 'playlist:7')
+  expect(player.current()?.source).toEqual({ list: 'playlist:7', index: 2 })
+  expect(player.current()?.uid).not.toBe(first)
+  expect(engine.loaded[1].items.map((item) => item.url)).toEqual(['/file/1'])
+
+  player.music.shuffle(true)
+  expect(player.current()?.source).toEqual({ list: 'playlist:7', index: 2 })
+})
+
 test('keeps lining up as each track starts', async () => {
   const { engine, player } = setup()
   await player.music.play([1, 2, 3, 4, 5, 6].map((id) => track(id)), 0)

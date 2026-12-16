@@ -112,7 +112,7 @@ function Songs({ library }: { library: string }) {
         <Search className="size-4 text-ink-3" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a song" className="flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3" />
       </Squircle>
-      {data && data.length === 0 ? <Empty title={query ? `Nothing called “${query}”` : 'No songs here yet'} /> : <TrackList tracks={data ?? []} showAlbum />}
+      {data && data.length === 0 ? <Empty title={query ? `Nothing called “${query}”` : 'No songs here yet'} /> : <TrackList tracks={data ?? []} source={JSON.stringify(['songs', library, query])} showAlbum />}
     </>
   )
 }
