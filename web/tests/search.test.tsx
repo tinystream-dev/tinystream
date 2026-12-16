@@ -235,3 +235,33 @@ test('typing in Add media updates the URL without trimming the draft in the inpu
   expect(new URLSearchParams(history.location.search).get('q')).toBe('New title')
   expect(addMediaTerms()).toEqual(['Alpha', 'New title'])
 })
+
+test.each([['X'], ['1']])('a direct one-character Add media search for %s explains the minimum', async (term) => {
+  await mount(`/discover?q=${term}`)
+  await wait(370)
+  expect(addMediaInput().value).toBe(term)
+  expect(addMediaTerms()).toEqual([])
+  expect(browser.document.querySelectorAll('.bone')).toHaveLength(0)
+  expect(pageText()).toContain('Enter at least 2 characters to search')
+})
+
+test('shortening an Add media search hides its old results and clearing the input browses again', async () => {
+  const { history } = await mount('/discover?q=XY')
+  await respond('AddMedia', 0, { data: mediaResults })
+  expect(pageText()).toContain('Nothing called “XY”')
+
+  await type(addMediaInput(), 'X')
+  await wait(370)
+  expect(history.location.href).toBe('/discover?q=X')
+  expect(addMediaTerms()).toEqual(['XY'])
+  expect(browser.document.querySelectorAll('.bone')).toHaveLength(0)
+  expect(pageText()).toContain('Enter at least 2 characters to search')
+  expect(pageText()).not.toContain('Nothing called')
+
+  await type(addMediaInput(), '')
+  await wait(370)
+  expect(history.location.href).toBe('/discover')
+  expect(addMediaTerms()).toEqual(['XY', null])
+  await respond('AddMedia', 1, { data: mediaResults })
+  expect(pageText()).toContain('No items returned from your sources')
+})

@@ -23,7 +23,8 @@ import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
 
 function validateSearch(s: Record<string, unknown>): { q?: string } {
-  return { q: typeof s.q === 'string' ? s.q : undefined }
+  const { q } = s
+  return { q: typeof q === 'string' || typeof q === 'number' || typeof q === 'boolean' ? String(q) : undefined }
 }
 
 export const Route = createFileRoute('/discover')({
@@ -197,7 +198,8 @@ function AddMediaPage() {
     return () => clearTimeout(t)
   }, [locationKey, q, query, router])
 
-  const { data, isFetching, isPending, error } = useQuery({
+  const tooShort = Array.from(query).length === 1
+  const { data, isFetching, isLoading, error } = useQuery({
     queryKey: ['addMedia', query, kind, source],
     queryFn: async () =>
       (
@@ -207,7 +209,7 @@ function AddMediaPage() {
           source: source || null,
         })
       ).addMedia,
-    enabled: query.length !== 1 && canBrowse,
+    enabled: !tooShort && canBrowse,
     placeholderData: (prev, previousQuery) => previousQuery?.queryKey[1] === query ? prev : undefined,
     staleTime: 60_000,
   })
@@ -270,6 +272,7 @@ function AddMediaPage() {
       </div>
 
       {me && !canBrowse && <Empty title="You can't add or request media" />}
+      {canBrowse && tooShort && <Empty title="Enter at least 2 characters to search" />}
       {error && <p className="mb-6 text-sm text-danger">{(error as Error).message}</p>}
 
       {data && data.errors.length > 0 && (
@@ -278,7 +281,7 @@ function AddMediaPage() {
         </p>
       )}
 
-      {canBrowse && isPending && !data && (
+      {isLoading && (
         <>
           <RowSkeleton />
           <PosterGridSkeleton count={12} />
