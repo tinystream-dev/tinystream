@@ -66,6 +66,15 @@ import { Card, Row, useSave, useSettings } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Button, Field, IconButton, Input, Progress, Toggle } from './ui'
 
+function storageMiB(input: string) {
+  const value = input.trim()
+  if (!value) return 0
+  if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(value)) return null
+  const gb = Number(value.replace(',', '.'))
+  const mib = Math.round(gb * 1024)
+  return (gb === 0 || mib > 0) && mib <= 2 ** 31 - 1 ? mib : null
+}
+
 /** Settings → Clips: whether clipping is on, and what it takes up. */
 export function ClipSettings() {
   const { data } = useSettings()
@@ -73,12 +82,14 @@ export function ClipSettings() {
   const origin = useOrigin()
   const qc = useQueryClient()
   const refresh = useSave()
+  const [limit, setLimit] = useState<string | null>(null)
   const [draft, setDraft] = useState<ClipsConfig | null>(null)
   useEffect(() => {
     if (data && !draft) setDraft(structuredClone(data.clips))
   }, [data, draft])
+  const maxStorage = limit === null ? draft?.maxStorage : storageMiB(limit)
   const save = useMutation({
-    mutationFn: () => request(SaveClipsConfig, { clips: draft! }),
+    mutationFn: (clips: ClipsConfig) => request(SaveClipsConfig, { clips }),
     onSuccess: () => {
       toast({ title: 'Saved', tone: 'ok' })
       refresh()
@@ -92,7 +103,7 @@ export function ClipSettings() {
   }
   if (!data || !draft) return null
   const set = (change: Partial<ClipsConfig>) => setDraft({ ...draft, ...change })
-  const dirty = JSON.stringify(draft) !== JSON.stringify(data.clips)
+  const dirty = JSON.stringify({ ...draft, maxStorage }) !== JSON.stringify(data.clips)
   const text = (v: string) => v.trim() || null
 
   return (
@@ -100,7 +111,9 @@ export function ClipSettings() {
       <Card
         title="General"
         aside={
-          <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
+          <Button variant="primary" disabled={!dirty || maxStorage == null || save.isPending} onClick={() => {
+            if (maxStorage != null) save.mutate({ ...draft, maxStorage })
+          }}>
             Save
           </Button>
         }
@@ -122,11 +135,13 @@ export function ClipSettings() {
             </Field>
             <Field label="Total storage limit (GB)">
               <Input
-                inputMode="numeric"
+                inputMode="decimal"
                 placeholder="No limit"
-                value={draft.maxStorage ? Math.round(draft.maxStorage / 1024) : ''}
-                onChange={(e) => set({ maxStorage: (Number(e.target.value.replace(/\D/g, '')) || 0) * 1024 })}
+                aria-invalid={maxStorage == null}
+                value={limit ?? (draft.maxStorage ? String(draft.maxStorage / 1024) : '')}
+                onChange={(e) => setLimit(e.target.value)}
               />
+              {maxStorage == null && <span role="alert" className="text-sm text-danger">Enter a limit in GB, such as 1.5, or clear the field.</span>}
             </Field>
             <Field label="Clip folder">
               <Input value={draft.path ?? ''} placeholder={admin?.dir ?? 'clips, in the data folder'} onChange={(e) => set({ path: text(e.target.value) })} />
