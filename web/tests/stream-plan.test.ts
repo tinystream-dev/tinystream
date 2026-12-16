@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import type { Playback } from '../src/lib/api'
-import { directVideo, forgetFailure, rememberFailure, videoKind } from '../src/player/engine'
+import { directVideo, forgetFailure, plan, rememberFailure, videoKind } from '../src/player/engine'
 
 const original = { MediaSource: globalThis.MediaSource, localStorage: globalThis.localStorage }
 const video = {
@@ -41,4 +41,26 @@ test('direct failure cache keeps valid entries when updating another codec', asy
   forgetFailure(video)
   expect(await directVideo(video)).toBeNull()
   expect(JSON.parse(storage.get(failuresKey)!)).toEqual({ 'HEVC 10-bit': 'present' })
+})
+
+test('direct play only describes converting audio when a track needs it', () => {
+  const playback = {
+    media: { video, audio: [] },
+    transcoding: { vaapi: false, nvenc: false },
+  } as unknown as Playback
+  expect(plan(playback, null, 'auto', null)).toMatchObject({
+    mime: 'video/mp4; codecs="avc1.640029"',
+    video: 'copy',
+    audio: null,
+    describe: 'Direct play',
+  })
+
+  playback.media.audio = [{ index: 1, codec: 'dts', codecString: 'dtsc', channels: 2, language: null, title: null, default: true }]
+  expect(plan(playback, null, 'auto', null)).toMatchObject({
+    mime: 'video/mp4; codecs="avc1.640029, mp4a.40.2"',
+    video: 'copy',
+    audio: 1,
+    audioMode: 'aac',
+    describe: 'Direct video, converting audio',
+  })
 })

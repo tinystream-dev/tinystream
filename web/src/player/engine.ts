@@ -138,7 +138,7 @@ export function plan(pb: Playback, audioIndex: number | null, maxHeight: number 
   const why = maxHeight === 'auto' && v && issue && issue !== 'unsupported' ? `, as ${videoKind(v)} didn’t play directly here` : ''
   const describe =
     video === 'copy'
-      ? audioMode === 'copy'
+      ? !a || audioMode === 'copy'
         ? 'Direct play'
         : 'Direct video, converting audio'
       : `Converting to ${height}p (${hw})${why}`
