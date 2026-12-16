@@ -569,13 +569,16 @@ impl AppearanceMutation {
         let (state, admin) = (ctx.state(), ctx.admin()?);
         let s = editable(state, admin, &id).await?;
 
-        sqlx::query("UPDATE schemes SET published = ?, owner_id = COALESCE(owner_id, ?), updated_at = ? WHERE id = ?")
+        let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "UPDATE schemes SET published = ?, owner_id = COALESCE(owner_id, ?), updated_at = ? WHERE id = ? RETURNING {COLUMNS}"
+        )))
             .bind(published)
             .bind(admin.id)
             .bind(now())
             .bind(&s.id)
-            .execute(&state.db)
+            .fetch_optional(&state.db)
             .await?;
+        let updated = row.and_then(from_row).ok_or_else(|| ApiError::not_found("colour scheme"))?;
 
         tracing::info!(
             "{} {} the colour scheme {:?}",
@@ -585,7 +588,7 @@ impl AppearanceMutation {
         );
 
         changed(state, None);
-        get(state, admin, &id).await
+        Ok(updated)
     }
 
     async fn set_appearance(&self, ctx: &Context<'_>, input: Personal) -> ApiResult<Appearance> {
