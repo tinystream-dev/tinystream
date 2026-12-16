@@ -258,38 +258,49 @@ export class SyncClient {
     this.checking = null
     clearTimeout(this.retryTimer)
     clearInterval(this.pingTimer)
-    this.ws?.close()
+    const ws = this.ws
     this.ws = null
+    ws?.close()
     this.detach()
+    if (this.snap.connected) this.set({ connected: false })
   }
 
   private open() {
+    if (this.closed || this.ws) return
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const q = new URLSearchParams()
     const name = this.guestName()
     if (name) q.set('name', name)
     const ws = new WebSocket(`${proto}//${location.host}/api/together/${this.code}/ws?${q}`)
     this.ws = ws
+    const ping = () => {
+      if (this.ws === ws) this.ping()
+    }
     ws.onopen = () => {
+      if (this.ws !== ws) return
       this.retry = 0
       this.checking = null
       this.samples = []
-      this.set({ connected: true })
       // A quick burst to lock onto the server's clock, then a steady trickle.
-      for (let i = 0; i < 6; i++) setTimeout(() => this.ping(), i * 120)
+      for (let i = 0; i < 6; i++) setTimeout(ping, i * 120)
       clearInterval(this.pingTimer)
-      this.pingTimer = setInterval(() => this.ping(), 4000)
+      this.pingTimer = setInterval(ping, 4000)
+      this.set({ connected: true })
     }
-    ws.onmessage = (m) => this.receive(JSON.parse(m.data as string))
+    ws.onmessage = (m) => {
+      if (this.ws === ws) this.receive(JSON.parse(m.data as string))
+    }
     ws.onclose = () => {
+      if (this.ws !== ws) return
+      this.ws = null
       clearInterval(this.pingTimer)
-      if (this.ws === ws) this.ws = null
+      if (!this.closed && !this.snap.ended) {
+        // Back off, but not by much: people are waiting.
+        const wait = Math.min(5000, 400 * 2 ** this.retry++)
+        this.retryTimer = setTimeout(() => this.open(), wait)
+        if (this.retry >= 3) void this.checkRoom()
+      }
       this.set({ connected: false })
-      if (this.closed || this.snap.ended) return
-      // Back off, but not by much: people are waiting.
-      const wait = Math.min(5000, 400 * 2 ** this.retry++)
-      this.retryTimer = setTimeout(() => this.open(), wait)
-      if (this.retry >= 3) void this.checkRoom()
     }
   }
 

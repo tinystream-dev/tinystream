@@ -3,12 +3,16 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { SyncClient, type Clock } from '../src/player/sync'
 
-const original = { WebSocket: globalThis.WebSocket, location: globalThis.location, fetch: globalThis.fetch, setTimeout, clearTimeout }
+const original = { WebSocket: globalThis.WebSocket, location: globalThis.location, fetch: globalThis.fetch, setTimeout, clearTimeout, setInterval, clearInterval }
 const now = 10_000
 let socket: Socket
 let client: SyncClient
 const timers = new Map<number, () => void>()
+const intervals = new Map<number, () => void>()
 class Socket {
+  static OPEN = 1
+  readyState = Socket.OPEN
+  sent: string[] = []
   onclose!: () => void
   onopen!: () => void
   onmessage!: (event: { data: string }) => void
@@ -18,8 +22,10 @@ class Socket {
   }
   state(mediaId: number, position: number, running = false) {
     const clock: Clock = { position, running, paused: !running, at: now, rate: 1 }
-    this.onmessage({ data: JSON.stringify({ type: 'state', code: 'room', mediaId, clock, members: [] }) })
+    this.message({ type: 'state', code: 'room', mediaId, clock, members: [] })
   }
+  message(data: object) { this.onmessage({ data: JSON.stringify(data) }) }
+  send(data: string) { this.sent.push(data) }
   constructor() { socket = this }
   close() { this.onclose() }
 }
@@ -50,6 +56,11 @@ beforeEach(() => {
       return delay
     },
     clearTimeout: (id: number) => timers.delete(id),
+    setInterval: (callback: () => void, delay: number) => {
+      intervals.set(delay, callback)
+      return delay
+    },
+    clearInterval: (id: number) => intervals.delete(id),
   })
   client = new SyncClient('room', () => null)
   client.now = () => now
@@ -59,6 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   client.close()
   timers.clear()
+  intervals.clear()
   Object.assign(globalThis, original)
 })
 
@@ -119,6 +131,66 @@ test('a late room lookup cannot end a recovered connection', async () => {
   await Bun.sleep(0)
   expect(client.getSnapshot().connected).toBe(true)
   expect(client.getSnapshot().ended).toBe(false)
+})
+
+test('a late close leaves the replacement connected and only the active socket retries', () => {
+  const first = socket
+  first.join()
+  first.close = () => {}
+  client.close()
+  expect(client.getSnapshot().connected).toBe(false)
+  client.connect()
+
+  const replacement = socket
+  replacement.join()
+  timers.clear()
+  first.onclose()
+
+  expect(client.getSnapshot().connected).toBe(true)
+  expect(intervals.has(4000)).toBe(true)
+  expect(timers.size).toBe(0)
+
+  replacement.onclose()
+  replacement.onclose()
+  expect(client.getSnapshot().connected).toBe(false)
+  expect(intervals.size).toBe(0)
+  expect([...timers.keys()]).toEqual([400])
+  retry(400)
+  expect(socket).not.toBe(replacement)
+  expect(timers.size).toBe(0)
+  socket.join()
+  expect(client.getSnapshot().connected).toBe(true)
+})
+
+test('late open and message events cannot update the replacement connection', () => {
+  const first = socket
+  first.close = () => {}
+  client.close()
+  client.connect()
+
+  first.onopen()
+  expect(client.getSnapshot().connected).toBe(false)
+  expect(intervals.size).toBe(0)
+  expect(timers.size).toBe(0)
+
+  socket.join()
+  first.message({ type: 'ended' })
+  expect(client.getSnapshot().ended).toBe(false)
+  expect(client.getSnapshot().connected).toBe(true)
+})
+
+test('scheduled pings belong to the socket that opened', () => {
+  socket.join()
+  const oldPing = timers.get(120)!
+  client.close()
+  client.connect()
+  socket.join()
+
+  oldPing()
+  expect(socket.sent).toEqual([])
+
+  retry(120)
+  expect(socket.sent).toHaveLength(1)
 })
 
 test('the room target uses the duration of the attached media only', () => {
