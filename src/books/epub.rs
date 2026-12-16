@@ -285,7 +285,10 @@ impl Epub {
         self.meta.authors = if authors.is_empty() { roles.into_iter().map(|(n, _)| n).collect() } else { authors };
 
         if self.meta.series.is_none()
-            && let Some((id, name)) = collections.first()
+            && let Some((id, name)) = collections
+                .iter()
+                .find(|(id, _)| refined(id, "collection-type").as_deref() == Some("series"))
+                .or_else(|| collections.iter().find(|(id, _)| refined(id, "collection-type").is_none()))
         {
             self.meta.series = Some(name.clone());
             self.meta.series_index = refined(id, "group-position").and_then(|p| p.trim().parse().ok());
@@ -512,6 +515,53 @@ fn ncx_toc(text: &str, file: &str) -> Vec<(String, String, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn metadata(fields: &str) -> Meta {
+        use std::io::Write;
+
+        use zip::write::SimpleFileOptions;
+
+        let path = std::env::temp_dir().join(format!("{}.epub", uuid::Uuid::new_v4()));
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("META-INF/container.xml", SimpleFileOptions::default()).unwrap();
+        write!(zip, r#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#).unwrap();
+        zip.start_file("book.opf", SimpleFileOptions::default()).unwrap();
+        write!(zip, "<package><metadata>{fields}</metadata></package>").unwrap();
+        zip.finish().unwrap();
+        let meta = Epub::open(&path).unwrap().meta;
+        std::fs::remove_file(path).unwrap();
+        meta
+    }
+
+    #[test]
+    fn selects_the_series_and_its_own_position() {
+        let set = r##"<meta property="belongs-to-collection" id="a">Classics</meta>
+            <meta refines="#a" property="collection-type">set</meta>
+            <meta refines="#a" property="group-position">8</meta>"##;
+        let untyped = r##"<meta property="belongs-to-collection" id="b">Legacy</meta>
+            <meta refines="#b" property="group-position">4</meta>"##;
+        let series = r##"<meta property="belongs-to-collection" id="c">Earthsea</meta>
+            <meta refines="#c" property="collection-type">series</meta>
+            <meta refines="#c" property="group-position">2</meta>"##;
+        let calibre = r#"<meta name="calibre:series" content="Custom"/>
+            <meta name="calibre:series_index" content="3"/>"#;
+
+        let meta = metadata(&format!("{set}{untyped}{series}"));
+        assert_eq!(meta.series.as_deref(), Some("Earthsea"));
+        assert_eq!(meta.series_index, Some(2.0));
+
+        let meta = metadata(set);
+        assert_eq!(meta.series, None);
+        assert_eq!(meta.series_index, None);
+
+        let meta = metadata(&format!("{set}{untyped}"));
+        assert_eq!(meta.series.as_deref(), Some("Legacy"));
+        assert_eq!(meta.series_index, Some(4.0));
+
+        let meta = metadata(&format!("{series}{calibre}"));
+        assert_eq!(meta.series.as_deref(), Some("Custom"));
+        assert_eq!(meta.series_index, Some(3.0));
+    }
 
     #[test]
     fn joins_paths_in_the_book() {
