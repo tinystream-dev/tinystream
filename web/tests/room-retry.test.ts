@@ -24,6 +24,23 @@ class Socket {
   close() { this.onclose() }
 }
 
+class Video {
+  readyState = 4
+  paused = true
+  seeking = false
+  playbackRate = 1
+  buffered = { length: 0 }
+
+  constructor(public currentTime: number, public duration: number) {}
+
+  get ended() { return this.currentTime >= this.duration }
+  pause() { this.paused = true }
+  async play() {
+    if (this.ended) this.currentTime = 0
+    this.paused = false
+  }
+}
+
 beforeEach(() => {
   Object.assign(globalThis, {
     WebSocket: Socket,
@@ -117,4 +134,24 @@ test('the room target uses the duration of the attached media only', () => {
 
   client.attach(video, 2, 120)
   expect(client.target()).toBe(70)
+})
+
+test.each([10, 89.9])('an ended video seeks to %s before resuming with the room', (position) => {
+  const video = new Video(90, 90)
+  client.attach(video as unknown as HTMLVideoElement, 1, 90)
+
+  socket.state(1, position, true)
+
+  expect(video.currentTime).toBe(position)
+  expect(video.paused).toBe(false)
+})
+
+test.each([90, 0])('an ended video stays parked when the room reaches the end (duration %s)', (duration) => {
+  const video = new Video(90, 90)
+  client.attach(video as unknown as HTMLVideoElement, 1, duration)
+
+  socket.state(1, 90, true)
+
+  expect(video.currentTime).toBe(90)
+  expect(video.paused).toBe(true)
 })

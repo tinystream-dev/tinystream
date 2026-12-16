@@ -461,7 +461,7 @@ export class SyncClient {
 
     const c = room.clock
     const now = this.now()
-    const end = attached.duration || Infinity
+    const end = attached.duration || v.duration || Infinity
     const target = Math.min(positionAt(c, now), end)
     const starving = v.readyState < 3 || v.seeking
     this.starvingSince = starving ? (this.starvingSince ?? now) : null
@@ -491,10 +491,10 @@ export class SyncClient {
     this.startTimer = undefined
 
     // The credits are over for everyone.
-    if (v.ended || target >= end - 0.05) return this.report('ready')
+    if (target >= end - 0.05) return this.report('ready')
 
     const drift = v.currentTime - target
-    if (Math.abs(drift) > HARD_DRIFT) {
+    if (v.ended || Math.abs(drift) > HARD_DRIFT) {
       // One seek at a time: let the last one land before judging again.
       if (!v.seeking && now - this.lastSeek > 600) {
         this.lastSeek = now
@@ -506,7 +506,7 @@ export class SyncClient {
       // Where a seek or a stall leaves currentTime says nothing about drift.
       this.restartSteering()
     } else this.steer(v, c, drift, now)
-    if (v.paused) this.playOwn(v)
+    if (v.paused && !v.ended) this.playOwn(v)
     const buffering = this.starvingSince !== null && now - this.starvingSince > STARVE_MS
     if (buffering) this.ranDry = true
     this.report(buffering ? 'buffering' : 'ready')
