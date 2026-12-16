@@ -10,6 +10,7 @@ import type { User } from '../src/lib/api'
 
 mock.module('../src/music/worklet.ts?worker&url', () => ({ default: 'worklet.js' }))
 const { Shell } = await import('../src/components/Shell')
+const { Route: discoverRoute } = await import('../src/routes/discover')
 
 const user = {
   id: 1,
@@ -22,6 +23,7 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/' }),
   createRoute({ getParentRoute: () => rootRoute, path: '/title/$id' }),
   createRoute({ getParentRoute: () => rootRoute, path: '/settings' }),
+  discoverRoute.update({ getParentRoute: () => rootRoute, path: '/discover' } as never),
 ])
 
 const searchResults = (titles: unknown[] = []) => ({
@@ -29,6 +31,10 @@ const searchResults = (titles: unknown[] = []) => ({
   musicSearch: { artists: [], albums: [], tracks: [] },
 })
 const title = (id: number, name: string) => ({ id, name, kind: 'MOVIE', poster: null })
+const mediaResults = {
+  addMedia: { hasSources: true, sources: [], errors: [], libraries: [], recommendations: [], shows: [], movies: [], books: [], music: [] },
+}
+
 type PendingRequest = { variables: Record<string, unknown>; respond: (response: unknown) => void }
 let browser: Window
 let root: Root
@@ -68,7 +74,7 @@ beforeEach(async () => {
     const { query, variables } = JSON.parse(String(init?.body))
     const operation = /^\s*query (\w+)/.exec(query)?.[1]
     if (operation === 'Inbox') return Response.json({ data: { notifications: { unread: 0, items: [] } } })
-    if (operation !== 'Search') {
+    if (operation !== 'Search' && operation !== 'AddMedia') {
       throw new Error(`Unexpected GraphQL operation: ${operation}`)
     }
     const pending = requests.get(operation) ?? []
@@ -91,9 +97,9 @@ afterEach(async () => {
   await browser.close()
 })
 
-async function mount() {
-  queryClient.setQueryData(['auth'], { server: { downloads: false, clips: false }, viewer: user })
-  const history = createMemoryHistory({ initialEntries: ['/'] })
+async function mount(path = '/', downloads = false) {
+  queryClient.setQueryData(['auth'], { server: { downloads, clips: false, sources: 1 }, viewer: user })
+  const history = createMemoryHistory({ initialEntries: [path] })
   const router = createRouter({ routeTree, history, isServer: false })
   await router.load()
   await act(() => root.render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>))
@@ -101,6 +107,8 @@ async function mount() {
 }
 
 const palette = () => browser.document.querySelector('input[placeholder="Search, or jump anywhere"]') as InstanceType<Window['HTMLInputElement']> | null
+const addMediaInput = () => browser.document.querySelector('input[placeholder="Search RSS or Torznab sources"]') as InstanceType<Window['HTMLInputElement']>
+const addMediaTerms = () => requests.get('AddMedia')?.map(({ variables }) => variables.query) ?? []
 const pageText = () => browser.document.body.textContent
 const rows = () => Array.from(browser.document.querySelectorAll('button[data-index]'))
 const searchTerms = () => requests.get('Search')?.map(({ variables }) => variables.query) ?? []
@@ -186,4 +194,44 @@ test.each([['Unknown'], ['Home']])('a failed palette search for %s can be retrie
   await respond('Search', 1, { data: searchResults() })
   if (term === 'Unknown') expect(pageText()).toContain('Nothing called “Unknown”')
   expect(pageText()).not.toContain('Search failed')
+})
+
+test.each([['Enter'], ['click']])('a palette request via %s updates Add media and cancels an older draft', async (action) => {
+  const { history } = await mount('/discover?q=Alpha', true)
+  expect(addMediaInput().value).toBe('Alpha')
+  expect(addMediaTerms()).toEqual(['Alpha'])
+  await type(addMediaInput(), 'Obsolete')
+
+  await press('/')
+  await search('Zzz')
+  const request = rows().find((row) => row.textContent?.includes('Request “Zzz”'))
+  expect(request).toBeDefined()
+  if (action === 'click') await act(async () => request!.click())
+  else await press('Enter')
+  expect(history.location.href).toBe('/discover?q=Zzz')
+  expect(!!palette()).toBe(false)
+  expect(addMediaInput().value).toBe('Zzz')
+  expect(addMediaTerms()).toEqual(['Alpha', 'Zzz'])
+  await respond('AddMedia', 1, { data: mediaResults })
+  expect(pageText()).toContain('Nothing called “Zzz”')
+  await wait(370)
+  expect(history.location.href).toBe('/discover?q=Zzz')
+  expect(addMediaTerms()).toEqual(['Alpha', 'Zzz'])
+
+  await type(addMediaInput(), 'Another obsolete draft')
+  await act(async () => history.back())
+  expect(addMediaInput().value).toBe('Alpha')
+  await wait(370)
+  expect(history.location.href).toBe('/discover?q=Alpha')
+  await act(async () => history.forward())
+  expect(addMediaInput().value).toBe('Zzz')
+})
+
+test('typing in Add media updates the URL without trimming the draft in the input', async () => {
+  const { history } = await mount('/discover?q=Alpha')
+  await type(addMediaInput(), 'New title ')
+  await wait(370)
+  expect(addMediaInput().value).toBe('New title ')
+  expect(new URLSearchParams(history.location.search).get('q')).toBe('New title')
+  expect(addMediaTerms()).toEqual(['Alpha', 'New title'])
 })

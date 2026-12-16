@@ -811,10 +811,13 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
               {
                 key: 'discover',
                 group: 'Elsewhere',
-                title: `${can.manageShows || can.downloads ? 'Add' : 'Request'} “${q.trim()}”`,
+                title: `${can.manageShows || can.downloads ? 'Add' : 'Request'} “${term}”`,
                 meta: 'Search RSS & Torznab sources',
                 icon: <Plus />,
-                go: () => void navigate({ to: '/discover', search: { q: q.trim() } }),
+                go: () => {
+                  onClose()
+                  void navigate({ to: '/discover', search: { q: term } })
+                },
               },
             ]
           : []),
