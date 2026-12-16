@@ -832,10 +832,13 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
         ...commands.actions,
       ]
 
-  useEffect(() => setIndex(0), [debounced])
+  const lastIndex = Math.max(0, results.length - 1)
+  const selectedIndex = Math.min(index, lastIndex)
+  const selected = results[selectedIndex]
+  if (index !== selectedIndex) setIndex(selectedIndex)
   useEffect(() => {
-    list.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [index])
+    list.current?.querySelector(`[data-index="${selectedIndex}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selectedIndex, selected?.key])
 
   return (
     <div
@@ -849,14 +852,17 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
             <input
               autoFocus
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value)
+                setIndex(0)
+              }}
               placeholder="Search, or jump anywhere"
               className="h-13 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
               onKeyDown={(e) => {
                 if (e.key === 'Escape') onClose()
-                else if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.min(results.length - 1, i + 1)))
+                else if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.min(lastIndex, i + 1)))
                 else if (e.key === 'ArrowUp') (e.preventDefault(), setIndex((i) => Math.max(0, i - 1)))
-                else if (e.key === 'Enter' && results[index]) results[index].go()
+                else if (e.key === 'Enter') selected?.go()
               }}
             />
             <kbd className="font-sans text-2xs text-ink-3">Esc</kbd>
@@ -871,7 +877,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
                   <p className="px-3 pt-2.5 pb-1 text-2xs font-medium tracking-wide text-ink-3 uppercase">{r.group}</p>
                 )}
                 <button data-index={i} className="block w-full text-left" onMouseMove={() => setIndex(i)} onClick={r.go}>
-                  <Squircle radius={10} className={`flex items-center gap-3 px-3 py-2 ${i === index ? 'bg-hover' : ''}`}>
+                  <Squircle radius={10} className={`flex items-center gap-3 px-3 py-2 ${i === selectedIndex ? 'bg-hover' : ''}`}>
                     {r.image !== undefined ? (
                       <Squircle radius={5} className={`${r.square ? 'aspect-square' : 'aspect-[2/3]'} w-6 shrink-0 bg-panel`}>
                         {r.image && <img src={r.image} alt="" loading="lazy" className="size-full object-cover" />}
@@ -881,7 +887,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
                     )}
                     <span className="min-w-0 flex-1 truncate text-sm">{r.title}</span>
                     {r.meta && <span className="shrink-0 truncate text-xs text-ink-3">{r.meta}</span>}
-                    {i === index && <CornerDownLeft className="size-3.5 shrink-0 text-ink-3" />}
+                    {i === selectedIndex && <CornerDownLeft className="size-3.5 shrink-0 text-ink-3" />}
                   </Squircle>
                 </button>
               </div>

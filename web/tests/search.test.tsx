@@ -140,3 +140,28 @@ test.each([[false], [true]])('a new palette term cannot execute stale results (d
   await press('Enter')
   expect(history.location.pathname).toBe('/settings')
 })
+
+test('Arrow Down on an empty pending palette leaves the first incoming result selected', async () => {
+  const { history } = await mount()
+  await press('/')
+  await search('Alpha')
+  await wait(130)
+  await press('ArrowDown')
+  await respond('Search', 0, { data: searchResults([title(1, 'Alpha')]) })
+  await press('Enter')
+  expect(history.location.pathname).toBe('/title/1')
+})
+
+test('the palette keeps the selection in range when the current results shrink', async () => {
+  const { history } = await mount()
+  await press('/')
+  await search('Alpha')
+  await wait(130)
+  await respond('Search', 0, { data: searchResults([title(1, 'Alpha One'), title(2, 'Alpha Two')]) })
+  await press('ArrowDown')
+  await act(async () => {
+    queryClient.setQueryData(['search', 'Alpha'], { titles: [title(1, 'Alpha One')], videos: [], music: { albums: [], artists: [], tracks: [] } })
+  })
+  await press('Enter')
+  expect(history.location.pathname).toBe('/title/1')
+})
