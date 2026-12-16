@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookOpen, Camera, Check, Copy, Download, Link2, Pencil, Play, Quote, RotateCw, Scissors, Trash2, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -74,7 +74,7 @@ const HideClip = graphql(`
 `)
 
 const SCOPES: Record<Scope, ClipScope> = { mine: 'MINE', received: 'RECEIVED', sent: 'SENT' }
-import { clipName, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
+import { clipName, clipRenderFailure, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
 import { bytes, relative } from '../lib/downloads'
 import { useCanClip, useOrigin } from '../lib/hooks'
 import { useTitle } from '../lib/title'
@@ -186,7 +186,7 @@ function ClipsPage() {
           )}
         </Swap>
       )}
-      {open !== undefined && <ClipDialog id={open} onClose={() => go({ clip: undefined })} />}
+      {open !== undefined && <ClipDialog key={open} id={open} onClose={() => go({ clip: undefined })} />}
     </Page>
   )
 }
@@ -351,14 +351,18 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
     void qc.invalidateQueries({ queryKey: ['clips'] })
   }
 
+  const { mutate: render, error: renderError, isPending: rendering } = useMutation({
+    mutationFn: async () => (await request(RenderClip, { id })).renderClip,
+    onSuccess: refresh,
+  })
+
   // A render that was dropped comes back when someone opens it.
   const asked = useRef(false)
   useEffect(() => {
-    if (!c || asked.current || c.state !== 'EVICTED') return
+    if (asked.current || c?.state !== 'EVICTED' || c.source.status !== 'OK') return
     asked.current = true
-    request(RenderClip, { id }).then((r) => refresh(r.renderClip)).catch(toastError)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [c, id])
+    render()
+  }, [c, render])
 
   const [copied, setCopied] = useState(false)
   const [sendTo, setSendTo] = useState<Person[]>([])
@@ -386,6 +390,7 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
     )
 
   const ready = c.state === 'READY'
+  const renderFailure = clipRenderFailure(c, renderError)
   const editable = !c.screenshot && c.canManage && canClip && !!c.source.video && c.source.status !== 'GONE'
   return (
     <Dialog onClose={onClose} width="max-w-3xl">
@@ -406,13 +411,13 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
               <ClipPlayer key={c.renderedAt} src={c.file} poster={c.poster ?? undefined} />
             ) : (
               <div className="grid size-full place-items-center p-6 text-center">
-                {c.state === 'FAILED' ? (
-                  <div className="max-w-sm">
+                {renderFailure ? (
+                  <div className="max-w-sm" role="alert">
                     <TriangleAlert className="mx-auto mb-3 size-6 text-danger" />
-                    <p className="text-sm text-ink-2">{c.error ?? 'It didn’t render.'}</p>
-                    {c.canManage && c.source.status === 'OK' && (
-                      <Button className="mt-4" onClick={() => void act(async () => (await request(RenderClip, { id })).renderClip)}>
-                        <RotateCw className="size-3.5" /> Try again
+                    <p className="text-sm text-ink-2">{renderFailure.message}</p>
+                    {renderFailure.retry && (
+                      <Button className="mt-4" disabled={rendering} onClick={() => render()}>
+                        <RotateCw className="size-3.5" /> {rendering ? 'Starting…' : 'Try again'}
                       </Button>
                     )}
                   </div>
