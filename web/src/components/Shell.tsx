@@ -642,11 +642,15 @@ let trackSelection = 0
 /** Plays a song from the search with the rest of its album after it. */
 async function playTrack(t: MusicTrack) {
   const selection = ++trackSelection
-  if (t.albumId == null) return music.play([t])
-  const tracks = await albumTracks(t.albumId)
+  const tracks = t.albumId == null ? [] : await albumTracks(t.albumId).catch(() => [])
   if (selection !== trackSelection) return
   const i = tracks.findIndex((x) => x.id === t.id)
-  return i < 0 ? music.play([t]) : music.play(tracks, i)
+  try {
+    if (i < 0) await music.play([t])
+    else await music.play(tracks, i)
+  } catch (e) {
+    if (selection === trackSelection) toastError(e)
+  }
 }
 
 type Command = {

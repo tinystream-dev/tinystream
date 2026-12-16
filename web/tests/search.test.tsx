@@ -300,3 +300,32 @@ test('the selected song still plays with the rest of its album', async () => {
   await respond('AlbumTracks', 0, { data: { album: { tracks } } })
   expect(play.mock.calls).toEqual([[tracks, 1]])
 })
+
+test('a failed album lookup still plays the selected song', async () => {
+  const play = spyOn(music, 'play').mockResolvedValue(undefined)
+  await mount()
+  const selected = track(1, 'Selected song', 1)
+  await selectTrack(selected)
+  await respond('AlbumTracks', 0, { errors: [{ message: 'Album unavailable' }] })
+  expect(play.mock.calls).toEqual([[[selected]]])
+})
+
+test('a failed older album lookup cannot replace the newer song with its fallback', async () => {
+  const play = spyOn(music, 'play').mockResolvedValue(undefined)
+  await mount()
+  const older = track(1, 'Earlier song', 1)
+  const newer = track(2, 'Later song', null)
+  await selectTrack(older)
+  await selectTrack(newer)
+  await respond('AlbumTracks', 0, { errors: [{ message: 'Album unavailable' }] })
+  expect(play.mock.calls).toEqual([[[newer]]])
+})
+
+test('a rejected playback request shows the player error', async () => {
+  const play = spyOn(music, 'play').mockRejectedValue(new Error('Audio device unavailable'))
+  await mount()
+  const selected = track(1, 'Selected song', null)
+  await selectTrack(selected)
+  expect(play.mock.calls).toEqual([[[selected]]])
+  expect(pageText()).toContain('Audio device unavailable')
+})
