@@ -164,9 +164,9 @@ impl Clips {
         }
     }
 
+    /// Removes queued work and returns whether a running worker was signalled.
     pub fn cancel(&self, clip: i64) -> bool {
         let mut q = self.queue.lock().unwrap();
-        let before = q.waiting.len();
         q.waiting.retain(|(c, _)| *c != clip);
 
         if let Some(r) = q.running.get(&clip) {
@@ -174,7 +174,7 @@ impl Clips {
             return true;
         }
 
-        q.waiting.len() != before
+        false
     }
 
     pub fn pause_all(&self) {
@@ -625,4 +625,26 @@ fn bundled_font(state: &AppState) -> anyhow::Result<PathBuf> {
     }
 
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_running_render_handles_its_own_cancellation() {
+        let clips = Clips::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut queue = clips.queue.lock().unwrap();
+            queue.waiting.push_back((1, 1));
+            queue.running.insert(2, Running { owner: 2, cancel: cancel.clone(), progress: 0.0 });
+        }
+
+        assert!(!clips.cancel(1));
+        assert!(clips.queue.lock().unwrap().waiting.is_empty());
+        assert!(clips.cancel(2));
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(!clips.cancel(3));
+    }
 }
