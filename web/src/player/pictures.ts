@@ -44,8 +44,7 @@ type Context = Pick<OffscreenCanvasRenderingContext2D, 'clearRect' | 'drawImage'
 }
 
 export class PictureRenderer<B extends Bitmap = ImageBitmap> {
-  /** Null once a picture couldn't be had, so it isn't asked for again. */
-  private bitmaps = new Map<number, B | null>()
+  private bitmaps = new Map<number, B | 'retry' | 'failed'>()
   private pending = new Set<number>()
   private near = new Set<number>()
   private shown: Cue | null = null
@@ -63,8 +62,8 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
   draw(time: number, force: boolean) {
     if (this.controller.signal.aborted) return
     this.time = time
-    this.fetch(time)
     const cue = showing(this.track, time)
+    this.fetch(time, cue)
     if (!force && cue === this.shown && this.complete) return
     this.shown = cue
     this.complete = true
@@ -75,8 +74,8 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
     this.context.imageSmoothingQuality = 'high'
     for (const p of cue.pictures) {
       const bitmap = this.bitmaps.get(p.id)
-      if (!bitmap) {
-        this.complete &&= bitmap === null
+      if (!bitmap || typeof bitmap === 'string') {
+        this.complete &&= bitmap === 'failed'
         continue
       }
       this.context.drawImage(bitmap, left + p.x * scale, p.y * scale, p.width * scale, p.height * scale)
@@ -84,7 +83,7 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
   }
 
   /** Fetches the pictures of the cues around `time`, letting go of the rest. */
-  private fetch(time: number) {
+  private fetch(time: number, cue: Cue | null) {
     const from = latest(this.track, time)
     const near = new Set<number>()
     for (const cue of this.track.cues.slice(Math.max(0, from - BEHIND), Math.max(0, from + 1 + AHEAD))) {
@@ -93,12 +92,16 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
     this.near = near
     for (const [id, bitmap] of this.bitmaps) {
       if (near.has(id)) continue
-      bitmap?.close()
+      if (typeof bitmap !== 'string') bitmap.close()
       this.bitmaps.delete(id)
     }
     const { signal } = this.controller
     for (const id of near) {
-      if (this.bitmaps.has(id) || this.pending.has(id)) continue
+      if (this.pending.has(id)) continue
+      const cached = this.bitmaps.get(id)
+      const visible = cue?.pictures.some((p) => p.id === id)
+      if (cached && (cached !== 'retry' || !visible)) continue
+      const canRetry = !cached && !visible
       this.pending.add(id)
       void this.load(id, signal).then(
         (bitmap) => {
@@ -111,7 +114,8 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
           this.pending.delete(id)
           if (signal.aborted || !this.near.has(id)) return
           console.warn('subtitles', error)
-          this.bitmaps.set(id, null)
+          this.bitmaps.set(id, canRetry ? 'retry' : 'failed')
+          if (canRetry && this.shown?.pictures.some((p) => p.id === id)) this.draw(this.time, false)
         },
       )
     }
@@ -119,7 +123,7 @@ export class PictureRenderer<B extends Bitmap = ImageBitmap> {
 
   destroy() {
     this.controller.abort()
-    for (const bitmap of this.bitmaps.values()) bitmap?.close()
+    for (const bitmap of this.bitmaps.values()) if (typeof bitmap !== 'string') bitmap.close()
     this.bitmaps.clear()
     this.pending.clear()
     this.near.clear()
