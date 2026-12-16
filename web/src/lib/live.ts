@@ -8,3 +8,10 @@ export function refreshLibrary(client: QueryClient, library: string) {
     ['settings'], ['skipped'], ['music'], ['books', 'library', library], ['books', 'home'], ['books', 'book'],
   ].map(queryKey => client.invalidateQueries({ queryKey })))
 }
+
+export function invalidatePlayback(client: QueryClient, videoId: number) {
+  return client.invalidateQueries({
+    queryKey: ['playback'],
+    predicate: (query) => query.queryKey[2] === videoId,
+  })
+}
