@@ -101,6 +101,7 @@ async function mount() {
 }
 
 const palette = () => browser.document.querySelector('input[placeholder="Search, or jump anywhere"]') as InstanceType<Window['HTMLInputElement']> | null
+const pageText = () => browser.document.body.textContent
 const rows = () => Array.from(browser.document.querySelectorAll('button[data-index]'))
 const searchTerms = () => requests.get('Search')?.map(({ variables }) => variables.query) ?? []
 const press = (key: string) => act(async () => {
@@ -164,4 +165,25 @@ test('the palette keeps the selection in range when the current results shrink',
   })
   await press('Enter')
   expect(history.location.pathname).toBe('/title/1')
+})
+
+
+test.each([['Unknown'], ['Home']])('a failed palette search for %s can be retried', async (term) => {
+  await mount()
+  await press('/')
+  await search(term)
+  await wait(130)
+  if (term === 'Unknown') expect(pageText()).toContain('Searching…')
+  expect(pageText()).not.toContain('Nothing called')
+  await respond('Search', 0, { errors: [{ message: 'Search unavailable' }] })
+  expect(rows().map((row) => row.textContent?.trim())).toEqual(term === 'Home' ? ['HomeG H'] : [])
+  expect(pageText()).toContain('Search failed')
+  expect(pageText()).not.toContain('Nothing called')
+  const retry = Array.from(browser.document.querySelectorAll('button')).find((button) => button.textContent === 'Retry')
+  expect(retry).toBeDefined()
+  await act(async () => retry!.click())
+  expect(searchTerms()).toEqual([term, term])
+  await respond('Search', 1, { data: searchResults() })
+  if (term === 'Unknown') expect(pageText()).toContain('Nothing called “Unknown”')
+  expect(pageText()).not.toContain('Search failed')
 })

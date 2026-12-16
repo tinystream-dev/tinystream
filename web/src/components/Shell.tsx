@@ -47,7 +47,7 @@ import { albumTracks } from '../music/components'
 import { music, usePlayer } from '../music/player'
 import type { MusicTrack } from '../music/api'
 import { setIconProgress } from '../lib/logo'
-import { Dialog, Panel, Popover } from './ui'
+import { Button, Dialog, Panel, Popover } from './ui'
 import { Link } from './Link'
 
 function NavLink({ to, params, icon, children, count }: {
@@ -668,6 +668,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
   const can = user.permissions
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const first = useRef(pathname)
+  const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const { data: libraries } = useQuery(librariesQuery)
   const term = q.trim()
@@ -851,6 +852,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
             <Search className="size-4.5 text-ink-3" />
             <input
               autoFocus
+              ref={input}
               value={q}
               onChange={(e) => {
                 setQ(e.target.value)
@@ -868,8 +870,25 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
             <kbd className="font-sans text-2xs text-ink-3">Esc</kbd>
           </div>
           <div ref={list} className="max-h-[56vh] overflow-y-auto p-1.5">
-            {needle && results.length === 0 && data && (
-              <p className="px-3 py-6 text-center text-sm text-ink-3">Nothing called “{debounced}”.</p>
+            {searchCurrent && search.isError && !search.isFetching && (
+              <div className="flex items-center justify-between gap-3 px-3 py-2">
+                <p role="status" className="text-sm text-danger">Search failed. Try again.</p>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    input.current?.focus()
+                    void search.refetch()
+                  }}
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+            {term && results.length === 0 && (!searchCurrent || search.isPending) && (
+              <p role="status" className="px-3 py-6 text-center text-sm text-ink-3">Searching…</p>
+            )}
+            {searchCurrent && search.isSuccess && results.length === 0 && (
+              <p role="status" className="px-3 py-6 text-center text-sm text-ink-3">Nothing called “{term}”.</p>
             )}
             {results.map((r, i) => (
               <div key={r.key}>
