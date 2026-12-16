@@ -373,12 +373,14 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
                 <span className={`block truncate text-sm ${here ? 'font-medium' : ''}`}>{t.title}</span>
                 <span className="block truncate text-xs text-ink-3">
                   <Artists track={t} />
-                  {showAlbum && (
+                  {showAlbum && t.album && (
                     <>
                       {' · '}
-                      <Link to="/album/$id" params={{ id: String(t.albumId) }} onClick={(e) => e.stopPropagation()} className="hover:text-ink hover:underline">
-                        {t.album}
-                      </Link>
+                      {t.albumId == null ? t.album : (
+                        <Link to="/album/$id" params={{ id: String(t.albumId) }} onClick={(e) => e.stopPropagation()} className="hover:text-ink hover:underline">
+                          {t.album}
+                        </Link>
+                      )}
                     </>
                   )}
                 </span>
