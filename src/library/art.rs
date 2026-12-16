@@ -51,22 +51,17 @@ fn scan_dir_images(dir: &Path) -> HashMap<String, (PathBuf, String)> {
         }
 
         let path = entry.path();
-        let is_file = match entry.file_type() {
-            Ok(ft) if ft.is_file() => true,
-            Ok(ft) if ft.is_symlink() => path.is_file(),
-            _ => false,
+        let metadata = match entry.file_type() {
+            Ok(ft) if ft.is_file() => entry.metadata().or_else(|_| path.metadata()),
+            Ok(ft) if ft.is_symlink() => path.metadata(),
+            _ => continue,
         };
 
-        if !is_file {
-            continue;
+        if let Ok(metadata) = metadata
+            && metadata.is_file()
+        {
+            files.insert(name_str.to_string(), (path, format_version(&metadata)));
         }
-
-        let version = entry
-            .metadata()
-            .or_else(|_| std::fs::metadata(&path))
-            .map(|m| format_version(&m))
-            .unwrap_or_else(|_| "0".into());
-        files.insert(name_str.to_string(), (path, version));
     }
 
     files
@@ -269,6 +264,37 @@ mod tests {
         fs::write(&image, b"second picture").unwrap();
         assert_ne!(local_version(Some(&image)), before);
         assert_eq!(local_version(None), "0");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_posters_and_stills_follow_the_target_revision() {
+        use std::os::unix::fs::symlink;
+
+        let dir = directory();
+        let target = dir.join("design.jpg");
+        let poster = dir.join("poster.jpg");
+        let still = dir.join("Episode.thumbnail.jpg");
+        let video = dir.join("Episode.mkv");
+        fs::write(&target, b"first").unwrap();
+        symlink("design.jpg", &poster).unwrap();
+        symlink("design.jpg", &still).unwrap();
+
+        let before = local_art_cached(&dir, POSTER_NAMES).unwrap();
+        let still_before = local_still_cached(&video).unwrap();
+        clear_local_art_cache();
+        assert_eq!(local_art_cached(&dir, POSTER_NAMES), Some(before.clone()));
+        assert_eq!(local_still_cached(&video), Some(still_before.clone()));
+
+        fs::write(&target, b"replacement picture").unwrap();
+        clear_local_art_cache();
+        let after = local_art_cached(&dir, POSTER_NAMES).unwrap();
+        let still_after = local_still_cached(&video).unwrap();
+        assert_ne!(after.1, before.1);
+        assert_ne!(still_after.1, still_before.1);
+        assert_eq!(after, (poster, local_version(Some(&target))));
+        assert_eq!(still_after, (still, after.1));
         fs::remove_dir_all(dir).unwrap();
     }
 
