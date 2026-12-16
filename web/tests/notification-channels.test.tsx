@@ -114,6 +114,66 @@ async function type(label: string, value: string) {
 const click = (label: string) => act(async () => button(label).click())
 const calls = (operation: string) => requests.filter((r) => r.operation === operation)
 
+test('saving a clean channel uses the refreshed topic and events', async () => {
+  await mount(channel({ topic: 'first' }, ['READY']))
+  await refresh(channel({ topic: 'second' }, ['AIRED']))
+  await click('Save')
+
+  expect(calls('SaveNotificationChannel').map((r) => r.variables)).toEqual([
+    { extension: 'example.notifier', recipient: { topic: 'second' }, kinds: ['AIRED'] },
+  ])
+})
+
+test('refresh merges untouched fields and events with an unsaved recipient edit', async () => {
+  await mount(channel({ topic: 'first', server: 'old' }, ['READY']))
+  await type('topic', 'mine')
+  await refresh(channel({ topic: 'first', server: 'new' }, ['AIRED']))
+  expect(input('topic').value).toBe('mine')
+  expect(input('server').value).toBe('new')
+  await click('Save')
+
+  expect(calls('SaveNotificationChannel').map((r) => r.variables)).toEqual([
+    { extension: 'example.notifier', recipient: { topic: 'mine', server: 'new' }, kinds: ['AIRED'] },
+  ])
+})
+
+test.each([false, true])('conflicting recipient and event changes require a decision (keep edits: %s)', async (keep) => {
+  await mount(channel({ topic: 'first', server: 'old' }, ['READY']))
+  await type('topic', 'mine')
+  await type('server', 'my-server')
+  await click('Invites')
+  await refresh(channel({ topic: 'theirs', server: 'old' }, ['AIRED']))
+
+  expect(input('topic').value).toBe('mine')
+  expect(button('Invites').getAttribute('aria-pressed')).toBe('true')
+  await click('Save')
+  expect(calls('SaveNotificationChannel')).toHaveLength(0)
+  await click(keep ? 'Keep my edits' : 'Use latest settings')
+  expect(input('topic').value).toBe(keep ? 'mine' : 'theirs')
+  expect(input('server').value).toBe('my-server')
+  await click('Save')
+  expect(calls('SaveNotificationChannel').map((r) => r.variables)).toEqual([
+    {
+      extension: 'example.notifier',
+      recipient: { topic: keep ? 'mine' : 'theirs', server: 'my-server' },
+      kinds: keep ? ['READY', 'INVITE'] : ['AIRED'],
+    },
+  ])
+})
+
+test('a later refresh can replace values already saved elsewhere', async () => {
+  await mount(channel({ topic: 'first' }, ['READY']))
+  await type('topic', 'mine')
+  await click('Invites')
+  await refresh(channel({ topic: 'mine' }, ['INVITE', 'READY']))
+  await refresh(channel({ topic: 'later' }, ['AIRED']))
+  await click('Save')
+
+  expect(calls('SaveNotificationChannel').map((r) => r.variables)).toEqual([
+    { extension: 'example.notifier', recipient: { topic: 'later' }, kinds: ['AIRED'] },
+  ])
+})
+
 test.each([true, false])('the channel switch stays in sync when activation succeeds: %s', async (succeeds) => {
   const off = channel({}, null, false)
   const on = channel({ topic: 'mine' }, null)
