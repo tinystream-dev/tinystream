@@ -114,7 +114,7 @@ export function useInstalledExtensions(enabled = true) {
   return useQuery({ queryKey: ['installed-extensions'], queryFn: () => request(InstalledQuery), enabled })
 }
 
-/** Refetches everything that shows installed extensions. */
+/** Refetches installed extensions and the settings and contributions they provide. */
 function useRefresh() {
   const qc = useQueryClient()
   return () => {
@@ -122,6 +122,8 @@ function useRefresh() {
     void qc.invalidateQueries({ queryKey: ['installed-extension'] })
     void qc.invalidateQueries({ queryKey: ['extension-contributions'] })
     void qc.invalidateQueries({ queryKey: ['extension-settings'] })
+    void qc.invalidateQueries({ queryKey: ['extension-view'] })
+    void qc.invalidateQueries({ queryKey: ['notification-channels'] })
   }
 }
 

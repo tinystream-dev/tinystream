@@ -2,11 +2,13 @@
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test'
 import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Window } from 'happy-dom'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
+import { type HTMLElement as HappyElement, Window } from 'happy-dom'
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
 import { NotificationChannels } from '../src/components/Extensions'
-import type { ChannelFieldsFragment, NotificationKind } from '../src/gql/graphql'
+import { ExtensionPage, InstalledExtensions } from '../src/components/ManageExtensions'
+import type { ChannelFieldsFragment, InstalledExtensionFieldsFragment, NotificationKind } from '../src/gql/graphql'
 
 const field = (name: string): ChannelFieldsFragment['form'][number] => ({
   name,
@@ -43,8 +45,10 @@ beforeEach(async () => {
   const globals = {
     IS_REACT_ACT_ENVIRONMENT: true,
     window: browser,
+    scrollTo: browser.scrollTo.bind(browser),
     document: browser.document,
     ResizeObserver: browser.ResizeObserver,
+    HTMLElement: browser.HTMLElement,
     HTMLInputElement: browser.HTMLInputElement,
   }
   const descriptors = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
@@ -91,8 +95,8 @@ async function mount(value: ChannelFieldsFragment) {
   await act(() => root.render(<QueryClientProvider client={queryClient}><NotificationChannels /></QueryClientProvider>))
 }
 
-function button(label: string) {
-  const match = Array.from(browser.document.querySelectorAll('button')).find((b) => b.textContent === label || b.getAttribute('aria-label') === label)
+function button(label: string, scope = browser.document.body) {
+  const match = Array.from(scope.querySelectorAll('button')).find((b) => b.textContent.trim() === label || b.getAttribute('aria-label') === label)
   expect(match).toBeDefined()
   return match!
 }
@@ -198,4 +202,73 @@ test.each([true, false])('the channel switch stays in sync when activation succe
     await click('Notifier')
     expect(input('topic').value).toBe('mine')
   }
+})
+
+test.each(['install', 'disable', 'update'] as const)('preferences refetch notification channels after %s', async (action) => {
+  const initial = channel({ topic: 'before' }, ['READY'])
+  const next = channel({ topic: 'after' }, ['AIRED'])
+  const extension = initial.extension
+  const signing = { author: null, maintainers: [], pinned: null, pinnedAt: null }
+  const installed: InstalledExtensionFieldsFragment = {
+    id: extension,
+    name: initial.extensionName,
+    version: '1.0.0',
+    description: null,
+    authors: [],
+    license: null,
+    status: 'RUNNING',
+    problem: null,
+    enabled: true,
+    capabilities: [],
+    hasSettings: false,
+    installedAt: 0,
+    updatedAt: 0,
+    signing,
+  }
+  const isInstall = action === 'install'
+  const isDisable = action === 'disable'
+  const viewKey = ['extension-view', extension]
+  queryClient.setQueryData(['notification-channels'], isInstall ? [] : [initial])
+  queryClient.setQueryData(viewKey, { nodes: [] })
+  queryClient.setQueryData(['installed-extensions'], { installedExtensions: [], keptExtensionData: [] })
+  queryClient.setQueryData(['installed-extension', extension], { ...installed, logs: [], failedCalls: [] })
+
+  const parent = createRootRoute({ component: Outlet })
+  const settings = createRoute({
+    getParentRoute: () => parent,
+    path: '/settings',
+    component: () => isInstall ? <InstalledExtensions /> : <ExtensionPage extension={extension} />,
+  })
+  const router = createRouter({
+    routeTree: parent.addChildren([settings]),
+    history: createMemoryHistory({ initialEntries: ['/settings'] }),
+    isServer: false,
+  })
+  await router.load()
+  await act(() => root.render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>))
+
+  if (isDisable) {
+    await click('On')
+    await act(async () => calls('SetExtensionEnabled')[0].respond({ data: { setExtensionEnabled: { ...installed, enabled: false } } }))
+  } else {
+    await click(isInstall ? 'Install' : 'Update')
+    await type('Or download it from', 'https://example.com/extension.wasm')
+    await act(async () => browser.document.querySelector('form')!.requestSubmit())
+    await act(async () => calls('InspectExtension')[0].respond({
+      data: { inspectExtension: {
+        id: extension, name: installed.name, version: '2.0.0', installedVersion: isInstall ? null : installed.version,
+        token: 'checked', asks: [], authors: [], signing, keyChanged: false,
+      } },
+    }))
+    const dialog = browser.document.querySelector<HappyElement>('[role="dialog"]')!
+    await act(async () => button(isInstall ? 'Install' : 'Update', dialog).click())
+    await act(async () => calls('InstallExtension')[0].respond({ data: { installExtension: { ...installed, version: '2.0.0' } } }))
+  }
+
+  await act(() => root.render(<QueryClientProvider client={queryClient}><NotificationChannels /></QueryClientProvider>))
+  expect(calls('NotificationChannels')).toHaveLength(1)
+  expect(queryClient.getQueryState(viewKey)?.isInvalidated).toBe(true)
+  await act(async () => calls('NotificationChannels')[0].respond({ data: { notificationChannels: isDisable ? [] : [next] } }))
+  if (isDisable) expect(browser.document.body.textContent).not.toContain('Notifier')
+  else expect(input('topic').value).toBe('after')
 })
