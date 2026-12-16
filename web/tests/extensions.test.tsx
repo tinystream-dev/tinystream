@@ -145,3 +145,35 @@ test('a save acknowledges only the edits made before submitting', async () => {
   await act(async () => requests[1].respond({ saveExtensionSettings: page({ a: 'three', b: 'new', c: 'saved' }, fields) }))
   expect(button('Save')?.disabled).toBe(true)
 })
+
+const defaultFields = [
+  field('text'),
+  field('enabled', { kind: 'TOGGLE', default: true }),
+  field('colour', { kind: 'SELECT', default: 'blue', choices: [{ value: 'blue', label: 'Blue' }, { value: 'red', label: 'Red' }] }),
+]
+
+test('unset toggle and select show their defaults without including them in a save', async () => {
+  await mountSettings(page({}, defaultFields))
+  expect(browser.document.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true')
+  expect(browser.document.querySelector('[role="combobox"]')?.textContent).toBe('Blue (default)')
+  expect(button('Save')?.disabled).toBe(true)
+
+  await type('text', 'local edit')
+  await click('Save')
+  expect(requests[0]?.values).toEqual({ text: 'local edit' })
+  await act(async () => requests[0].respond({ saveExtensionSettings: page({ text: 'local edit' }, defaultFields) }))
+})
+
+test('explicit false and select overrides are shown, and clearing a select restores its default', async () => {
+  await mountSettings(page({ enabled: false, colour: 'red' }, defaultFields))
+  expect(browser.document.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false')
+  const select = browser.document.querySelector('[role="combobox"]')!
+  expect(select.textContent).toContain('Red')
+  await act(async () => select.dispatchEvent(new browser.KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+  expect(select.textContent).toBe('Blue (default)')
+
+  await click('Save')
+  expect(requests[0]?.values).toEqual({ colour: null })
+  await act(async () => requests[0].respond({ saveExtensionSettings: page({ enabled: false }, defaultFields) }))
+  expect(select.textContent).toBe('Blue (default)')
+})

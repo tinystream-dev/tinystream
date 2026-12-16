@@ -80,6 +80,15 @@ export function acknowledgeSettings(draft: SettingsDraft, submitted: SettingsDra
   return new Map([...draft].filter(([name, edit]) => !Object.hasOwn(patch, name) || submitted.get(name) !== edit))
 }
 
+export function selectField(value: unknown, choices: { value: string; label: string }[], required: boolean, fallback?: unknown) {
+  const defaultChoice = choices.find((choice) => choice.value === fallback)
+  const emptyLabel = defaultChoice ? `${defaultChoice.label} (default)` : !required ? 'None' : value == null ? 'Choose…' : null
+  return {
+    value: typeof value === 'string' ? value : '',
+    options: emptyLabel ? [{ value: '', label: emptyLabel }, ...choices] : choices,
+  }
+}
+
 /** A number as typed: empty is none, and anything that isn't a number stays as typed for the server to refuse. */
 export function typedNumber(s: string): number | string | null {
   if (!s.trim()) return null

@@ -5,7 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SecretState } from '@cobia/shared/schema'
-import { acknowledgeSettings, type Branch, cards, changes, editSetting, inputValues, type SettingsDraft, tree, typedNumber } from '@cobia/shared/views'
+import { acknowledgeSettings, type Branch, cards, changes, editSetting, inputValues, selectField, type SettingsDraft, tree, typedNumber } from '@cobia/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
@@ -65,13 +65,25 @@ export function useContributions() {
 }
 
 /** A form field an extension describes, drawn with the app's own inputs. */
-export function FormInput({ field, value, onChange, secret }: { field: ExtensionFieldFragment; value: unknown; onChange: (v: unknown) => void; secret?: SecretState }) {
+export function FormInput({
+  field,
+  value,
+  onChange,
+  secret,
+  inheritDefault,
+}: {
+  field: ExtensionFieldFragment
+  value: unknown
+  onChange: (v: unknown) => void
+  secret?: SecretState
+  inheritDefault?: boolean
+}) {
   const hint = field.help ?? undefined
   switch (field.kind) {
     case 'TOGGLE':
       return (
         <FormRow label={field.label} hint={hint}>
-          <Toggle label={field.label} value={!!value} onChange={onChange} />
+          <Toggle label={field.label} value={!!(value ?? (inheritDefault ? field.default : undefined))} onChange={onChange} />
         </FormRow>
       )
     case 'LIBRARY_MAP': {
@@ -109,7 +121,17 @@ export function FormInput({ field, value, onChange, secret }: { field: Extension
     default:
       return (
         <Field label={field.label} hint={hint}>
-          <Control kind={field.kind} label={field.label} choices={field.choices} required={field.required} value={value} onChange={onChange} secret={secret} fallback={field.default} />
+          <Control
+            kind={field.kind}
+            label={field.label}
+            choices={field.choices}
+            required={field.required}
+            value={value}
+            onChange={onChange}
+            secret={secret}
+            fallback={field.default}
+            inheritDefault={inheritDefault}
+          />
         </Field>
       )
   }
@@ -124,6 +146,7 @@ function Control({
   onChange,
   secret,
   fallback,
+  inheritDefault,
 }: {
   kind: ExtensionFieldFragment['kind']
   label: string
@@ -134,6 +157,7 @@ function Control({
   secret?: SecretState
   /** The default, shown while it's empty. */
   fallback?: unknown
+  inheritDefault?: boolean
 }) {
   const placeholder = fallback == null ? undefined : String(fallback)
   const text = typeof value === 'string' ? value : ''
@@ -142,10 +166,8 @@ function Control({
       return <Toggle label={label} value={!!value} onChange={onChange} />
     case 'NUMBER':
       return <NumberInput value={value} onChange={onChange} placeholder={placeholder} />
-    case 'SELECT': {
-      const none = value == null || !required ? [{ value: '', label: required ? 'Choose…' : 'None' }] : []
-      return <Select title={label} value={text} options={[...none, ...choices]} onChange={(v) => onChange(v || null)} />
-    }
+    case 'SELECT':
+      return <Select title={label} {...selectField(value, choices, required, inheritDefault ? fallback : undefined)} onChange={(v) => onChange(v || null)} />
     case 'SECRET': {
       const shown = secret === 'SET' ? 'Set; type to replace it' : secret === 'NEEDS_ENTERING' ? 'Needs entering again' : 'Not set'
       return <Input secureTextEntry autoCapitalize="none" autoComplete="off" placeholder={shown} value={text} onChangeText={onChange} />
@@ -408,7 +430,10 @@ export function useExtensionSettings(extension: string, enabled = true) {
           {data.fields.length === 0 && <Text className="font-sans text-sm text-ink-3">It has no settings.</Text>}
           {data.fields.map((f) => {
             const edit = draft.get(f.name)
-            if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={edit ? edit.value : saved[f.name]} onChange={(v) => set(f, v)} />
+            if (f.kind !== 'SECRET') {
+              const value = edit ? edit.value : Object.hasOwn(saved, f.name) ? saved[f.name] : undefined
+              return <FormInput key={f.name} field={f} value={value} onChange={(v) => set(f, v)} inheritDefault />
+            }
             const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
             const cleared = edit?.value === null
             return (
