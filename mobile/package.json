@@ -8,7 +8,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "bun test",
+    "test": "bun test --isolate",
     "codegen": "graphql-codegen",
     "release": "expo prebuild --platform android --no-install && bun scripts/licenses.ts && cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a"
   },
