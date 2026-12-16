@@ -149,8 +149,21 @@ impl Secrets {
         self.key.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    fn reload(&self) -> Key {
+        let current = self.current();
+
+        if let Ok(Some(disk)) = Key::read(&self.path)
+            && disk.id != current.id
+        {
+            *self.key.write().unwrap_or_else(|e| e.into_inner()) = disk.clone();
+            return disk;
+        }
+
+        current
+    }
+
     pub fn seal_setting(&self, extension: &str, name: &str, plain: &[u8]) -> Sealed {
-        let key = self.current();
+        let key = self.reload();
         Sealed { bytes: key.seal(&aad(extension, name), plain), key_id: key.id }
     }
 
@@ -160,8 +173,10 @@ impl Secrets {
 
         if key.id != key_id {
             // `rotate-secret-key` may have replaced the file while the server was running.
-            key = Key::read(&self.path).ok().flatten().filter(|k| k.id == key_id)?;
-            *self.key.write().unwrap_or_else(|e| e.into_inner()) = key.clone();
+            key = self.reload();
+            if key.id != key_id {
+                return None;
+            }
         }
 
         key.open(&aad(extension, name), sealed)
@@ -306,6 +321,23 @@ pub mod tests {
         // A running server notices the new key the first time it needs it.
         let running = Secrets { path: path.clone(), key: RwLock::new(Key::new([0; 32])) };
         assert_eq!(stored(&db, &running, "ntfy", "token").await.as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn sealing_reloads_a_key_rotated_on_disk() {
+        let (db, path) = setup().await;
+        let secrets = Secrets::open(&path, &db).await.unwrap();
+        let rotated = Key::generate();
+        rotated.write(&path).unwrap();
+
+        let sealed = secrets.seal_setting("bot", "token", b"hunter2");
+        assert_eq!(sealed.key_id, rotated.id);
+
+        let fresh = Secrets::open(&path, &db).await.unwrap();
+        assert_eq!(
+            fresh.open_setting("bot", "token", &sealed.key_id, &sealed.bytes).as_deref(),
+            Some(b"hunter2".as_slice())
+        );
     }
 
     #[tokio::test]
