@@ -36,7 +36,7 @@ pub(super) async fn file_image(
     cache: &'static str,
     what: &'static str,
 ) -> ApiResult<Response> {
-    let file = crate::music::art::scaled(state, path.to_path_buf(), size).await;
+    let file = crate::music::art::scaled(&state.paths.cache_dir(), path.to_path_buf(), size).await;
     let meta = tokio::fs::metadata(&file).await.map_err(|_| ApiError::not_found(what))?;
     let etag = super::file_etag(&meta);
 
