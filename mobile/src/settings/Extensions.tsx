@@ -5,7 +5,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SecretState } from '@cobia/shared/schema'
-import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@cobia/shared/views'
+import { acknowledgeSettings, type Branch, cards, changes, editSetting, inputValues, type SettingsDraft, tree, typedNumber } from '@cobia/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Linking, Text, View } from 'react-native'
@@ -362,32 +362,32 @@ export function useExtensionSettings(extension: string, enabled = true) {
   const qc = useQueryClient()
   const key = ['extension-settings', extension]
   const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await api.request(SettingsQuery, { extension })).extensionSettings, enabled })
-  const [draft, setDraft] = useState<Values>({})
-  const [secrets, setSecrets] = useState<Record<string, string | null>>({})
-  const [error, setError] = useState<string | null>(null)
+  const [draft, setDraft] = useState<SettingsDraft>(() => new Map())
+  useEffect(() => setDraft(new Map()), [extension])
 
   const saved = (data?.values ?? {}) as Values
-  const values = { ...saved, ...draft }
-  const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-  const patch = { ...changes(saved, draft), ...typed }
+  const patch = changes(saved, draft)
   const save = useMutation({
-    mutationFn: () => api.request(SaveSettings, { extension, values: patch }),
-    onSuccess: ({ saveExtensionSettings: page }) => {
-      qc.setQueryData(key, page)
-      setDraft({})
-      setSecrets({})
-      setError(null)
+    mutationKey: key,
+    mutationFn: ({ extension, patch }: { extension: string; patch: Values; draft: SettingsDraft }) => api.request(SaveSettings, { extension, values: patch }),
+    onSuccess: async ({ saveExtensionSettings: page }, submitted) => {
+      const savedKey = ['extension-settings', submitted.extension]
+      await qc.cancelQueries({ queryKey: savedKey, exact: true })
+      qc.setQueryData(savedKey, page)
+      setDraft((current) => acknowledgeSettings(current, submitted.draft, submitted.patch))
       toast({ title: 'Saved', body: `${page.extensionName} starts again with these settings.`, tone: 'ok' })
     },
-    onError: (e) => setError((e as Error).message),
   })
+  const set = (field: ExtensionFieldFragment, value: unknown) => {
+    const edit = { value, secret: field.kind === 'SECRET' }
+    setDraft((current) => editSetting(current, saved, field.name, edit, save.isPending ? save.variables.patch : undefined))
+  }
   const discard = () => {
-    setDraft({})
-    setSecrets({})
-    setError(null)
+    setDraft(new Map())
+    if (!save.isPending) save.reset()
   }
 
-  const footer = <SaveBar dirty={!!Object.keys(patch).length} error={error} busy={save.isPending} onSave={() => save.mutate()} onDiscard={discard} />
+  const footer = <SaveBar dirty={!!Object.keys(patch).length} error={save.error?.message} busy={save.isPending} onSave={() => save.mutate({ extension, draft, patch })} onDiscard={discard} />
   if (failed)
     return {
       title: 'Settings',
@@ -407,15 +407,16 @@ export function useExtensionSettings(extension: string, enabled = true) {
         <View className="gap-4">
           {data.fields.length === 0 && <Text className="font-sans text-sm text-ink-3">It has no settings.</Text>}
           {data.fields.map((f) => {
-            if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft((old) => ({ ...old, [f.name]: v }))} />
+            const edit = draft.get(f.name)
+            if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={edit ? edit.value : saved[f.name]} onChange={(v) => set(f, v)} />
             const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
-            const cleared = secrets[f.name] === null
+            const cleared = edit?.value === null
             return (
               <View key={f.name} className="gap-4">
-                <FormInput field={f} value={secrets[f.name] ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => setSecrets({ ...secrets, [f.name]: v as string })} />
+                <FormInput field={f} value={edit?.value ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => set(f, v)} />
                 {state !== 'NOT_SET' && !cleared && (
                   <View className="-mt-2 flex-row justify-end">
-                    <Button size="sm" variant="plain" onPress={() => setSecrets({ ...secrets, [f.name]: null })}>
+                    <Button size="sm" variant="plain" onPress={() => set(f, null)}>
                       {`Clear ${f.label}`}
                     </Button>
                   </View>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from 'bun:test'
-import { cards, changes, inputValues, tree, typedNumber } from './views'
+import { acknowledgeSettings, cards, changes, editSetting, inputValues, type SettingsDraft, tree, typedNumber } from './views'
 
 const node = (id: number, parent: number | null, __typename: string, rest: object = {}) => ({ id, parent, component: { __typename, ...rest } })
 
@@ -37,8 +37,24 @@ test('inputs start with their value or their default', () => {
 })
 
 test('only what changed is saved, and emptied settings are removed', () => {
-  expect(changes({ a: 'x', b: 1, c: { Anime: true } }, { a: 'x', b: 2, c: { Anime: true }, d: '' })).toEqual({ b: 2 })
-  expect(changes({ a: 'x' }, { a: '' })).toEqual({ a: null })
+  const saved = { a: 'x', b: 1, c: { Anime: true } }
+  const edits: SettingsDraft = new Map([
+    ['a', { value: '', secret: false }],
+    ['b', { value: 2, secret: false }],
+    ['c', { value: { Anime: true }, secret: false }],
+    ['d', { value: '', secret: false }],
+    ['token', { value: null, secret: true }],
+  ])
+  expect(changes(saved, edits)).toEqual({ a: null, b: 2, token: null })
+})
+
+test('returning to the previous value during a save leaves an edit against the new value', () => {
+  const saved = { name: 'one' }
+  const submitted = editSetting(new Map(), saved, 'name', { value: 'two', secret: false })
+  const before = changes(saved, submitted)
+  expect(editSetting(submitted, saved, 'name', { value: 'one', secret: false }).size).toBe(0)
+  const latest = editSetting(submitted, saved, 'name', { value: 'one', secret: false }, before)
+  expect(changes({ name: 'two' }, acknowledgeSettings(latest, submitted, before))).toEqual({ name: 'one' })
 })
 
 test('numbers as typed', () => {

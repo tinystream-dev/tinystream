@@ -50,13 +50,34 @@ export function inputValues(nodes: readonly Node[]): Record<string, unknown> {
 /** A setting left empty is removed, so it falls back to its default. */
 const blank = (v: unknown) => (v === '' || v === undefined ? null : v)
 
-/** The settings in `draft` that differ from `saved`, to save: the others stay as they are. */
-export function changes(saved: Record<string, unknown>, draft: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  for (const [name, value] of Object.entries(draft)) {
-    if (JSON.stringify(blank(value)) !== JSON.stringify(blank(saved[name]))) out[name] = blank(value)
-  }
-  return out
+type Values = Record<string, unknown>
+type SettingEdit = { value: unknown; secret: boolean }
+export type SettingsDraft = ReadonlyMap<string, SettingEdit>
+
+const differs = (saved: Values, name: string, value: unknown) =>
+  JSON.stringify(blank(value)) !== JSON.stringify(blank(Object.hasOwn(saved, name) ? saved[name] : null))
+
+export function editSetting(draft: SettingsDraft, saved: Values, name: string, edit: SettingEdit, submitting?: Values): SettingsDraft {
+  const next = new Map(draft)
+  // Returning to the saved value while a different value is being saved is still an edit.
+  const dirty = edit.secret ? edit.value !== '' : Object.hasOwn(submitting ?? {}, name) || differs(saved, name, edit.value)
+  if (dirty) next.set(name, edit)
+  else next.delete(name)
+  return next
+}
+
+/** Only changed settings and entered or cleared secrets go into a save. */
+export function changes(saved: Values, draft: SettingsDraft): Values {
+  return Object.fromEntries(
+    [...draft]
+      .filter(([name, edit]) => (edit.secret ? edit.value !== '' : differs(saved, name, edit.value)))
+      .map(([name, edit]) => [name, blank(edit.value)]),
+  )
+}
+
+/** A later edit to a submitted field has a different identity, even if its value matches. */
+export function acknowledgeSettings(draft: SettingsDraft, submitted: SettingsDraft, patch: Values): SettingsDraft {
+  return new Map([...draft].filter(([name, edit]) => !Object.hasOwn(patch, name) || submitted.get(name) !== edit))
 }
 
 /** A number as typed: empty is none, and anything that isn't a number stays as typed for the server to refuse. */

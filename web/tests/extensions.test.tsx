@@ -117,3 +117,31 @@ test('saving after a settings refresh sends only the edited field', async () => 
   expect(input('b').value).toBe('new')
   await act(async () => requests[0].respond({ saveExtensionSettings: page({ a: 'two', b: 'new' }) }))
 })
+
+test('a save acknowledges only the edits made before submitting', async () => {
+  const fields = [field('a'), field('b'), field('c'), field('token', { kind: 'SECRET' })]
+  const settings = (values: Record<string, unknown>): ExtensionSettingsPageFragment => ({
+    ...page(values, fields),
+    secrets: [{ name: 'token', state: 'SET' }],
+  })
+  await mountSettings(settings({ a: 'one', b: 'old', c: 'old' }))
+  await type('a', 'two')
+  await type('c', 'saved')
+  await type('token', 'first')
+  await click('Save')
+  expect(requests[0]?.values).toEqual({ a: 'two', c: 'saved', token: 'first' })
+
+  await type('a', 'three')
+  await type('b', 'new')
+  await click('Clear token')
+  expect(input('a').value).toBe('three')
+  await act(async () => requests[0].respond({ saveExtensionSettings: settings({ a: 'two', b: 'old', c: 'saved' }) }))
+
+  expect(input('a').value).toBe('three')
+  expect(input('b').value).toBe('new')
+  expect(input('token').placeholder).toBe('Not set')
+  await click('Save')
+  expect(requests[1]?.values).toEqual({ a: 'three', b: 'new', token: null })
+  await act(async () => requests[1].respond({ saveExtensionSettings: page({ a: 'three', b: 'new', c: 'saved' }, fields) }))
+  expect(button('Save')?.disabled).toBe(true)
+})
