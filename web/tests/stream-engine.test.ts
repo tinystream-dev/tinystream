@@ -66,32 +66,86 @@ test('early clean EOF reports an error instead of finishing the episode', async 
   engine.destroy()
 })
 
-test('an open stream that stops sending data retries and then reports a bounded failure', async () => {
-  const timeout = globalThis.setTimeout
-  globalThis.setTimeout = ((callback: () => void, delay: number) => timeout(callback, delay >= 1000 ? 1 : delay)) as never
-  let requests = 0
-  let cancelled = 0
+const pendingHeaders = () => new Promise<Response>(() => {})
+const pendingBody = (status: number) => Promise.resolve(new Response(new ReadableStream(), { status }))
+
+for (const [phase, response, message] of [
+  ['headers', pendingHeaders, 'respond'],
+  ['error body', () => pendingBody(503), 'error response'],
+  ['stream data', () => pendingBody(200), 'stopped sending data'],
+] as const) {
+  test(`a timeout waiting for ${phase} retries and reports a network failure`, async () => {
+    const timeout = globalThis.setTimeout
+    globalThis.setTimeout = ((callback: () => void, delay: number) => timeout(callback, delay >= 1000 ? 1 : delay)) as never
+    const signals: AbortSignal[] = []
+    bufferEnd = 0
+    globalThis.fetch = ((_url: unknown, init: RequestInit) => {
+      signals.push(init.signal!)
+      return response()
+    }) as never
+    const failures: { kind: string; message: string }[] = []
+    const v = Object.assign(video(), { paused: phase !== 'stream data' })
+    const engine = new StreamEngine(v, '/media/1', 1800, plan, event => { if (event.failure) failures.push(event.failure) })
+    try {
+      const started = engine.start(0)
+      source.dispatchEvent(new Event('sourceopen'))
+      await started
+      for (let i = 0; i < 40 && !failures.length; i++) await new Promise(resolve => timeout(resolve, 2))
+      expect(signals.map(signal => signal.aborted)).toEqual([true, true, true, true])
+      expect(failures[0]?.kind).toBe('network')
+      expect(failures[0]?.message).toContain(message)
+      expect(engine.exhausted()).toBe(false)
+    } finally {
+      engine.destroy()
+      globalThis.setTimeout = timeout
+    }
+  })
+}
+
+test('seeking and teardown cancel pending requests and their deadlines', async () => {
   bufferEnd = 0
-  globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
-    requests++
-    return new Response(new ReadableStream({
-      start(controller) { init.signal!.addEventListener('abort', () => { cancelled++; controller.error(new DOMException('cancelled', 'AbortError')) }) },
-    }))
+  const signals: AbortSignal[] = []
+  globalThis.fetch = ((_url: unknown, init: RequestInit) => {
+    signals.push(init.signal!)
+    return signals.length === 1 ? pendingHeaders() : pendingBody(503)
   }) as never
+  const timeout = globalThis.setTimeout
+  const clear = globalThis.clearTimeout
+  const deadlines = new Set<ReturnType<typeof setTimeout>>()
+  globalThis.setTimeout = ((callback: () => void, delay: number) => {
+    const timer = timeout(callback, delay)
+    if (delay === 15_000) deadlines.add(timer)
+    return timer
+  }) as never
+  globalThis.clearTimeout = ((timer: ReturnType<typeof setTimeout>) => {
+    deadlines.delete(timer)
+    clear(timer)
+  }) as never
+  const v = video()
   const errors: string[] = []
-  const engine = new StreamEngine(video(), '/media/1', 1800, plan, event => { if (event.failure) errors.push(event.failure.message) })
+  const engine = new StreamEngine(v, '/media/1', 1800, plan, event => { if (event.failure) errors.push(event.failure.message) })
   try {
     const started = engine.start(0)
     source.dispatchEvent(new Event('sourceopen'))
     await started
-    for (let i = 0; i < 100 && !errors.length; i++) await new Promise(resolve => timeout(resolve, 2))
-    expect(requests).toBe(4)
-    expect(cancelled).toBe(4)
-    expect(errors[0]).toContain('stopped sending data')
-    expect(engine.exhausted()).toBe(false)
+    await settle()
+    expect(deadlines.size).toBe(1)
+
+    v.currentTime = 100
+    v.dispatchEvent(new Event('seeking'))
+    await settle()
+    expect(signals.map(signal => signal.aborted)).toEqual([true, false])
+    expect(deadlines.size).toBe(1)
+
+    engine.destroy()
+    await settle()
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true])
+    expect(deadlines.size).toBe(0)
+    expect(errors).toEqual([])
   } finally {
     engine.destroy()
     globalThis.setTimeout = timeout
+    globalThis.clearTimeout = clear
   }
 })
 

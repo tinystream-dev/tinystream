@@ -13,7 +13,7 @@ import type { Playback } from '../lib/api'
 const BUFFER_AHEAD = 60
 const KEEP_BEHIND = 30
 const END_SLACK = 5
-const READ_TIMEOUT = 15_000
+const NETWORK_TIMEOUT = 15_000
 /** Largest single appendBuffer call, well under any browser's quota. */
 const APPEND_SIZE = 1 << 20
 
@@ -432,25 +432,21 @@ export class StreamEngine {
     return `${this.base}/stream?${q}`
   }
 
-  private async read(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal) {
+  private async withDeadline<T>(request: () => Promise<T>, signal: AbortSignal, message: string, canWait?: () => boolean) {
+    signal.throwIfAborted()
     let timer: ReturnType<typeof setTimeout> | undefined
     let abort = () => {}
     const deadline = new Promise<never>((_, reject) => {
-      abort = () => reject(new DOMException('Stream cancelled', 'AbortError'))
+      abort = () => reject(signal.reason)
       signal.addEventListener('abort', abort, { once: true })
       const check = () => {
-        if (this.video.paused || this.bufferedAhead() > 1) {
-          timer = setTimeout(check, READ_TIMEOUT)
-        } else {
-          const error = new Error('The stream stopped sending data. Try again or choose another quality.')
-          error.name = 'TimeoutError'
-          reject(error)
-        }
+        if (canWait?.()) timer = setTimeout(check, NETWORK_TIMEOUT)
+        else reject(new DOMException(message, 'TimeoutError'))
       }
-      timer = setTimeout(check, READ_TIMEOUT)
+      timer = setTimeout(check, NETWORK_TIMEOUT)
     })
     try {
-      return await Promise.race([reader.read(), deadline])
+      return await Promise.race([request(), deadline])
     } finally {
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
@@ -474,18 +470,35 @@ export class StreamEngine {
       await this.exclusive((sb) => gen === this.generation && this.ms.readyState === 'open' && sb.abort())
       if (gen !== this.generation) return
       this.listener({ loading: true })
-      const res = await fetch(this.url(start), { signal: ctrl.signal, credentials: 'same-origin' })
+      const { signal } = ctrl
+      const res = await this.withDeadline(
+        () => fetch(this.url(start), { signal, credentials: 'same-origin' }),
+        signal,
+        'The server took too long to respond. Try again or choose another quality.',
+      )
       if (!res.ok || !res.body) {
         let message = `the server said ${res.status}`
         try {
-          message = (await res.json()).error ?? message
-        } catch {}
+          const error = await this.withDeadline(
+            () => res.json(),
+            signal,
+            'The server took too long to send its error response. Try again or choose another quality.',
+          )
+          message = error?.error ?? message
+        } catch (e) {
+          if (signal.aborted || (e as Error).name === 'TimeoutError') throw e
+        }
         throw new Error(message)
       }
       const reader = res.body.getReader()
       // Backpressure lives in append(): while it waits, we don't read.
       while (gen === this.generation) {
-        const { done, value } = await this.read(reader, ctrl.signal)
+        const { done, value } = await this.withDeadline(
+          () => reader.read(),
+          signal,
+          'The stream stopped sending data. Try again or choose another quality.',
+          () => this.video.paused || this.bufferedAhead() > 1,
+        )
         if (done) break
         stage = 'demux'
         await this.append(value, gen)
