@@ -74,7 +74,7 @@ const HideClip = graphql(`
 `)
 
 const SCOPES: Record<Scope, ClipScope> = { mine: 'MINE', received: 'RECEIVED', sent: 'SENT' }
-import { clipName, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
+import { clipLoadState, clipName, clipSource, copyLink, fetchClip, length, space, stamp, tint } from '../lib/clips'
 import { bytes, relative } from '../lib/downloads'
 import { useCanClip, useOrigin } from '../lib/hooks'
 import { useTitle } from '../lib/title'
@@ -109,7 +109,7 @@ function ClipsPage() {
   useTitle('Clips')
   const { tab = 'mine', kind = 'all', book, clip: open } = Route.useSearch()
   const navigate = useNavigate()
-  const { data, isPlaceholderData } = useQuery({
+  const { data, isPlaceholderData, isError, isFetching, refetch } = useQuery({
     queryKey: ['clips', tab, kind, book],
     queryFn: async (): Promise<ClipList & { scope: Scope; kind: Kind }> => {
       const r = await request(ClipsQuery, { scope: SCOPES[tab], kind: KINDS[kind], book })
@@ -158,7 +158,11 @@ function ClipsPage() {
           </Squircle>
         )}
       </div>
-      {!data ? (
+      {clipLoadState(data, isError) === 'error' ? (
+        <div className="py-24">
+          <RetryClipLoad title="Couldn’t load clips" fetching={isFetching} retry={() => void refetch()} />
+        </div>
+      ) : !data ? (
         <Grid>
           {Array.from({ length: 8 }, (_, i) => (
             <div key={i}>
@@ -188,6 +192,17 @@ function ClipsPage() {
       )}
       {open !== undefined && <ClipDialog id={open} onClose={() => go({ clip: undefined })} />}
     </Page>
+  )
+}
+
+function RetryClipLoad({ title, fetching, retry }: { title: string; fetching: boolean; retry: () => void }) {
+  return (
+    <div role="alert" className="grid place-items-center text-center">
+      <p className="text-[15px] font-medium">{title}</p>
+      <Button className="mt-4" disabled={fetching} onClick={retry}>
+        <RotateCw className="size-3.5" /> {fetching ? 'Retrying…' : 'Try again'}
+      </Button>
+    </div>
   )
 }
 
@@ -345,7 +360,7 @@ function Cover({ clip: c }: { clip: Clip }) {
 function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
   const qc = useQueryClient()
   const canClip = useCanClip()
-  const { data: c, error } = useQuery({ queryKey: ['clip', id], queryFn: () => fetchClip(id), retry: false })
+  const { data: c, isError, isFetching, refetch } = useQuery({ queryKey: ['clip', id], queryFn: () => fetchClip(id), retry: false })
   const refresh = (next?: Clip) => {
     if (next) qc.setQueryData(['clip', id], next)
     void qc.invalidateQueries({ queryKey: ['clips'] })
@@ -370,7 +385,15 @@ function ClipDialog({ id, onClose }: { id: number; onClose: () => void }) {
     }
   }
 
-  if (error || c === null)
+  if (clipLoadState(c, isError) === 'error')
+    return (
+      <Dialog onClose={onClose}>
+        <div className="py-8">
+          <RetryClipLoad title="Couldn’t load this clip" fetching={isFetching} retry={() => void refetch()} />
+        </div>
+      </Dialog>
+    )
+  if (c === null)
     return (
       <Dialog onClose={onClose}>
         <p className="text-[15px] font-medium">This clip isn’t here anymore</p>
