@@ -113,6 +113,13 @@ pub async fn send(state: &AppState, users: &[i64], n: New) {
 }
 
 async fn send_one(state: &AppState, user_id: i64, n: &New) -> sqlx::Result<()> {
+    let notification = save(&state.db, user_id, n).await?;
+    state.events.send(Event::Notified { user_id, notification });
+    Ok(())
+}
+
+async fn save(db: &sqlx::SqlitePool, user_id: i64, n: &New) -> sqlx::Result<Notification> {
+    let mut tx = db.begin().await?;
     let t = now();
 
     if n.replace && n.link.is_some() {
@@ -120,7 +127,7 @@ async fn send_one(state: &AppState, user_id: i64, n: &New) -> sqlx::Result<()> {
             .bind(user_id)
             .bind(n.kind)
             .bind(&n.link)
-            .execute(&state.db)
+            .execute(&mut *tx)
             .await?;
     }
 
@@ -138,21 +145,21 @@ async fn send_one(state: &AppState, user_id: i64, n: &New) -> sqlx::Result<()> {
     .bind(n.actor_id)
     .bind(t)
     .bind(n.expires_at)
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
 
     sqlx::query("DELETE FROM notifications WHERE user_id = ? AND id NOT IN (SELECT id FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ?)")
         .bind(user_id)
         .bind(user_id)
         .bind(KEEP)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
 
     let row: Row =
-        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE n.id = ?"))).bind(id).fetch_one(&state.db).await?;
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE n.id = ?"))).bind(id).fetch_one(&mut *tx).await?;
 
-    state.events.send(Event::Notified { user_id, notification: from_row(row) });
-    Ok(())
+    tx.commit().await?;
+    Ok(from_row(row))
 }
 
 pub async fn withdraw(state: &AppState, link: &str) {
@@ -209,7 +216,47 @@ pub fn episodes_label(episodes: &[(u32, u32)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::episodes_label;
+    use super::*;
+
+    #[tokio::test]
+    async fn concurrent_invites_replace_only_unread_matches_and_roll_back_on_failure() {
+        let path = std::env::temp_dir().join(format!("invites-{}.db", uuid::Uuid::new_v4()));
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0);
+                       INSERT INTO notifications (user_id, kind, title, link, created_at, read_at) VALUES
+                       (1, 'invite', 'read', '/room', 0, 1), (1, 'invite', 'other', '/other', 0, NULL);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let invite = New {
+            kind: "invite",
+            link: Some("/room".into()),
+            replace: true,
+            title: "first".into(),
+            ..Default::default()
+        };
+        let other = New { title: "second".into(), ..invite.clone() };
+        let (a, b) = tokio::join!(save(&db, 1, &invite), save(&db, 1, &other));
+        a.unwrap();
+        b.unwrap();
+        let rows =
+            || sqlx::query_as::<_, (i64, String)>("SELECT id,title FROM notifications ORDER BY id").fetch_all(&db);
+        let before = rows().await.unwrap();
+        assert_eq!(before.len(), 3);
+        assert_eq!(before[0].1, "read");
+        assert_eq!(before[1].1, "other");
+        assert!(save(&db, 1, &New { actor_id: Some(999), ..invite }).await.is_err());
+        assert_eq!(rows().await.unwrap(), before);
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn labels_episodes() {
