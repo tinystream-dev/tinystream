@@ -302,7 +302,7 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
   /** The order the decoder should go through: what's after `from`, then the start again on repeat. */
   function upcoming(from: number): Item[] {
     const q = state.queue
-    if (state.repeat === 'ONE') return [item(from)]
+    if (!room && state.repeat === 'ONE') return [item(from)]
     const out: Item[] = []
     for (let i = from + 1; i < q.length && out.length < 3; i++) out.push(item(i))
     return out
