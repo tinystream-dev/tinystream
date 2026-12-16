@@ -13,10 +13,10 @@ export function recents(): Recent[] {
   }
 }
 
-/** Keeps only the recents whose ids are in `ids`, e.g. after titles were deleted. */
-export function prune(ids: Set<number>) {
+/** Only the titles submitted for validation can be confirmed missing. */
+export function prune(found: Set<number>, submitted: number[]) {
   const list = recents()
-  const kept = list.filter((r) => ids.has(r.id))
+  const kept = list.filter((r) => !submitted.includes(r.id) || found.has(r.id))
   if (kept.length !== list.length) localStorage.setItem(KEY, JSON.stringify(kept))
   return kept
 }
