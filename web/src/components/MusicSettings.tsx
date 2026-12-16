@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { graphql } from '../gql'
 import { type MusicConfig, request } from '../lib/api'
 import { useMe, useOrigin } from '../lib/hooks'
@@ -90,16 +90,39 @@ const DeleteAppPassword = graphql(`
 `)
 
 export function Copyable({ label, value }: { label: string; value: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [copyFailed, setCopyFailed] = useState(false)
   return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="w-24 shrink-0 text-ink-3">{label}</span>
-      <code className="min-w-0 flex-1 truncate font-mono text-[13px]">{value}</code>
-      <IconButton
-        label={`Copy ${label.toLowerCase()}`}
-        onClick={() => void navigator.clipboard.writeText(value).then(() => toast({ title: 'Copied', tone: 'ok' }))}
-      >
-        <Copy className="size-3.5" />
-      </IconButton>
+    <div>
+      <div className="flex items-center gap-3 text-sm">
+        <span className="w-24 shrink-0 text-ink-3">{label}</span>
+        <input
+          ref={input}
+          aria-label={label}
+          readOnly
+          value={value}
+          onFocus={(e) => e.currentTarget.select()}
+          className="min-w-0 flex-1 rounded bg-transparent font-mono text-[13px]"
+        />
+        <IconButton
+          label={`Copy ${label.toLowerCase()}`}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value)
+            } catch {
+              setCopyFailed(true)
+              input.current?.focus()
+              input.current?.select()
+              return
+            }
+            setCopyFailed(false)
+            toast({ title: 'Copied', tone: 'ok' })
+          }}
+        >
+          <Copy className="size-3.5" />
+        </IconButton>
+      </div>
+      {copyFailed && <p role="alert" className="text-xs text-danger">Couldn’t copy automatically. You can copy it manually from the field.</p>}
     </div>
   )
 }
