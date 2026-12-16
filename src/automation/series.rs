@@ -549,16 +549,21 @@ pub struct EpisodeView {
 }
 
 pub async fn episodes(state: &AppState, row: &Row) -> anyhow::Result<Vec<EpisodeView>> {
+    episode_views(&state.db, row.id, &row.path).await
+}
+
+async fn episode_views(db: &sqlx::SqlitePool, id: i64, path: &str) -> anyhow::Result<Vec<EpisodeView>> {
     Ok(sqlx::query_as(
         "SELECT e.season, e.episode, e.absolute, e.title, e.air_at, e.aired, e.state, e.attempts, e.searched_at,
                 e.next_search, e.download_id,
                 (SELECT m.id FROM media m JOIN items i ON i.id = m.item_id WHERE i.path = ?2 AND m.season = e.season
-                   AND e.episode BETWEEN m.episode AND COALESCE(m.episode_end, m.episode) LIMIT 1) AS media_id
+                   AND e.episode BETWEEN m.episode AND COALESCE(m.episode_end, m.episode)
+                 ORDER BY COALESCE(m.episode_end, m.episode) - m.episode, m.path LIMIT 1) AS media_id
          FROM episodes e WHERE e.series_id = ?1 ORDER BY e.season, e.episode",
     )
-    .bind(row.id)
-    .bind(&row.path)
-    .fetch_all(&state.db)
+    .bind(id)
+    .bind(path)
+    .fetch_all(db)
     .await?)
 }
 
@@ -795,4 +800,41 @@ pub async fn patch(state: &Arc<AppState>, id: i64, p: Patch) -> anyhow::Result<(
 
     state.events.send(Event::SeriesChanged { series_id: id });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn episodes_prefer_the_narrowest_coverage_regardless_of_insertion_order() {
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO items (id, library, kind, path, folder_title, title, sort_title, added_at, updated_at)
+                       VALUES (1, 'TV', 'show', '/show', '', '', '', 0, 0);
+                       INSERT INTO series (id, library, path, title, added_at) VALUES (1, 'TV', '/show', '', 0);
+                       INSERT INTO episodes (series_id, season, episode) VALUES (1,1,1),(1,1,2),(1,1,3),(1,1,4);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        for (pair, single) in [(1, 2), (2, 1)] {
+            sqlx::query("DELETE FROM media").execute(&db).await.unwrap();
+            sqlx::query(
+                "INSERT INTO media (id, item_id, path, season, episode, episode_end, size, mtime, added_at) VALUES
+                         (?,1,'pair',1,1,2,0,0,0),(?,1,'single',1,2,NULL,0,0,0),(3,1,'other',1,3,4,0,0,0)",
+            )
+            .bind(pair)
+            .bind(single)
+            .execute(&db)
+            .await
+            .unwrap();
+            let episodes = episode_views(&db, 1, "/show").await.unwrap();
+            assert_eq!(
+                episodes.iter().map(|e| e.media_id).collect::<Vec<_>>(),
+                [Some(pair), Some(single), Some(3), Some(3)]
+            );
+        }
+    }
 }
