@@ -1606,6 +1606,8 @@ export type DeleteNotificationsMutation = { deleteNotifications: { unread: numbe
 export type LibraryAlbumsQueryVariables = Exact<{
   library: string;
   sort: AlbumSort;
+  offset: number;
+  limit: number;
 }>;
 
 
@@ -1621,6 +1623,8 @@ export type LibraryArtistsQuery = { artists: Array<{ id: number, name: string, a
 export type LibrarySongsQueryVariables = Exact<{
   library: string;
   query: string;
+  offset: number;
+  limit: number;
 }>;
 
 
@@ -6160,8 +6164,8 @@ fragment InboxFields on Inbox {
   unread
 }`) as unknown as TypedDocumentString<DeleteNotificationsMutation, DeleteNotificationsMutationVariables>;
 export const LibraryAlbumsDocument = new TypedDocumentString(`
-    query LibraryAlbums($library: String!, $sort: AlbumSort!) {
-  albums(library: $library, sort: $sort, limit: 5000) {
+    query LibraryAlbums($library: String!, $sort: AlbumSort!, $offset: Int!, $limit: Int!) {
+  albums(library: $library, sort: $sort, offset: $offset, limit: $limit) {
     ...AlbumCard
   }
 }
@@ -6197,8 +6201,8 @@ export const LibraryArtistsDocument = new TypedDocumentString(`
   starred
 }`) as unknown as TypedDocumentString<LibraryArtistsQuery, LibraryArtistsQueryVariables>;
 export const LibrarySongsDocument = new TypedDocumentString(`
-    query LibrarySongs($library: String!, $query: String!) {
-  songs(library: $library, query: $query, limit: 300) {
+    query LibrarySongs($library: String!, $query: String!, $offset: Int!, $limit: Int!) {
+  songs(library: $library, query: $query, offset: $offset, limit: $limit) {
     ...MusicTrack
   }
 }

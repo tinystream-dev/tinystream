@@ -135,9 +135,9 @@ type Documents = {
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": typeof types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": typeof types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": typeof types.DeleteNotificationsDocument,
-    "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!) {\n    albums(library: $library, sort: $sort, limit: 5000) {\n      ...AlbumCard\n    }\n  }\n": typeof types.LibraryAlbumsDocument,
+    "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!, $offset: Int!, $limit: Int!) {\n    albums(library: $library, sort: $sort, offset: $offset, limit: $limit) {\n      ...AlbumCard\n    }\n  }\n": typeof types.LibraryAlbumsDocument,
     "\n  query LibraryArtists($library: String!) {\n    artists(library: $library) {\n      ...ArtistCard\n    }\n  }\n": typeof types.LibraryArtistsDocument,
-    "\n  query LibrarySongs($library: String!, $query: String!) {\n    songs(library: $library, query: $query, limit: 300) {\n      ...MusicTrack\n    }\n  }\n": typeof types.LibrarySongsDocument,
+    "\n  query LibrarySongs($library: String!, $query: String!, $offset: Int!, $limit: Int!) {\n    songs(library: $library, query: $query, offset: $offset, limit: $limit) {\n      ...MusicTrack\n    }\n  }\n": typeof types.LibrarySongsDocument,
     "\n  query Playlists {\n    playlists {\n      ...PlaylistCard\n    }\n  }\n": typeof types.PlaylistsDocument,
     "\n  query PlayQueue {\n    playQueue {\n      tracks {\n        ...MusicTrack\n      }\n      current\n      position\n      shuffled\n      repeat\n      changedBy\n      updatedAt\n    }\n  }\n": typeof types.PlayQueueDocument,
     "\n  query Track($id: Int!) {\n    track(id: $id) {\n      ...MusicTrack\n    }\n  }\n": typeof types.TrackDocument,
@@ -356,9 +356,9 @@ const documents: Documents = {
     "\n  query Inbox {\n    notifications {\n      ...InboxFields\n    }\n  }\n": types.InboxDocument,
     "\n  mutation MarkNotificationsRead($ids: [Int!]) {\n    markNotificationsRead(ids: $ids) {\n      ...InboxFields\n    }\n  }\n": types.MarkNotificationsReadDocument,
     "\n  mutation DeleteNotifications($id: Int) {\n    deleteNotifications(id: $id) {\n      ...InboxFields\n    }\n  }\n": types.DeleteNotificationsDocument,
-    "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!) {\n    albums(library: $library, sort: $sort, limit: 5000) {\n      ...AlbumCard\n    }\n  }\n": types.LibraryAlbumsDocument,
+    "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!, $offset: Int!, $limit: Int!) {\n    albums(library: $library, sort: $sort, offset: $offset, limit: $limit) {\n      ...AlbumCard\n    }\n  }\n": types.LibraryAlbumsDocument,
     "\n  query LibraryArtists($library: String!) {\n    artists(library: $library) {\n      ...ArtistCard\n    }\n  }\n": types.LibraryArtistsDocument,
-    "\n  query LibrarySongs($library: String!, $query: String!) {\n    songs(library: $library, query: $query, limit: 300) {\n      ...MusicTrack\n    }\n  }\n": types.LibrarySongsDocument,
+    "\n  query LibrarySongs($library: String!, $query: String!, $offset: Int!, $limit: Int!) {\n    songs(library: $library, query: $query, offset: $offset, limit: $limit) {\n      ...MusicTrack\n    }\n  }\n": types.LibrarySongsDocument,
     "\n  query Playlists {\n    playlists {\n      ...PlaylistCard\n    }\n  }\n": types.PlaylistsDocument,
     "\n  query PlayQueue {\n    playQueue {\n      tracks {\n        ...MusicTrack\n      }\n      current\n      position\n      shuffled\n      repeat\n      changedBy\n      updatedAt\n    }\n  }\n": types.PlayQueueDocument,
     "\n  query Track($id: Int!) {\n    track(id: $id) {\n      ...MusicTrack\n    }\n  }\n": types.TrackDocument,
@@ -940,7 +940,7 @@ export function graphql(source: "\n  mutation DeleteNotifications($id: Int) {\n 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!) {\n    albums(library: $library, sort: $sort, limit: 5000) {\n      ...AlbumCard\n    }\n  }\n"): typeof import('./graphql').LibraryAlbumsDocument;
+export function graphql(source: "\n  query LibraryAlbums($library: String!, $sort: AlbumSort!, $offset: Int!, $limit: Int!) {\n    albums(library: $library, sort: $sort, offset: $offset, limit: $limit) {\n      ...AlbumCard\n    }\n  }\n"): typeof import('./graphql').LibraryAlbumsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -948,7 +948,7 @@ export function graphql(source: "\n  query LibraryArtists($library: String!) {\n
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query LibrarySongs($library: String!, $query: String!) {\n    songs(library: $library, query: $query, limit: 300) {\n      ...MusicTrack\n    }\n  }\n"): typeof import('./graphql').LibrarySongsDocument;
+export function graphql(source: "\n  query LibrarySongs($library: String!, $query: String!, $offset: Int!, $limit: Int!) {\n    songs(library: $library, query: $query, offset: $offset, limit: $limit) {\n      ...MusicTrack\n    }\n  }\n"): typeof import('./graphql').LibrarySongsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

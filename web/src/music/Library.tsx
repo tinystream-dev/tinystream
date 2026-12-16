@@ -3,7 +3,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Search } from 'lucide-react'
-import { useDeferredValue, useState } from 'react'
+import { type ReactNode, useDeferredValue, useRef, useState } from 'react'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { PosterGridSkeleton } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
@@ -16,8 +16,8 @@ import { AlbumGrid, AlbumTile, ArtistTile, Mosaic, NewPlaylist, TrackList } from
 import { Link } from '../components/Link'
 
 const AlbumsQuery = graphql(`
-  query LibraryAlbums($library: String!, $sort: AlbumSort!) {
-    albums(library: $library, sort: $sort, limit: 5000) {
+  query LibraryAlbums($library: String!, $sort: AlbumSort!, $offset: Int!, $limit: Int!) {
+    albums(library: $library, sort: $sort, offset: $offset, limit: $limit) {
       ...AlbumCard
     }
   }
@@ -32,8 +32,8 @@ const ArtistsQuery = graphql(`
 `)
 
 const SongsQuery = graphql(`
-  query LibrarySongs($library: String!, $query: String!) {
-    songs(library: $library, query: $query, limit: 300) {
+  query LibrarySongs($library: String!, $query: String!, $offset: Int!, $limit: Int!) {
+    songs(library: $library, query: $query, offset: $offset, limit: $limit) {
       ...MusicTrack
     }
   }
@@ -49,6 +49,8 @@ export const PlaylistsQuery = graphql(`
 
 type Tab = 'albums' | 'artists' | 'songs' | 'playlists'
 const TABS: Tab[] = ['albums', 'artists', 'songs', 'playlists']
+const ALBUM_PAGE_SIZE = 100
+const SONG_PAGE_SIZE = 300
 
 const SORTS: { value: AlbumSort; label: string }[] = [
   { value: 'NAME', label: 'A–Z' },
@@ -58,30 +60,73 @@ const SORTS: { value: AlbumSort; label: string }[] = [
   { value: 'RECENT', label: 'Played' },
 ]
 
+function MusicPages({ label, page, hasNext, hasItems, onChange, children }: {
+  label: string; page: number; hasNext: boolean; hasItems: boolean; onChange: (page: number) => void; children: ReactNode
+}) {
+  const top = useRef<HTMLElement>(null)
+  if (page === 0 && !hasNext) return children
+  const controls = (go: (next: number) => void) => (
+    <>
+      <Button size="sm" disabled={page === 0} onClick={() => go(page - 1)}>Previous</Button>
+      <span className="text-sm text-ink-3 tabular">Page {page + 1}</span>
+      <Button size="sm" disabled={!hasNext} onClick={() => go(page + 1)}>Next</Button>
+    </>
+  )
+  return (
+    <>
+      <nav ref={top} tabIndex={-1} aria-label={label} className="mb-5 flex items-center gap-3">
+        {controls(onChange)}
+      </nav>
+      {children}
+      {hasItems && (
+        <nav aria-label={`${label} at end of results`} className="mt-5 flex items-center gap-3">
+          {controls((next) => {
+            onChange(next)
+            top.current?.focus({ preventScroll: true })
+            top.current?.scrollIntoView({ block: 'center' })
+          })}
+        </nav>
+      )}
+    </>
+  )
+}
+
 function Albums({ library }: { library: string }) {
   const [sort, setSort] = useState<AlbumSort>('NAME')
-  const { data } = useQuery({
-    queryKey: ['music', 'albums', library, sort],
-    queryFn: async () => (await request(AlbumsQuery, { library, sort })).albums,
-    placeholderData: (prev) => prev,
-  })
   return (
     <>
       <div className="mb-7">
         <Segmented size="sm" value={sort} onChange={setSort} options={SORTS} />
       </div>
-      {!data ? (
+      <AlbumResults key={JSON.stringify([library, sort])} library={library} sort={sort} />
+    </>
+  )
+}
+
+function AlbumResults({ library, sort }: { library: string; sort: AlbumSort }) {
+  const [page, setPage] = useState(0)
+  const { data, isPending, refetch } = useQuery({
+    queryKey: ['music', 'albums', library, sort, page],
+    queryFn: async () => (await request(AlbumsQuery, { library, sort, offset: page * ALBUM_PAGE_SIZE, limit: ALBUM_PAGE_SIZE + 1 })).albums,
+  })
+  return (
+    <MusicPages label="Album pages" page={page} hasNext={(data?.length ?? 0) > ALBUM_PAGE_SIZE} hasItems={!!data?.length} onChange={setPage}>
+      {isPending ? (
         <PosterGridSkeleton />
+      ) : !data ? (
+        <Empty title="Couldn't load albums">
+          <Button onClick={() => void refetch()}>Try again</Button>
+        </Empty>
       ) : data.length === 0 ? (
-        <Empty title={sort === 'RECENT' ? "You haven't played anything here yet" : 'No albums here yet'} />
+        <Empty title={page > 0 ? 'No albums on this page' : sort === 'RECENT' ? "You haven't played anything here yet" : 'No albums here yet'} />
       ) : (
         <AlbumGrid>
-          {data.map((a) => (
+          {data.slice(0, ALBUM_PAGE_SIZE).map((a) => (
             <AlbumTile key={a.id} album={a} caption={sort === 'YEAR' ? `${a.artist}${a.year ? ` · ${a.year}` : ''}` : undefined} />
           ))}
         </AlbumGrid>
       )}
-    </>
+    </MusicPages>
   )
 }
 
@@ -101,28 +146,41 @@ function Artists({ library }: { library: string }) {
 function Songs({ library }: { library: string }) {
   const [q, setQ] = useState('')
   const query = useDeferredValue(q)
-  const { data, isPending, refetch } = useQuery({
-    queryKey: ['music', 'songs', library, query],
-    queryFn: async () => (await request(SongsQuery, { library, query })).songs,
-  })
   return (
     <>
       <Squircle radius={10} edge className="mb-5 flex h-9 max-w-md items-center gap-2.5 bg-panel px-3">
         <Search className="size-4 text-ink-3" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a song" className="flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3" />
       </Squircle>
-      {q !== query || isPending ? (
-        <p role="status" className="py-8 text-center text-sm text-ink-3">{q ? 'Searching songs…' : 'Loading songs…'}</p>
+      {q !== query ? <SongsPending query={q} /> : <SongResults key={JSON.stringify([library, query])} library={library} query={query} />}
+    </>
+  )
+}
+
+function SongsPending({ query }: { query: string }) {
+  return <p role="status" className="py-8 text-center text-sm text-ink-3">{query ? 'Searching songs…' : 'Loading songs…'}</p>
+}
+
+function SongResults({ library, query }: { library: string; query: string }) {
+  const [page, setPage] = useState(0)
+  const { data, isPending, refetch } = useQuery({
+    queryKey: ['music', 'songs', library, query, page],
+    queryFn: async () => (await request(SongsQuery, { library, query, offset: page * SONG_PAGE_SIZE, limit: SONG_PAGE_SIZE + 1 })).songs,
+  })
+  return (
+    <MusicPages label="Song pages" page={page} hasNext={(data?.length ?? 0) > SONG_PAGE_SIZE} hasItems={!!data?.length} onChange={setPage}>
+      {isPending ? (
+        <SongsPending query={query} />
       ) : !data ? (
         <Empty title="Couldn't load songs">
           <Button onClick={() => void refetch()}>Try again</Button>
         </Empty>
       ) : data.length === 0 ? (
-        <Empty title={query ? `Nothing called “${query}”` : 'No songs here yet'} />
+        <Empty title={page > 0 ? 'No songs on this page' : query ? `Nothing called “${query}”` : 'No songs here yet'} />
       ) : (
-        <TrackList tracks={data} showAlbum />
+        <TrackList tracks={data.slice(0, SONG_PAGE_SIZE)} showAlbum />
       )}
-    </>
+    </MusicPages>
   )
 }
 
