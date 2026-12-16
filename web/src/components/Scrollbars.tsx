@@ -33,7 +33,7 @@ export function attachScrollbar(bar: HTMLDivElement | null) {
   let timer = 0
   let frame = 0
   let near = false
-  let drag: { y: number; top: number; ratio: number } | null = null
+  let drag: { target: Element; pointerId: number; y: number; top: number; ratio: number } | null = null
   let pointer: PointerEvent | null = null
   let moving = 0
   let ratio = 1
@@ -57,6 +57,7 @@ export function attachScrollbar(bar: HTMLDivElement | null) {
     bar.dataset.on = ''
   }
   const show = (el: Element) => {
+    if (drag && drag.target !== el) return
     target = el
     frame ||= requestAnimationFrame(place)
     clearTimeout(timer)
@@ -91,18 +92,20 @@ export function attachScrollbar(bar: HTMLDivElement | null) {
   const onResize = () => bar.dataset.on !== undefined && (frame ||= requestAnimationFrame(place))
 
   const onDown = (e: PointerEvent) => {
-    if (!target || e.button !== 0) return
+    if (drag || !target || e.button !== 0) return
     // Popovers close on presses outside them, and the bar isn't inside.
     e.stopPropagation()
     e.preventDefault()
     bar.setPointerCapture(e.pointerId)
-    drag = { y: e.clientY, top: target.scrollTop, ratio }
+    drag = { target, pointerId: e.pointerId, y: e.clientY, top: target.scrollTop, ratio }
     bar.dataset.drag = ''
   }
   const onDrag = (e: PointerEvent) => {
-    if (drag && target) target.scrollTop = drag.top + (e.clientY - drag.y) * drag.ratio
+    if (drag && drag.pointerId === e.pointerId) drag.target.scrollTop = drag.top + (e.clientY - drag.y) * drag.ratio
   }
-  const onUp = () => {
+  const onUp = (e: PointerEvent) => {
+    if (!drag || drag.pointerId !== e.pointerId) return
+    clearTimeout(timer)
     drag = null
     delete bar.dataset.drag
     timer = window.setTimeout(hide, IDLE)
@@ -115,6 +118,7 @@ export function attachScrollbar(bar: HTMLDivElement | null) {
   bar.addEventListener('pointermove', onDrag)
   bar.addEventListener('pointerup', onUp)
   bar.addEventListener('pointercancel', onUp)
+  bar.addEventListener('lostpointercapture', onUp)
   bar.addEventListener('pointerleave', hide)
   return () => {
     clearTimeout(timer)
@@ -127,6 +131,7 @@ export function attachScrollbar(bar: HTMLDivElement | null) {
     bar.removeEventListener('pointermove', onDrag)
     bar.removeEventListener('pointerup', onUp)
     bar.removeEventListener('pointercancel', onUp)
+    bar.removeEventListener('lostpointercapture', onUp)
     bar.removeEventListener('pointerleave', hide)
   }
 }
