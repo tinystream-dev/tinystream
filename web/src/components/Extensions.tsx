@@ -309,10 +309,9 @@ function Part({ branch, draw, listed }: { branch: Branch<Node>; draw: Draw; list
 
 /** An extension's section in your settings, in cards: one per top-level section. */
 export function ExtensionSection({ extension, name }: { extension: string; name: string }) {
-  const qc = useQueryClient()
   const navigate = useNavigate()
   const key = ['extension-view', extension]
-  const { data: fetched, error } = useQuery({ queryKey: key, queryFn: async () => (await request(ViewQuery, { extension })).extensionView })
+  const { data: fetched, error, refetch } = useQuery({ queryKey: key, queryFn: async () => (await request(ViewQuery, { extension })).extensionView })
   const [replaced, setReplaced] = useState<View | null>(null)
   const view = replaced ?? fetched
   const [values, setValues] = useState<Values>({})
@@ -323,9 +322,12 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
 
   const act = useMutation({
     mutationFn: (action: string) => request(Act, { extension, action, values }),
-    onSuccess: ({ extensionAction: r }) => {
-      if (r.kind === 'REFRESH') void qc.invalidateQueries({ queryKey: key })
-      else if (r.kind === 'REPLACE' && r.view) setReplaced(r.view)
+    onSuccess: async ({ extensionAction: r }) => {
+      if (r.kind === 'REFRESH') {
+        const { data } = await refetch({ throwOnError: true })
+        setReplaced(null)
+        if (data) setValues(inputValues(data.nodes))
+      } else if (r.kind === 'REPLACE' && r.view) setReplaced(r.view)
       else if (r.kind === 'NAVIGATE' && r.to) {
         if (r.to.startsWith('/')) void navigate({ to: r.to })
         else window.open(r.to, '_blank', 'noopener')
@@ -334,7 +336,8 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
     onError: toastError,
   })
 
-  if (error)
+  // A failed Refresh already reports its error through the action and can be retried from the replacement.
+  if (error && (!replaced || (!act.isPending && error !== act.error)))
     return (
       <Card title={name}>
         <p className="text-sm text-danger">{(error as Error).message}</p>

@@ -2,14 +2,16 @@
 
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { Window } from 'happy-dom'
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
-import { ExtensionSettings } from '../src/components/Extensions'
-import type { ExtensionFieldFragment, ExtensionSettingsPageFragment } from '../src/gql/graphql'
+import { ExtensionSection, ExtensionSettings } from '../src/components/Extensions'
+import type { ExtensionFieldFragment, ExtensionSettingsPageFragment, ExtensionViewFieldsFragment } from '../src/gql/graphql'
 
 const extension = 'test.settings'
 const settingsKey = ['extension-settings', extension]
+const viewKey = ['extension-view', extension]
 const field = (name: string, props: Partial<ExtensionFieldFragment> = {}): ExtensionFieldFragment => ({
   name,
   label: name,
@@ -27,7 +29,7 @@ const page = (values: Record<string, unknown>, fields = [field('a'), field('b')]
   secrets: [],
 })
 
-type Pending = { operation: string; values: Record<string, unknown>; respond: (data: unknown) => void }
+type Pending = { operation: string; values?: Record<string, unknown>; respond: (data: unknown) => void; fail: (message: string) => void }
 let browser: Window
 let client: QueryClient
 let root: Root
@@ -44,6 +46,7 @@ beforeEach(async () => {
     window: browser,
     document: browser.document,
     ResizeObserver: browser.ResizeObserver,
+    scrollTo: browser.scrollTo.bind(browser),
     IS_REACT_ACT_ENVIRONMENT: true,
   }
   const descriptors = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
@@ -60,7 +63,12 @@ beforeEach(async () => {
     const { query, variables } = JSON.parse(String(init?.body))
     const operation = /^\s*(?:query|mutation) (\w+)/.exec(query)![1]
     return new Promise((resolve) => {
-      requests.push({ operation, values: variables.values, respond: (data) => resolve(Response.json({ data })) })
+      requests.push({
+        operation,
+        values: variables.values,
+        respond: (data) => resolve(Response.json({ data })),
+        fail: (message) => resolve(Response.json({ errors: [{ message }] })),
+      })
     })
   })
   restoreFetch = () => fetchMock.mockRestore()
@@ -176,4 +184,51 @@ test('explicit false and select overrides are shown, and clearing a select resto
   expect(requests[0]?.values).toEqual({ colour: null })
   await act(async () => requests[0].respond({ saveExtensionSettings: page({ enabled: false }, defaultFields) }))
   expect(select.textContent).toBe('Blue (default)')
+})
+
+const view = (label: string, action: string): ExtensionViewFieldsFragment => ({
+  extension,
+  extensionName: 'Test extension',
+  nodes: [{ id: 1, component: { __typename: 'ViewButton', label, action, style: 'NORMAL' } }],
+})
+
+async function openReplacement() {
+  const routeTree = createRootRoute({ component: () => <ExtensionSection extension={extension} name="Test extension" /> })
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ['/'] }), isServer: false })
+  await router.load()
+  await act(async () => root.render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>))
+  expect(requests[0]?.operation).toBe('ExtensionView')
+  await act(async () => requests[0].respond({ extensionView: view('Open', 'open') }))
+
+  await click('Open')
+  expect(requests[1]?.operation).toBe('ExtensionAction')
+  await act(async () => requests[1].respond({ extensionAction: { kind: 'REPLACE', view: view('Back', 'back') } }))
+}
+
+test.each(['Open', 'Updated'])('refresh replaces a temporary view with the fetched %s view', async (label) => {
+  await openReplacement()
+  await click('Back')
+  expect(requests[2]?.operation).toBe('ExtensionAction')
+  await act(async () => requests[2].respond({ extensionAction: { kind: 'REFRESH' } }))
+  expect(requests[3]?.operation).toBe('ExtensionView')
+  expect(button('Back')?.disabled).toBe(true)
+
+  const cached = client.getQueryData(viewKey)
+  await act(async () => requests[3].respond({ extensionView: view(label, 'open') }))
+  if (label === 'Open') expect(client.getQueryData(viewKey)).toBe(cached)
+  expect(button(label)?.disabled).toBe(false)
+  expect(button('Back')).toBeUndefined()
+})
+
+test('a failed refresh leaves the replacement view available for retry', async () => {
+  await openReplacement()
+  await click('Back')
+  await act(async () => requests[2].respond({ extensionAction: { kind: 'REFRESH' } }))
+  await act(async () => requests[3].fail('Temporary failure'))
+  await click('Back')
+  await act(async () => requests[4].respond({ extensionAction: { kind: 'REFRESH' } }))
+  expect(button('Back')?.disabled).toBe(true)
+  await act(async () => requests[5].respond({ extensionView: view('Open', 'open') }))
+  expect(button('Open')?.disabled).toBe(false)
+  expect(button('Back')).toBeUndefined()
 })
