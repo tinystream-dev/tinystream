@@ -1296,7 +1296,7 @@ async fn record_progress(
     duration: f64,
     at: Option<i64>,
 ) -> sqlx::Result<()> {
-    let finished = position / duration >= 0.92 || duration - position <= 30.0;
+    let finished = position / duration >= 0.92 || duration - position <= 30.0_f64.min(duration * 0.1);
 
     sqlx::query(
         "INSERT INTO progress (user_id, media_path, position, duration, finished, updated_at)
@@ -1431,6 +1431,35 @@ mod tests {
         let positions: Vec<f64> =
             sqlx::query_scalar("SELECT position FROM progress ORDER BY user_id").fetch_all(&db).await.unwrap();
         assert_eq!(positions, [15.0, 70.0]);
+    }
+
+    #[tokio::test]
+    async fn completion_window_scales_with_short_videos() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0)")
+            .execute(&db)
+            .await
+            .unwrap();
+
+        for (position, duration, expected) in [
+            (0.0, 20.0, false),
+            (7.0, 20.0, false),
+            (18.0, 20.0, true),
+            (269.0, 300.0, false),
+            (270.0, 300.0, true),
+            (1300.0, 1440.0, false),
+            (1330.0, 1440.0, true),
+        ] {
+            let path = format!("{duration}-{position}");
+            record_progress(&db, 1, &path, position, duration, None).await.unwrap();
+            let finished: bool = sqlx::query_scalar("SELECT finished FROM progress WHERE media_path = ?")
+                .bind(&path)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+            assert_eq!(finished, expected, "{position}/{duration}");
+        }
     }
 
     #[tokio::test]
