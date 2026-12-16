@@ -252,29 +252,69 @@ const seedingPresets: { value: string; label: string; rules: SeedingInput | null
 
 function presetOf(s: Seeding | null) {
   if (!s) return 'default'
-  if (s.ratio === 0) return 'none'
-  if (s.ratio === 1 && !s.time && !s.idle) return 'ratio'
-  if (!s.ratio && s.time && !s.idle) return 'week'
-  if (!s.ratio && !s.time && !s.idle) return 'forever'
-  return 'default'
+  return seedingPresets.find(({ rules }) =>
+    rules &&
+    (rules.ratio ?? null) === s.ratio &&
+    (rules.time ?? null) === s.time &&
+    (rules.idle ?? null) === s.idle &&
+    rules.then === s.then
+  )?.value ?? 'custom'
 }
 
-const list = (s: string) =>
-  s
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean)
+function changedList(draft: string[] | null, saved: string[]) {
+  if (!draft) return undefined
+  const entries = draft.map((entry) => entry.trim()).filter(Boolean)
+  return entries.length === saved.length && entries.every((entry, i) => entry === saved[i]) ? undefined : entries
+}
+
+function SeriesListField({
+  label,
+  entryLabel,
+  hint,
+  values,
+  onChange,
+}: {
+  label: string
+  entryLabel: string
+  hint?: string
+  values: string[]
+  onChange: (values: string[]) => void
+}) {
+  const entries = values.length ? values : ['']
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-1.5 text-[13px] text-ink-2">{label}</legend>
+      <div className="space-y-1.5">
+        {entries.map((value, i) => (
+          <Input
+            key={i}
+            aria-label={`${entryLabel} ${i + 1}`}
+            value={value}
+            onChange={(e) => onChange(entries.map((entry, j) => j === i ? e.target.value : entry))}
+          />
+        ))}
+      </div>
+      <Button variant="plain" size="sm" onClick={() => onChange([...entries, ''])}>
+        Add {entryLabel.toLowerCase()}
+      </Button>
+      <p className="text-xs leading-relaxed text-ink-3">Clear an entry to remove it.{hint && ` ${hint}`}</p>
+    </fieldset>
+  )
+}
 
 function SeriesSettings({ series, onClose }: { series: Series; onClose: () => void }) {
   const qc = useQueryClient()
   const { data: settings } = useQuery(settingsQuery)
   const [profile, setProfile] = useState(series.profile ?? '')
   const [sources, setSources] = useState<string[]>(series.sources)
-  const [groups, setGroups] = useState(series.groups.join(', '))
-  const [aliases, setAliases] = useState(series.aliases.join(', '))
+  const [groups, setGroups] = useState<string[] | null>(null)
+  const [aliases, setAliases] = useState<string[] | null>(null)
   const [numbering, setNumbering] = useState(series.numbering)
   const [naming, setNaming] = useState(series.naming ?? series.style.file)
-  const [seeding, setSeeding] = useState(presetOf(series.seeding))
+  const [seeding, setSeeding] = useState<string | null>(null)
+  const savedSeeding = presetOf(series.seeding)
+  const seedingOptions = seedingPresets.map(({ value, label }) => ({ value, label }))
+  if (savedSeeding === 'custom') seedingOptions.push({ value: 'custom', label: 'Custom' })
   const [preview, setPreview] = useState<{ samples: string[]; error: string | null } | null>(null)
 
   useEffect(() => {
@@ -293,11 +333,11 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
         patch: {
           profile: profile || null,
           sources,
-          groups: list(groups),
-          aliases: list(aliases),
+          groups: changedList(groups, series.groups),
+          aliases: changedList(aliases, series.aliases),
           numbering,
           naming: naming.trim() === series.style.file && !series.naming ? null : naming.trim() || null,
-          seeding: seedingPresets.find((p) => p.value === seeding)?.rules ?? null,
+          seeding: seedingPresets.find((p) => p.value === seeding)?.rules,
         },
       }),
     onSuccess: () => {
@@ -331,9 +371,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
               onChange={setProfile}
             />
           </Field>
-          <Field label="Preferred groups">
-            <Input value={groups} onChange={(e) => setGroups(e.target.value)} placeholder="SubsPlease, Erai-raws" />
-          </Field>
+          <SeriesListField label="Preferred groups" entryLabel="Group" values={groups ?? series.groups} onChange={setGroups} />
         </div>
 
         <div>
@@ -359,16 +397,17 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           </div>
         </div>
 
-        <Field
+        <SeriesListField
           label="Also known as"
+          entryLabel="Alias"
+          values={aliases ?? series.aliases}
+          onChange={setAliases}
           hint={
             series.knownAs.length > 0
               ? `Already searched: ${series.knownAs.slice(0, 4).join(', ')}${series.knownAs.length > 4 ? '…' : ''}`
-              : 'Titles releases might use, comma-separated.'
+              : undefined
           }
-        >
-          <Input value={aliases} onChange={(e) => setAliases(e.target.value)} placeholder="Other titles, comma-separated" />
-        </Field>
+        />
 
         <div>
           <p className="mb-1.5 text-[13px] text-ink-2">Episode numbers in releases</p>
@@ -410,7 +449,14 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
 
         <div>
           <p className="mb-1.5 text-[13px] text-ink-2">Seeding</p>
-          <Segmented size="sm" value={seeding} onChange={setSeeding} options={seedingPresets.map((p) => ({ value: p.value, label: p.label }))} />
+          <div className="overflow-x-auto">
+            <Segmented
+              size="sm"
+              value={seeding ?? savedSeeding}
+              onChange={(value) => setSeeding(value === savedSeeding ? null : value)}
+              options={seedingOptions}
+            />
+          </div>
         </div>
         {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
       </div>
