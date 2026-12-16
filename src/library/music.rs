@@ -10,10 +10,10 @@ use lofty::probe::Probe;
 use regex::Regex;
 use serde::Serialize;
 
+use super::art::invalidate_local_art_cache;
 use super::parse;
 use crate::db::now;
-use crate::events::Event;
-use crate::state::AppState;
+use crate::events::{Event, Events};
 
 pub const AUDIO_EXTENSIONS: &[&str] =
     &["flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "ape", "wv", "mpc"];
@@ -37,12 +37,16 @@ pub fn is_audio(path: &Path) -> bool {
 /// The folder a release lives in: the track's own, or its parent when the
 /// track sits in a `CD1`/`Disc 2` folder.
 pub fn release_dir(path: &Path) -> (PathBuf, Option<i64>) {
-    let dir = path.parent().unwrap_or(Path::new("/"));
+    let (dir, disc) = release_folder(path.parent().unwrap_or(Path::new("/")));
+    (dir.to_path_buf(), disc)
+}
+
+fn release_folder(dir: &Path) -> (&Path, Option<i64>) {
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
 
     match DISC_FOLDER.captures(&name) {
-        Some(c) => (dir.parent().unwrap_or(dir).to_path_buf(), c["n"].parse().ok()),
-        None => (dir.to_path_buf(), None),
+        Some(c) => (dir.parent().unwrap_or(dir), c["n"].parse().ok()),
+        None => (dir, None),
     }
 }
 
@@ -352,7 +356,14 @@ async fn update_index_revision(
     Ok(())
 }
 
-pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<PathBuf>) -> anyhow::Result<()> {
+/// Returns whether to wake the loudness analyzer after the scan.
+pub async fn scan(
+    db: &sqlx::SqlitePool,
+    events: &Events,
+    name: &str,
+    root: &Path,
+    download_dirs: Vec<PathBuf>,
+) -> anyhow::Result<bool> {
     let started = std::time::Instant::now();
 
     let found = {
@@ -365,8 +376,6 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         })
         .await??
     };
-
-    let db = &state.db;
 
     let known: Vec<(i64, String, i64, i64, String)> =
         sqlx::query_as("SELECT id, path, size, mtime, album_key FROM tracks WHERE library = ?")
@@ -382,7 +391,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
             known.len()
         );
 
-        return Ok(());
+        return Ok(false);
     }
 
     let unchanged: HashMap<&str, (i64, i64, &str)> =
@@ -409,14 +418,18 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         })
         .collect();
 
+    let (root_release, _) = release_folder(root);
+    let invalidate_art = || invalidate_local_art_cache(|dir| dir.starts_with(root) || dir == root_release);
+
     if changed.is_empty() && gone.is_empty() {
+        invalidate_art();
         tracing::info!(
             "scanned {name:?} in {:.1?}: {} tracks (0 new, 0 removed), 0 skipped",
             started.elapsed(),
             same.len()
         );
-        state.events.send(Event::ScanFinished { library: name.to_string(), items: 0, media: same.len(), skipped: 0 });
-        return Ok(());
+        events.send(Event::ScanFinished { library: name.to_string(), items: 0, media: same.len(), skipped: 0 });
+        return Ok(false);
     }
 
     let read = tokio::task::spawn_blocking(move || read_all(changed)).await?;
@@ -559,6 +572,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
     .fetch_one(db)
     .await?;
 
+    invalidate_art();
     tracing::info!(
         "scanned {name:?} in {:.1?}: {albums} albums, {tracks} tracks ({} read, {new_tracks} new, {} removed, {} unchanged), {} skipped",
         started.elapsed(),
@@ -568,7 +582,7 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
         skipped.len(),
     );
 
-    state.events.send(Event::ScanFinished {
+    events.send(Event::ScanFinished {
         library: name.to_string(),
         items: albums as usize,
         media: tracks as usize,
@@ -576,11 +590,10 @@ pub async fn scan(state: &AppState, name: &str, root: &Path, download_dirs: Vec<
     });
 
     if changed {
-        state.events.send(Event::LibraryChanged { library: name.to_string() });
+        events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
-    crate::music::loudness::wake(state);
-    Ok(())
+    Ok(true)
 }
 
 #[derive(sqlx::FromRow)]
@@ -981,6 +994,40 @@ async fn derive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn music_rescans_refresh_cover_availability_for_unchanged_tracks() {
+        use std::fs;
+
+        use crate::music::catalog;
+
+        let dir = std::env::temp_dir().join(format!("cobia-cover-scan-{}", uuid::Uuid::new_v4()));
+        let root = dir.join("Album/CD1");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("01 Song.wav"),
+            b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0",
+        )
+        .unwrap();
+
+        let db = crate::db::open(&dir.join("cobia.db")).await.unwrap();
+        let events = Events::new();
+        assert!(scan(&db, &events, "Music", &root, Vec::new()).await.unwrap());
+        let id = sqlx::query_scalar("SELECT id FROM tracks").fetch_one(&db).await.unwrap();
+        let track = catalog::track(&db, id).await.unwrap().unwrap();
+        assert!(!track.has_cover());
+
+        let cover = dir.join("Album/cover.jpg");
+        fs::write(&cover, []).unwrap();
+        assert!(!scan(&db, &events, "Music", &root, Vec::new()).await.unwrap());
+        assert!(track.has_cover());
+
+        fs::remove_file(cover).unwrap();
+        assert!(!scan(&db, &events, "Music", &root, Vec::new()).await.unwrap());
+        assert!(!track.has_cover());
+        db.close().await;
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn index_revision_advances_on_removal_and_retag_only_for_changed_libraries() {

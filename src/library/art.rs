@@ -21,11 +21,25 @@ struct DirArtEntry {
     files: HashMap<String, (PathBuf, String)>,
 }
 
-static DIR_ART_CACHE: LazyLock<RwLock<HashMap<PathBuf, DirArtEntry>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
+#[derive(Default)]
+struct DirArtCache {
+    entries: HashMap<PathBuf, DirArtEntry>,
+    generation: u64,
+}
+
+static DIR_ART_CACHE: LazyLock<RwLock<DirArtCache>> = LazyLock::new(|| RwLock::new(DirArtCache::default()));
 
 pub fn clear_local_art_cache() {
-    if let Ok(mut guard) = DIR_ART_CACHE.write() {
-        guard.clear();
+    if let Ok(mut cache) = DIR_ART_CACHE.write() {
+        cache.entries.clear();
+        cache.generation += 1;
+    }
+}
+
+pub(super) fn invalidate_local_art_cache(mut matches: impl FnMut(&Path) -> bool) {
+    if let Ok(mut cache) = DIR_ART_CACHE.write() {
+        cache.entries.retain(|dir, _| !matches(dir));
+        cache.generation += 1;
     }
 }
 
@@ -87,21 +101,29 @@ fn find_in_map(files: &HashMap<String, (PathBuf, String)>, names: &[&str]) -> Op
 pub fn local_art_cached(dir: &Path, names: &[&str]) -> Option<(PathBuf, String)> {
     let now = Instant::now();
 
-    if let Ok(guard) = DIR_ART_CACHE.read()
-        && let Some(entry) = guard.get(dir)
-        && now.duration_since(entry.checked) < DIR_CACHE_TTL
-    {
-        return find_in_map(&entry.files, names);
-    }
+    let generation = match DIR_ART_CACHE.read() {
+        Ok(cache) => {
+            if let Some(entry) = cache.entries.get(dir)
+                && now.duration_since(entry.checked) < DIR_CACHE_TTL
+            {
+                return find_in_map(&entry.files, names);
+            }
+            Some(cache.generation)
+        },
+        Err(_) => None,
+    };
 
     let files = scan_dir_images(dir);
     let hit = find_in_map(&files, names);
 
-    if let Ok(mut guard) = DIR_ART_CACHE.write() {
-        if guard.len() >= DIR_CACHE_MAX {
-            guard.clear();
+    // A directory read already in flight must not refill the cache after a rescan invalidates it.
+    if let Ok(mut cache) = DIR_ART_CACHE.write()
+        && generation == Some(cache.generation)
+    {
+        if cache.entries.len() >= DIR_CACHE_MAX {
+            cache.entries.clear();
         }
-        guard.insert(dir.to_path_buf(), DirArtEntry { checked: now, files });
+        cache.entries.insert(dir.to_path_buf(), DirArtEntry { checked: now, files });
     }
 
     hit
