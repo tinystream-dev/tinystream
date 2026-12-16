@@ -7,7 +7,7 @@ import { act } from 'react'
 import type { Root } from 'react-dom/client'
 
 mock.module('../src/music/worklet.ts?worker&url', () => ({ default: 'worklet.js' }))
-const { StarButton } = await import('../src/music/components')
+const { Cover, StarButton } = await import('../src/music/components')
 
 let browser: Window
 let root: Root
@@ -21,6 +21,8 @@ beforeEach(async () => {
     IS_REACT_ACT_ENVIRONMENT: true,
     window: browser,
     document: browser.document,
+    IntersectionObserver: browser.IntersectionObserver,
+    ResizeObserver: browser.ResizeObserver,
   }
   const descriptors = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
   for (const [key, value] of Object.entries(globals)) {
@@ -79,4 +81,29 @@ test.each([
   expect(pressed()).toBe('true')
   await act(async () => requests[1].respond({ errors: [{ message: 'Current star failed' }] }))
   expect(pressed()).toBe('false')
+})
+
+test('a failed cover stays in fallback until its requested URL changes', async () => {
+  const render = (src: string, size = 64) => act(() => root.render(<Cover src={src} size={size} />))
+  const image = () => browser.document.querySelector('img')
+  const failImage = () => act(() => image()!.dispatchEvent(new browser.Event('error')))
+  const first = '/api/cover/first?rev=1'
+  const second = '/api/cover/second?rev=1'
+  const revised = '/api/cover/second?rev=2'
+
+  await render(first)
+  expect(image()?.getAttribute('src')).toBe(`${first}&size=64`)
+  await failImage()
+  expect(image()).toBeNull()
+  await render(first)
+  expect(image()).toBeNull()
+
+  await render(second)
+  expect(image()?.getAttribute('src')).toBe(`${second}&size=64`)
+  await failImage()
+  await render(revised)
+  expect(image()?.getAttribute('src')).toBe(`${revised}&size=64`)
+  await failImage()
+  await render(revised, 128)
+  expect(image()?.getAttribute('src')).toBe(`${revised}&size=128`)
 })

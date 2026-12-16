@@ -18,9 +18,10 @@ import { Link } from '../components/Link'
 
 /** Artwork, or a quiet note when there's none. */
 export function Cover({ src, size, className = '', round = false, morph }: { src: string | null | undefined; size: number; className?: string; round?: boolean; morph?: boolean }) {
-  const [broken, setBroken] = useState(false)
-  const inner = src && !broken ? (
-    <Img src={cover(src, size)} loading="lazy" decoding="async" onError={() => setBroken(true)} className="size-full object-cover" />
+  const url = cover(src, size)
+  const [failedUrl, setFailedUrl] = useState<string>()
+  const inner = url && url !== failedUrl ? (
+    <Img key={url} src={url} loading="lazy" decoding="async" onError={() => setFailedUrl(url)} className="size-full object-cover" />
   ) : (
     <div className="grid size-full place-items-center bg-gradient-to-br from-panel to-float text-ink-3">
       <Music2 style={{ width: size / 4, height: size / 4 }} />
