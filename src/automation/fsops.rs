@@ -254,9 +254,10 @@ pub async fn undo(db: &SqlitePool, batch: &str) -> anyhow::Result<UndoReport> {
                     }
                     Ok(())
                 },
-                "mkdir" => {
-                    let _ = std::fs::remove_dir(&dst);
-                    Ok(())
+                "mkdir" => match std::fs::remove_dir(&dst) {
+                    Ok(()) => Ok(()),
+                    Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+                    Err(e) => Err(anyhow::Error::from(e).context(format!("can't remove directory {}", dst.display()))),
                 },
                 other => bail!("don't know how to undo {other:?}"),
             }
@@ -512,6 +513,33 @@ mod tests {
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert!(dir.join("lib/Season 01/Show S01E01.mkv").exists());
         assert!(!dir.join("lib/Season 02").exists());
+    }
+
+    #[tokio::test]
+    async fn undo_leaves_nonempty_directories_eligible_for_retry() {
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let dir = std::env::temp_dir().join(format!("ts-fsops-undo-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let batch = Batch::new(&db, "dirs", "test");
+        let nonempty = dir.join("nonempty");
+        let absent = dir.join("absent");
+        batch.mkdirs(&nonempty).await.unwrap();
+        batch.mkdirs(&absent).await.unwrap();
+        std::fs::remove_dir(&absent).unwrap();
+        let untracked = nonempty.join("untracked.txt");
+        std::fs::write(&untracked, b"keep me").unwrap();
+
+        let report = undo(&db, "dirs").await.unwrap();
+        assert_eq!(report.undone, 1);
+        assert_eq!(report.problems.len(), 1);
+        assert_eq!(std::fs::read(&untracked).unwrap(), b"keep me");
+
+        std::fs::remove_file(untracked).unwrap();
+        let report = undo(&db, "dirs").await.unwrap();
+        assert_eq!(report.undone, 1, "{:?}", report.problems);
+        assert!(!nonempty.exists());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[tokio::test]
