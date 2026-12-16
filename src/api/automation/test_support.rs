@@ -100,3 +100,42 @@ pub(super) fn user(manager: bool) -> User {
         permissions: Permissions { request: true, manage_requests: manager, ..Default::default() },
     }
 }
+
+#[tokio::test]
+async fn series_options_are_available_to_show_managers() {
+    let fixture = Fixture::new(
+        "
+[[profiles]]
+name = 'HD'
+
+[[sources]]
+name = 'Example'
+kind = 'torznab'
+url = 'https://example.invalid'
+",
+        reqwest::Client::new(),
+    )
+    .await;
+    let viewer = user(false);
+    let mut manager = viewer.clone();
+    manager.permissions.manage_shows = true;
+    let query = "{ seriesOptions { profiles sources } }";
+
+    let allowed = fixture.execute(manager.clone(), query).await;
+    let denied = fixture.execute(viewer, query).await;
+    let settings = fixture.execute(manager, "{ settings { sources { apiKey } } }").await;
+    fixture.close().await;
+
+    assert!(allowed.errors.is_empty(), "{:?}", allowed.errors);
+    assert_eq!(
+        allowed.data.into_json().unwrap(),
+        serde_json::json!({ "seriesOptions": { "profiles": ["HD"], "sources": ["Example"] } }),
+    );
+    for response in [denied, settings] {
+        assert_eq!(response.errors.len(), 1);
+        assert_eq!(
+            response.errors[0].extensions.as_ref().and_then(|e| e.get("code")),
+            Some(&async_graphql::Value::from("FORBIDDEN")),
+        );
+    }
+}

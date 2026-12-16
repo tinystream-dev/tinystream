@@ -2481,6 +2481,8 @@ export type Query = {
   search: SearchResults;
   searchSubtitles: Array<SubtitleCandidate>;
   series?: Maybe<Series>;
+  /** Configured profile and source names for people who manage shows. */
+  seriesOptions: SeriesOptions;
   server: Server;
   serverAppearance: ServerAppearance;
   settings: Settings;
@@ -3068,6 +3070,11 @@ export type SeriesEpisode = {
   season: Scalars['Int']['output'];
   state: EpisodeState;
   video?: Maybe<Video>;
+};
+
+export type SeriesOptions = {
+  profiles: Array<Scalars['String']['output']>;
+  sources: Array<Scalars['String']['output']>;
 };
 
 export type SeriesPatch = {
