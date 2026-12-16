@@ -464,7 +464,25 @@ fn html_to_ass(text: &str) -> String {
 
         if let Some(gt) = after_lt.find('>') {
             let inside = &after_lt[..gt];
-            if !inside.contains('<') && inside.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/')
+            let name = inside.trim_start_matches('/').split([' ', '\t', '/', '.']).next().unwrap_or_default();
+            if !inside.contains('<')
+                && matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "font"
+                        | "span"
+                        | "i"
+                        | "b"
+                        | "u"
+                        | "s"
+                        | "br"
+                        | "ruby"
+                        | "rt"
+                        | "c"
+                        | "v"
+                        | "lang"
+                        | "strong"
+                        | "em"
+                )
             {
                 rest = &after_lt[gt + 1..];
                 continue;
@@ -599,6 +617,7 @@ mod tests {
 
     #[test]
     fn html_to_ass_preserves_literal_angle_brackets() {
+        assert_eq!(html_to_ass("x<y and z>w"), "x<y and z>w");
         assert_eq!(html_to_ass("x < 5"), "x < 5");
         assert_eq!(html_to_ass("<-- look"), "<-- look");
         assert_eq!(html_to_ass("a < b > c"), "a < b > c");
