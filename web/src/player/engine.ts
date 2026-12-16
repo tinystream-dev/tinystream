@@ -60,7 +60,9 @@ const FAILURES = 'cobia.directFailures'
 
 function failures(): Record<string, FailureKind> {
   try {
-    return JSON.parse(localStorage.getItem(FAILURES) ?? '{}')
+    const stored: unknown = JSON.parse(localStorage.getItem(FAILURES) ?? '{}')
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    return Object.fromEntries(Object.entries(stored).filter(([, kind]) => typeof kind === 'string' && Object.hasOwn(FAILED, kind)))
   } catch {
     return {}
   }
