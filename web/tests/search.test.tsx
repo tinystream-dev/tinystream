@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test'
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
+import { Window } from 'happy-dom'
+import { act } from 'react'
+import type { Root } from 'react-dom/client'
+import type { User } from '../src/lib/api'
+
+mock.module('../src/music/worklet.ts?worker&url', () => ({ default: 'worklet.js' }))
+const { Shell } = await import('../src/components/Shell')
+
+const user = {
+  id: 1,
+  username: 'test',
+  permissions: { request: true },
+} as User
+
+const rootRoute = createRootRoute({ component: () => <Shell user={user}><Outlet /></Shell> })
+const routeTree = rootRoute.addChildren([
+  createRoute({ getParentRoute: () => rootRoute, path: '/' }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/title/$id' }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/settings' }),
+])
+
+const searchResults = (titles: unknown[] = []) => ({
+  search: { titles, videos: [] },
+  musicSearch: { artists: [], albums: [], tracks: [] },
+})
+const title = (id: number, name: string) => ({ id, name, kind: 'MOVIE', poster: null })
+type PendingRequest = { variables: Record<string, unknown>; respond: (response: unknown) => void }
+let browser: Window
+let root: Root
+let queryClient: QueryClient
+let requests: Map<string, PendingRequest[]>
+let restoreGlobals: () => void
+
+beforeEach(async () => {
+  notifyManager.setScheduler(queueMicrotask)
+  browser = new Window()
+  requests = new Map()
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  queryClient.setQueryData(['libraries'], [])
+  const globals = {
+    IS_REACT_ACT_ENVIRONMENT: true,
+    window: browser,
+    scrollTo: browser.scrollTo.bind(browser),
+    document: browser.document,
+    matchMedia: browser.matchMedia.bind(browser),
+    ResizeObserver: browser.ResizeObserver,
+    HTMLInputElement: browser.HTMLInputElement,
+    HTMLTextAreaElement: browser.HTMLTextAreaElement,
+    HTMLSelectElement: browser.HTMLSelectElement,
+  }
+  const descriptors = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+  }
+  restoreGlobals = () => {
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+
+  spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+    const { query, variables } = JSON.parse(String(init?.body))
+    const operation = /^\s*query (\w+)/.exec(query)?.[1]
+    if (operation === 'Inbox') return Response.json({ data: { notifications: { unread: 0, items: [] } } })
+    if (operation !== 'Search') {
+      throw new Error(`Unexpected GraphQL operation: ${operation}`)
+    }
+    const pending = requests.get(operation) ?? []
+    requests.set(operation, pending)
+    return new Promise((resolve) => {
+      pending.push({ variables, respond: (response) => resolve(Response.json(response)) })
+    })
+  })
+
+  const { createRoot } = await import('react-dom/client')
+  root = createRoot(browser.document.body as unknown as HTMLElement)
+})
+
+afterEach(async () => {
+  await act(() => root.unmount())
+  queryClient.clear()
+  notifyManager.setScheduler((callback) => setTimeout(callback, 0))
+  mock.restore()
+  restoreGlobals()
+  await browser.close()
+})
+
+async function mount() {
+  queryClient.setQueryData(['auth'], { server: { downloads: false, clips: false }, viewer: user })
+  const history = createMemoryHistory({ initialEntries: ['/'] })
+  const router = createRouter({ routeTree, history, isServer: false })
+  await router.load()
+  await act(() => root.render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>))
+  return { router, history }
+}
+
+const palette = () => browser.document.querySelector('input[placeholder="Search, or jump anywhere"]') as InstanceType<Window['HTMLInputElement']> | null
+const rows = () => Array.from(browser.document.querySelectorAll('button[data-index]'))
+const searchTerms = () => requests.get('Search')?.map(({ variables }) => variables.query) ?? []
+const press = (key: string) => act(async () => {
+  (palette() ?? browser.document.body).dispatchEvent(new browser.KeyboardEvent('keydown', { key, bubbles: true }))
+})
+const wait = (ms: number) => act(() => Bun.sleep(ms))
+const search = (value: string) => type(palette()!, value)
+
+const setValue = (input: InstanceType<Window['HTMLInputElement']>, value: string) => {
+  Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+  input.dispatchEvent(new browser.Event('input', { bubbles: true }))
+}
+
+async function type(input: InstanceType<Window['HTMLInputElement']>, value: string) {
+  await act(() => setValue(input, value))
+}
+
+async function respond(operation: string, index: number, response: unknown) {
+  const request = requests.get(operation)?.[index]
+  expect(request).toBeDefined()
+  await act(async () => request!.respond(response))
+}
+
+test.each([[false], [true]])('a new palette term cannot execute stale results (debounce elapsed: %s)', async (elapsed) => {
+  const { history } = await mount()
+  await press('/')
+  await search('Alpha')
+  await wait(130)
+  expect(searchTerms()).toEqual(['Alpha'])
+  await respond('Search', 0, { data: searchResults([title(1, 'Alpha')]) })
+  expect(rows()[0]?.textContent).toContain('Alpha')
+
+  await search('Settings')
+  if (elapsed) await wait(130)
+  expect(searchTerms()).toEqual(elapsed ? ['Alpha', 'Settings'] : ['Alpha'])
+  expect(rows().map((row) => row.textContent)).toEqual(['SettingsG S'])
+  await press('Enter')
+  expect(history.location.pathname).toBe('/settings')
+})

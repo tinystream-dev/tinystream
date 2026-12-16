@@ -670,24 +670,26 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
   const first = useRef(pathname)
   const list = useRef<HTMLDivElement>(null)
   const { data: libraries } = useQuery(librariesQuery)
+  const term = q.trim()
 
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(q), 120)
+    const t = setTimeout(() => setDebounced(term), 120)
     return () => clearTimeout(t)
-  }, [q])
+  }, [term])
   useEffect(() => {
     if (pathname !== first.current) onClose()
   }, [pathname, onClose])
 
-  const { data } = useQuery({
+  const searchCurrent = !!term && term === debounced
+  const search = useQuery({
     queryKey: ['search', debounced],
     queryFn: async () => {
       const r = await request(SearchQuery, { query: debounced })
       return { ...r.search, music: r.musicSearch }
     },
-    enabled: debounced.trim().length > 0,
-    placeholderData: (prev) => prev,
+    enabled: searchCurrent,
   })
+  const data = searchCurrent ? search.data : undefined
   const [stored] = useState(recents)
   const { data: recent } = useQuery({
     queryKey: ['recents', stored.map((r) => r.id)],
@@ -751,7 +753,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
     return { pages, actions }
   }, [features, clipsOn, can, libraries, navigate, onClose, onShortcuts, qc])
 
-  const needle = q.trim().toLowerCase()
+  const needle = term.toLowerCase()
   const matches = (c: Command) => c.title.toLowerCase().includes(needle)
   const results: Command[] = needle
     ? [
