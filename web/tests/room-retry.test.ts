@@ -155,3 +155,63 @@ test.each([90, 0])('an ended video stays parked when the room reaches the end (d
   expect(video.currentTime).toBe(90)
   expect(video.paused).toBe(true)
 })
+
+const autoplayDenied = () => new DOMException('Autoplay denied', 'NotAllowedError')
+
+test('a late autoplay denial leaves the next episode playing', async () => {
+  const pending = Promise.withResolvers<void>()
+  const first = new Video(0, 20)
+  first.play = () => pending.promise
+  client.attach(first as unknown as HTMLVideoElement, 1, 20)
+  socket.state(1, 0, true)
+  client.detach()
+
+  const next = new Video(0, 120)
+  socket.state(2, 0, true)
+  client.attach(next as unknown as HTMLVideoElement, 2, 120)
+
+  pending.reject(autoplayDenied())
+  await Promise.resolve()
+
+  expect(next.paused).toBe(false)
+  expect(client.getSnapshot().blocked).toBe(false)
+})
+
+test('a late autoplay denial is ignored after reattaching the same element', async () => {
+  const pending = Promise.withResolvers<void>()
+  const video = new Video(0, 20)
+  const element = video as unknown as HTMLVideoElement
+  video.play = () => pending.promise
+  client.attach(element, 1, 20)
+  socket.state(1, 0, true)
+
+  video.play = Video.prototype.play
+  client.attach(element, 1, 20)
+  pending.reject(autoplayDenied())
+  await Promise.resolve()
+
+  expect(client.getSnapshot().blocked).toBe(false)
+})
+
+test('a late autoplay denial is ignored while the next episode loads', async () => {
+  const pending = Promise.withResolvers<void>()
+  const video = new Video(0, 20)
+  video.play = () => pending.promise
+  client.attach(video as unknown as HTMLVideoElement, 1, 20)
+  socket.state(1, 0, true)
+  socket.state(2, 70, true)
+  pending.reject(autoplayDenied())
+  await Promise.resolve()
+
+  expect(client.getSnapshot().blocked).toBe(false)
+})
+
+test('an autoplay denial for the current attachment requests a tap', async () => {
+  const video = new Video(0, 20)
+  video.play = async () => { throw autoplayDenied() }
+  client.attach(video as unknown as HTMLVideoElement, 1, 20)
+  socket.state(1, 0, true)
+  await Promise.resolve()
+
+  expect(client.getSnapshot().blocked).toBe(true)
+})

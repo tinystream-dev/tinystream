@@ -443,13 +443,6 @@ export class SyncClient {
     this.attachment = null
   }
 
-  private playOwn(v: HTMLVideoElement) {
-    if (this.snap.blocked) return
-    v.play().catch((e: DOMException) => {
-      if (e.name === 'NotAllowedError') this.set({ blocked: true })
-    })
-  }
-
   private tick() {
     const attached = this.attachment
     const room = this.snap.room
@@ -506,7 +499,13 @@ export class SyncClient {
       // Where a seek or a stall leaves currentTime says nothing about drift.
       this.restartSteering()
     } else this.steer(v, c, drift, now)
-    if (v.paused && !v.ended) this.playOwn(v)
+    if (v.paused && !v.ended) {
+      void v.play().catch((e: DOMException) => {
+        if (e.name === 'NotAllowedError' && this.attachment === attached && this.snap.room?.mediaId === attached.mediaId) {
+          this.set({ blocked: true })
+        }
+      })
+    }
     const buffering = this.starvingSince !== null && now - this.starvingSince > STARVE_MS
     if (buffering) this.ranDry = true
     this.report(buffering ? 'buffering' : 'ready')
