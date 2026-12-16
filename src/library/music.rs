@@ -200,7 +200,12 @@ pub fn read(path: &Path) -> anyhow::Result<Tags> {
         album_sort: one(ItemKey::AlbumTitleSortOrder),
         composers: unique(many(ItemKey::Composer)),
         compilation: one(ItemKey::FlagCompilation).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
-        disc: tag.and_then(|t| t.disk()).map(i64::from).filter(|&d| d > 0).or(folder_disc),
+        disc: tag
+            .and_then(|t| t.disk())
+            .map(i64::from)
+            .filter(|&d| d > 0)
+            .or(folder_disc)
+            .or_else(|| filename_disc(named.as_ref())),
         disc_subtitle: one(ItemKey::SetSubtitle),
         number: tag.and_then(|t| t.track()).map(i64::from).or_else(|| named.as_ref().and_then(|c| c["n"].parse().ok())),
         year,
@@ -326,6 +331,10 @@ fn read_all(files: Vec<Found>) -> Vec<(Found, anyhow::Result<Tags>)> {
 
         handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     })
+}
+
+fn filename_disc(named: Option<&regex::Captures<'_>>) -> Option<i64> {
+    named?.name("d")?.as_str().parse().ok().filter(|&d| d > 0)
 }
 
 fn json<T: Serialize>(v: &T) -> String {
@@ -1029,6 +1038,10 @@ mod tests {
         assert_eq!((&c["n"], &c["t"]), ("03", "Song Name"));
         let c = NUMBERED.captures("1-07 Song").unwrap();
         assert_eq!((&c["d"], &c["n"], &c["t"]), ("1", "07", "Song"));
+        assert_eq!(filename_disc(Some(&c)), Some(1));
+        assert_eq!(filename_disc(NUMBERED.captures("2-01 Part Two").as_ref()), Some(2));
+        assert_eq!(filename_disc(NUMBERED.captures("0-01 Intro").as_ref()), None);
+        assert_eq!(filename_disc(NUMBERED.captures("03 - Song Name").as_ref()), None);
         assert!(NUMBERED.captures("Song").is_none());
     }
 
