@@ -237,7 +237,7 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
       {searching && series && season !== null && (
         <ReleaseDialog seriesId={series.id} season={season} episodes={[]} title={series.name} onClose={() => setSearching(false)} />
       )}
-      {settings && series && <SeriesSettings series={series} onClose={() => setSettings(false)} />}
+      {settings && series && <SeriesSettings key={series.id} series={series} onClose={() => setSettings(false)} />}
     </Squircle>
   )
 }
@@ -315,16 +315,24 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
   const savedSeeding = presetOf(series.seeding)
   const seedingOptions = seedingPresets.map(({ value, label }) => ({ value, label }))
   if (savedSeeding === 'custom') seedingOptions.push({ value: 'custom', label: 'Custom' })
-  const [preview, setPreview] = useState<{ samples: string[]; error: string | null } | null>(null)
+  const file = naming.trim()
+  const [previewResult, setPreviewResult] = useState<{ file: string; samples: string[]; error: string | null } | null>(null)
+  const preview = previewResult?.file === file ? previewResult : null
 
   useEffect(() => {
+    if (!file) return
+    let active = true
     const t = setTimeout(async () => {
       try {
-        setPreview((await request(NamingPreviewQuery, { id: series.id, file: naming })).series?.namingPreview ?? null)
+        const result = (await request(NamingPreviewQuery, { id: series.id, file })).series?.namingPreview
+        if (active) setPreviewResult(result ? { file, ...result } : null)
       } catch {}
     }, 250)
-    return () => clearTimeout(t)
-  }, [naming, series.id])
+    return () => {
+      active = false
+      clearTimeout(t)
+    }
+  }, [file, series.id])
 
   const save = useMutation({
     mutationFn: () =>
@@ -336,7 +344,7 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           groups: changedList(groups, series.groups),
           aliases: changedList(aliases, series.aliases),
           numbering,
-          naming: naming.trim() === series.style.file && !series.naming ? null : naming.trim() || null,
+          naming: file === series.style.file && !series.naming ? null : file || null,
           seeding: seedingPresets.find((p) => p.value === seeding)?.rules,
         },
       }),

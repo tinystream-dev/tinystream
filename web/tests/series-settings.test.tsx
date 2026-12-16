@@ -11,6 +11,8 @@ import type { Item, Seeding, Series } from '../src/lib/api'
 
 const item = { id: 1, kind: 'SHOW', providerId: '1' } as Item
 const template = '{show} S{season:00}E{episode:00}'
+const invalidTemplate = 'No episode number'
+const validationError = 'Include an episode number'
 const series: Series = {
   id: 1, name: 'Example show', monitor: 'NONE', status: null, library: 'TV',
   managed: true, path: '/tv/example', year: null, poster: null, overview: null,
@@ -101,7 +103,11 @@ async function open(overrides: Partial<Series> = {}) {
 }
 
 const button = (label: string) => Array.from(browser.document.querySelectorAll('button')).find((el) => el.textContent?.trim() === label)!
+const fileInput = () => Array.from(browser.document.querySelectorAll('label'))
+  .find((el) => el.firstElementChild?.textContent === 'File names')!.querySelector('input')!
+const dialogText = () => browser.document.querySelector('[role="dialog"]')?.textContent
 const click = (label: string) => act(() => button(label).click())
+const waitForPreview = () => act(() => Bun.sleep(275))
 
 async function type(input: InstanceType<Window['HTMLInputElement']>, value: string) {
   await act(() => {
@@ -174,4 +180,82 @@ test('edits, adds and removes individual aliases and groups without splitting co
   await click('Save')
   expect(saved[0]?.patch.aliases).toEqual(['Hello, Again', 'One, Two'])
   expect(saved[0]?.patch.groups).toEqual(['New Group, Inc.'])
+})
+
+test.each([
+  ['before the debounce expires', false],
+  ['after the debounce expires', true],
+] as const)('clearing an override can be saved %s', async (_, elapsed) => {
+  await open({ naming: template })
+  await type(fileInput(), elapsed ? '   ' : '')
+  if (elapsed) {
+    await waitForPreview()
+    if (previews[0]) await act(() => previews[0]!.respond(validationError))
+  }
+  expect(button('Save').disabled).toBe(false)
+  expect(previews).toHaveLength(0)
+  await click('Save')
+  expect(saved[0]?.patch.naming).toBeNull()
+})
+
+test('clearing an override immediately dismisses the previous validation error', async () => {
+  await open({ naming: template })
+  await type(fileInput(), invalidTemplate)
+  await waitForPreview()
+  await act(() => previews[0]!.respond(validationError))
+  expect(button('Save').disabled).toBe(true)
+
+  await type(fileInput(), '')
+  expect(dialogText()).not.toContain(validationError)
+  expect(button('Save').disabled).toBe(false)
+  await click('Save')
+  expect(saved[0]?.patch.naming).toBeNull()
+})
+
+test.each([
+  ['an old error after a current success', false],
+  ['an old success after a current error', true],
+] as const)('ignores %s', async (_, invalid) => {
+  await open({ naming: invalid ? template : invalidTemplate })
+  await waitForPreview()
+  await type(fileInput(), invalid ? invalidTemplate : template)
+  await waitForPreview()
+  expect(previews.map(({ file }) => file)).toEqual(invalid ? [template, invalidTemplate] : [invalidTemplate, template])
+
+  await act(() => previews[1]!.respond(invalid ? validationError : null, ['Current sample']))
+  expect(button('Save').disabled).toBe(invalid)
+  await act(() => previews[0]!.respond(invalid ? null : validationError, ['Stale sample']))
+  expect(button('Save').disabled).toBe(invalid)
+  expect(dialogText()).toContain(invalid ? validationError : 'Current sample')
+  expect(dialogText()).not.toContain('Stale sample')
+})
+
+test('an older response arriving first stays hidden while the new preview is pending', async () => {
+  await open({ naming: invalidTemplate })
+  await waitForPreview()
+  await type(fileInput(), `  ${template}  `)
+  await waitForPreview()
+  expect(previews.map(({ file }) => file)).toEqual([invalidTemplate, template])
+
+  await act(() => previews[0]!.respond(validationError))
+  expect(button('Save').disabled).toBe(false)
+  expect(dialogText()).not.toContain(validationError)
+  await act(() => previews[1]!.respond(null, ['Current sample']))
+  expect(dialogText()).toContain('Current sample')
+  await click('Save')
+  expect(saved[0]?.patch.naming).toBe(template)
+})
+
+test('an older series cannot supply the preview for a new series with the same template', async () => {
+  await open({ id: 1 })
+  await waitForPreview()
+  await render({ id: 2 })
+  await waitForPreview()
+  expect(previews.map(({ id, file }) => [id, file])).toEqual([[1, template], [2, template]])
+
+  await act(() => previews[1]!.respond(null, ['Current series sample']))
+  await act(() => previews[0]!.respond(validationError))
+  expect(button('Save').disabled).toBe(false)
+  expect(dialogText()).toContain('Current series sample')
+  expect(dialogText()).not.toContain(validationError)
 })
