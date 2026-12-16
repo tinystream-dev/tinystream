@@ -148,3 +148,32 @@ test('clip storage can retry independently of general settings and empty public 
   expect(body().textContent).toContain('/default')
   expect(body().textContent).toContain('None right now.')
 })
+
+test('music refresh updates untouched fields without replacing edits or enabling Save', async () => {
+  await mount(MusicSettings)
+  music = { ...music, lyricsUrl: 'https://new.example' }
+  await act(async () => { client.setQueryData(['settings'], { clips, music }) })
+  expect(button('Save').disabled).toBe(true)
+  expect(field('Lyrics server').value).toBe(music.lyricsUrl)
+  await act(async () => body().querySelector('button[aria-label="Even out volume"]')!.click())
+  music = { ...music, lyricsUrl: 'https://latest.example' }
+  await act(async () => { client.setQueryData(['settings'], { clips, music }) })
+  await save()
+  expect(music).toEqual({ onlineLyrics: true, analyzeLoudness: true, lyricsUrl: 'https://latest.example' })
+  expect(button('Save').disabled).toBe(true)
+})
+
+test('music refresh preserves a local URL edit and follows later changes after saving', async () => {
+  await mount(MusicSettings)
+  await edit('Lyrics server', 'https://local.example')
+  music = { ...music, analyzeLoudness: true }
+  await act(async () => { client.setQueryData(['settings'], { clips, music }) })
+  expect(field('Lyrics server').value).toBe('https://local.example')
+  await save()
+  expect(music.analyzeLoudness).toBe(true)
+  expect(music.lyricsUrl).toBe('https://local.example')
+  music = { ...music, lyricsUrl: 'https://remote.example' }
+  await act(async () => { client.setQueryData(['settings'], { clips, music }) })
+  expect(field('Lyrics server').value).toBe('https://remote.example')
+  expect(button('Save').disabled).toBe(true)
+})
