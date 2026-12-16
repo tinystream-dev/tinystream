@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { SyncClient } from '../src/player/sync'
+import { SyncClient, type Clock } from '../src/player/sync'
 
 const original = { WebSocket: globalThis.WebSocket, location: globalThis.location, fetch: globalThis.fetch, setTimeout, clearTimeout }
+const now = 10_000
 let socket: Socket
 let client: SyncClient
 const timers = new Map<number, () => void>()
@@ -13,7 +14,11 @@ class Socket {
   onmessage!: (event: { data: string }) => void
   join() {
     this.onopen()
-    this.onmessage({ data: JSON.stringify({ type: 'state', code: 'room' }) })
+    this.state(1, 0)
+  }
+  state(mediaId: number, position: number, running = false) {
+    const clock: Clock = { position, running, paused: !running, at: now, rate: 1 }
+    this.onmessage({ data: JSON.stringify({ type: 'state', code: 'room', mediaId, clock, members: [] }) })
   }
   constructor() { socket = this }
   close() { this.onclose() }
@@ -30,6 +35,7 @@ beforeEach(() => {
     clearTimeout: (id: number) => timers.delete(id),
   })
   client = new SyncClient('room', () => null)
+  client.now = () => now
   client.connect()
 })
 
@@ -96,4 +102,19 @@ test('a late room lookup cannot end a recovered connection', async () => {
   await Bun.sleep(0)
   expect(client.getSnapshot().connected).toBe(true)
   expect(client.getSnapshot().ended).toBe(false)
+})
+
+test('the room target uses the duration of the attached media only', () => {
+  const video = { readyState: 0 } as HTMLVideoElement
+  client.attach(video, 1, 20)
+  socket.state(1, 70)
+  expect(client.target()).toBe(20)
+
+  socket.state(2, 70)
+  expect(client.target()).toBe(70)
+  client.detach()
+  expect(client.target()).toBe(70)
+
+  client.attach(video, 2, 120)
+  expect(client.target()).toBe(70)
 })

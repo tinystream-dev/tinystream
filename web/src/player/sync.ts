@@ -216,9 +216,7 @@ export class SyncClient {
   private samples: { rtt: number; offset: number }[] = []
   private pingSeq = 0
 
-  private video: HTMLVideoElement | null = null
-  private mediaId: number | null = null
-  private duration = 0
+  private attachment: { video: HTMLVideoElement; mediaId: number; duration: number } | null = null
   private loop: ReturnType<typeof setInterval> | undefined
   private starvingSince: number | null = null
   private lastSeek = 0
@@ -358,7 +356,8 @@ export class SyncClient {
     const room = this.snap.room
     if (!room) return 0
     const t = positionAt(room.clock, this.now())
-    return this.duration ? Math.min(t, this.duration) : t
+    const attached = this.attachment
+    return attached?.mediaId === room.mediaId && attached.duration ? Math.min(t, attached.duration) : t
   }
   /**
    * Applies a change to our copy of the room right away, so the video
@@ -421,15 +420,14 @@ export class SyncClient {
   unblock() {
     this.set({ blocked: false })
     this.sentStatus = null
-    if (this.video && this.snap.room?.clock.running) void this.video.play().catch(() => {})
+    const video = this.attachment?.video
+    if (video && this.snap.room?.clock.running) void video.play().catch(() => {})
     this.tick()
   }
   /** Starts steering `video`, which is playing `mediaId`. */
   attach(video: HTMLVideoElement, mediaId: number, duration: number) {
     this.detach()
-    this.video = video
-    this.mediaId = mediaId
-    this.duration = duration
+    this.attachment = { video, mediaId, duration }
     this.starvingSince = null
     this.sentStatus = null
     this.ranDry = false
@@ -442,8 +440,7 @@ export class SyncClient {
     clearInterval(this.loop)
     clearTimeout(this.startTimer)
     this.startTimer = undefined
-    this.video = null
-    this.mediaId = null
+    this.attachment = null
   }
 
   private playOwn(v: HTMLVideoElement) {
@@ -454,16 +451,17 @@ export class SyncClient {
   }
 
   private tick() {
-    const v = this.video
+    const attached = this.attachment
     const room = this.snap.room
-    if (!v || !room || room.mediaId !== this.mediaId) return
+    if (!attached || !room || room.mediaId !== attached.mediaId) return
+    const v = attached.video
     // Nothing to steer until the stream has something to show.
     if (v.readyState === 0) return this.report('buffering')
     if (this.snap.blocked) return this.report('blocked')
 
     const c = room.clock
     const now = this.now()
-    const end = this.duration || Infinity
+    const end = attached.duration || Infinity
     const target = Math.min(positionAt(c, now), end)
     const starving = v.readyState < 3 || v.seeking
     this.starvingSince = starving ? (this.starvingSince ?? now) : null
