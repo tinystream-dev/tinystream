@@ -2,8 +2,8 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Disc3, Ellipsis, ListEnd, ListPlus, ListStart, Music2, Pause, Play, Plus, Star, User, X } from 'lucide-react'
-import { type CSSProperties, type ReactNode, useState } from 'react'
+import { Disc3, Ellipsis, ListEnd, ListPlus, ListStart, Music2, Pause, Play, Plus, RotateCw, Star, User, X } from 'lucide-react'
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { morphFrom } from '../components/Poster'
 import { Squircle } from '../components/Squircle'
 import { toast, toastError } from '../components/feedback'
@@ -174,21 +174,42 @@ const CreatePlaylist = graphql(`
 
 export function NewPlaylist({ tracks, onClose }: { tracks: number[]; onClose: () => void }) {
   const [name, setName] = useState('')
+  const [pending, setPending] = useState(false)
+  const submitting = useRef(false)
+  const active = useRef(false)
   const qc = useQueryClient()
   const navigate = useNavigate()
+  useLayoutEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  const close = () => {
+    active.current = false
+    onClose()
+  }
   const create = async () => {
+    if (!active.current || submitting.current || !name.trim()) return
+    submitting.current = true
+    setPending(true)
     try {
       const { createPlaylist: p } = await request(CreatePlaylist, { name, tracks })
       void qc.invalidateQueries({ queryKey: ['music'] })
-      onClose()
+      if (active.current) {
+        close()
+        if (!tracks.length) void navigate({ to: '/playlist/$id', params: { id: String(p.id) } })
+      }
       if (tracks.length) toast({ title: `Made “${p.name}”`, tone: 'ok' })
-      else void navigate({ to: '/playlist/$id', params: { id: String(p.id) } })
     } catch (e) {
       toastError(e)
+    } finally {
+      submitting.current = false
+      if (active.current) setPending(false)
     }
   }
   return (
-    <Dialog onClose={onClose} width="max-w-sm">
+    <Dialog onClose={close} width="max-w-sm">
       <p className="text-[15px] font-medium">New playlist</p>
       <form
         className="mt-4 flex gap-2"
@@ -198,7 +219,7 @@ export function NewPlaylist({ tracks, onClose }: { tracks: number[]; onClose: ()
         }}
       >
         <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" className="flex-1" />
-        <Button variant="primary" disabled={!name.trim()}>
+        <Button variant="primary" disabled={pending || !name.trim()}>
           Create
         </Button>
       </form>
@@ -211,7 +232,12 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
   const [making, setMaking] = useState(false)
   const [lists, setLists] = useState(false)
   const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['music', 'playlist-names'], queryFn: () => request(PlaylistsQuery), enabled: lists })
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
+    queryKey: ['music', 'playlist-names'],
+    queryFn: () => request(PlaylistsQuery),
+    enabled: lists,
+  })
+  const playlists = data?.playlists.filter((p) => p.mine) ?? []
   const one = tracks.length === 1 ? tracks[0] : null
   const add = async (id: number, name: string) => {
     try {
@@ -248,13 +274,21 @@ export function TrackMenu({ tracks, trigger, album = true }: { tracks: MusicTrac
                 <button className={row} onClick={() => (close(), setMaking(true))}>
                   <Plus /> New playlist…
                 </button>
-                {data?.playlists
-                  .filter((p) => p.mine)
-                  .map((p) => (
-                    <button key={p.id} className={row} onClick={() => (close(), void add(p.id, p.name))}>
-                      <ListPlus /> <span className="truncate">{p.name}</span>
+                {isPending && <p role="status" className="px-2.5 py-1.5 text-[13px] text-ink-3">Loading playlists…</p>}
+                {isError && (
+                  <>
+                    <p role="alert" className="px-2.5 py-1.5 text-[13px] text-ink-2">Couldn’t load playlists</p>
+                    <button className={`${row} disabled:opacity-40`} disabled={isFetching} onClick={() => void refetch()}>
+                      <RotateCw /> Retry
                     </button>
-                  ))}
+                  </>
+                )}
+                {data && !isError && !playlists.length && <p role="status" className="px-2.5 py-1.5 text-[13px] text-ink-3">No playlists you can add to</p>}
+                {playlists.map((p) => (
+                  <button key={p.id} className={row} onClick={() => (close(), void add(p.id, p.name))}>
+                    <ListPlus /> <span className="truncate">{p.name}</span>
+                  </button>
+                ))}
               </div>
             ) : (
               <>
