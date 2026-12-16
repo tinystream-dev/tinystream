@@ -15,9 +15,9 @@ export class SubtitleRenderer {
   private started = false
   /** What's showing, for a worker that starts over. */
   private content: Content | null = null
-  /** Settles when a worker that broke has been replaced. */
+  /** Settles when a worker that broke has been replaced or the renderer is destroyed. */
   private restarted: Promise<void> | null = null
-  private restartTimer: ReturnType<typeof setTimeout> | undefined
+  private finishRestart: (() => void) | null = null
   private failures = 0
   private failedAt = -Infinity
   private observer: ResizeObserver | null = null
@@ -111,11 +111,17 @@ export class SubtitleRenderer {
     this.failures = now - this.failedAt > 60_000 ? 0 : this.failures + 1
     this.failedAt = now
     this.restarted = new Promise((resolve) => {
-      this.restartTimer = setTimeout(() => {
+      const finish = () => {
+        clearTimeout(timer)
+        this.finishRestart = null
         this.restarted = null
-        if (!this.destroyed) this.spawn()
         resolve()
+      }
+      const timer = setTimeout(() => {
+        finish()
+        if (!this.destroyed) this.spawn()
       }, Math.min(30_000, 250 * 2 ** this.failures))
+      this.finishRestart = finish
     })
   }
 
@@ -228,6 +234,7 @@ export class SubtitleRenderer {
     for (let attempt = 0; ; attempt++) {
       try {
         await this.restarted
+        if (this.destroyed) throw new Error('the subtitles are gone')
         await this.ready
         await this.request({ ...(content ?? { type: 'track', script: null }), ms: this.ms() })
         this.content = content
@@ -293,7 +300,7 @@ export class SubtitleRenderer {
   destroy() {
     this.destroyed = true
     ++this.revision
-    clearTimeout(this.restartTimer)
+    this.finishRestart?.()
     this.fetch?.abort()
     this.animation?.cancel()
     this.clearGlint()
