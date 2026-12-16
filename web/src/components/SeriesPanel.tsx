@@ -5,7 +5,7 @@ import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, Sli
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
 import type { SeedingInput } from '../gql/graphql'
-import { type Item, type Monitor, type Seeding, type Series, request, settingsQuery } from '../lib/api'
+import { type Item, type Monitor, type Seeding, type Series, request } from '../lib/api'
 import { airs, countdown, episodeCode, monitorLabels, relative, useNow } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { DeleteItems, ReleaseDialog, useDeleteDownloaded, useLookForAgain } from './downloads'
@@ -67,6 +67,15 @@ const RefreshSchedule = graphql(`
 const RemoveSeries = graphql(`
   mutation RemoveSeries($id: Int!) {
     removeSeries(id: $id)
+  }
+`)
+
+const SeriesOptionsQuery = graphql(`
+  query SeriesOptions {
+    seriesOptions {
+      profiles
+      sources
+    }
   }
 `)
 
@@ -277,7 +286,12 @@ const list = (s: string) =>
 
 function SeriesSettings({ series, onClose }: { series: Series; onClose: () => void }) {
   const qc = useQueryClient()
-  const { data: settings } = useQuery(settingsQuery)
+  const me = useMe()
+  const { data: options, isError: optionsFailed } = useQuery({
+    queryKey: ['settings', 'series-options'],
+    queryFn: async () => (await request(SeriesOptionsQuery)).seriesOptions,
+    enabled: !!me?.permissions.manageShows,
+  })
   const [profile, setProfile] = useState(series.profile ?? '')
   const [sources, setSources] = useState<string[]>(series.sources)
   const [groups, setGroups] = useState(series.groups.join(', '))
@@ -326,7 +340,8 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
   const close = () => {
     if (!remove.isPending) onClose()
   }
-  const allSources = settings?.sources ?? []
+  const allProfiles = [...new Set([...(options?.profiles ?? []), profile].filter(Boolean))]
+  const allSources = [...new Set([...(options?.sources ?? []), ...sources])]
   const inferred = series.style.agreement !== null
 
   return (
@@ -338,9 +353,10 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <Field label="Quality profile">
             <Select
               value={profile}
+              disabled={!options}
               options={[
                 { value: '', label: 'Library default' },
-                ...(settings?.profiles ?? []).map((p) => ({ value: p.name, label: p.name })),
+                ...allProfiles.map((name) => ({ value: name, label: name })),
               ]}
               onChange={setProfile}
             />
@@ -352,25 +368,40 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
 
         <div>
           <p className="mb-1.5 text-[13px] text-ink-2">Sources</p>
-          <div className="flex flex-wrap gap-1.5">
+          <fieldset aria-label="Sources" disabled={!options} className="flex min-w-0 flex-wrap gap-1.5 disabled:opacity-50">
             <ToggleChip on={sources.length === 0} onClick={() => setSources([])}>
               All sources
             </ToggleChip>
-            {allSources.map((s) => {
-              const on = sources.includes(s.name)
+            {allSources.map((name) => {
+              const index = sources.indexOf(name)
               return (
-                <ToggleChip key={s.name} on={on} onClick={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
-                  {sources.indexOf(s.name) >= 0 && <span className="opacity-60">{sources.indexOf(s.name) + 1}</span>}
-                  {s.name}
+                <ToggleChip
+                  key={name}
+                  on={index >= 0}
+                  onClick={() => setSources(index >= 0 ? sources.filter((x) => x !== name) : [...sources, name])}
+                >
+                  {index >= 0 && <span className="opacity-60">{index + 1}</span>}
+                  {name}
                 </ToggleChip>
               )
             })}
-            {allSources.length === 0 && (
-              <Link to="/settings" search={{ tab: 'sources' }} className="text-xs text-ink-3 underline underline-offset-4">
-                Add a source first
-              </Link>
-            )}
-          </div>
+          </fieldset>
+          {!options && (
+            <p role={optionsFailed ? 'alert' : 'status'} className="mt-1.5 text-xs text-ink-3">
+              {optionsFailed ? 'Could not load profiles and sources.' : 'Loading profiles and sources…'}
+            </p>
+          )}
+          {options?.sources.length === 0 && (
+            <p className="mt-1.5 text-xs text-ink-3">
+              {me?.isAdmin ? (
+                <Link to="/settings" search={{ tab: 'sources' }} className="underline underline-offset-4">
+                  Add a source first
+                </Link>
+              ) : (
+                'No sources configured.'
+              )}
+            </p>
+          )}
         </div>
 
         <Field
