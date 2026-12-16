@@ -453,8 +453,7 @@ impl SubtitlesService {
                         },
                     };
 
-                    let Some(pick) = candidates.iter().find(|c| !c.foreign_parts_only).or_else(|| candidates.first())
-                    else {
+                    let Some(pick) = pick_auto_download_candidate(&candidates) else {
                         continue;
                     };
 
@@ -650,6 +649,11 @@ async fn build_search_params(
     }
 
     map.into_iter().collect()
+}
+
+#[cfg_attr(not(feature = "torrent"), allow(dead_code))]
+fn pick_auto_download_candidate(candidates: &[SubtitleCandidate]) -> Option<&SubtitleCandidate> {
+    candidates.iter().find(|c| !c.foreign_parts_only)
 }
 
 fn sort_candidates(candidates: &mut [SubtitleCandidate]) {
@@ -887,6 +891,33 @@ mod tests {
         sort_candidates(&mut list);
         let ids: Vec<_> = list.into_iter().map(|c| c.file_id).collect();
         assert_eq!(ids, vec![6, 5, 4, 2, 3, 1]);
+    }
+
+    #[test]
+    fn auto_download_skips_forced_only_candidates() {
+        let base = |id: i64, foreign_parts_only: bool| SubtitleCandidate {
+            file_id: id,
+            file_name: format!("{id}.srt"),
+            language: "en".into(),
+            release: None,
+            fps: None,
+            download_count: 10,
+            hearing_impaired: false,
+            foreign_parts_only,
+            ai_translated: false,
+            machine_translated: false,
+            from_trusted: false,
+            moviehash_match: false,
+            uploader: None,
+        };
+
+        assert!(pick_auto_download_candidate(&[]).is_none());
+
+        let forced_only = vec![SubtitleCandidate { moviehash_match: true, ..base(1, true) }, base(2, true)];
+        assert!(pick_auto_download_candidate(&forced_only).is_none());
+
+        let mixed = vec![SubtitleCandidate { moviehash_match: true, ..base(1, true) }, base(2, false), base(3, false)];
+        assert_eq!(pick_auto_download_candidate(&mixed).map(|c| c.file_id), Some(2));
     }
 
     #[test]
