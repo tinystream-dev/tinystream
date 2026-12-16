@@ -350,24 +350,24 @@ export function ExtensionSettings({ extension }: { extension: string }) {
   const qc = useQueryClient()
   const key = ['extension-settings', extension]
   const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await request(SettingsQuery, { extension })).extensionSettings })
-  const [draft, setDraft] = useState<Values | null>(null)
+  const [draft, setDraft] = useState<Values>({})
   const [secrets, setSecrets] = useState<Record<string, string | null>>({})
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    setDraft(null)
+    setDraft({})
     setSecrets({})
     setError(null)
   }, [extension])
 
   const saved = (data?.values ?? {}) as Values
-  const values = draft ?? saved
+  const values = { ...saved, ...draft }
   const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-  const patch = { ...changes(saved, values), ...typed }
+  const patch = { ...changes(saved, draft), ...typed }
   const save = useMutation({
     mutationFn: () => request(SaveSettings, { extension, values: patch }),
     onSuccess: ({ saveExtensionSettings: page }) => {
       qc.setQueryData(key, page)
-      setDraft(null)
+      setDraft({})
       setSecrets({})
       setError(null)
       toast({ title: 'Saved', body: `${page.extensionName} starts again with these settings.`, tone: 'ok' })
@@ -388,7 +388,7 @@ export function ExtensionSettings({ extension }: { extension: string }) {
       <div className="space-y-4">
         {data.fields.length === 0 && <p className="text-sm text-ink-3">It has no settings.</p>}
         {data.fields.map((f) => {
-          if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />
+          if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft((old) => ({ ...old, [f.name]: v }))} />
           const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
           const cleared = secrets[f.name] === null
           return (
@@ -411,7 +411,7 @@ export function ExtensionSettings({ extension }: { extension: string }) {
           variant="plain"
           disabled={!Object.keys(patch).length}
           onClick={() => {
-            setDraft(null)
+            setDraft({})
             setSecrets({})
             setError(null)
           }}

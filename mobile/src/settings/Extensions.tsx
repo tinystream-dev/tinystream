@@ -362,19 +362,19 @@ export function useExtensionSettings(extension: string, enabled = true) {
   const qc = useQueryClient()
   const key = ['extension-settings', extension]
   const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await api.request(SettingsQuery, { extension })).extensionSettings, enabled })
-  const [draft, setDraft] = useState<Values | null>(null)
+  const [draft, setDraft] = useState<Values>({})
   const [secrets, setSecrets] = useState<Record<string, string | null>>({})
   const [error, setError] = useState<string | null>(null)
 
   const saved = (data?.values ?? {}) as Values
-  const values = draft ?? saved
+  const values = { ...saved, ...draft }
   const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-  const patch = { ...changes(saved, values), ...typed }
+  const patch = { ...changes(saved, draft), ...typed }
   const save = useMutation({
     mutationFn: () => api.request(SaveSettings, { extension, values: patch }),
     onSuccess: ({ saveExtensionSettings: page }) => {
       qc.setQueryData(key, page)
-      setDraft(null)
+      setDraft({})
       setSecrets({})
       setError(null)
       toast({ title: 'Saved', body: `${page.extensionName} starts again with these settings.`, tone: 'ok' })
@@ -382,7 +382,7 @@ export function useExtensionSettings(extension: string, enabled = true) {
     onError: (e) => setError((e as Error).message),
   })
   const discard = () => {
-    setDraft(null)
+    setDraft({})
     setSecrets({})
     setError(null)
   }
@@ -407,7 +407,7 @@ export function useExtensionSettings(extension: string, enabled = true) {
         <View className="gap-4">
           {data.fields.length === 0 && <Text className="font-sans text-sm text-ink-3">It has no settings.</Text>}
           {data.fields.map((f) => {
-            if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />
+            if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft((old) => ({ ...old, [f.name]: v }))} />
             const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
             const cleared = secrets[f.name] === null
             return (
