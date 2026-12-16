@@ -7,7 +7,7 @@ import { useDeferredValue, useState } from 'react'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { PosterGridSkeleton } from '../components/Skeleton'
 import { Squircle } from '../components/Squircle'
-import { Segmented, Swap } from '../components/ui'
+import { Button, Segmented, Swap } from '../components/ui'
 import { graphql } from '../gql'
 import type { AlbumSort } from '../gql/graphql'
 import { request } from '../lib/api'
@@ -101,10 +101,9 @@ function Artists({ library }: { library: string }) {
 function Songs({ library }: { library: string }) {
   const [q, setQ] = useState('')
   const query = useDeferredValue(q)
-  const { data } = useQuery({
+  const { data, isPending, refetch } = useQuery({
     queryKey: ['music', 'songs', library, query],
     queryFn: async () => (await request(SongsQuery, { library, query })).songs,
-    placeholderData: (prev) => prev,
   })
   return (
     <>
@@ -112,7 +111,17 @@ function Songs({ library }: { library: string }) {
         <Search className="size-4 text-ink-3" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a song" className="flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3" />
       </Squircle>
-      {data && data.length === 0 ? <Empty title={query ? `Nothing called “${query}”` : 'No songs here yet'} /> : <TrackList tracks={data ?? []} showAlbum />}
+      {q !== query || isPending ? (
+        <p role="status" className="py-8 text-center text-sm text-ink-3">{q ? 'Searching songs…' : 'Loading songs…'}</p>
+      ) : !data ? (
+        <Empty title="Couldn't load songs">
+          <Button onClick={() => void refetch()}>Try again</Button>
+        </Empty>
+      ) : data.length === 0 ? (
+        <Empty title={query ? `Nothing called “${query}”` : 'No songs here yet'} />
+      ) : (
+        <TrackList tracks={data} showAlbum />
+      )}
     </>
   )
 }
