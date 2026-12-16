@@ -594,10 +594,7 @@ pub async fn subtitle_source(state: &AppState, video: &Path, track: &str) -> any
         };
         let (v, indexes) = (video.to_path_buf(), info.fonts.iter().map(|f| f.index).collect::<Vec<_>>());
 
-        let fonts = tokio::task::spawn_blocking(move || {
-            indexes.into_iter().filter_map(|i| crate::media::probe::attachment(&v, i).ok()).collect::<Vec<_>>()
-        })
-        .await?;
+        let fonts = tokio::task::spawn_blocking(move || crate::media::probe::attachments(&v, &indexes)).await?;
 
         return Ok(burn::Source::Text { ass, fonts });
     }

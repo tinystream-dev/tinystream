@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
+use async_graphql::dataloader::{DataLoader, Loader};
 use async_graphql::{Context, Enum, Object, SimpleObject, Upload};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -14,7 +16,7 @@ use crate::auth::User;
 use crate::config::{LibraryKind, Provider};
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
-use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art, local_still, local_version, validate_image};
+use crate::library::{BACKDROP_NAMES, POSTER_NAMES, local_art_cached, local_still_cached, validate_image};
 use crate::media::probe::MediaInfo;
 use crate::metadata::{Candidate, ItemKind};
 use crate::state::AppState;
@@ -33,17 +35,114 @@ pub(super) struct ItemRow {
     pub custom_backdrop: bool,
     pub artwork_version: i64,
     pub updated_at: i64,
+    pub overview: Option<String>,
+    pub genres: String,
+    pub rating: Option<f64>,
+    pub match_state: String,
+    pub provider: Option<String>,
+    pub provider_id: Option<String>,
 }
 
 const FRESH_FOR: i64 = 3 * 86400;
 
-const ITEM_COLUMNS: &str = "i.id, i.library, i.kind, i.path, i.title, i.year, i.poster, i.backdrop, i.updated_at, i.poster_override IS NOT NULL AS custom_poster, i.backdrop_override IS NOT NULL AS custom_backdrop, i.artwork_version";
+const ITEM_COLUMNS: &str = "i.id, i.library, i.kind, i.path, i.title, i.year, i.poster, i.backdrop, i.updated_at, i.poster_override IS NOT NULL AS custom_poster, i.backdrop_override IS NOT NULL AS custom_backdrop, i.artwork_version, i.overview, i.genres, i.rating, i.match_state, i.provider, i.provider_id";
 
 pub(super) async fn item_row(state: &AppState, id: i64) -> ApiResult<Option<ItemRow>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {ITEM_COLUMNS} FROM items i WHERE i.id = ?")))
         .bind(id)
         .fetch_optional(&state.db)
         .await?)
+}
+
+pub(super) async fn item_rows_by_ids(db: &sqlx::SqlitePool, ids: &[i64]) -> Result<HashMap<i64, ItemRow>, sqlx::Error> {
+    let mut out = HashMap::with_capacity(ids.len());
+    for chunk in ids.chunks(500) {
+        let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
+        let sql = format!("SELECT {ITEM_COLUMNS} FROM items i WHERE i.id IN ({placeholders})");
+        let mut q = sqlx::query_as::<_, ItemRow>(sqlx::AssertSqlSafe(sql));
+        for &id in chunk {
+            q = q.bind(id);
+        }
+        for row in q.fetch_all(db).await? {
+            out.insert(row.id, row);
+        }
+    }
+    Ok(out)
+}
+
+pub(super) struct ItemRowLoader(pub sqlx::SqlitePool);
+
+impl Loader<i64> for ItemRowLoader {
+    type Error = Arc<sqlx::Error>;
+    type Value = ItemRow;
+
+    async fn load(&self, keys: &[i64]) -> Result<HashMap<i64, Self::Value>, Self::Error> {
+        item_rows_by_ids(&self.0, keys).await.map_err(Arc::new)
+    }
+}
+
+pub(super) struct StatsLoader(pub sqlx::SqlitePool);
+
+impl Loader<(i64, i64)> for StatsLoader {
+    type Error = Arc<sqlx::Error>;
+    type Value = Stats;
+
+    async fn load(&self, keys: &[(i64, i64)]) -> Result<HashMap<(i64, i64), Self::Value>, Self::Error> {
+        let mut by_user: HashMap<i64, Vec<i64>> = HashMap::new();
+        for &(user_id, item_id) in keys {
+            by_user.entry(user_id).or_default().push(item_id);
+        }
+
+        let mut out = HashMap::with_capacity(keys.len());
+        let cutoff = now() - FRESH_FOR;
+
+        for (user_id, item_ids) in by_user {
+            for chunk in item_ids.chunks(500) {
+                let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
+
+                let counts_sql = format!(
+                    "SELECT m.item_id,
+                            COUNT(*),
+                            COALESCE(SUM(p.finished), 0),
+                            COALESCE(SUM(COALESCE(p.finished, 0) = 0 AND m.added_at > ?1), 0)
+                     FROM media m
+                     LEFT JOIN progress p ON p.media_path = m.path AND p.user_id = ?2
+                     WHERE m.item_id IN ({placeholders})
+                     GROUP BY m.item_id"
+                );
+                let mut q = sqlx::query_as::<_, (i64, i64, i64, i64)>(sqlx::AssertSqlSafe(counts_sql))
+                    .bind(cutoff)
+                    .bind(user_id);
+                for &id in chunk {
+                    q = q.bind(id);
+                }
+                for (item_id, total, watched, fresh) in q.fetch_all(&self.0).await.map_err(Arc::new)? {
+                    out.insert((user_id, item_id), Stats { total, watched, progress: None, fresh });
+                }
+
+                let prog_sql = format!(
+                    "SELECT m.item_id, p.position / p.duration
+                     FROM media m
+                     JOIN progress p ON p.media_path = m.path AND p.user_id = ?1
+                     WHERE m.item_id IN ({placeholders}) AND p.finished = 0 AND p.duration > 0
+                     ORDER BY p.updated_at DESC"
+                );
+                let mut q = sqlx::query_as::<_, (i64, f64)>(sqlx::AssertSqlSafe(prog_sql)).bind(user_id);
+                for &id in chunk {
+                    q = q.bind(id);
+                }
+                for (item_id, ratio) in q.fetch_all(&self.0).await.map_err(Arc::new)? {
+                    if let Some(s) = out.get_mut(&(user_id, item_id))
+                        && s.progress.is_none()
+                    {
+                        s.progress = Some(ratio);
+                    }
+                }
+            }
+        }
+
+        Ok(out)
+    }
 }
 
 pub(super) fn episode_label(season: Option<i64>, episode: Option<i64>, episode_end: Option<i64>) -> Option<String> {
@@ -102,17 +201,8 @@ pub(super) fn parse_provider(s: Option<&str>) -> Option<Provider> {
     }
 }
 
-struct Details {
-    overview: Option<String>,
-    genres: Vec<String>,
-    rating: Option<f64>,
-    match_state: String,
-    provider: Option<String>,
-    provider_id: Option<String>,
-}
-
-#[derive(Clone, Copy)]
-struct Stats {
+#[derive(Clone, Copy, Default)]
+pub(super) struct Stats {
     total: i64,
     watched: i64,
     progress: Option<f64>,
@@ -122,14 +212,13 @@ struct Stats {
 pub struct Title {
     pub(super) row: ItemRow,
     access: Arc<Access>,
-    details: OnceCell<Details>,
     stats: OnceCell<Stats>,
     videos: OnceCell<Vec<Episode>>,
 }
 
 impl Title {
     pub(super) fn new(row: ItemRow, access: Arc<Access>) -> Self {
-        Self { row, access, details: OnceCell::new(), stats: OnceCell::new(), videos: OnceCell::new() }
+        Self { row, access, stats: OnceCell::new(), videos: OnceCell::new() }
     }
 
     pub(super) async fn load(state: &AppState, access: &Arc<Access>, id: i64) -> ApiResult<Option<Self>> {
@@ -142,12 +231,19 @@ impl Title {
         ids: impl IntoIterator<Item = i64>,
         limit: usize,
     ) -> ApiResult<Vec<Self>> {
-        let mut out = Vec::new();
+        let ordered: Vec<i64> = ids.into_iter().collect();
+        if ordered.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
 
-        for id in ids {
-            if let Some(t) = Self::load(state, access, id).await? {
-                out.push(t);
+        let mut rows = item_rows_by_ids(&state.db, &ordered).await?;
+        let mut out = Vec::with_capacity(limit.min(ordered.len()));
 
+        for id in ordered {
+            if let Some(row) = rows.remove(&id)
+                && access.sees(row.id, &row.library)
+            {
+                out.push(Self::new(row, access.clone()));
                 if out.len() >= limit {
                     break;
                 }
@@ -161,50 +257,15 @@ impl Title {
         rows.into_iter().filter(|r| access.sees(r.id, &r.library)).map(|r| Self::new(r, access.clone())).collect()
     }
 
-    async fn details(&self, state: &AppState) -> ApiResult<&Details> {
-        self.details
-            .get_or_try_init(|| async {
-                let (overview, genres, rating, match_state, provider, provider_id): (
-                    Option<String>,
-                    String,
-                    Option<f64>,
-                    String,
-                    Option<String>,
-                    Option<String>,
-                ) = sqlx::query_as(
-                    "SELECT overview, genres, rating, match_state, provider, provider_id FROM items WHERE id = ?",
-                )
-                .bind(self.row.id)
-                .fetch_one(&state.db)
-                .await?;
-
-                let genres = serde_json::from_str(&genres).unwrap_or_default();
-                Ok::<_, ApiError>(Details { overview, genres, rating, match_state, provider, provider_id })
-            })
-            .await
-    }
-
-    async fn stats(&self, state: &AppState) -> ApiResult<Stats> {
+    async fn stats(&self, ctx: &Context<'_>) -> ApiResult<Stats> {
         let person = self.access.person().id;
 
         self.stats
             .get_or_try_init(|| async {
-                let (total, watched, progress, fresh): (i64, i64, Option<f64>, i64) = sqlx::query_as(
-                    "SELECT COUNT(*),
-                            COALESCE(SUM(p.finished), 0),
-                            (SELECT p2.position / p2.duration FROM media m2 JOIN progress p2 ON p2.media_path = m2.path AND p2.user_id = ?1
-                              WHERE m2.item_id = ?2 AND p2.finished = 0 AND p2.duration > 0 ORDER BY p2.updated_at DESC LIMIT 1),
-                            COALESCE(SUM(COALESCE(p.finished, 0) = 0 AND m.added_at > ?3), 0)
-                     FROM media m LEFT JOIN progress p ON p.media_path = m.path AND p.user_id = ?1
-                     WHERE m.item_id = ?2",
-                )
-                .bind(person)
-                .bind(self.row.id)
-                .bind(now() - FRESH_FOR)
-                .fetch_one(&state.db)
-                .await?;
-
-                Ok::<_, ApiError>(Stats { total, watched, progress, fresh })
+                let loader = ctx.data_unchecked::<DataLoader<StatsLoader>>();
+                let loaded =
+                    loader.load_one((person, self.row.id)).await.map_err(|e| ApiError::from(anyhow::anyhow!("{e}")))?;
+                Ok::<_, ApiError>(loaded.unwrap_or_default())
             })
             .await
             .copied()
@@ -219,8 +280,8 @@ impl Title {
     }
 
     fn art(&self, kind: &str, names: &[&str], remote: &Option<String>) -> Option<String> {
-        let local = local_art(FsPath::new(&self.row.path), names);
-        let version = local_version(local.as_deref());
+        let local = local_art_cached(FsPath::new(&self.row.path), names);
+        let version = local.as_ref().map_or("0", |(_, v)| v.as_str());
 
         ((if kind == "poster" { self.row.custom_poster } else { self.row.custom_backdrop })
             || remote.is_some()
@@ -311,32 +372,32 @@ impl Title {
         self.row.custom_backdrop
     }
 
-    async fn overview(&self, ctx: &Context<'_>) -> ApiResult<Option<String>> {
-        Ok(self.details(ctx.state()).await?.overview.clone())
+    async fn overview(&self) -> Option<&str> {
+        self.row.overview.as_deref()
     }
 
-    async fn genres(&self, ctx: &Context<'_>) -> ApiResult<Vec<String>> {
-        Ok(self.details(ctx.state()).await?.genres.clone())
+    async fn genres(&self) -> Vec<String> {
+        serde_json::from_str(&self.row.genres).unwrap_or_default()
     }
 
-    async fn rating(&self, ctx: &Context<'_>) -> ApiResult<Option<f64>> {
-        Ok(self.details(ctx.state()).await?.rating)
+    async fn rating(&self) -> Option<f64> {
+        self.row.rating
     }
 
     async fn path(&self, ctx: &Context<'_>) -> Option<&str> {
         ctx.maybe_user().filter(|u| u.is_admin).map(|_| self.row.path.as_str())
     }
 
-    async fn match_state(&self, ctx: &Context<'_>) -> ApiResult<MatchState> {
-        Ok(MatchState::parse(&self.details(ctx.state()).await?.match_state))
+    async fn match_state(&self) -> MatchState {
+        MatchState::parse(&self.row.match_state)
     }
 
-    async fn provider(&self, ctx: &Context<'_>) -> ApiResult<Option<Provider>> {
-        Ok(parse_provider(self.details(ctx.state()).await?.provider.as_deref()))
+    async fn provider(&self) -> Option<Provider> {
+        parse_provider(self.row.provider.as_deref())
     }
 
-    async fn provider_id(&self, ctx: &Context<'_>) -> ApiResult<Option<String>> {
-        Ok(self.details(ctx.state()).await?.provider_id.clone())
+    async fn provider_id(&self) -> Option<&str> {
+        self.row.provider_id.as_deref()
     }
 
     async fn library_provider(&self, ctx: &Context<'_>) -> Option<Provider> {
@@ -344,19 +405,19 @@ impl Title {
     }
 
     async fn watched_count(&self, ctx: &Context<'_>) -> ApiResult<i64> {
-        Ok(self.stats(ctx.state()).await?.watched)
+        Ok(self.stats(ctx).await?.watched)
     }
 
     async fn video_count(&self, ctx: &Context<'_>) -> ApiResult<i64> {
-        Ok(self.stats(ctx.state()).await?.total)
+        Ok(self.stats(ctx).await?.total)
     }
 
     async fn progress(&self, ctx: &Context<'_>) -> ApiResult<Option<f64>> {
-        Ok(self.stats(ctx.state()).await?.progress)
+        Ok(self.stats(ctx).await?.progress)
     }
 
     async fn fresh_count(&self, ctx: &Context<'_>) -> ApiResult<i64> {
-        Ok(self.stats(ctx.state()).await?.fresh)
+        Ok(self.stats(ctx).await?.fresh)
     }
 
     async fn videos(&self, ctx: &Context<'_>) -> ApiResult<Vec<Video>> {
@@ -527,6 +588,25 @@ pub(super) async fn episodes(state: &AppState, user: &User, item_id: i64) -> Api
     .await?)
 }
 
+async fn episodes_for_items(state: &AppState, user: &User, item_ids: &[i64]) -> ApiResult<HashMap<i64, Vec<Episode>>> {
+    let mut out: HashMap<i64, Vec<Episode>> = HashMap::with_capacity(item_ids.len());
+    for chunk in item_ids.chunks(500) {
+        let placeholders = std::iter::repeat_n("?", chunk.len()).collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT {EPISODE_COLUMNS} WHERE m.item_id IN ({placeholders})
+             ORDER BY m.item_id, CASE WHEN m.season = 0 THEN 1 ELSE 0 END, m.season, m.episode IS NULL, m.episode, m.path"
+        );
+        let mut q = sqlx::query_as::<_, Episode>(sqlx::AssertSqlSafe(sql)).bind(user.id);
+        for &id in chunk {
+            q = q.bind(id);
+        }
+        for ep in q.fetch_all(&state.db).await? {
+            out.entry(ep.item_id).or_default().push(ep);
+        }
+    }
+    Ok(out)
+}
+
 pub(super) fn next_up(eps: &[Episode]) -> Option<(&Episode, bool)> {
     let last = eps.iter().filter(|e| e.updated_at.is_some()).max_by_key(|e| e.updated_at)?;
 
@@ -595,7 +675,14 @@ impl Video {
     }
 
     async fn title(&self, ctx: &Context<'_>) -> ApiResult<Title> {
-        Title::load(ctx.state(), &self.access, self.ep.item_id).await?.ok_or_else(|| ApiError::not_found("title"))
+        let loader = ctx.data_unchecked::<DataLoader<ItemRowLoader>>();
+        let row = loader
+            .load_one(self.ep.item_id)
+            .await
+            .map_err(|e| ApiError::from(anyhow::anyhow!("{e}")))?
+            .filter(|r| self.access.sees(r.id, &r.library))
+            .ok_or_else(|| ApiError::not_found("title"))?;
+        Ok(Title::new(row, self.access.clone()))
     }
 
     async fn season(&self) -> Option<i64> {
@@ -627,8 +714,8 @@ impl Video {
     }
 
     async fn still(&self) -> String {
-        let local = local_still(FsPath::new(&self.ep.path));
-        let version = local_version(local.as_deref());
+        let local = local_still_cached(FsPath::new(&self.ep.path));
+        let version = local.as_ref().map_or("0", |(_, v)| v.as_str());
 
         match self.access.room() {
             Some(code) => {
@@ -801,11 +888,13 @@ impl Home {
         .fetch_all(&state.db)
         .await?;
 
+        let titles = Title::load_many(state, &self.access, recent.iter().copied(), 30).await?;
+        let visible_ids: Vec<i64> = titles.iter().map(|t| t.row.id).collect();
+        let all_eps = episodes_for_items(state, user, &visible_ids).await?;
         let mut out = Vec::new();
 
-        for item_id in recent {
-            let Some(title) = Title::load(state, &self.access, item_id).await? else { continue };
-            let eps = title.episodes(state).await?;
+        for title in titles {
+            let Some(eps) = all_eps.get(&title.row.id) else { continue };
             let Some((ep, resuming)) = next_up(eps) else { continue };
             let watched_at = eps.iter().filter_map(|e| e.updated_at).max();
 
@@ -907,25 +996,31 @@ async fn search(state: &AppState, access: &Arc<Access>, q: &str) -> ApiResult<Se
         return Ok(SearchResults { titles: Vec::new(), videos: Vec::new() });
     };
 
-    let rows: Vec<SearchRow> =
+    let (rows, eps): (Vec<SearchRow>, Vec<(i64, i64, String, String)>) = tokio::try_join!(
         sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {ITEM_COLUMNS}, i.folder_title FROM items i")))
-            .fetch_all(&state.db)
-            .await?;
+            .fetch_all(&state.db),
+        sqlx::query_as(
+            "SELECT m.id, i.id, i.library, m.title FROM media m JOIN items i ON i.id = m.item_id WHERE m.title IS NOT NULL",
+        )
+        .fetch_all(&state.db),
+    )?;
 
-    let rows = rows.into_iter().filter(|r| access.sees(r.item.id, &r.item.library)).collect();
-    let rows = fuzzy.rank(rows, 12, |r| [r.item.title.as_str(), r.folder_title.as_str()]);
-    let titles = Title::from_rows(rows.into_iter().map(|r| r.item).collect(), access);
+    let visible_rows: Vec<SearchRow> = rows.into_iter().filter(|r| access.sees(r.item.id, &r.item.library)).collect();
+    let visible_eps: Vec<(i64, String)> =
+        eps.into_iter().filter(|e| access.sees(e.1, &e.2)).map(|(id, _, _, title)| (id, title)).collect();
 
-    let eps: Vec<(i64, i64, String, String)> = sqlx::query_as(
-        "SELECT m.id, i.id, i.library, m.title FROM media m JOIN items i ON i.id = m.item_id WHERE m.title IS NOT NULL",
-    )
-    .fetch_all(&state.db)
-    .await?;
+    let (ranked_rows, ranked_ep_ids) = tokio::task::spawn_blocking(move || {
+        let r = fuzzy.rank(visible_rows, 12, |r| [r.item.title.as_str(), r.folder_title.as_str()]);
+        let e = fuzzy.rank(visible_eps, 8, |e| [e.1.as_str()]).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        (r, e)
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
 
-    let eps = eps.into_iter().filter(|e| access.sees(e.1, &e.2)).collect();
-    let mut videos = Vec::new();
+    let titles = Title::from_rows(ranked_rows.into_iter().map(|r| r.item).collect(), access);
+    let mut videos = Vec::with_capacity(ranked_ep_ids.len());
 
-    for (id, ..) in fuzzy.rank(eps, 8, |e| [e.3.as_str()]) {
+    for id in ranked_ep_ids {
         videos.extend(Video::load(state, access, id).await?);
     }
 
@@ -995,8 +1090,13 @@ async fn artwork_upload(ctx: &Context<'_>, image: Option<Upload>) -> ApiResult<O
     .map_err(|e| ApiError::from(anyhow::anyhow!(e)))?
 }
 
-async fn set_watched(state: &AppState, user: &User, media: &[(String, Option<f64>)], watched: bool) -> ApiResult<()> {
-    let mut tx = state.db.begin().await?;
+async fn set_watched(
+    db: &sqlx::SqlitePool,
+    user_id: i64,
+    media: &[(String, Option<f64>)],
+    watched: bool,
+) -> ApiResult<()> {
+    let mut tx = db.begin().await?;
 
     for (path, duration) in media {
         if watched {
@@ -1007,7 +1107,7 @@ async fn set_watched(state: &AppState, user: &User, media: &[(String, Option<f64
                  ON CONFLICT(user_id, media_path) DO UPDATE SET position = excluded.position, duration = excluded.duration,
                     finished = 1, updated_at = excluded.updated_at",
             )
-            .bind(user.id)
+            .bind(user_id)
             .bind(path)
             .bind(d)
             .bind(d)
@@ -1015,8 +1115,18 @@ async fn set_watched(state: &AppState, user: &User, media: &[(String, Option<f64
             .execute(&mut *tx)
             .await?;
         } else {
+            sqlx::query(
+                "INSERT INTO progress_resets (user_id, media_path, reset_at) VALUES (?, ?, ?)
+                 ON CONFLICT(user_id, media_path) DO UPDATE SET reset_at = excluded.reset_at",
+            )
+            .bind(user_id)
+            .bind(path)
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+
             sqlx::query("DELETE FROM progress WHERE user_id = ? AND media_path = ?")
-                .bind(user.id)
+                .bind(user_id)
                 .bind(path)
                 .execute(&mut *tx)
                 .await?;
@@ -1038,7 +1148,7 @@ impl LibraryMutation {
             media.push((video.ep.path.clone(), video.ep.duration));
         }
 
-        set_watched(state, access.person(), &media, watched).await?;
+        set_watched(&state.db, access.person().id, &media, watched).await?;
         let mut out = Vec::new();
 
         for id in video_ids {
@@ -1055,7 +1165,7 @@ impl LibraryMutation {
         let media: Vec<(String, Option<f64>)> =
             sqlx::query_as("SELECT path, duration FROM media WHERE item_id = ?").bind(id).fetch_all(&state.db).await?;
 
-        set_watched(state, access.person(), &media, watched).await?;
+        set_watched(&state.db, access.person().id, &media, watched).await?;
         Title::load(state, &access, id).await?.ok_or_else(|| ApiError::not_found("title"))
     }
 
@@ -1189,7 +1299,9 @@ async fn record_progress(
     let finished = position / duration >= 0.92 || duration - position <= 30.0;
 
     sqlx::query(
-        "INSERT INTO progress (user_id, media_path, position, duration, finished, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        "INSERT INTO progress (user_id, media_path, position, duration, finished, updated_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6
+         WHERE NOT EXISTS (SELECT 1 FROM progress_resets WHERE user_id = ?1 AND media_path = ?2 AND reset_at > ?6)
          ON CONFLICT(user_id, media_path) DO UPDATE SET position = excluded.position, duration = excluded.duration,
             finished = MAX(excluded.finished, CASE WHEN excluded.position < 5 THEN 0 ELSE progress.finished END),
             updated_at = excluded.updated_at
@@ -1295,16 +1407,35 @@ mod tests {
         assert_eq!(next_up(&eps).map(|(e, resume)| (e.id, resume)), Some((2, false)));
     }
 
+    async fn progress_db() -> sqlx::SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'a', 'a', '', 0), (2, 'b', 'b', '', 0)")
+            .execute(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn offline_progress_cannot_undo_mark_unwatched() {
+        let db = progress_db().await;
+        record_progress(&db, 1, "a.mkv", 60.0, 1400.0, Some(100)).await.unwrap();
+        set_watched(&db, 1, &[("a.mkv".into(), None), ("b.mkv".into(), None)], false).await.unwrap();
+
+        for path in ["a.mkv", "b.mkv"] {
+            record_progress(&db, 1, path, 70.0, 1400.0, Some(200)).await.unwrap();
+        }
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM progress").fetch_one(&db).await.unwrap(), 0);
+
+        record_progress(&db, 2, "a.mkv", 70.0, 1400.0, Some(200)).await.unwrap();
+        record_progress(&db, 1, "a.mkv", 15.0, 1400.0, None).await.unwrap();
+        let positions: Vec<f64> =
+            sqlx::query_scalar("SELECT position FROM progress ORDER BY user_id").fetch_all(&db).await.unwrap();
+        assert_eq!(positions, [15.0, 70.0]);
+    }
+
     #[tokio::test]
     async fn an_older_position_never_replaces_a_newer_one() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql(
-            "CREATE TABLE progress (user_id INTEGER, media_path TEXT, position REAL, duration REAL, finished INTEGER,
-                updated_at INTEGER, PRIMARY KEY (user_id, media_path))",
-        )
-        .execute(&db)
-        .await
-        .unwrap();
+        let db = progress_db().await;
         let saved = || async {
             sqlx::query_as::<_, (f64, i64)>("SELECT position, updated_at FROM progress").fetch_one(&db).await.unwrap()
         };

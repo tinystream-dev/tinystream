@@ -7,8 +7,8 @@ use std::ptr;
 use anyhow::{Context, bail};
 use rustyass::{Margins, Renderer, Track};
 
-use super::bitmaps;
 use super::ff::{self, Frame, Input, Packet, ffi};
+use super::{bitmaps, burn_simd};
 
 #[derive(Clone)]
 pub enum Source {
@@ -108,16 +108,11 @@ impl Ass {
 
         for i in images {
             let c = i.color();
-            let (opacity, mask, stride) = (c.a as u32, i.mask(), i.stride());
-
-            if opacity == 0 {
+            if c.a == 0 {
                 continue;
             }
 
-            planes.blend(i.x, i.y, i.w, i.h, |x, y| {
-                let a = mask[y as usize * stride + x as usize] as u32 * opacity / 255;
-                (c.r, c.g, c.b, a as u8)
-            });
+            planes.blend_const_mask(i.x, i.y, i.w, i.h, i.mask(), i.stride(), (c.r, c.g, c.b), c.a);
         }
 
         Ok(())
@@ -208,10 +203,7 @@ impl Bitmaps {
             };
 
             for p in &s.pictures {
-                planes.blend(p.x, p.y, p.w, p.h, |x, y| {
-                    let i = ((y * p.w + x) * 4) as usize;
-                    (p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3])
-                });
+                planes.blend_rgba(p.x, p.y, p.w, p.h, &p.rgba);
             }
         }
 
@@ -223,13 +215,18 @@ impl Bitmaps {
 /// players do (and mpv, so the desktop app) when the video was cropped or isn't the canvas's shape.
 fn picture(r: &ffi::AVSubtitleRect, scale: f64, left: f64) -> Option<Picture> {
     let palette = bitmaps::palette(r);
+    let mut lut = [[0u8; 4]; 256];
+    for (dst, &c) in lut.iter_mut().zip(palette.iter()) {
+        *dst = [(c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8];
+    }
+
     let mut rgba = vec![0u8; (r.w * r.h * 4) as usize];
+    let rw = r.w as usize;
 
     for y in 0..r.h {
-        for (x, &idx) in bitmaps::row(r, y).iter().enumerate() {
-            let c = palette[idx as usize];
-            let o = ((y * r.w) as usize + x) * 4;
-            rgba[o..o + 4].copy_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8]);
+        let dst_row = &mut rgba[y as usize * rw * 4..(y as usize + 1) * rw * 4];
+        for (px, &idx) in dst_row.chunks_exact_mut(4).zip(bitmaps::row(r, y).iter()) {
+            px.copy_from_slice(&lut[idx as usize]);
         }
     }
 
@@ -307,7 +304,173 @@ impl Planes {
         })
     }
 
-    fn blend(&mut self, x0: i32, y0: i32, w: i32, h: i32, px: impl Fn(i32, i32) -> (u8, u8, u8, u8)) {
+    #[allow(clippy::too_many_arguments)]
+    fn blend_const_mask(
+        &mut self,
+        x0: i32,
+        y0: i32,
+        w: i32,
+        h: i32,
+        mask: &[u8],
+        stride: usize,
+        rgb: (u8, u8, u8),
+        opacity: u8,
+    ) {
+        let (xa, xb) = (x0.max(0), (x0 + w).min(self.w));
+        let (ya, yb) = (y0.max(0), (y0 + h).min(self.h));
+
+        if xa >= xb || ya >= yb || opacity == 0 {
+            return;
+        }
+
+        let (fy, fu, fv) = yuv(rgb.0, rgb.1, rgb.2);
+        let src_y = fy.round().clamp(0.0, 255.0) as u8;
+        let src_u = fu.round().clamp(0.0, 255.0) as u8;
+        let src_v = fv.round().clamp(0.0, 255.0) as u8;
+
+        let simd = burn_simd::dispatch();
+        let len = (xb - xa) as usize;
+        let mx_off = (xa - x0) as usize;
+
+        for y in ya..yb {
+            let my = (y - y0) as usize;
+            unsafe {
+                let dst_row = self.y.0.offset(y as isize * self.y.1 + xa as isize);
+                let mask_row = mask.as_ptr().add(my * stride + mx_off);
+                (simd.luma)(dst_row, mask_row, len, src_y, opacity);
+            }
+        }
+
+        let xa_even = (xa + 1) & !1;
+        let xb_even = xb & !1;
+        let inner_clen = if xb_even > xa_even { ((xb_even - xa_even) / 2) as usize } else { 0 };
+        let inner_cx0 = xa_even / 2;
+        let inner_mx_off = (xa_even - x0) as usize;
+
+        let blend_edge_chroma = |planes: &mut Self, cx: i32, cy: i32| {
+            let mut sum = 0u16;
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (x, y) = (cx * 2 + dx, cy * 2 + dy);
+                if x < xa || x >= xb || y < ya || y >= yb {
+                    continue;
+                }
+                sum += mask[(y - y0) as usize * stride + (x - x0) as usize] as u16;
+            }
+            if sum == 0 {
+                return;
+            }
+            let avg = ((sum + 2) >> 2) as u8;
+            let a = burn_simd::scale_alpha_scalar(avg, opacity);
+            unsafe {
+                let pu = planes.u.0.offset(cy as isize * planes.u.1 + cx as isize * planes.step);
+                let pv = planes.v.0.offset(cy as isize * planes.v.1 + cx as isize * planes.step);
+                *pu = burn_simd::blend_u8_scalar(*pu, src_u, a);
+                *pv = burn_simd::blend_u8_scalar(*pv, src_v, a);
+            }
+        };
+
+        for cy in ya / 2..(yb + 1) / 2 {
+            let y_top = cy * 2;
+            let full_row = y_top >= ya && y_top + 1 < yb;
+
+            if full_row && inner_clen > 0 {
+                if xa & 1 != 0 {
+                    blend_edge_chroma(self, xa / 2, cy);
+                }
+
+                let my0 = (y_top - y0) as usize;
+                let my1 = my0 + 1;
+                unsafe {
+                    let m0 = mask.as_ptr().add(my0 * stride + inner_mx_off);
+                    let m1 = mask.as_ptr().add(my1 * stride + inner_mx_off);
+                    if self.step == 1 {
+                        let du = self.u.0.offset(cy as isize * self.u.1 + inner_cx0 as isize);
+                        let dv = self.v.0.offset(cy as isize * self.v.1 + inner_cx0 as isize);
+                        (simd.chroma_420)(du, dv, m0, m1, inner_clen, src_u, src_v, opacity);
+                    } else {
+                        let duv = self.u.0.offset(cy as isize * self.u.1 + inner_cx0 as isize * 2);
+                        (simd.chroma_nv12)(duv, m0, m1, inner_clen, src_u, src_v, opacity);
+                    }
+                }
+
+                if xb & 1 != 0 {
+                    blend_edge_chroma(self, xb / 2, cy);
+                }
+            } else {
+                for cx in xa / 2..(xb + 1) / 2 {
+                    blend_edge_chroma(self, cx, cy);
+                }
+            }
+        }
+    }
+
+    fn blend_rgba(&mut self, x0: i32, y0: i32, w: i32, h: i32, rgba: &[u8]) {
+        let (xa, xb) = (x0.max(0), (x0 + w).min(self.w));
+        let (ya, yb) = (y0.max(0), (y0 + h).min(self.h));
+
+        if xa >= xb || ya >= yb {
+            return;
+        }
+
+        let rw = w as usize;
+
+        for y in ya..yb {
+            let sy = (y - y0) as usize;
+            let src_row = &rgba[(sy * rw + (xa - x0) as usize) * 4..(sy * rw + (xb - x0) as usize) * 4];
+            let dst_row = unsafe { self.y.0.offset(y as isize * self.y.1 + xa as isize) };
+
+            for (i, px) in src_row.chunks_exact(4).enumerate() {
+                let a = px[3];
+                if a == 0 {
+                    continue;
+                }
+                let (luma, _, _) = burn_simd::rgb_to_yuv_fixed(px[0], px[1], px[2]);
+                unsafe {
+                    let p = dst_row.add(i);
+                    *p = burn_simd::blend_u8_scalar(*p, luma, a);
+                }
+            }
+        }
+
+        for cy in ya / 2..(yb + 1) / 2 {
+            for cx in xa / 2..(xb + 1) / 2 {
+                let (mut cover, mut u_sum, mut v_sum) = (0u32, 0u32, 0u32);
+
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (x, y) = (cx * 2 + dx, cy * 2 + dy);
+                    if x < xa || x >= xb || y < ya || y >= yb {
+                        continue;
+                    }
+                    let o = ((y - y0) as usize * rw + (x - x0) as usize) * 4;
+                    let a = rgba[o + 3] as u32;
+                    if a == 0 {
+                        continue;
+                    }
+                    let (_, u, v) = burn_simd::rgb_to_yuv_fixed(rgba[o], rgba[o + 1], rgba[o + 2]);
+                    cover += a;
+                    u_sum += u as u32 * a;
+                    v_sum += v as u32 * a;
+                }
+
+                if cover == 0 {
+                    continue;
+                }
+
+                let u_val = ((u_sum + cover / 2) / cover) as u8;
+                let v_val = ((v_sum + cover / 2) / cover) as u8;
+                let alpha = ((cover + 2) >> 2) as u8;
+                unsafe {
+                    let pu = self.u.0.offset(cy as isize * self.u.1 + cx as isize * self.step);
+                    let pv = self.v.0.offset(cy as isize * self.v.1 + cx as isize * self.step);
+                    *pu = burn_simd::blend_u8_scalar(*pu, u_val, alpha);
+                    *pv = burn_simd::blend_u8_scalar(*pv, v_val, alpha);
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn blend_reference(&mut self, x0: i32, y0: i32, w: i32, h: i32, px: impl Fn(i32, i32) -> (u8, u8, u8, u8)) {
         let (xa, xb) = (x0.max(0), (x0 + w).min(self.w));
         let (ya, yb) = (y0.max(0), (y0 + h).min(self.h));
 
@@ -376,7 +539,9 @@ fn yuv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::yuv;
+    use std::time::Instant;
+
+    use super::{Planes, yuv};
 
     #[test]
     fn bt709_limited() {
@@ -384,5 +549,213 @@ mod tests {
         assert!((y - 235.0).abs() < 1.0 && (u - 128.0).abs() < 1.0 && (v - 128.0).abs() < 1.0);
         let (y, ..) = yuv(0, 0, 0);
         assert!((y - 16.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn simd_burn_matches_float_reference_within_1() {
+        let (w, h) = (128i32, 96i32);
+        // Deliberately test odd clipped coordinates!
+        let (x0, y0, mw, mh) = (13i32, 11i32, 79i32, 53i32);
+        let stride = mw as usize;
+        let mask: Vec<u8> = (0..(mw * mh) as usize).map(|i| ((i * 29 + 7) & 255) as u8).collect();
+        let mut rgba = vec![0u8; (mw * mh * 4) as usize];
+        for (i, &a) in mask.iter().enumerate() {
+            rgba[i * 4] = 240;
+            rgba[i * 4 + 1] = 210;
+            rgba[i * 4 + 2] = 60;
+            rgba[i * 4 + 3] = a;
+        }
+
+        // YUV420P
+        let mut y_ref = vec![64u8; (w * h) as usize];
+        let mut u_ref = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let mut v_ref = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let (mut y_simd, mut u_simd, mut v_simd) = (y_ref.clone(), u_ref.clone(), v_ref.clone());
+
+        let mut p_ref = Planes {
+            w,
+            h,
+            y: (y_ref.as_mut_ptr(), w as isize),
+            u: (u_ref.as_mut_ptr(), (w / 2) as isize),
+            v: (v_ref.as_mut_ptr(), (w / 2) as isize),
+            step: 1,
+        };
+        let mut p_simd = Planes {
+            w,
+            h,
+            y: (y_simd.as_mut_ptr(), w as isize),
+            u: (u_simd.as_mut_ptr(), (w / 2) as isize),
+            v: (v_simd.as_mut_ptr(), (w / 2) as isize),
+            step: 1,
+        };
+
+        p_ref.blend_reference(x0, y0, mw, mh, |x, y| {
+            let a = (mask[y as usize * stride + x as usize] as u32 * 230 + 127) / 255;
+            (240, 210, 60, a as u8)
+        });
+        p_simd.blend_const_mask(x0, y0, mw, mh, &mask, stride, (240, 210, 60), 230);
+
+        for (i, (&a, &b)) in y_ref.iter().zip(y_simd.iter()).enumerate() {
+            assert!((a as i16 - b as i16).abs() <= 1, "Y420 diff at {i}: ref={a} simd={b}");
+        }
+        for (i, (&a, &b)) in u_ref.iter().zip(u_simd.iter()).enumerate() {
+            assert!((a as i16 - b as i16).abs() <= 1, "U420 diff at {i}: ref={a} simd={b}");
+        }
+        for (i, (&a, &b)) in v_ref.iter().zip(v_simd.iter()).enumerate() {
+            assert!((a as i16 - b as i16).abs() <= 1, "V420 diff at {i}: ref={a} simd={b}");
+        }
+
+        // NV12
+        let mut y_ref2 = vec![64u8; (w * h) as usize];
+        let mut uv_ref = vec![128u8; (w * (h / 2)) as usize];
+        let (mut y_simd2, mut uv_simd) = (y_ref2.clone(), uv_ref.clone());
+        let mut p_ref2 = Planes {
+            w,
+            h,
+            y: (y_ref2.as_mut_ptr(), w as isize),
+            u: (uv_ref.as_mut_ptr(), w as isize),
+            v: (unsafe { uv_ref.as_mut_ptr().add(1) }, w as isize),
+            step: 2,
+        };
+        let mut p_simd2 = Planes {
+            w,
+            h,
+            y: (y_simd2.as_mut_ptr(), w as isize),
+            u: (uv_simd.as_mut_ptr(), w as isize),
+            v: (unsafe { uv_simd.as_mut_ptr().add(1) }, w as isize),
+            step: 2,
+        };
+        p_ref2.blend_reference(x0, y0, mw, mh, |x, y| {
+            let a = (mask[y as usize * stride + x as usize] as u32 * 230 + 127) / 255;
+            (240, 210, 60, a as u8)
+        });
+        p_simd2.blend_const_mask(x0, y0, mw, mh, &mask, stride, (240, 210, 60), 230);
+        for (i, (&a, &b)) in uv_ref.iter().zip(uv_simd.iter()).enumerate() {
+            assert!((a as i16 - b as i16).abs() <= 1, "NV12 diff at {i}: ref={a} simd={b}");
+        }
+
+        // RGBA
+        let mut y_ref3 = vec![64u8; (w * h) as usize];
+        let mut u_ref3 = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let mut v_ref3 = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let (mut y_fast3, mut u_fast3, mut v_fast3) = (y_ref3.clone(), u_ref3.clone(), v_ref3.clone());
+        let mut p_ref3 = Planes {
+            w,
+            h,
+            y: (y_ref3.as_mut_ptr(), w as isize),
+            u: (u_ref3.as_mut_ptr(), (w / 2) as isize),
+            v: (v_ref3.as_mut_ptr(), (w / 2) as isize),
+            step: 1,
+        };
+        let mut p_fast3 = Planes {
+            w,
+            h,
+            y: (y_fast3.as_mut_ptr(), w as isize),
+            u: (u_fast3.as_mut_ptr(), (w / 2) as isize),
+            v: (v_fast3.as_mut_ptr(), (w / 2) as isize),
+            step: 1,
+        };
+        p_ref3.blend_reference(x0, y0, mw, mh, |x, y| {
+            let i = ((y * mw + x) * 4) as usize;
+            (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3])
+        });
+        p_fast3.blend_rgba(x0, y0, mw, mh, &rgba);
+        for (i, (&a, &b)) in y_ref3.iter().zip(y_fast3.iter()).enumerate() {
+            assert!((a as i16 - b as i16).abs() <= 2, "RGBA Y diff at {i}: ref={a} fast={b}");
+        }
+        for (i, (&a, &b)) in u_ref3.iter().zip(u_fast3.iter()).enumerate() {
+            assert!((a as i16 - b as i16).abs() <= 2, "RGBA U diff at {i}: ref={a} fast={b}");
+        }
+        for (i, (&a, &b)) in v_ref3.iter().zip(v_fast3.iter()).enumerate() {
+            assert!((a as i16 - b as i16).abs() <= 2, "RGBA V diff at {i}: ref={a} fast={b}");
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_burn_blend() {
+        let (w, h) = (1920i32, 1080i32);
+        let (mw, mh) = (1400i32, 220i32);
+        let (x0, y0) = (260i32, 800i32);
+        let stride = mw as usize;
+
+        let mut mask = vec![0u8; (mw * mh) as usize];
+        for y in 0..mh as usize {
+            for x in 0..mw as usize {
+                mask[y * stride + x] = (((x * 7 + y * 13) & 255) as u8).saturating_sub(32);
+            }
+        }
+
+        let mut rgba = vec![0u8; (mw * mh * 4) as usize];
+        for (i, &a) in mask.iter().enumerate() {
+            rgba[i * 4] = 240;
+            rgba[i * 4 + 1] = 210;
+            rgba[i * 4 + 2] = 60;
+            rgba[i * 4 + 3] = a;
+        }
+
+        let mut y_plane = vec![64u8; (w * h) as usize];
+        let mut u_plane = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let mut v_plane = vec![128u8; ((w / 2) * (h / 2)) as usize];
+        let mut uv_plane = vec![128u8; (w * (h / 2)) as usize];
+
+        let frames = 60usize;
+        let simd_name = super::burn_simd::dispatch().name;
+
+        let mut planes_420 = Planes {
+            w,
+            h,
+            y: (y_plane.as_mut_ptr(), w as isize),
+            u: (u_plane.as_mut_ptr(), (w / 2) as isize),
+            v: (v_plane.as_mut_ptr(), (w / 2) as isize),
+            step: 1,
+        };
+        let t0 = Instant::now();
+        for _ in 0..frames {
+            planes_420.blend_const_mask(x0, y0, mw, mh, &mask, stride, (240, 210, 60), 230);
+        }
+        let d_ass_420 = t0.elapsed();
+
+        let mut planes_nv12 = Planes {
+            w,
+            h,
+            y: (y_plane.as_mut_ptr(), w as isize),
+            u: (uv_plane.as_mut_ptr(), w as isize),
+            v: (unsafe { uv_plane.as_mut_ptr().add(1) }, w as isize),
+            step: 2,
+        };
+        let t0 = Instant::now();
+        for _ in 0..frames {
+            planes_nv12.blend_const_mask(x0, y0, mw, mh, &mask, stride, (240, 210, 60), 230);
+        }
+        let d_ass_nv12 = t0.elapsed();
+
+        let t0 = Instant::now();
+        for _ in 0..frames {
+            planes_420.blend_rgba(x0, y0, mw, mh, &rgba);
+        }
+        let d_rgba_420 = t0.elapsed();
+
+        let mpix = (mw as f64 * mh as f64 * frames as f64) / 1e6;
+        println!("\n=== Subtitle Burn-In Benchmarks [{simd_name}] (60 frames x 1400x220 = {mpix:.2} MPix) ===");
+        println!(
+            "1. ASS YUV420P:  {:7.2}ms ({:7.1} MPix/s, {:.3}ms/frame)",
+            d_ass_420.as_secs_f64() * 1000.0,
+            mpix / d_ass_420.as_secs_f64(),
+            d_ass_420.as_secs_f64() * 1000.0 / frames as f64,
+        );
+        println!(
+            "2. ASS NV12:     {:7.2}ms ({:7.1} MPix/s, {:.3}ms/frame)",
+            d_ass_nv12.as_secs_f64() * 1000.0,
+            mpix / d_ass_nv12.as_secs_f64(),
+            d_ass_nv12.as_secs_f64() * 1000.0 / frames as f64,
+        );
+        println!(
+            "3. RGBA YUV420P: {:7.2}ms ({:7.1} MPix/s, {:.3}ms/frame)",
+            d_rgba_420.as_secs_f64() * 1000.0,
+            mpix / d_rgba_420.as_secs_f64(),
+            d_rgba_420.as_secs_f64() * 1000.0 / frames as f64,
+        );
+        std::hint::black_box((&y_plane, &u_plane, &v_plane, &uv_plane));
     }
 }

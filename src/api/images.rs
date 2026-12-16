@@ -11,14 +11,14 @@ use sha2::{Digest, Sha256};
 
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
-use crate::library::{BACKDROP_NAMES, POSTER_NAMES, image_type, local_art, local_still, served_type};
+use crate::library::{BACKDROP_NAMES, POSTER_NAMES, image_type, local_art_cached, local_still_cached, served_type};
 use crate::state::AppState;
 use crate::tint::Source;
 
 const CACHE: &str = "private, max-age=604800, immutable";
 
 #[derive(Deserialize, Default)]
-pub(super) struct SizeQuery {
+pub(crate) struct SizeQuery {
     pub size: Option<u32>,
 }
 
@@ -53,11 +53,17 @@ pub(super) async fn file_image(
         .into_response())
 }
 
-async fn serve_upload(state: &AppState, data: Vec<u8>, size: Option<u32>, headers: &HeaderMap) -> ApiResult<Response> {
+async fn serve_upload(
+    state: &AppState,
+    data: Vec<u8>,
+    size: Option<u32>,
+    headers: &HeaderMap,
+    version_etag: &str,
+) -> ApiResult<Response> {
     let mime = image_type(&data).map_err(ApiError::bad_request)?;
-    let hash = hex::encode(&Sha256::digest(&data)[..12]);
 
     if size.is_some() && mime != "image/gif" {
+        let hash = hex::encode(&Sha256::digest(&data)[..12]);
         let ext = match mime {
             "image/png" => "png",
             "image/webp" => "webp",
@@ -66,7 +72,7 @@ async fn serve_upload(state: &AppState, data: Vec<u8>, size: Option<u32>, header
         let dir = state.paths.cache_dir().join("uploads");
         let cached = dir.join(format!("{hash}.{ext}"));
 
-        if !cached.exists() {
+        if !tokio::fs::try_exists(&cached).await.unwrap_or(false) {
             let _ = tokio::fs::create_dir_all(&dir).await;
             let tmp = cached.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
 
@@ -75,20 +81,27 @@ async fn serve_upload(state: &AppState, data: Vec<u8>, size: Option<u32>, header
             }
         }
 
-        if cached.exists() {
+        if tokio::fs::try_exists(&cached).await.unwrap_or(false) {
             return serve_file(state, &cached, size, headers).await;
         }
     }
 
-    let etag = format!("\"{}\"", &hash[..16]);
-
-    if super::etag_matches(headers, &etag) {
-        return Ok(
-            (StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())]).into_response()
-        );
+    if super::etag_matches(headers, version_etag) {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [(header::ETAG, version_etag.to_string()), (header::CACHE_CONTROL, CACHE.into())],
+        )
+            .into_response());
     }
 
-    Ok(([(header::CONTENT_TYPE, mime.into()), (header::CACHE_CONTROL, CACHE.into()), (header::ETAG, etag)], data)
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime.into()),
+            (header::CACHE_CONTROL, CACHE.into()),
+            (header::ETAG, version_etag.to_string()),
+        ],
+        data,
+    )
         .into_response())
 }
 
@@ -118,7 +131,7 @@ pub(super) fn item_source(
         return Some(Source::Upload { id, kind, version });
     }
 
-    if let Some(local) = local_art(FsPath::new(path), names) {
+    if let Some((local, _)) = local_art_cached(FsPath::new(path), names) {
         return Some(Source::File(local));
     }
 
@@ -132,14 +145,18 @@ pub async fn item(
     Query(q): Query<SizeQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let library: String = sqlx::query_scalar("SELECT library FROM items WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| ApiError::not_found("image"))?;
+    let row: (String, String, Option<String>, Option<String>, i64, bool, bool) = sqlx::query_as(
+        "SELECT library, path, poster, backdrop, artwork_version,
+                poster_override IS NOT NULL, backdrop_override IS NOT NULL
+         FROM items WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("image"))?;
 
-    user.can_access(&state, &library).await?;
-    item_art(&state, id, &kind, q.size, &headers).await
+    user.can_access(&state, &row.0).await?;
+    serve_item_meta(&state, id, &kind, &row.1, row.2, row.3, row.4, row.5, row.6, q.size, &headers).await
 }
 
 pub(super) async fn item_art(
@@ -149,29 +166,57 @@ pub(super) async fn item_art(
     size: Option<u32>,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {
-    let (path, poster, backdrop, custom_poster, custom_backdrop): (
-        String,
-        Option<String>,
-        Option<String>,
-        Option<Vec<u8>>,
-        Option<Vec<u8>>,
-    ) = sqlx::query_as("SELECT path, poster, backdrop, poster_override, backdrop_override FROM items WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| ApiError::not_found("image"))?;
+    let row: (String, Option<String>, Option<String>, i64, bool, bool) = sqlx::query_as(
+        "SELECT path, poster, backdrop, artwork_version,
+                poster_override IS NOT NULL, backdrop_override IS NOT NULL
+         FROM items WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("image"))?;
 
-    let (names, remote, custom) = match kind {
-        "poster" => (POSTER_NAMES, poster, custom_poster),
-        "backdrop" => (BACKDROP_NAMES, backdrop, custom_backdrop),
+    serve_item_meta(state, id, kind, &row.0, row.1, row.2, row.3, row.4, row.5, size, headers).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_item_meta(
+    state: &AppState,
+    id: i64,
+    kind: &str,
+    path: &str,
+    poster: Option<String>,
+    backdrop: Option<String>,
+    artwork_version: i64,
+    has_custom_poster: bool,
+    has_custom_backdrop: bool,
+    size: Option<u32>,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
+    let (names, remote, has_custom, col) = match kind {
+        "poster" => (POSTER_NAMES, poster, has_custom_poster, "poster_override"),
+        "backdrop" => (BACKDROP_NAMES, backdrop, has_custom_backdrop, "backdrop_override"),
         _ => return Err(ApiError::not_found("image")),
     };
 
-    if let Some(data) = custom {
-        return serve_upload(state, data, size, headers).await;
+    if has_custom {
+        let etag = format!("\"item-{id}-{kind}-v{artwork_version}-s{}\"", size.unwrap_or(0));
+
+        if size.is_none() && super::etag_matches(headers, &etag) {
+            return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())])
+                .into_response());
+        }
+
+        let sql = format!("SELECT {col} FROM items WHERE id = ?");
+        let data: Option<Vec<u8>> =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(id).fetch_optional(&state.db).await?.flatten();
+
+        if let Some(data) = data {
+            return serve_upload(state, data, size, headers, &etag).await;
+        }
     }
 
-    if let Some(local) = local_art(FsPath::new(&path), names) {
+    if let Some((local, _)) = local_art_cached(FsPath::new(path), names) {
         return serve_file(state, &local, size, headers).await;
     }
 
@@ -205,15 +250,17 @@ pub async fn still(
     Query(q): Query<SizeQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let library: String =
-        sqlx::query_scalar("SELECT i.library FROM media m JOIN items i ON i.id = m.item_id WHERE m.id = ?")
-            .bind(id)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| ApiError::not_found("image"))?;
+    let row: (String, String, Option<String>, i64, bool) = sqlx::query_as(
+        "SELECT i.library, m.path, m.still, m.artwork_version, m.still_override IS NOT NULL
+         FROM media m JOIN items i ON i.id = m.item_id WHERE m.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| ApiError::not_found("image"))?;
 
-    user.can_access(&state, &library).await?;
-    episode_still(&state, id, q.size, &headers).await
+    user.can_access(&state, &row.0).await?;
+    serve_still_meta(&state, id, &row.1, row.2, row.3, row.4, q.size, &headers).await
 }
 
 pub(super) async fn episode_still(
@@ -222,18 +269,47 @@ pub(super) async fn episode_still(
     size: Option<u32>,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {
-    let (path, still, custom): (String, Option<String>, Option<Vec<u8>>) =
-        sqlx::query_as("SELECT path, still, still_override FROM media WHERE id = ?")
+    let row: (String, Option<String>, i64, bool) =
+        sqlx::query_as("SELECT path, still, artwork_version, still_override IS NOT NULL FROM media WHERE id = ?")
             .bind(id)
             .fetch_optional(&state.db)
             .await?
             .ok_or_else(|| ApiError::not_found("image"))?;
 
-    if let Some(data) = custom {
-        return serve_upload(state, data, size, headers).await;
+    serve_still_meta(state, id, &row.0, row.1, row.2, row.3, size, headers).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_still_meta(
+    state: &AppState,
+    id: i64,
+    path: &str,
+    still: Option<String>,
+    artwork_version: i64,
+    has_custom: bool,
+    size: Option<u32>,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
+    if has_custom {
+        let etag = format!("\"still-{id}-v{artwork_version}-s{}\"", size.unwrap_or(0));
+
+        if size.is_none() && super::etag_matches(headers, &etag) {
+            return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, etag), (header::CACHE_CONTROL, CACHE.into())])
+                .into_response());
+        }
+
+        let data: Option<Vec<u8>> = sqlx::query_scalar("SELECT still_override FROM media WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?
+            .flatten();
+
+        if let Some(data) = data {
+            return serve_upload(state, data, size, headers, &etag).await;
+        }
     }
 
-    if let Some(local) = local_still(FsPath::new(&path)) {
+    if let Some((local, _)) = local_still_cached(FsPath::new(path)) {
         return serve_file(state, &local, size, headers).await;
     }
 
@@ -243,7 +319,7 @@ pub(super) async fn episode_still(
         return Ok(res);
     }
 
-    let thumb = state.media.thumbnail(FsPath::new(&path)).await.map_err(|e| {
+    let thumb = state.media.thumbnail(FsPath::new(path)).await.map_err(|e| {
         tracing::debug!("thumbnail for {path}: {e:#}");
         ApiError::not_found("image")
     })?;

@@ -212,6 +212,27 @@ pub fn attachment(path: &Path, index: usize) -> anyhow::Result<(String, Vec<u8>)
     Ok((filename, data))
 }
 
+pub fn attachments(path: &Path, indexes: &[usize]) -> Vec<(String, Vec<u8>)> {
+    if indexes.is_empty() {
+        return Vec::new();
+    }
+    let Ok(input) = Input::open(path, false) else { return Vec::new() };
+    let mut out = Vec::with_capacity(indexes.len());
+
+    for &index in indexes {
+        let Some(st) = input.stream(index) else { continue };
+        let par = unsafe { &*st.codecpar };
+        if par.codec_type != ffi::AVMEDIA_TYPE_ATTACHMENT || par.extradata.is_null() {
+            continue;
+        }
+        let data = unsafe { std::slice::from_raw_parts(par.extradata, par.extradata_size as usize) }.to_vec();
+        let filename = unsafe { ff::dict_get(st.metadata, "filename") }.unwrap_or_else(|| format!("font-{index}"));
+        out.push((filename, data));
+    }
+
+    out
+}
+
 pub fn duration(path: &Path) -> anyhow::Result<Option<f64>> {
     let input = Input::open(path, false)?;
     let d = unsafe { (*input.0).duration };
@@ -238,11 +259,41 @@ pub fn fill_missing_durations(state: Arc<AppState>, library: String) {
 
         tracing::debug!("reading durations of {} files in {library:?}", rows.len());
         let sem = Arc::new(tokio::sync::Semaphore::new(4));
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<(i64, f64)>(128);
+
+        let writer = tokio::spawn({
+            let db = state.db.clone();
+            async move {
+                let mut batch = Vec::with_capacity(64);
+                while let Some(pair) = rx.recv().await {
+                    batch.push(pair);
+                    while batch.len() < 64 {
+                        match rx.try_recv() {
+                            Ok(p) => batch.push(p),
+                            Err(_) => break,
+                        }
+                    }
+                    if let Ok(mut tx) = db.begin().await {
+                        for (id, d) in batch.drain(..) {
+                            let _ = sqlx::query("UPDATE media SET duration = ? WHERE id = ?")
+                                .bind(d)
+                                .bind(id)
+                                .execute(&mut *tx)
+                                .await;
+                        }
+                        let _ = tx.commit().await;
+                    } else {
+                        batch.clear();
+                    }
+                }
+            }
+        });
+
         let mut tasks = Vec::new();
 
         for (id, path) in rows {
             let permit = sem.clone().acquire_owned().await;
-            let state = state.clone();
+            let tx = tx.clone();
 
             tasks.push(tokio::spawn(async move {
                 let _permit = permit;
@@ -250,11 +301,7 @@ pub fn fill_missing_durations(state: Arc<AppState>, library: String) {
 
                 match tokio::task::spawn_blocking(move || duration(Path::new(&p))).await {
                     Ok(Ok(Some(d))) => {
-                        let _ = sqlx::query("UPDATE media SET duration = ? WHERE id = ?")
-                            .bind(d)
-                            .bind(id)
-                            .execute(&state.db)
-                            .await;
+                        let _ = tx.send((id, d)).await;
                     },
                     Ok(Ok(None)) => {},
                     Ok(Err(e)) => tracing::warn!("can't read {path}: {e:#}"),
@@ -263,8 +310,10 @@ pub fn fill_missing_durations(state: Arc<AppState>, library: String) {
             }));
         }
 
+        drop(tx);
         for t in tasks {
             let _ = t.await;
         }
+        let _ = writer.await;
     });
 }

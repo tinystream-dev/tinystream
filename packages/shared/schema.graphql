@@ -1532,8 +1532,9 @@ type Mutation {
 	deleteAppPassword(id: Int!): Boolean!
 	"""
 	Where someone is in a book, in characters of its `length`; reaching the end finishes it.
+	`at` is the observation time in Unix milliseconds, defaulting to server time.
 	"""
-	saveReading(id: Int!, position: Int!): Book!
+	saveReading(id: Int!, position: Int!, at: Int): Book!
 	"""
 	Marks a book read, or not started (which forgets where it was left).
 	"""

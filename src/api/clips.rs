@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use async_graphql::{Context, Enum, InputObject, Object, SimpleObject};
+use axum::Extension;
 use axum::body::Body;
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
@@ -24,6 +25,7 @@ use super::schema::{Access, Ctx};
 use crate::auth::{self, User};
 use crate::books::catalog::{self, BookRow};
 use crate::clips;
+use crate::config::Network;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -1617,13 +1619,20 @@ async fn revive(state: &Arc<AppState>, r: &Row) {
     }
 }
 
-fn origin(headers: &HeaderMap) -> String {
+/// Where a clip page's links point: the public URL, or else where a proxy `network` trusts says it
+/// was asked for, or else the `Host` the request came to.
+fn origin(public: Option<String>, network: &Network, peer: Option<IpAddr>, headers: &HeaderMap) -> String {
+    if let Some(url) = public {
+        return url;
+    }
+
     let get = |k: &str| {
         headers.get(k).and_then(|v| v.to_str().ok()).map(|v| v.split(',').next().unwrap_or(v).trim().to_string())
     };
 
-    let proto = get("x-forwarded-proto").unwrap_or_else(|| "http".into());
-    let host = get("x-forwarded-host").or_else(|| get("host")).unwrap_or_else(|| "localhost".into());
+    let proxied = |k: &str| peer.filter(|ip| network.trusts_proxy(*ip)).and_then(|_| get(k));
+    let proto = proxied("x-forwarded-proto").unwrap_or_else(|| "http".into());
+    let host = proxied("x-forwarded-host").or_else(|| get("host")).unwrap_or_else(|| "localhost".into());
     format!("{proto}://{host}")
 }
 
@@ -1645,6 +1654,7 @@ pub async fn page(
     State(state): State<Arc<AppState>>,
     Path(code): Path<String>,
     Query(q): Query<PageQuery>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
 ) -> Response {
     let theme = super::appearance::public_head(&state).await.unwrap_or_default();
@@ -1658,7 +1668,8 @@ pub async fn page(
     };
 
     revive(&state, &r).await;
-    let base = origin(&headers);
+    let peer = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let base = origin(state.public_url(), &state.config.current().network, peer, &headers);
     let page_url = format!("{base}/c/{code}");
     let video = format!("{base}/c/{code}/video.mp4");
     let poster = format!("{base}/c/{code}/poster.jpg");
@@ -1983,6 +1994,26 @@ mod tests {
         assert_eq!(
             content_disposition("attachment", "Frieren S01E05 - Ça va.mp4"),
             "attachment; filename=\"Frieren S01E05 - _a va.mp4\"; filename*=UTF-8''Frieren%20S01E05%20-%20%C3%87a%20va.mp4"
+        );
+    }
+
+    #[test]
+    fn origin_trusts_only_proxies() {
+        let mut headers = HeaderMap::new();
+        headers.insert("host", HeaderValue::from_static("media.lan:3000"));
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        headers.insert("x-forwarded-host", HeaderValue::from_static("evil.example"));
+
+        let network = Network { trusted_proxies: vec!["172.16.0.0/12".into()], ..Network::default() };
+        let from = |ip: &str| origin(None, &network, Some(ip.parse().unwrap()), &headers);
+
+        assert_eq!(from("203.0.113.7"), "http://media.lan:3000");
+        assert_eq!(from("172.18.0.2"), "https://evil.example");
+        assert_eq!(from("127.0.0.1"), "https://evil.example");
+        assert_eq!(origin(None, &network, None, &headers), "http://media.lan:3000");
+        assert_eq!(
+            origin(Some("https://watch.example".into()), &network, Some("127.0.0.1".parse().unwrap()), &headers),
+            "https://watch.example"
         );
     }
 }

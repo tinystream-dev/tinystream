@@ -14,6 +14,7 @@ use super::auth::{Passkey, passkeys};
 use super::schema::Ctx;
 use crate::auth::permissions::{self, Overrides, Permissions};
 use crate::auth::{self, User};
+use crate::clips;
 use crate::db::now;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -232,7 +233,7 @@ async fn apply_user_patch(
     }
 
     if let Some(hash) = password_hash {
-        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(id).execute(&mut *tx).await?;
+        auth::resets::set_password(&mut tx, id, &hash).await?;
 
         if id != actor_id {
             sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&mut *tx).await?;
@@ -243,7 +244,7 @@ async fn apply_user_patch(
     Ok(rename.map(|new| (old_username, new.to_string())))
 }
 
-async fn remove_user(db: &SqlitePool, actor_id: i64, id: i64) -> ApiResult<()> {
+async fn remove_user(db: &SqlitePool, actor_id: i64, id: i64) -> ApiResult<Vec<i64>> {
     if id == actor_id {
         return Err(ApiError::bad_request("you can't delete your own account"));
     }
@@ -251,10 +252,17 @@ async fn remove_user(db: &SqlitePool, actor_id: i64, id: i64) -> ApiResult<()> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     require_admin(&mut tx, actor_id).await?;
     require_remaining_admin(&mut tx, id).await?;
+    let clip_ids: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM clips WHERE owner_id = ?").bind(id).fetch_all(&mut *tx).await?;
     sqlx::query("DELETE FROM schemes WHERE owner_id = ? AND published = 0").bind(id).execute(&mut *tx).await?;
-    sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&mut *tx).await?;
+    let deleted = sqlx::query("DELETE FROM users WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
+
+    if deleted == 0 {
+        return Err(ApiError::not_found("user"));
+    }
+
     tx.commit().await?;
-    Ok(())
+    Ok(clip_ids)
 }
 
 const AVATAR_MAX: usize = 512 * 1024;
@@ -324,9 +332,19 @@ impl UserMutation {
     async fn delete_user(&self, ctx: &Context<'_>, id: i64) -> ApiResult<i64> {
         let (state, admin) = (ctx.state(), ctx.admin()?);
 
-        remove_user(&state.db, admin.id, id).await?;
+        let clip_ids = remove_user(&state.db, admin.id, id).await?;
         state.passkeys.revoke_for_user(id);
         state.together.forget_host(id);
+        state.music.listen.forget_host(id);
+
+        for clip_id in clip_ids {
+            state.clips.cancel(clip_id);
+
+            if let Ok(f) = clips::file(state, id, clip_id) {
+                clips::remove_files(&f);
+            }
+        }
+
         state.events.send(Event::UsersChanged);
         Ok(id)
     }
@@ -417,6 +435,7 @@ mod tests {
                 permissions TEXT NOT NULL DEFAULT '{}',
                 created_at INTEGER NOT NULL DEFAULT 0
              );
+             CREATE TABLE clips (id INTEGER PRIMARY KEY, owner_id INTEGER);
              CREATE TABLE schemes (owner_id INTEGER, published INTEGER);
              CREATE TABLE sessions (
                 token_hash TEXT PRIMARY KEY,
@@ -431,6 +450,8 @@ mod tests {
         .await
         .unwrap();
 
+        sqlx::raw_sql(include_str!("../../migrations/0017_password_resets.sql")).execute(&db).await.unwrap();
+        sqlx::query("UPDATE users SET email = 'home@example.com'").execute(&db).await.unwrap();
         db
     }
 
@@ -441,7 +462,9 @@ mod tests {
         assert!(remove_user(&db, 1, 1).await.is_err());
         let promote = UserPatch { username: None, is_admin: Some(true), password: None, permissions: None };
         apply_user_patch(&db, 1, 2, promote).await.unwrap();
-        remove_user(&db, 1, 2).await.unwrap();
+        sqlx::query("INSERT INTO clips VALUES (10, 1), (20, 2)").execute(&db).await.unwrap();
+        assert_eq!(remove_user(&db, 1, 2).await.unwrap(), vec![20]);
+        assert_eq!(remove_user(&db, 1, 2).await.unwrap_err().status, StatusCode::NOT_FOUND);
 
         let admins: Vec<i64> =
             sqlx::query_scalar("SELECT id FROM users WHERE is_admin = 1").fetch_all(&db).await.unwrap();
@@ -535,6 +558,19 @@ mod tests {
         let sessions: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = 2").fetch_one(&db).await.unwrap();
         assert_eq!(sessions, 1);
+    }
+
+    #[tokio::test]
+    async fn admin_password_change_revokes_the_accounts_reset_links() {
+        let db = database().await;
+        let admin = auth::resets::create(&db, 1, "home@example.com").await.unwrap().unwrap();
+        let guest = auth::resets::create(&db, 2, "home@example.com").await.unwrap().unwrap();
+        let input =
+            UserPatch { username: None, is_admin: None, password: Some("new password".into()), permissions: None };
+        apply_user_patch(&db, 1, 2, input).await.unwrap();
+
+        assert!(auth::resets::available(&db, &guest).await.unwrap().is_none());
+        assert_eq!(auth::resets::available(&db, &admin).await.unwrap().as_deref(), Some("Admin"));
     }
 
     #[tokio::test]

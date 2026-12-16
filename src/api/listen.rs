@@ -3,26 +3,25 @@
 use std::sync::Arc;
 
 use async_graphql::{Context, InputObject, Object};
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use futures::{SinkExt, StreamExt};
 use rand::seq::IndexedRandom;
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::broadcast::error::RecvError;
+use sqlx::SqlitePool;
 
 use super::music::{
     Base, CoverQuery, StreamQuery, TrackView, flac_copy, image, serve_track, track_cover_file, track_views, transcoded,
 };
 use super::schema::Ctx;
-use super::users;
+use super::{room_socket, users};
 use crate::auth::{self, User};
 use crate::error::{ApiError, ApiResult};
 use crate::media::audio::Format;
 use crate::music::catalog::{self, Track};
-use crate::music::listen::{Command, ENDED, NewRoom, Room};
+use crate::music::listen::{Command, NewRoom, Room};
 use crate::notifications;
 use crate::state::AppState;
 use crate::together::now_ms;
@@ -33,17 +32,27 @@ fn all_music(state: &AppState) -> Vec<String> {
 }
 
 async fn enter(state: &AppState, code: &str, headers: &HeaderMap) -> ApiResult<(Arc<Room>, Option<User>)> {
+    let token = auth::token_from(headers);
+    enter_with_token(state, code, token.as_deref()).await
+}
+
+async fn enter_with_token(state: &AppState, code: &str, token: Option<&str>) -> ApiResult<(Arc<Room>, Option<User>)> {
     let room = state.music.listen.open(&state.db, code).await?.ok_or_else(|| ApiError::not_found("room"))?;
     let info = room.info();
 
-    let user = match auth::token_from(headers) {
-        Some(t) => auth::user_from_token(state, &t).await?,
+    let user = match token {
+        Some(t) => auth::user_from_token(state, t).await?,
         None => None,
     };
 
     let host = auth::load_user(state, info.host_id).await?.ok_or_else(|| ApiError::not_found("room"))?;
 
     if !host.permissions.watch_together {
+        return Err(ApiError::not_found("room"));
+    }
+
+    let host_libraries = crate::music::libraries(state, &host);
+    if !host_can_play_queue(&state.db, &host_libraries, &info.queue).await? {
         return Err(ApiError::not_found("room"));
     }
 
@@ -69,10 +78,58 @@ async fn enter(state: &AppState, code: &str, headers: &HeaderMap) -> ApiResult<(
     Ok((room, user))
 }
 
+/// A room can stay open when its queue is empty or a queued track is deleted.
+async fn host_can_play_queue(db: &SqlitePool, libraries: &[String], queue: &[i64]) -> sqlx::Result<bool> {
+    if queue.is_empty() {
+        return Ok(true);
+    }
+
+    let queue = serde_json::to_string(queue).expect("track IDs are serializable");
+    let queued_libraries: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT t.library FROM json_each(?) q JOIN tracks t ON t.id = q.value")
+            .bind(queue)
+            .fetch_all(db)
+            .await?;
+    Ok(queued_libraries.iter().all(|library| libraries.contains(library)))
+}
+
 /// Whether someone could see everything queued anyway.
 async fn queue_visible(state: &AppState, user: &User, queue: &[i64]) -> ApiResult<bool> {
     let libs = crate::music::libraries(state, user);
-    Ok(!libs.is_empty() && catalog::tracks(&state.db, &libs, queue).await?.len() == queue.len())
+    Ok(queue_visible_in(&state.db, &libs, queue).await?)
+}
+
+async fn queue_visible_in(db: &SqlitePool, libs: &[String], queue: &[i64]) -> sqlx::Result<bool> {
+    if queue.is_empty() || libs.is_empty() {
+        return Ok(false);
+    }
+
+    Ok(catalog::tracks(db, libs, queue).await?.len() == queue.len())
+}
+
+#[cfg(test)]
+mod host_access_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn host_needs_access_to_every_queued_library() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE tracks (id INTEGER PRIMARY KEY, library TEXT NOT NULL);
+             INSERT INTO tracks VALUES (1, 'Music'), (2, 'Private');",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let mut libraries = vec!["Music".to_string(), "Private".to_string()];
+        assert!(host_can_play_queue(&db, &libraries, &[1, 2, 2]).await.unwrap());
+
+        libraries.pop();
+        assert!(!host_can_play_queue(&db, &libraries, &[1, 2, 2]).await.unwrap());
+        assert!(host_can_play_queue(&db, &libraries, &[1, 3]).await.unwrap());
+        assert!(host_can_play_queue(&db, &libraries, &[]).await.unwrap());
+    }
 }
 
 async fn room_track(state: &AppState, room: &Room, id: i64) -> ApiResult<Track> {
@@ -156,11 +213,26 @@ pub struct NewListenRoom {
     public: bool,
 }
 
-/// Tracks someone may queue, with how long each is.
-async fn checked(state: &AppState, user: &User, ids: &[i64]) -> ApiResult<Vec<(i64, f64)>> {
-    let libs = crate::music::libraries(state, user);
-    let found = catalog::tracks(&state.db, &libs, ids).await?;
+/// Tracks both the contributor and the host can play, in the requested order.
+async fn checked(
+    db: &SqlitePool,
+    mut libraries: Vec<String>,
+    host_libraries: &[String],
+    ids: &[i64],
+) -> ApiResult<Vec<(i64, f64)>> {
+    libraries.retain(|library| host_libraries.contains(library));
+    let found = catalog::tracks(db, &libraries, ids).await?;
     Ok(found.into_iter().map(|t| (t.id, t.duration)).collect())
+}
+
+async fn checked_for_room(state: &AppState, user: &User, host_id: i64, ids: &[i64]) -> ApiResult<Vec<(i64, f64)>> {
+    let host = auth::load_user(state, host_id).await?.ok_or_else(|| ApiError::not_found("room"))?;
+    if !host.permissions.watch_together {
+        return Err(ApiError::not_found("room"));
+    }
+
+    let host_libraries = crate::music::libraries(state, &host);
+    checked(&state.db, crate::music::libraries(state, user), &host_libraries, ids).await
 }
 
 #[derive(Default)]
@@ -176,7 +248,8 @@ impl ListenMutation {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "you can't make public links"));
         }
 
-        let tracks = checked(state, user, &input.tracks).await?;
+        let libraries = crate::music::libraries(state, user);
+        let tracks = catalog::tracks(&state.db, &libraries, &input.tracks).await?;
 
         if tracks.is_empty() {
             return Err(ApiError::bad_request("queue something to listen to first"));
@@ -190,7 +263,7 @@ impl ListenMutation {
                 NewRoom {
                     host_id: user.id,
                     host_name: user.username.clone(),
-                    tracks,
+                    tracks: tracks.into_iter().map(|t| (t.id, t.duration)).collect(),
                     current: input.current.max(0) as usize,
                     position: if input.position.is_finite() { input.position } else { 0.0 },
                     paused: input.paused,
@@ -221,7 +294,8 @@ pub async fn socket(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> ApiResult<Response> {
-    let (room, user) = enter(&state, &code, &headers).await?;
+    let token = auth::token_from(&headers);
+    let (room, user) = enter_with_token(&state, &code, token.as_deref()).await?;
 
     let name = match &user {
         Some(u) => u.username.clone(),
@@ -232,45 +306,47 @@ pub async fn socket(
             .unwrap_or_else(|| format!("Guest {}", GUEST_NAMES.choose(&mut rand::rng()).unwrap_or(&"Guest"))),
     };
 
-    Ok(ws.on_upgrade(move |socket| connection(state, room, user, name, socket)))
+    Ok(ws.on_upgrade(move |socket| connection(state, room, token, user, name, socket)))
 }
 
-async fn connection(state: Arc<AppState>, room: Arc<Room>, user: Option<User>, name: String, socket: WebSocket) {
-    let mut updates = room.subscribe();
-    let me = room.join(name, user.as_ref().map(|u| u.id), user.as_ref().and_then(|u| u.avatar));
-    let (mut out, mut incoming) = socket.split();
-    let welcome = json!({ "type": "welcome", "you": me, "serverTime": now_ms() }).to_string();
-
-    let mut ok = out.send(Message::Text(welcome.into())).await.is_ok()
-        && out.send(Message::Text(room.current().to_string().into())).await.is_ok();
-
-    while ok {
-        tokio::select! {
-            msg = incoming.next() => match msg {
-                Some(Ok(Message::Text(text))) => {
-                    if let Some(reply) = handle(&state, &room, me, user.as_ref(), &text).await {
-                        ok = out.send(Message::Text(reply.into())).await.is_ok();
-                    }
-                }
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
-                Some(Ok(_)) => {}
-            },
-            update = updates.recv() => match update {
-                Ok(snapshot) => {
-                    ok = out.send(Message::Text(snapshot.to_string().into())).await.is_ok();
-
-                    if &*snapshot == ENDED {
-                        break;
-                    }
-                }
-                Err(RecvError::Lagged(_)) => ok = out.send(Message::Text(room.current().to_string().into())).await.is_ok(),
-                Err(RecvError::Closed) => break,
-            },
+async fn connection(
+    state: Arc<AppState>,
+    room: Arc<Room>,
+    token: Option<String>,
+    user: Option<User>,
+    name: String,
+    socket: WebSocket,
+) {
+    let updates = room.subscribe();
+    let user_id = user.as_ref().map(|u| u.id);
+    let (state, room, token) = (&state, &room, token.as_deref());
+    let authorize = move || async move {
+        let revision = room.access_revision();
+        let (current_room, user) = enter_with_token(state, &room.code, token).await?;
+        if !Arc::ptr_eq(&current_room, room) || user.as_ref().map(|u| u.id) != user_id {
+            return Err(ApiError::unauthorized());
         }
+        Ok((user, revision))
+    };
+    if authorize().await.is_err() {
+        return;
     }
+    let me = room.join(name, user_id, user.as_ref().and_then(|u| u.avatar));
+
+    room_socket::run(
+        socket,
+        &state.events,
+        updates,
+        me,
+        authorize,
+        move |user, text| async move { handle(state, room, me, user.as_ref(), &text).await },
+        || room.current(),
+        || room.access_revision(),
+    )
+    .await;
 
     if room.leave(me)
-        && let Err(e) = state.music.listen.save(&state.db, &room).await
+        && let Err(e) = state.music.listen.save(&state.db, room).await
     {
         tracing::warn!("can't save the room: {e}");
     }
@@ -302,7 +378,7 @@ async fn handle(state: &AppState, room: &Arc<Room>, me: u64, user: Option<&User>
         Command::Queue { tracks, current, position } => match user {
             _ if !room.can_control(me) => Err("only the host can change the queue in this room"),
             None => Err("sign in to change what's queued"),
-            Some(u) => match checked(state, u, &tracks).await {
+            Some(u) => match checked_for_room(state, u, info.host_id, &tracks).await {
                 Ok(t) if !t.is_empty() => {
                     room.set_queue(me, t, current, position);
                     save(Ok(())).await
@@ -313,7 +389,7 @@ async fn handle(state: &AppState, room: &Arc<Room>, me: u64, user: Option<&User>
         Command::Add { tracks, next } => match user {
             _ if !room.can_control(me) => Err("only the host can change the queue in this room"),
             None => Err("sign in to add to the queue"),
-            Some(u) => match checked(state, u, &tracks).await {
+            Some(u) => match checked_for_room(state, u, info.host_id, &tracks).await {
                 Ok(t) if !t.is_empty() => {
                     room.add(me, t, next);
                     save(Ok(())).await
@@ -467,4 +543,55 @@ pub async fn avatar(
     }
 
     users::avatar_image(&state, user_id, &headers).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn empty_queue_is_not_visible_to_uninvited_users() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES (1, 'Music', '/music/a.flac', 100, 1, 'k1', 'Song A', 'Artist', 'Album', 180.0, 'flac', 'flac', 1),
+                    (2, 'Private', '/private/b.flac', 100, 1, 'k2', 'Song B', 'Artist', 'Album', 200.0, 'flac', 'flac', 1);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let libs = vec!["Music".to_string()];
+
+        assert!(!queue_visible_in(&db, &libs, &[]).await.unwrap());
+        assert!(!queue_visible_in(&db, &[], &[1]).await.unwrap());
+        assert!(queue_visible_in(&db, &libs, &[1]).await.unwrap());
+        assert!(!queue_visible_in(&db, &libs, &[1, 2]).await.unwrap());
+    }
+}
+
+#[cfg(test)]
+mod queue_access_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn queue_changes_only_use_libraries_shared_by_contributor_and_host() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES (1, 'Music', '/music/a.flac', 100, 1, 'k1', 'A', 'Artist', 'Album', 180.0, 'flac', 'flac', 1),
+                    (2, 'Personal', '/personal/b.flac', 100, 1, 'k2', 'B', 'Artist', 'Album', 200.0, 'flac', 'flac', 1),
+                    (3, 'Host', '/host/c.flac', 100, 1, 'k3', 'C', 'Artist', 'Album', 210.0, 'flac', 'flac', 1);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let contributor = vec!["Music".to_string(), "Personal".to_string()];
+        let host = vec!["Host".to_string(), "Music".to_string()];
+        let tracks = checked(&db, contributor, &host, &[3, 1, 2, 1]).await.unwrap();
+        assert_eq!(tracks, vec![(1, 180.0), (1, 180.0)]);
+    }
 }

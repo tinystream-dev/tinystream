@@ -3,7 +3,7 @@
 use async_graphql::{Context, Object, SimpleObject};
 use webauthn_rs::prelude::Uuid;
 
-use super::auth::{SignedIn, sign_in};
+use super::auth::{SignedIn, guess, sign_in};
 use super::schema::Ctx;
 use crate::auth::invites::Invite;
 use crate::auth::permissions::{self, Overrides};
@@ -131,10 +131,12 @@ impl InviteMutation {
             return Err(ApiError::bad_request("sign out before accepting an invite"));
         }
         let state = ctx.state();
+        guess(ctx)?;
         auth::validate_credentials(&username, &password)?;
         if invites::available(&state.db, &token).await?.is_none() {
             return Err(ApiError::bad_request("this invite doesn't work anymore"));
         }
+        invites::check_username(&state.db, &username).await?;
         let hash = auth::hash_password(password).await?;
         let id = invites::redeem(&state.db, &token, &username, &hash, &Uuid::new_v4().to_string()).await?;
         state.events.send(Event::UsersChanged);

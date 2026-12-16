@@ -167,10 +167,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 async-graphql = { version = "7.2.1", default-features = false, features = [
     "playground",
     "graphiql",
+    "dataloader",
 ] }
 async-graphql-axum = "7.2.1"
 
-[target.'cfg(target_vendor = "apple")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # webauthn-rs needs OpenSSL, which Windows doesn't have and only Homebrew has on macOS; openssl-sys

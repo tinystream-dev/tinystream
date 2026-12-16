@@ -205,36 +205,51 @@ export function styleOf(f = 0) {
  * scroll: positions are sent `delay` ms after they stop changing, and
  * `flush` sends what's waiting straight away (when the reader closes).
  */
-export function createProgressSaver(save: (position: number) => Promise<unknown>, delay = 1500) {
-  let waiting: number | null = null
-  let sent: number | null = null
+export function createProgressSaver(save: (position: number, at: number) => Promise<unknown>, delay = 1500) {
+  type Observation = { position: number; at: number }
+  let waiting: Observation | null = null
+  let known: number | null = null
+  let sending = false
+  let lastTime = 0
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const send = () => {
+  const send = async (retry = true) => {
     timer = null
-    if (waiting === null || waiting === sent) return
-    const position = waiting
-    sent = position
+    if (sending || !waiting) return
+    const next = waiting
     waiting = null
-    void save(position).catch(() => {
-      // Tried again with whatever comes next.
-      if (sent === position) sent = null
-    })
+    if (next.position === known) return
+    sending = true
+    try {
+      await save(next.position, next.at)
+      known = next.position
+    } catch {
+      known = null
+      if (!waiting) {
+        waiting = next
+        sending = false
+        if (retry) timer = setTimeout(() => send(false), delay)
+        return
+      }
+    }
+    sending = false
+    if (!timer && waiting) void send()
   }
 
   return {
     update(position: number) {
-      waiting = position
+      lastTime = Math.max(Date.now(), lastTime + 1)
+      waiting = { position, at: lastTime }
       if (timer) clearTimeout(timer)
       timer = setTimeout(send, delay)
     },
     flush() {
       if (timer) clearTimeout(timer)
-      send()
+      void send()
     },
     /** Where the server already has them, so opening a book doesn't save it back straight away. */
     known(position: number) {
-      sent = position
+      known = position
     },
   }
 }

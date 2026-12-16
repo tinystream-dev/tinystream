@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, RwLock};
+use std::time::{Duration, Instant};
 
 use image::{ImageReader, Limits};
 
@@ -9,6 +12,110 @@ pub const ARTWORK_MAX: usize = 8 * 1024 * 1024;
 pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif"];
 pub const POSTER_NAMES: &[&str] = &["poster", "thumbnail", "folder", "cover"];
 pub const BACKDROP_NAMES: &[&str] = &["backdrop", "banner", "fanart", "background"];
+
+const DIR_CACHE_TTL: Duration = Duration::from_secs(30);
+const DIR_CACHE_MAX: usize = 16_384;
+
+struct DirArtEntry {
+    checked: Instant,
+    files: HashMap<String, (PathBuf, String)>,
+}
+
+static DIR_ART_CACHE: LazyLock<RwLock<HashMap<PathBuf, DirArtEntry>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
+
+pub fn clear_local_art_cache() {
+    if let Ok(mut guard) = DIR_ART_CACHE.write() {
+        guard.clear();
+    }
+}
+
+fn format_version(m: &std::fs::Metadata) -> String {
+    m.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| format!("{}-{}", d.as_nanos(), m.len()))
+        .unwrap_or_else(|| "0".into())
+}
+
+fn scan_dir_images(dir: &Path) -> HashMap<String, (PathBuf, String)> {
+    let mut files = HashMap::new();
+    let Ok(entries) = std::fs::read_dir(dir) else { return files };
+
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else { continue };
+        let Some((_, ext)) = name_str.rsplit_once('.') else { continue };
+
+        if !IMAGE_EXTENSIONS.contains(&ext) {
+            continue;
+        }
+
+        let path = entry.path();
+        let is_file = match entry.file_type() {
+            Ok(ft) if ft.is_file() => true,
+            Ok(ft) if ft.is_symlink() => path.is_file(),
+            _ => false,
+        };
+
+        if !is_file {
+            continue;
+        }
+
+        let version = entry
+            .metadata()
+            .or_else(|_| std::fs::metadata(&path))
+            .map(|m| format_version(&m))
+            .unwrap_or_else(|_| "0".into());
+        files.insert(name_str.to_string(), (path, version));
+    }
+
+    files
+}
+
+fn find_in_map(files: &HashMap<String, (PathBuf, String)>, names: &[&str]) -> Option<(PathBuf, String)> {
+    if files.is_empty() {
+        return None;
+    }
+
+    for name in names {
+        for ext in IMAGE_EXTENSIONS {
+            let key = format!("{name}.{ext}");
+            if let Some(hit) = files.get(&key) {
+                return Some(hit.clone());
+            }
+        }
+    }
+
+    None
+}
+
+pub fn local_art_cached(dir: &Path, names: &[&str]) -> Option<(PathBuf, String)> {
+    let now = Instant::now();
+
+    if let Ok(guard) = DIR_ART_CACHE.read()
+        && let Some(entry) = guard.get(dir)
+        && now.duration_since(entry.checked) < DIR_CACHE_TTL
+    {
+        return find_in_map(&entry.files, names);
+    }
+
+    let files = scan_dir_images(dir);
+    let hit = find_in_map(&files, names);
+
+    if let Ok(mut guard) = DIR_ART_CACHE.write() {
+        if guard.len() >= DIR_CACHE_MAX {
+            guard.clear();
+        }
+        guard.insert(dir.to_path_buf(), DirArtEntry { checked: now, files });
+    }
+
+    hit
+}
+
+pub fn local_still_cached(video: &Path) -> Option<(PathBuf, String)> {
+    let stem = video.file_stem()?.to_str()?;
+    local_art_cached(video.parent()?, &[&format!("{stem}.thumbnail"), stem])
+}
 
 pub fn local_art(dir: &Path, names: &[&str]) -> Option<PathBuf> {
     for name in names {
@@ -23,18 +130,14 @@ pub fn local_art(dir: &Path, names: &[&str]) -> Option<PathBuf> {
     None
 }
 
+#[cfg(test)]
 pub fn local_still(video: &Path) -> Option<PathBuf> {
     let stem = video.file_stem()?.to_str()?;
     local_art(video.parent()?, &[&format!("{stem}.thumbnail"), stem])
 }
 
 pub fn local_version(path: Option<&Path>) -> String {
-    path.and_then(|p| p.metadata().ok())
-        .and_then(|m| {
-            let time = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
-            Some(format!("{}-{}", time.as_nanos(), m.len()))
-        })
-        .unwrap_or_else(|| "0".into())
+    path.and_then(|p| p.metadata().ok()).map(|m| format_version(&m)).unwrap_or_else(|| "0".into())
 }
 
 fn magic(data: &[u8]) -> Option<&'static str> {
