@@ -116,6 +116,10 @@ export class ListenClient {
   where(): { index: number; time: number; playing: boolean } | null {
     const r = this.snap.room
     if (!r) return null
+    if (getState().roomAsleep) {
+      this.tell('ready')
+      return null
+    }
     return { index: r.current, time: positionAt(r.clock, this.now()), playing: r.clock.running }
   }
 

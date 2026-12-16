@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, GripVertical, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Trash2 } from 'lucide-react-native'
+import { ChevronDown, GripVertical, Moon, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Trash2 } from 'lucide-react-native'
 import { useEffect, useRef, useState } from 'react'
 import { FlatList, Modal, Pressable, StyleSheet, Text, View, type ViewStyle, useWindowDimensions } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -11,6 +11,7 @@ import { haptic } from '../../modules/haptics'
 import { useTabBarSpace } from '../components/TabBar'
 import { Squircle } from '../effects/Squircle'
 import { IconButton, Press, Segmented, ErrorText } from '../components/ui'
+import { Menu } from '../components/Menu'
 import { SwipeRow } from '../components/SwipeRow'
 import { useApi } from '../session'
 import { rgba } from '../lib/tint'
@@ -20,7 +21,7 @@ import { useTheme } from '../theme/ThemeProvider'
 import { Artwork, StarButton, TrackRow } from './components'
 import { type MusicTrack, duration, LyricsQuery, quality } from './api'
 import { useMusic } from './context'
-import { gainOf } from '@cobia/shared/music'
+import { SLEEP_MINUTES, gainOf, sleepLabel } from '@cobia/shared/music'
 import type { Entry } from '@cobia/shared/music'
 
 const glide = Easing.bezier(0.2, 0.8, 0.2, 1)
@@ -125,6 +126,7 @@ function Full({ from, close, leave }: { from: Point | null; close: () => void; l
   const [tab, setTab] = useState<'lyrics' | 'queue' | 'info'>('lyrics'),
     time = player.usePosition(),
     { music } = player
+  const [timerOpen, setTimerOpen] = useState(false)
   const expansion = useSharedValue(0),
     offset = useSharedValue(0),
     ready = useSharedValue(0),
@@ -198,10 +200,27 @@ function Full({ from, close, leave }: { from: Point | null; close: () => void; l
         )}
       </Animated.View>
       <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+        <Menu
+          open={timerOpen}
+          onClose={() => setTimerOpen(false)}
+          header={<Text className="font-sans text-lg font-semibold text-ink">{sleepLabel(s.sleepTimer)}</Text>}
+          items={[
+            s.sleepTimer !== null && { label: 'Cancel timer', onPress: () => music.sleep(null) },
+            { label: 'End of track', onPress: () => music.sleep('track') },
+            ...SLEEP_MINUTES.map((minutes) => ({ label: `${minutes} minutes`, onPress: () => music.sleep(minutes) })),
+          ]}
+        />
         <Animated.View style={top}>
           <GestureDetector gesture={swipe}>
             <View className="flex-row items-center justify-between" style={{ paddingLeft: GUTTER, paddingRight: GUTTER - 8, height: 48 }}>
-              <Text className="font-sans text-sm text-ink-2">Now playing</Text>
+              <Text className="font-sans flex-1 text-sm text-ink-2" numberOfLines={1}>
+                {s.sleepTimer === null ? 'Now playing' : sleepLabel(s.sleepTimer)}
+              </Text>
+              {!s.remote && (
+                <IconButton label="Sleep timer" onPress={() => setTimerOpen(true)}>
+                  <Moon size={20} color={s.sleepTimer === null ? tokens['ink-2'] : tokens.accent} />
+                </IconButton>
+              )}
               <IconButton label="Collapse" onPress={collapse}>
                 <ChevronDown size={24} color={tokens.ink} />
               </IconButton>

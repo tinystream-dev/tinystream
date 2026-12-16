@@ -9,7 +9,7 @@ import { Segmented } from '../components/ui'
 import { request } from '../lib/api'
 import { LyricsQuery, cover, duration, hiRes, quality } from './api'
 import { Artists, Cover, Playing, QualityBadge, StarButton } from './components'
-import { Elsewhere, Scrubber, Transport, Volume } from './controls'
+import { Elsewhere, Scrubber, SleepTimer, Transport, Volume } from './controls'
 import { current, music, outputRate, usePlayer, usePosition } from './player'
 import { Link } from '../components/Link'
 
@@ -274,8 +274,9 @@ export function NowPlaying({ tab, onTab, onClose }: { tab: Tab; onTab: (t: Tab) 
               <div className="mt-2">
                 <Transport size="lg" />
               </div>
-              <div className="mx-auto mt-4 max-w-52">
-                <Volume />
+              <div className="mx-auto mt-4 flex max-w-64 items-center gap-2">
+                <div className="flex-1"><Volume /></div>
+                <SleepTimer />
               </div>
             </div>
           </div>
@@ -288,6 +289,7 @@ export function NowPlaying({ tab, onTab, onClose }: { tab: Tab; onTab: (t: Tab) 
                 <p className="truncate font-semibold">{t.title}</p>
                 <p className="truncate text-sm text-ink-2">{t.artist}</p>
               </div>
+              <SleepTimer side="bottom" />
               <StarButton kind="TRACK" id={t.id} starred={t.starred} />
             </div>
             <div className="min-h-0 flex-1">

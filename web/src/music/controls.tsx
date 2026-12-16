@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MonitorSpeaker, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { SLEEP_MINUTES, sleepLabel } from '@cobia/shared/music'
+import { MonitorSpeaker, Moon, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { type PointerEvent, useRef, useState } from 'react'
+import { IconButton, MenuItem, Panel, Popover } from '../components/ui'
 import { duration } from './api'
 import { current, music, usePlayer, usePosition } from './player'
 
@@ -124,6 +126,42 @@ export function Transport({ size = 'md' }: { size?: 'md' | 'lg' }) {
         {repeat === 'ONE' ? <Repeat1 className="size-4" /> : <Repeat className="size-4" />}
       </button>
     </div>
+  )
+}
+
+export function SleepTimer({ side = 'top' }: { side?: 'top' | 'bottom' }) {
+  const timer = usePlayer((s) => s.sleepTimer)
+  const asleep = usePlayer((s) => s.roomAsleep)
+  const room = usePlayer((s) => s.room)
+  const remote = usePlayer((s) => s.remote)
+  if (remote) return null
+  if (asleep) return <button className="text-xs text-ink-2 hover:text-ink" onClick={() => void music.resume()}>Rejoin audio</button>
+  return (
+    <Popover
+      side={side}
+      trigger={({ toggle }) => (
+        <IconButton label={timer === null ? 'Sleep timer' : `Sleep timer · ${sleepLabel(timer)}`} onClick={toggle}>
+          <Moon className={timer === null ? 'size-4' : 'size-4 fill-current'} />
+        </IconButton>
+      )}
+    >
+      {(close) => {
+        const choose = (value: number | 'track' | null) => {
+          music.sleep(value)
+          close()
+        }
+        return (
+          <Panel className="w-48 p-1.5">
+            <p className="px-2.5 py-1.5 text-xs text-ink-3">{sleepLabel(timer)}{room ? ' · Only you' : ''}</p>
+            {timer !== null && <MenuItem onClick={() => choose(null)}>Cancel timer</MenuItem>}
+            <MenuItem active={timer === 'track'} onClick={() => choose('track')}>End of track</MenuItem>
+            {SLEEP_MINUTES.map((minutes) => (
+              <MenuItem key={minutes} onClick={() => choose(minutes)}>{minutes} minutes</MenuItem>
+            ))}
+          </Panel>
+        )
+      }}
+    </Popover>
   )
 }
 

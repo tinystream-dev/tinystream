@@ -194,3 +194,85 @@ test('remembers settings', () => {
   player.music.settings({ crossfade: 4 })
   expect(JSON.parse(store.get('cobia.music')!).crossfade).toBe(4)
 })
+
+test('sleep pauses at the local position, saves the intact queue and resumes there', async () => {
+  const { engine, player, saved } = setup()
+  await player.music.play([track(1), track(2)], 1)
+  engine.here!.time = 52
+  player.music.sleep(0)
+  await Bun.sleep(10)
+  expect(engine.playing).toBe(false)
+  expect(player.getState()).toMatchObject({ playing: false, index: 1, resumeAt: 52, sleepTimer: null })
+  expect(saved.at(-1)).toMatchObject({ tracks: [1, 2], current: 1, position: 52 })
+  await player.music.resume()
+  expect(player.shown()).toBe(52)
+})
+
+test('replacing and cancelling sleep restores upcoming tracks and prevents stale expiry', async () => {
+  const { engine, player } = setup()
+  await player.music.play([track(1), track(2)])
+  player.music.sleep(0)
+  player.music.sleep('track')
+  expect(engine.lined.at(-1)?.items).toHaveLength(0)
+  player.music.sleep(null)
+  expect(engine.lined.at(-1)?.items.map((i) => i.url)).toEqual(['/file/2'])
+  await Bun.sleep(5)
+  expect(engine.playing).toBe(true)
+})
+
+test('end of track stops before repeat, even after seeking, and saves the completed position', async () => {
+  const { engine, player, saved } = setup()
+  await player.music.play([track(1), track(2)])
+  player.music.repeat('ALL')
+  player.music.sleep('track')
+  player.music.seek(190)
+  await Bun.sleep(0)
+  expect(engine.loaded.at(-1)?.items).toHaveLength(1)
+  engine.emit('ended')
+  await Bun.sleep(5)
+  expect(engine.playing).toBe(false)
+  expect(saved.at(-1)).toMatchObject({ tracks: [1, 2], current: 0, position: 200, repeat: 'ALL' })
+  await player.music.resume()
+  expect(player.getState().index).toBe(1)
+  expect(engine.playing).toBe(true)
+})
+
+test('room sleep ignores sync until local play without controlling other listeners', async () => {
+  const { engine, player, saved } = setup()
+  const tracks = [track(1), track(2)]
+  const unexpected = () => { throw new Error('sent a room command') }
+  await player.music.enterRoom('room', { play: unexpected, pause: unexpected, seek: unexpected, skip: unexpected, add: unexpected, remove: unexpected, move: unexpected })
+  await player.music.follow(tracks, 0, 100, true)
+  player.music.sleep('track')
+  await player.music.follow(tracks, 1, 0, true)
+  await player.music.follow(tracks, 1, 8, true)
+  expect(engine.playing).toBe(false)
+  expect(player.getState()).toMatchObject({ roomAsleep: true, index: 0 })
+  expect(saved).toEqual([])
+  await player.music.toggle()
+  await player.music.follow(tracks, 1, 10, true)
+  expect(engine.playing).toBe(true)
+  expect(player.shown()).toBe(10)
+})
+
+test('a late load does not wake playback after a deadline', async () => {
+  const { engine, player } = setup()
+  const loading = Promise.withResolvers<void>()
+  engine.load = () => loading.promise
+  const playing = player.music.play([track(1)])
+  player.music.sleep(0)
+  player.checkSleep()
+  loading.resolve()
+  await playing
+  expect(engine.playing).toBe(false)
+})
+
+test('the last track keeps its existing end marker when sleep is set', async () => {
+  const { engine, player } = setup()
+  await player.music.play([track(1)])
+  player.music.sleep('track')
+  expect(engine.lined).toHaveLength(0)
+  engine.emit('ended')
+  expect(player.shown()).toBe(200)
+  expect(engine.playing).toBe(false)
+})

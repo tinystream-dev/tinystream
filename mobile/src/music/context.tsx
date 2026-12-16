@@ -134,6 +134,8 @@ function controller(id: string, api: Api, connection: Connection): MusicPlayer {
   })
   let savedAt = Date.now()
   const progress = Audio.addListener('position', () => {
+    // Native playback keeps sending positions while the screen is locked.
+    player.checkSleep()
     if (Date.now() - savedAt >= 30000) {
       savedAt = Date.now()
       void player.flush()
