@@ -365,6 +365,11 @@ export type ClipKind =
   | 'QUOTE'
   | 'SCREENSHOT';
 
+export type ClipPage = {
+  clips: Array<Clip>;
+  nextCursor?: Maybe<Scalars['String']['output']>;
+};
+
 export type ClipPatch = {
   name?: InputMaybe<Scalars['String']['input']>;
   public?: InputMaybe<Scalars['Boolean']['input']>;
@@ -2426,6 +2431,8 @@ export type Query = {
   clipStorage: ClipStorage;
   /** `kind` only those of a kind, and `book` only quotes from that book. */
   clips: Array<Clip>;
+  /** A page of matching clips. Pass its next cursor as `after` to continue with the same filters. */
+  clipsPage: ClipPage;
   colorScheme?: Maybe<ColorScheme>;
   /** Built-ins, then published schemes, then your own. */
   colorSchemes: Array<ColorScheme>;
@@ -2567,6 +2574,14 @@ export type QueryClipArgs = {
 
 
 export type QueryClipsArgs = {
+  book?: InputMaybe<Scalars['Int']['input']>;
+  kind?: InputMaybe<ClipKind>;
+  scope?: ClipScope;
+};
+
+
+export type QueryClipsPageArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
   book?: InputMaybe<Scalars['Int']['input']>;
   kind?: InputMaybe<ClipKind>;
   scope?: ClipScope;

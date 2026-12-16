@@ -407,6 +407,11 @@ enum ClipKind {
 	QUOTE
 }
 
+type ClipPage {
+	clips: [Clip!]!
+	nextCursor: String
+}
+
 input ClipPatch {
 	name: String
 	public: Boolean
@@ -2114,6 +2119,10 @@ type Query {
 	`kind` only those of a kind, and `book` only quotes from that book.
 	"""
 	clips(scope: ClipScope! = MINE, kind: ClipKind, book: Int): [Clip!]!
+	"""
+	A page of matching clips. Pass its next cursor as `after` to continue with the same filters.
+	"""
+	clipsPage(scope: ClipScope! = MINE, kind: ClipKind, book: Int, after: String): ClipPage!
 	clip(id: Int!): Clip
 	clipAllowance: ClipAllowance!
 	clipStorage: ClipStorage!

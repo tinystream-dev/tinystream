@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { BookOpen, Camera, Check, Copy, Download, Link2, Pencil, Play, Quote, RotateCw, Scissors, Trash2, TriangleAlert, X } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { BookCover } from '../books/components'
 import { Avatar } from '../components/Avatar'
 import { ask, toast, toastError } from '../components/feedback'
@@ -19,9 +19,12 @@ import { allowanceQuery } from '../player/ClipEditor'
 import { ClipPlayer } from '../player/ClipPlayer'
 
 const ClipsQuery = graphql(`
-  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int) {
-    clips(scope: $scope, kind: $kind, book: $book) {
-      ...ClipFields
+  query Clips($scope: ClipScope!, $kind: ClipKind, $book: Int, $after: String) {
+    clipsPage(scope: $scope, kind: $kind, book: $book, after: $after) {
+      clips {
+        ...ClipFields
+      }
+      nextCursor
     }
     clipAllowance {
       ...ClipAllowanceFields
@@ -109,15 +112,21 @@ function ClipsPage() {
   useTitle('Clips')
   const { tab = 'mine', kind = 'all', book, clip: open } = Route.useSearch()
   const navigate = useNavigate()
-  const { data, isPlaceholderData } = useQuery({
+  const { data: pages, isPlaceholderData, hasNextPage, fetchNextPage, isFetching, isFetchNextPageError } = useInfiniteQuery({
     queryKey: ['clips', tab, kind, book],
-    queryFn: async (): Promise<ClipList & { scope: Scope; kind: Kind }> => {
-      const r = await request(ClipsQuery, { scope: SCOPES[tab], kind: KINDS[kind], book })
-      return { clips: r.clips, you: r.clipAllowance, scope: tab, kind }
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const r = await request(ClipsQuery, { scope: SCOPES[tab], kind: KINDS[kind], book, after: pageParam })
+      return { clips: r.clipsPage.clips, nextCursor: r.clipsPage.nextCursor, you: r.clipAllowance, scope: tab, kind }
     },
+    getNextPageParam: (last) => last.nextCursor,
     // The last tab stays up until the next one is ready, so switching slides between them.
     placeholderData: (p) => p,
   })
+  const data = useMemo(() => {
+    if (!pages) return
+    return { ...pages.pages[0], clips: pages.pages.flatMap((page) => page.clips) }
+  }, [pages])
   const arrived = useArrived(!!data)
   const go = (search: Search) => void navigate({ to: '/clips', search: { tab, kind, book, ...search }, replace: true })
   const at = (clip: number): Search => ({ tab, kind, book, clip })
@@ -185,6 +194,13 @@ function ClipsPage() {
             </Grid>
           )}
         </Swap>
+      )}
+      {!isPlaceholderData && hasNextPage && (
+        <div className="mt-6 flex justify-center">
+          <Button disabled={isFetching} onClick={() => void fetchNextPage()}>
+            {isFetchNextPageError ? 'Retry loading older clips' : 'Load older clips'}
+          </Button>
+        </div>
       )}
       {open !== undefined && <ClipDialog id={open} onClose={() => go({ clip: undefined })} />}
     </Page>

@@ -554,6 +554,85 @@ pub struct ClipStorage {
     dir: Option<String>,
 }
 
+#[derive(SimpleObject)]
+struct ClipPage {
+    clips: Vec<Clip>,
+    next_cursor: Option<String>,
+}
+
+const CLIP_PAGE_SIZE: i64 = 100;
+
+fn parse_clip_cursor(cursor: &str) -> ApiResult<(i64, i64)> {
+    cursor
+        .split_once(':')
+        .and_then(|(time, id)| Some((time.parse().ok()?, id.parse().ok()?)))
+        .ok_or_else(|| ApiError::bad_request("invalid clip cursor"))
+}
+
+async fn clip_book_path(state: &AppState, book: Option<i64>) -> ApiResult<Option<String>> {
+    let Some(id) = book else { return Ok(None) };
+    let book = catalog::book(&state.db, id).await?.ok_or_else(|| ApiError::not_found("book"))?;
+    Ok(Some(book.path))
+}
+
+async fn clip_list_rows(
+    db: &sqlx::SqlitePool,
+    user: i64,
+    scope: ClipScope,
+    kind: Option<ClipKind>,
+    path: Option<&str>,
+    after: Option<(i64, i64)>,
+    limit: i64,
+) -> ApiResult<Vec<Row>> {
+    let (filter, time) = match scope {
+        ClipScope::Received => ("s.user_id = ?1 AND s.hidden = 0", "s.shared_at"),
+        ClipScope::Sent => {
+            ("c.owner_id = ?1 AND EXISTS (SELECT 1 FROM clip_shares WHERE clip_id = c.id)", "c.created_at")
+        },
+        ClipScope::Mine => ("c.owner_id = ?1", "c.created_at"),
+        ClipScope::Rendering => {
+            ("c.owner_id = ?1 AND c.screenshot = 0 AND c.state IN ('queued', 'rendering')", "c.created_at")
+        },
+    };
+    let (order, compare) = if scope == ClipScope::Rendering { ("ASC", ">") } else { ("DESC", "<") };
+    let kind = kind.map_or("", ClipKind::filter);
+
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT} WHERE {filter}{kind} AND (?2 IS NULL OR (c.quote IS NOT NULL AND c.source_path = ?2))
+         AND (?3 IS NULL OR ({time}, c.id) {compare} (?3, ?4))
+         ORDER BY {time} {order}, c.id {order} LIMIT ?5"
+    )))
+    .bind(user)
+    .bind(path)
+    .bind(after.map(|(at, _)| at))
+    .bind(after.map(|(_, id)| id))
+    .bind(limit)
+    .fetch_all(db)
+    .await?)
+}
+
+async fn clip_page(
+    db: &sqlx::SqlitePool,
+    user: i64,
+    scope: ClipScope,
+    kind: Option<ClipKind>,
+    path: Option<&str>,
+    after: Option<(i64, i64)>,
+) -> ApiResult<(Vec<Row>, Option<String>)> {
+    let mut rows = clip_list_rows(db, user, scope, kind, path, after, CLIP_PAGE_SIZE + 1).await?;
+    let next = if rows.len() > CLIP_PAGE_SIZE as usize {
+        rows.pop();
+        rows.last().map(|row| {
+            let time =
+                if scope == ClipScope::Received { row.shared_at.unwrap_or(row.created_at) } else { row.created_at };
+            format!("{time}:{}", row.id)
+        })
+    } else {
+        None
+    };
+    Ok((rows, next))
+}
+
 #[derive(Default)]
 pub struct ClipQuery;
 
@@ -570,34 +649,27 @@ impl ClipQuery {
         let (state, user) = (ctx.state(), ctx.user()?);
         enabled(state)?;
 
-        let (filter, order) = match scope {
-            ClipScope::Received => ("s.user_id = ?1 AND s.hidden = 0", "s.shared_at DESC"),
-            ClipScope::Sent => {
-                ("c.owner_id = ?1 AND EXISTS (SELECT 1 FROM clip_shares WHERE clip_id = c.id)", "c.created_at DESC")
-            },
-            ClipScope::Mine => ("c.owner_id = ?1", "c.created_at DESC"),
-            ClipScope::Rendering => {
-                ("c.owner_id = ?1 AND c.screenshot = 0 AND c.state IN ('queued', 'rendering')", "c.created_at")
-            },
-        };
-
-        let path = match book {
-            Some(id) => Some(catalog::book(&state.db, id).await?.ok_or_else(|| ApiError::not_found("book"))?.path),
-            None => None,
-        };
-
-        let kind = kind.map_or("", ClipKind::filter);
-
-        let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "{SELECT} WHERE {filter}{kind} AND (?2 IS NULL OR (c.quote IS NOT NULL AND c.source_path = ?2))
-             ORDER BY {order} LIMIT 500"
-        )))
-        .bind(user.id)
-        .bind(path)
-        .fetch_all(&state.db)
-        .await?;
-
+        let path = clip_book_path(state, book).await?;
+        let rows = clip_list_rows(&state.db, user.id, scope, kind, path.as_deref(), None, 500).await?;
         Ok(rows.into_iter().map(|r| Clip { r, viewer: user.clone() }).collect())
+    }
+
+    /// A page of matching clips. Pass its next cursor as `after` to continue with the same filters.
+    async fn clips_page(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(default_with = "ClipScope::Mine")] scope: ClipScope,
+        kind: Option<ClipKind>,
+        book: Option<i64>,
+        after: Option<String>,
+    ) -> ApiResult<ClipPage> {
+        let (state, user) = (ctx.state(), ctx.user()?);
+        enabled(state)?;
+
+        let after = after.as_deref().map(parse_clip_cursor).transpose()?;
+        let path = clip_book_path(state, book).await?;
+        let (rows, next_cursor) = clip_page(&state.db, user.id, scope, kind, path.as_deref(), after).await?;
+        Ok(ClipPage { clips: rows.into_iter().map(|r| Clip { r, viewer: user.clone() }).collect(), next_cursor })
     }
 
     async fn clip(&self, ctx: &Context<'_>, id: i64) -> ApiResult<Option<Clip>> {
@@ -1988,6 +2060,65 @@ pub async fn rate_limit(State(state): State<Arc<AppState>>, req: Request, next: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn clip_pages_cover_mine_sent_and_received_past_500_with_timestamp_ties() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, handle, username, password_hash, is_admin, created_at)
+             VALUES (1, 'owner', 'Owner', 'unused', 0, 0), (2, 'viewer', 'Viewer', 'unused', 0, 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "WITH RECURSIVE seq(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM seq WHERE id < 527)
+             INSERT INTO clips (id, code, owner_id, library, source_path, source_size, source_mtime, show_title,
+                                kind, range_start, range_end, height, created_at, screenshot)
+             SELECT id, 'clip-' || id, CASE WHEN id = 527 THEN 2 ELSE 1 END, 'Movies', 'source', 1, 1, 'Movie',
+                    'movie', 0, 5, 720, (id - 1) / 125, id = 526 FROM seq",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO clip_shares (clip_id, user_id, shared_at, hidden)
+             SELECT id, 2, 10 - (id - 1) / 125, id = 525 FROM clips WHERE id < 524 OR id IN (525, 526, 527)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for (scope, viewer) in [(ClipScope::Mine, 1), (ClipScope::Sent, 1), (ClipScope::Received, 2)] {
+            let mut ids = Vec::new();
+            let mut after = None;
+            for _ in 0..6 {
+                let (rows, next) = clip_page(&db, viewer, scope, Some(ClipKind::Clip), None, after).await.unwrap();
+                assert!(rows.len() <= CLIP_PAGE_SIZE as usize);
+                ids.extend(rows.iter().map(|row| row.id));
+                after = next.as_deref().map(parse_clip_cursor).transpose().unwrap();
+                if after.is_none() {
+                    break;
+                }
+            }
+            assert!(after.is_none(), "{scope:?} had more pages than expected");
+            let mut expected = match scope {
+                ClipScope::Mine => (1..=525).collect::<Vec<i64>>(),
+                ClipScope::Sent => (1..=523).chain([525]).collect(),
+                ClipScope::Received => (1..=523).chain([527]).collect(),
+                ClipScope::Rendering => unreachable!(),
+            };
+            let time = |id: i64| (id - 1) / 125;
+            if scope == ClipScope::Received {
+                expected.sort_by_key(|&id| (time(id), -id));
+            } else {
+                expected.reverse();
+            }
+            assert_eq!(ids, expected, "{scope:?} returned missing, duplicate, or unordered clips");
+        }
+        assert_eq!(parse_clip_cursor("bad").unwrap_err().status, StatusCode::BAD_REQUEST);
+    }
 
     #[test]
     fn disposition() {
