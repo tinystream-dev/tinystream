@@ -108,3 +108,43 @@ test('an existing fractional limit survives unrelated edits and invalid limits b
     expect(field('Total storage').getAttribute('aria-invalid')).toBe('true')
   }
 })
+
+test('typing spaces in clip and subtitle paths matches pasting and blank fields reset', async () => {
+  await mount()
+  const paths = { 'Clip folder': '/My Clips', 'Subtitle fonts folder': '/My Fonts', 'Fallback subtitle font': 'My Font.ttf' }
+  for (const [name, path] of Object.entries(paths)) {
+    for (const char of path) await edit(name, field(name).value + char)
+  }
+  await save()
+  expect(clips).toMatchObject({ path: '/My Clips', fontsDir: '/My Fonts', defaultFont: 'My Font.ttf' })
+  for (const name of Object.keys(paths)) await edit(name, '   ')
+  await save()
+  expect(clips).toMatchObject({ path: null, fontsDir: null, defaultFont: null })
+})
+
+test('saving the clip directory refreshes the storage card and fallback folder', async () => {
+  clips.path = '/old'
+  await mount()
+  expect(body().textContent).toContain('/old')
+  await edit('Clip folder', '/new')
+  await save()
+  expect(reads).toBe(2)
+  expect(body().textContent).toContain('/new')
+  expect(field('Clip folder').placeholder).toBe('/new')
+  await edit('Clip folder', '')
+  await save()
+  expect(field('Clip folder').placeholder).toBe('/default')
+})
+
+test('clip storage can retry independently of general settings and empty public links', async () => {
+  storageFails = true
+  await mount()
+  expect(body().textContent).toContain('General')
+  expect(body().textContent).not.toContain('None right now.')
+  expect(body().querySelector('[role="alert"]')?.textContent).toContain('storage')
+  storageFails = false
+  await act(async () => button('Retry').click())
+  expect(body().querySelector('[role="alert"]')).toBeNull()
+  expect(body().textContent).toContain('/default')
+  expect(body().textContent).toContain('None right now.')
+})
