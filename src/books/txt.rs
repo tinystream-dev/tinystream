@@ -27,6 +27,10 @@ static HEADING: LazyLock<Regex> = LazyLock::new(|| {
 
 static FIELD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(Title|Author|Language):\s*(.+)$").unwrap());
 
+static GUTENBERG_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\*\*\*\s+(START|END) OF (?:THE|THIS) PROJECT GUTENBERG (?:EBOOK|ETEXT)\b.*\s+\*\*\*$").unwrap()
+});
+
 /// The file's text, from its BOM, as UTF-8, or as whatever it looks most like.
 pub fn decode(bytes: &[u8]) -> String {
     if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
@@ -73,10 +77,13 @@ pub fn parse(text: &str, title: &str) -> (Meta, Document) {
     }
 
     // Not Project Gutenberg's licence, before and after the book.
-    if let Some(start) = lines.iter().position(|l| l.starts_with("*** START OF")) {
+    let marker = |line: &&str, kind: &str| {
+        GUTENBERG_MARKER.captures(line.trim()).is_some_and(|c| c[1].eq_ignore_ascii_case(kind))
+    };
+    if let Some(start) = lines.iter().position(|line| marker(line, "start")) {
         lines.drain(..=start);
     }
-    if let Some(end) = lines.iter().position(|l| l.starts_with("*** END OF")) {
+    if let Some(end) = lines.iter().position(|line| marker(line, "end")) {
         lines.truncate(end);
     }
 
@@ -143,7 +150,7 @@ mod tests {
     #[test]
     fn finds_paragraphs_and_chapters() {
         let (meta, doc) = parse(
-            "Title: The Book\nAuthor: Someone\n\n*** START OF THE BOOK ***\nChapter 1: Start\n\nIt was a\nlong night.\n\nThe end\nof it.\n\nCHAPTER II.\n\nMore.\n",
+            "Title: The Book\nAuthor: Someone\n\n*** START OF THE PROJECT GUTENBERG EBOOK THE BOOK ***\nChapter 1: Start\n\nIt was a\nlong night.\n\nThe end\nof it.\n\nCHAPTER II.\n\nMore.\n*** END OF THIS PROJECT GUTENBERG EBOOK THE BOOK ***\nLicense text.\n",
             "file",
         );
 
@@ -155,6 +162,17 @@ mod tests {
         assert_eq!(chapters, ["Chapter 1: Start", "CHAPTER II."]);
         assert!(!heading("Book did not arrive."));
         assert!(heading("Chapter Twenty-One"));
+    }
+
+    #[test]
+    fn preserves_ordinary_chapter_markers() {
+        let (_, doc) =
+            parse("Before.\n*** START OF CHAPTER ONE ***\nInside.\n*** END OF CHAPTER ONE ***\nAfter.", "file");
+        let texts: Vec<String> = doc.blocks.iter().map(|b| b.text()).collect();
+        assert_eq!(
+            texts,
+            ["Before.", "*** START OF CHAPTER ONE ***", "Inside.", "*** END OF CHAPTER ONE ***", "After."]
+        );
     }
 
     #[test]
