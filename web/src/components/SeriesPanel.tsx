@@ -83,10 +83,12 @@ const NamingPreviewQuery = graphql(`
 
 export type SeriesGlimpse = Pick<Series, 'id' | 'monitor' | 'status' | 'next'>
 
+const itemSeriesKey = (itemId: number, manage: boolean) => ['series', 'item', itemId, manage] as const
+
 /** A title's managed show: all of it for people who manage shows, what's next for everyone else. */
 export function useItemSeries(itemId: number, enabled: boolean, manage: boolean) {
   return useQuery({
-    queryKey: ['series', 'item', itemId, manage],
+    queryKey: itemSeriesKey(itemId, manage),
     queryFn: async (): Promise<Series | SeriesGlimpse | null> =>
       manage
         ? ((await request(TitleSeriesQuery, { id: itemId })).title?.series ?? null)
@@ -113,7 +115,7 @@ export function NextEpisode({ series }: { series: Pick<Series, 'next' | 'status'
   )
 }
 
-/** An admin's controls for downloading a show automatically, as a card beside the episodes. */
+/** A show manager's controls for downloading a show automatically, as a card beside the episodes. */
 export function SeriesPanel({ item, series, season }: { item: Item; series: Series | null; season: number | null }) {
   const qc = useQueryClient()
   const [settings, setSettings] = useState(false)
@@ -124,11 +126,15 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
     void qc.invalidateQueries({ queryKey: ['wanted'] })
   }
   const manage = useMutation({
+    scope: { id: `series-monitor-${item.id}` },
     mutationFn: async (monitor: Monitor) => {
       const id = series?.id ?? (await request(ManageTitle, { titleId: item.id })).manageTitle.id
       return request(UpdateSeries, { id, patch: { monitor } })
     },
-    onSuccess: refresh,
+    onSuccess: ({ updateSeries }) => {
+      qc.setQueryData(itemSeriesKey(item.id, true), updateSeries)
+      refresh()
+    },
   })
   const schedule = useMutation({ mutationFn: () => request(RefreshSchedule, { id: series!.id }), onSuccess: refresh, onError: toastError })
   const canDelete = !!useMe()?.permissions.downloads
@@ -137,23 +143,26 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
 
   if (item.kind !== 'SHOW') return null
   const unmatched = !item.providerId
-  const monitor = series?.monitor ?? 'NONE'
+  const monitor = manage.isPending ? manage.variables : series?.monitor ?? 'NONE'
   const c = series?.counts
-  const status = !c || c.total === 0
-    ? null
-    : c.grabbed > 0
-      ? { tone: 'bg-info', text: `${c.grabbed} downloading` }
-      : c.missing > 0
-        ? { tone: 'bg-danger', text: `${c.missing} missing` }
-        : c.wanted > 0
-          ? { tone: 'bg-warn', text: `${c.wanted} to find` }
-          : c.have >= c.total
-            ? { tone: 'bg-ok', text: `All ${c.total} episodes are in the library` }
-            : { tone: 'bg-ink-3', text: `${c.have} of ${c.total} in the library` }
+  const [action, ...otherActions] = c
+    ? [
+        { count: c.grabbed, tone: 'bg-info', label: 'downloading' },
+        { count: c.missing, tone: 'bg-danger', label: 'missing' },
+        { count: c.wanted, tone: 'bg-warn', label: 'to find' },
+      ]
+        .filter(({ count }) => count > 0)
+        .map(({ count, tone, label }) => ({ tone, text: `${count} ${label}` }))
+    : []
+  const status = action ?? (c && c.total > 0
+    ? c.have >= c.total
+      ? { tone: 'bg-ok', text: `All ${c.total} episodes are in the library` }
+      : { tone: 'bg-ink-3', text: `${c.have} of ${c.total} in the library` }
+    : null)
   const more = c
     ? [
-        (c.grabbed > 0 || c.missing > 0 || c.wanted > 0) && c.have < c.total && `${c.have} of ${c.total} in the library`,
-        c.grabbed > 0 && c.wanted > 0 && `${c.wanted} to find`,
+        action && c.have < c.total && `${c.have} of ${c.total} in the library`,
+        ...otherActions.map(({ text }) => text),
         c.upcoming > 0 && `${c.upcoming} not aired yet`,
         c.skipped > 0 && `${c.skipped} skipped`,
       ].filter(Boolean)
@@ -166,13 +175,14 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
         <div className="w-40">
           <Select
             value={monitor}
+            disabled={manage.isPending}
             options={(['NONE', 'FUTURE', 'MISSING'] as const).map((m) => ({ value: m, label: monitorLabels[m].label }))}
             onChange={(m) => manage.mutate(m)}
           />
         </div>
       </div>
       {unmatched && <p className="mt-3 text-xs text-ink-3">Match this show to AniList or TMDB first.</p>}
-      {manage.error && <p className="mt-3 text-xs text-danger">{(manage.error as Error).message}</p>}
+      {manage.error && <p role="alert" className="mt-3 text-xs text-danger">{manage.error.message}</p>}
 
       {series && (
         <>
@@ -312,11 +322,15 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
       onClose()
     },
   })
+  const busy = save.isPending || remove.isPending
+  const close = () => {
+    if (!remove.isPending) onClose()
+  }
   const allSources = settings?.sources ?? []
   const inferred = series.style.agreement !== null
 
   return (
-    <Dialog onClose={onClose} width="max-w-2xl">
+    <Dialog onClose={close} width="max-w-2xl">
       <p className="text-[15px] font-medium">{series.name}</p>
 
       <div className="mt-6 space-y-5">
@@ -413,11 +427,13 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <Segmented size="sm" value={seeding} onChange={setSeeding} options={seedingPresets.map((p) => ({ value: p.value, label: p.label }))} />
         </div>
         {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
+        {remove.error && <p role="alert" className="text-sm text-danger">{remove.error.message}</p>}
       </div>
 
       <div className="mt-7 flex items-center gap-2">
         <Button
           variant="danger"
+          disabled={busy}
           onClick={async () =>
             (await ask({ title: `Stop managing ${series.name}?`, body: 'Its files stay exactly where they are.', confirm: 'Stop managing', danger: true })) &&
             remove.mutate()
@@ -426,10 +442,10 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <Trash2 className="size-4" /> Stop managing
         </Button>
         <div className="flex-1" />
-        <Button variant="plain" onClick={onClose}>
+        <Button variant="plain" disabled={remove.isPending} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="primary" disabled={save.isPending || !!preview?.error} onClick={() => save.mutate()}>
+        <Button variant="primary" disabled={busy || !!preview?.error} onClick={() => save.mutate()}>
           Save
         </Button>
       </div>

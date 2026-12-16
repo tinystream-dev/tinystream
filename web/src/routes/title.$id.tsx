@@ -356,7 +356,7 @@ function TitlePage() {
       )}
       {series?.next && <NextEpisode series={series} />}
       {can?.manageShows && features && item.kind === 'SHOW' && series !== undefined && (
-        <SeriesPanel item={item} series={series && 'counts' in series ? series : null} season={season} />
+        <SeriesPanel key={item.id} item={item} series={series && 'counts' in series ? series : null} season={season} />
       )}
       {can?.editMetadata && item.matchState === 'UNMATCHED' && (
         <p className="text-sm text-ink-3">
