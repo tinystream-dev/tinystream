@@ -117,6 +117,8 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
   const fps = pb.media.video?.fps || 24
   const snap = useCallback((t: number) => Math.round(t * fps) / fps, [fps])
   const max = Math.min(you.maxLength || Infinity, duration || Infinity)
+  // Leave room for rounding when the server subtracts the two timestamps.
+  const min = Math.min(duration, MIN_LENGTH + Number.EPSILON * duration)
 
   const [range, setRange] = useState<[number, number]>(() => {
     if (editing) return [editing.start, Math.min(editing.end, editing.start + max)]
@@ -229,15 +231,17 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
     [seek, fps],
   )
   const setIn = useCallback(() => {
-    const t = snap(video.current?.currentTime ?? start)
-    const [, e] = rangeRef.current
-    changeRange([t, Math.min(Math.max(e, t + MIN_LENGTH), t + max, duration)], 'start')
-  }, [snap, start, max, duration, changeRange])
+    if (duration < MIN_LENGTH) return
+    const [s, e] = rangeRef.current
+    const t = Math.max(0, Math.min(snap(video.current?.currentTime ?? s), duration - min))
+    changeRange([t, Math.min(Math.max(e, t + min), t + max, duration)], 'start')
+  }, [snap, min, max, duration, changeRange])
   const setOut = useCallback(() => {
-    const t = snap(video.current?.currentTime ?? end)
-    const [s] = rangeRef.current
-    changeRange([Math.max(Math.min(s, t - MIN_LENGTH), t - max, 0), t], 'end')
-  }, [snap, end, max, changeRange])
+    if (duration < MIN_LENGTH) return
+    const [s, e] = rangeRef.current
+    const t = Math.min(duration, Math.max(snap(video.current?.currentTime ?? e), min))
+    changeRange([Math.max(Math.min(s, t - min), t - max, 0), t], 'end')
+  }, [snap, min, max, duration, changeRange])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -332,27 +336,29 @@ function Editor({ pb, mediaBase, room, at, audio: startAudio, subtitle: startSub
       </div>
 
       <div className="space-y-4 px-5 pt-4 pb-5">
-        <RangeStrip
-          base={mediaBase}
-          duration={duration}
-          range={range}
-          max={max}
-          time={time}
-          frame={1 / fps}
-          snap={snap}
-          onRange={changeRange}
-          onSeek={seek}
-        />
+        {duration > 0 && (
+          <RangeStrip
+            base={mediaBase}
+            duration={duration}
+            range={range}
+            max={max}
+            time={time}
+            frame={1 / fps}
+            snap={snap}
+            onRange={changeRange}
+            onSeek={seek}
+          />
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="quiet" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play the clip'}>
             {playing ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
             {playing ? 'Pause' : 'Play'}
           </Button>
-          <Button variant="plain" size="sm" onClick={setIn}>
+          <Button variant="plain" size="sm" onClick={setIn} disabled={duration < MIN_LENGTH}>
             Start here <kbd className="font-sans text-2xs text-ink-3">I</kbd>
           </Button>
-          <Button variant="plain" size="sm" onClick={setOut}>
+          <Button variant="plain" size="sm" onClick={setOut} disabled={duration < MIN_LENGTH}>
             End here <kbd className="font-sans text-2xs text-ink-3">O</kbd>
           </Button>
           <p className="ml-1 text-[13px] text-ink-2 tabular">
@@ -580,10 +586,11 @@ function RangeStrip({
         <Squircle radius={10} style={{ position: 'absolute', inset: 0 }} className="flex overflow-hidden bg-raised">
           {Array.from({ length: tiles }, (_, i) => {
             const t = Math.floor((view[0] + ((i + 0.5) * span) / tiles) / PREVIEW_STEP) * PREVIEW_STEP
+            const src = `${base}/preview/${t}`
             return (
               <img
-                key={i}
-                src={`${base}/preview/${t}`}
+                key={`${i}-${src}`}
+                src={src}
                 alt=""
                 draggable={false}
                 onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
