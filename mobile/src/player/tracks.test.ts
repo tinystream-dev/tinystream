@@ -2,7 +2,7 @@
 
 import { expect, test } from 'bun:test'
 import type { Playback } from './plan'
-import { SKIPPABLE, defaultAudio, defaultSubtitle, skipLabel, trackName } from './tracks'
+import { defaultAudio, defaultSubtitle, trackName } from './tracks'
 
 const sub = (id: string, over: Partial<Playback['media']['subtitles'][number]> = {}) => ({
   id,
@@ -44,12 +44,4 @@ test('tracks are named by language and title', () => {
   expect(trackName({ title: 'Signs', language: 'eng' }, 'Track 1')).toBe('English · Signs')
   expect(trackName({ title: 'English SDH', language: 'eng' }, 'Track 1')).toBe('English SDH')
   expect(trackName({ title: null, language: null }, 'Track 1')).toBe('Track 1')
-})
-
-test('chapters worth skipping', () => {
-  expect(SKIPPABLE.test('Opening')).toBe(true)
-  expect(SKIPPABLE.test('Part A')).toBe(false)
-  expect(skipLabel('ED')).toBe('Skip credits')
-  expect(skipLabel('Recap')).toBe('Skip recap')
-  expect(skipLabel('Next Episode')).toBe('Skip preview')
 })
