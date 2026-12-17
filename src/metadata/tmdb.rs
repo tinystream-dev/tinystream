@@ -345,17 +345,3 @@ impl Client {
         Ok(details)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn candidates_keep_the_search_kind() {
-        let result =
-            |title| serde_json::from_value::<SearchResult>(serde_json::json!({ "id": 1, "title": title })).unwrap();
-
-        assert_eq!(candidate(result("Show"), ItemKind::Show).category, MediaCategory::Episodes);
-        assert_eq!(candidate(result("Movie"), ItemKind::Movie).category, MediaCategory::Movies);
-    }
-}

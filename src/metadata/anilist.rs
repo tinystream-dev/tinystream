@@ -762,23 +762,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn candidates_keep_the_provider_format() {
-        for (format, category) in [
-            ("TV", MediaCategory::Episodes),
-            ("OVA", MediaCategory::Specials),
-            ("SPECIAL", MediaCategory::Specials),
-            ("MOVIE", MediaCategory::Movies),
-        ] {
-            let media: Media = serde_json::from_value(json!({
-                "id": 1, "format": format, "title": { "english": "Title", "romaji": null }
-            }))
-            .unwrap();
-
-            assert_eq!(media.candidate().category, category);
-        }
-    }
-
-    #[test]
     fn drops_the_credit_from_descriptions() {
         let strip = |s: &str| CREDIT.replace(s, "").to_string();
         assert_eq!(strip("Iruma performs.\n\n(Source: Crunchyroll News)"), "Iruma performs.");

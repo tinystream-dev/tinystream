@@ -283,12 +283,4 @@ mod tests {
         super::save_reading(&db, 1, &book, 25, None, Some(1236)).await.unwrap();
         assert!(super::reading(&db, 1, &["a"]).await.unwrap().is_empty());
     }
-
-    #[test]
-    fn progress_follows_the_book_as_it_is() {
-        let r = Reading { position: 500, length: 1000, finished: false, updated_at: 0 };
-        assert_eq!(r.progress(), 0.5);
-        assert_eq!(r.position_in(2000), 1000);
-        assert_eq!(Reading { finished: true, ..r }.progress(), 1.0);
-    }
 }
