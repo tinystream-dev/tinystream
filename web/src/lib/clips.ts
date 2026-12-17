@@ -89,6 +89,17 @@ export function clipName(c: Clip) {
   return [c.source.name, c.source.label].filter(Boolean).join(' ')
 }
 
+export type ClipNameDraft = { text: string }
+
+export function clipNameDraftToSave(draft: ClipNameDraft | null, saving: ClipNameDraft | undefined, name: string) {
+  if (!draft || draft === saving || (!saving && draft.text.trim() === name)) return
+  return draft
+}
+
+export function clipNameDraftAfterSave(draft: ClipNameDraft | null, saved: ClipNameDraft) {
+  return draft === saved ? null : draft
+}
+
 export const clipSource = (c: Clip) =>
   c.source.kind === 'SHOW' || c.quote
     ? [c.source.name, c.source.label].filter(Boolean).join(' · ')
