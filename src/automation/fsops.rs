@@ -277,21 +277,21 @@ pub async fn undo(db: &SqlitePool, batch: &str) -> anyhow::Result<UndoReport> {
 }
 
 /// Where `path` is now, following any renames made after it was put there.
-async fn current_path(db: &SqlitePool, path: String) -> anyhow::Result<String> {
+async fn current_path(db: &SqlitePool, path: String, mut after_id: i64) -> anyhow::Result<String> {
     let mut at = path;
 
-    for _ in 0..32 {
-        let next: Option<String> = sqlx::query_scalar(
-            "SELECT dst FROM file_ops WHERE kind = 'rename' AND src = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1",
-        )
-        .bind(&at)
-        .fetch_optional(db)
-        .await?;
-
-        match next {
-            Some(n) => at = n,
-            None => break,
-        }
+    while let Some((id, dst)) = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, dst FROM file_ops
+         WHERE kind = 'rename' AND src = ? AND undone_at IS NULL AND id > ?
+         ORDER BY id LIMIT 1",
+    )
+    .bind(&at)
+    .bind(after_id)
+    .fetch_optional(db)
+    .await?
+    {
+        after_id = id;
+        at = dst;
     }
 
     Ok(at)
@@ -331,7 +331,7 @@ pub async fn delete_placed(db: &SqlitePool, batch: &str, season: Option<u32>) ->
     for (id, kind, dst) in ops {
         let result: anyhow::Result<()> = match kind.as_str() {
             "hardlink" | "copy" | "move" => {
-                let at = PathBuf::from(current_path(db, dst).await?);
+                let at = PathBuf::from(current_path(db, dst, id).await?);
 
                 if season.is_some() && season_of(db, &at).await? != season {
                     continue;
@@ -562,6 +562,50 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(recorded, vec![show.to_string_lossy().into_owned(), season.to_string_lossy().into_owned()]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn delete_placed_follows_rename_cycle_once() {
+        let db = db().await;
+        let dir = std::env::temp_dir().join(format!("ts-fsops-files-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("download.mkv");
+        std::fs::write(&src, b"episode").unwrap();
+        let [a, b, c] = ["a.mkv", "b.mkv", "c.mkv"].map(|name| dir.join(name));
+        Batch::new(&db, "import-cycle", "test").transfer(&src, &a, &[Transfer::Copy]).await.unwrap();
+
+        for (batch, from, to) in [("rename-a", &a, &b), ("rename-b", &b, &c), ("rename-c", &c, &a)] {
+            Batch::new(&db, batch, "test").rename(from, to).await.unwrap();
+        }
+        std::fs::write(&c, b"another episode").unwrap();
+
+        let report = delete_placed(&db, "import-cycle", None).await.unwrap();
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(report.undone, 1);
+        assert!(!a.exists());
+        assert_eq!(std::fs::read(&c).unwrap(), b"another episode");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn delete_placed_ignores_renames_before_the_import() {
+        let db = db().await;
+        let dir = std::env::temp_dir().join(format!("ts-fsops-files-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("download.mkv");
+        let reused = dir.join("episode.mkv");
+        let previous = dir.join("previous.mkv");
+        std::fs::write(&reused, b"previous episode").unwrap();
+        Batch::new(&db, "rename-old", "test").rename(&reused, &previous).await.unwrap();
+        std::fs::write(&src, b"new episode").unwrap();
+        Batch::new(&db, "import-new", "test").transfer(&src, &reused, &[Transfer::Copy]).await.unwrap();
+
+        let report = delete_placed(&db, "import-new", None).await.unwrap();
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(report.undone, 1);
+        assert!(!reused.exists());
+        assert_eq!(std::fs::read(&previous).unwrap(), b"previous episode");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
