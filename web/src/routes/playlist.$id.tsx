@@ -46,12 +46,21 @@ function PlaylistPage() {
   const id = Number(Route.useParams().id)
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { data: list, isPending } = useQuery({ queryKey: ['music', 'playlist', id], queryFn: async () => (await request(PlaylistQuery, { id })).playlist })
+  const { data: list, isPending, isFetching, refetch } = useQuery({ queryKey: ['music', 'playlist', id], queryFn: async () => (await request(PlaylistQuery, { id })).playlist })
   useTitle(list?.name)
   const [name, setName] = useState<string | null>(null)
 
   if (isPending) return <TitleSkeleton />
-  if (!list) return <Page><Empty title="This playlist isn't here anymore" /></Page>
+  if (list === undefined) {
+    return (
+      <Page>
+        <Empty title="Couldn't load this playlist">
+          <Button disabled={isFetching} onClick={() => void refetch()}>Try again</Button>
+        </Empty>
+      </Page>
+    )
+  }
+  if (list === null) return <Page><Empty title="This playlist isn't here anymore" /></Page>
 
   const update = async (input: { name?: string; public?: boolean; tracks?: number[] }) => {
     try {
