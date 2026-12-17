@@ -491,46 +491,77 @@ export function NotificationChannels() {
   )
 }
 
+type ChannelDraft = { recipient?: Values; kinds?: NotificationKind[] | null }
+
 function Channel({ channel }: { channel: ChannelFieldsFragment }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [open, setOpen] = useState(channel.on)
-  const [recipient, setRecipient] = useState<Values>(channel.recipient as Values)
-  const [kinds, setKinds] = useState<NotificationKind[] | null>(channel.kinds ?? null)
+  const [adding, setAdding] = useState(false)
+  const [draft, setDraft] = useState<ChannelDraft>({})
   const [error, setError] = useState<string | null>(null)
-  const done = () => void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+  const open = channel.on || adding
+  const recipient = { ...(channel.recipient as Values), ...draft.recipient }
+  const kinds = draft.kinds === undefined ? (channel.kinds ?? null) : draft.kinds
+  useEffect(() => {
+    if (channel.on) setAdding(false)
+  }, [channel.on])
+  const done = (updated: ChannelFieldsFragment) => {
+    qc.setQueryData<ChannelFieldsFragment[]>(['notification-channels'], (channels) =>
+      channels?.map((c) => (c.extension === updated.extension ? updated : c)),
+    )
+    void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+  }
   const save = useMutation({
-    mutationFn: () => api.request(SaveChannel, { extension: channel.extension, recipient, kinds }),
-    onSuccess: () => {
+    mutationFn: (_submitted: ChannelDraft) => api.request(SaveChannel, { extension: channel.extension, recipient, kinds }),
+    onSuccess: ({ saveNotificationChannel }, submitted) => {
       setError(null)
+      setAdding(false)
+      setDraft((current) => (current === submitted ? {} : current))
       toast({ title: channel.on ? 'Saved' : `${channel.extensionName} is on`, tone: 'ok' })
-      done()
+      done(saveNotificationChannel)
     },
     onError: (e) => setError((e as Error).message),
   })
   const remove = useMutation({
     mutationFn: () => api.request(RemoveChannel, { extension: channel.extension }),
     onSuccess: () => {
-      setOpen(false)
-      done()
+      setAdding(false)
+      setDraft({})
+      setError(null)
+      done({ ...channel, on: false, recipient: {}, kinds: null })
     },
     onError: toastError,
   })
+  const toggle = async (on: boolean) => {
+    if (!on && channel.on) {
+      if (await ask({ title: 'Stop getting notifications this way?', confirm: 'Turn off', danger: true })) remove.mutate()
+      return
+    }
+    setDraft({})
+    setError(null)
+    setAdding(on)
+  }
   const picked = (k: NotificationKind) => kinds === null || kinds.includes(k)
   const pick = (k: NotificationKind) => {
     const next = picked(k) ? KINDS.map((x) => x.kind).filter((x) => x !== k && picked(x)) : [...(kinds ?? []), k]
-    setKinds(next.length === KINDS.length ? null : next)
+    setDraft((d) => ({ ...d, kinds: next.length === KINDS.length ? null : next }))
   }
 
+  const busy = save.isPending || remove.isPending
   return (
     <View>
       <FormRow label={channel.extensionName} hint={channel.on ? 'On' : undefined}>
-        <Toggle label={channel.extensionName} value={open} onChange={(v) => (v ? setOpen(true) : channel.on ? remove.mutate() : setOpen(false))} />
+        <Toggle label={channel.extensionName} value={open} onChange={toggle} disabled={busy} />
       </FormRow>
       {open && (
         <View className="mt-4 gap-4 border-l-2 border-line pl-4">
           {channel.form.map((f) => (
-            <FormInput key={f.name} field={f} value={recipient[f.name] ?? null} onChange={(v) => setRecipient({ ...recipient, [f.name]: v === '' ? null : v })} />
+            <FormInput
+              key={f.name}
+              field={f}
+              value={recipient[f.name] ?? null}
+              onChange={(v) => setDraft((d) => ({ ...d, recipient: { ...d.recipient, [f.name]: v === '' ? null : v } }))}
+            />
           ))}
           <View>
             <Text className="font-sans mb-2 text-[13px] text-ink-2">What it gets</Text>
@@ -548,7 +579,7 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
                 <ErrorText>{error}</ErrorText>
               </View>
             )}
-            <Button variant="primary" disabled={save.isPending || kinds?.length === 0} onPress={() => save.mutate()}>
+            <Button variant="primary" disabled={busy || kinds?.length === 0} onPress={() => save.mutate(draft)}>
               {channel.on ? 'Save' : 'Turn on'}
             </Button>
           </View>
