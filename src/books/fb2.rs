@@ -145,9 +145,28 @@ fn description(text: &str) -> Meta {
     let mut annotation: Option<String> = None;
 
     loop {
-        match r.read_event() {
-            Ok(Event::Start(e)) => {
+        let event = r.read_event();
+        let empty = matches!(event, Ok(Event::Empty(_)));
+
+        match event {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).to_lowercase();
+                let parent = path.last().map(String::as_str).unwrap_or_default();
+
+                match name.as_str() {
+                    "sequence" if parent == "title-info" && meta.series.is_none() => {
+                        meta.series = attr(&e, "name").filter(|n| !n.trim().is_empty());
+                        meta.series_index = attr(&e, "number").and_then(|n| n.trim().parse().ok());
+                    },
+                    "image" if parent == "coverpage" => {
+                        meta.cover = attr(&e, "href").map(|h| h.trim_start_matches('#').to_string());
+                    },
+                    _ => {},
+                }
+
+                if empty {
+                    continue;
+                }
 
                 if path.is_empty() && name == "body" {
                     break;
@@ -165,21 +184,6 @@ fn description(text: &str) -> Meta {
 
                 path.push(name);
                 text_buf.clear();
-            },
-            Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.local_name().as_ref()).to_lowercase();
-                let parent = path.last().map(String::as_str).unwrap_or_default();
-
-                match name.as_str() {
-                    "sequence" if parent == "title-info" && meta.series.is_none() => {
-                        meta.series = attr(&e, "name").filter(|n| !n.trim().is_empty());
-                        meta.series_index = attr(&e, "number").and_then(|n| n.trim().parse().ok());
-                    },
-                    "image" if parent == "coverpage" => {
-                        meta.cover = attr(&e, "href").map(|h| h.trim_start_matches('#').to_string());
-                    },
-                    _ => {},
-                }
             },
             Ok(Event::Text(t)) => {
                 let s = t.decode().unwrap_or_default();
@@ -264,6 +268,22 @@ mod tests {
 <section><title><p>The Shadow</p></title><empty-line/><p>Next.</p></section></body>
 <body name="notes"><section id="n1"><title><p>1</p></title><p>A note.</p></section></body>
 <binary id="cover.jpg" content-type="image/jpeg">aGVsbG8=</binary></FictionBook>"##;
+
+    #[test]
+    fn reads_paired_cover_and_nested_sequences() {
+        let paired =
+            BOOK.replace(r##"<image l:href="#cover.jpg"/>"##, r##"<image l:href="#cover.jpg"></image>"##).replace(
+                r#"<sequence name="Earthsea" number="1"/>"#,
+                r#"<sequence name="Earthsea" number="1"><sequence name="Nested" number="2"></sequence></sequence>"#,
+            );
+        let expected = parse(BOOK);
+        let book = parse(&paired);
+
+        assert_eq!(book.meta.series, expected.meta.series);
+        assert_eq!(book.meta.series_index, expected.meta.series_index);
+        assert_eq!(book.meta.cover, expected.meta.cover);
+        assert_eq!(book.pictures["cover.jpg"], expected.pictures["cover.jpg"]);
+    }
 
     #[test]
     fn reads_a_fictionbook() {
