@@ -335,6 +335,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
         const disc = t.disc ?? 1
         const header = multiDisc && (i === 0 || (tracks[i - 1].disc ?? 1) !== disc)
         const here = now === t.id
+        const toggle = () => (here ? music.toggle() : music.play(tracks, i))
         return (
           <div key={`${t.id}-${i}`}>
             {header && (
@@ -345,30 +346,36 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
             )}
             <div
               role="listitem"
-              onClick={() => (here ? music.toggle() : music.play(tracks, i))}
+              onClick={toggle}
               className={`group flex h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2 transition-colors hover:bg-hover ${here ? 'text-ink' : ''}`}
             >
-              <span className="grid w-8 shrink-0 place-items-center text-[13px] text-ink-3 tabular">
+              <button
+                type="button"
+                aria-label={`${here && !paused ? 'Pause' : 'Play'} ${t.title}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void toggle()
+                }}
+                className="grid size-8 shrink-0 place-items-center rounded-md text-[13px] text-ink-3 outline-offset-2 tabular focus-visible:outline-2 focus-visible:outline-focus"
+              >
                 {numbers ? (
                   here ? (
                     <Playing paused={paused} className="text-ink" />
                   ) : (
                     <>
-                      <span className="group-hover:hidden">{t.number ?? i + 1}</span>
-                      <Play className="hidden size-3.5 fill-current text-ink group-hover:block" />
+                      <span className="group-hover:hidden group-focus-within:hidden">{t.number ?? i + 1}</span>
+                      <Play className="hidden size-3.5 fill-current text-ink group-hover:block group-focus-within:block" />
                     </>
                   )
                 ) : (
                   <span className="relative">
                     <Cover src={t.cover} size={32} className="size-8" />
-                    {here && (
-                      <span className="absolute inset-0 grid place-items-center rounded-md bg-media-shade/55 text-media-ink">
-                        <Playing paused={paused} />
-                      </span>
-                    )}
+                    <span className={`absolute inset-0 grid place-items-center rounded-md bg-media-shade/55 text-media-ink ${here ? '' : 'invisible group-hover:visible group-focus-within:visible'}`}>
+                      {here ? <Playing paused={paused} /> : <Play className="size-3.5 fill-current" />}
+                    </span>
                   </span>
                 )}
-              </span>
+              </button>
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-sm ${here ? 'font-medium' : ''}`}>{t.title}</span>
                 <span className="block truncate text-xs text-ink-3">
@@ -386,7 +393,7 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
               <span className="hidden opacity-0 transition-opacity group-hover:opacity-100 sm:block">
                 <QualityBadge track={t} />
               </span>
-              <span onClick={(e) => e.stopPropagation()} className={`transition-opacity ${t.starred ? '' : 'opacity-0 group-hover:opacity-100'}`}>
+              <span onClick={(e) => e.stopPropagation()} className={`transition-opacity ${t.starred ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
                 <StarButton kind="TRACK" id={t.id} starred={t.starred} />
               </span>
               <span className="w-11 shrink-0 text-right text-[13px] text-ink-3 tabular">{duration(t.duration)}</span>
@@ -395,12 +402,13 @@ export function TrackList({ tracks, numbers = false, showAlbum = false, discs = 
               </span>
               {onRemove && (
                 <button
+                  type="button"
                   aria-label="Remove from the playlist"
                   onClick={(e) => {
                     e.stopPropagation()
                     onRemove(i)
                   }}
-                  className="grid size-8 place-items-center rounded-full text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink"
+                  className="grid size-8 place-items-center rounded-full text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"
                 >
                   <X className="size-4" />
                 </button>
