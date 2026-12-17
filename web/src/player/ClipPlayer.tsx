@@ -6,6 +6,7 @@ import { clock } from '@cobia/shared/format'
 import { Spinner } from '../components/ui'
 import { music } from '../music/player'
 import { ChromeButton, type Hud, HudView, Timeline, VolumeControl, pref } from './Player'
+import { clipShortcutKey } from './clip-shortcuts'
 
 /**
  * A rendered clip, played with the player's own controls, cut down to what a
@@ -88,11 +89,9 @@ export function ClipPlayer({ src, poster, muted: startMuted = false }: { src: st
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target
-      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return
+      const k = clipShortcutKey(e)
       const v = videoRef.current
-      if (!v) return
-      const k = e.key.toLowerCase()
+      if (!k || !v) return
       const handled = () => {
         e.preventDefault()
         poke()
