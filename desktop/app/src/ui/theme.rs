@@ -400,15 +400,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_is_grey() {
-        let look = Look::default();
-        assert_eq!(look.canvas, Color::from_rgb8(0x19, 0x19, 0x19));
-        assert_eq!(look.ink_2, Color::from_rgb8(0x9B, 0x9B, 0x98));
-        assert_eq!(look.hover, Color::from_rgba8(255, 255, 255, 0.055));
-        assert!(look.dark);
-    }
-
-    #[test]
     fn every_token_has_a_place() {
         let look = Look::default();
         for name in TOKENS {

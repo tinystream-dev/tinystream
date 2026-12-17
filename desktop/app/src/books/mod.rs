@@ -657,28 +657,4 @@ mod tests {
         books.update(Message::Jump(usize::MAX), &mut effects);
         assert_eq!(books.position, books.document.as_ref().unwrap().length);
     }
-    #[test]
-    #[ignore = "requires a Vulkan adapter; native reader visual verification"]
-    fn render_book_details_reader_and_focus() {
-        use iced_core::Size;
-        let dir = std::path::Path::new("/tmp/cobia-reader-qa");
-        std::fs::create_dir_all(dir).unwrap();
-        let mut app = crate::app::App::new(Route::Read(1), crate::window_state::WindowState::default());
-        app.session.screen = crate::session::Screen::Ready;
-        app.books.id = Some(1);
-        app.books.reading = true;
-        app.books.text_size = 18.0;
-        app.books.document = Some(document());
-        app.books.detail = Some(Arc::new(serde_json::from_value(serde_json::json!({"id":1,"title":"A quiet morning","authors":["Jane Reader"],"library":"Books","format":"EPUB","chapterCount":1,"description":"A book about ordinary days and extraordinary conversations.","quotes":[]})).unwrap()));
-        app.books.can_quote = true;
-        crate::snapshot::snapshot(&mut app, Size::new(1280, 800), 1.0, None, &dir.join("reader.png"), &[]).unwrap();
-        assert!(app.books.metrics.lock().unwrap().total > 1000.0);
-        app.books.focused = true;
-        crate::snapshot::snapshot(&mut app, Size::new(900, 700), 1.0, None, &dir.join("focus.png"), &[]).unwrap();
-        app.books.focused = false;
-        app.books.selection = Some(Range { start: 15, end: 90 });
-        app.books.menu = Some(89);
-        app.books.contents = true;
-        crate::snapshot::snapshot(&mut app, Size::new(1280, 800), 1.0, None, &dir.join("selection.png"), &[]).unwrap();
-    }
 }

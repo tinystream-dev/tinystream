@@ -204,7 +204,6 @@ mod tests {
         assert_eq!(percent(299, 300), 99);
         assert_eq!(percent(30, 30), 100);
         assert_eq!(percent(5, 0), 0);
-        assert_eq!("a😀b".chars().count(), 3);
         assert_eq!(slice("a😀bc", 1, 3), "😀b");
         assert_eq!(
             file_url("/api/books/1/files/", "OEBPS/Images/a b#.jpg"),

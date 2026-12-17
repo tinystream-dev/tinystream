@@ -104,13 +104,9 @@ mod tests {
             state,
             WindowState { width: MIN_SIZE.width, height: MIN_SIZE.height, maximized: true, ..WindowState::default() }
         );
-    }
 
-    #[test]
-    fn keeps_larger_sizes() {
-        let state = WindowState { width: 1920.0, height: 1080.0, ..WindowState::default() };
-
-        assert_eq!(state.clamped(), state);
+        let large = WindowState { width: 1920.0, height: 1080.0, ..WindowState::default() };
+        assert_eq!(large.clamped(), large);
     }
 
     #[test]

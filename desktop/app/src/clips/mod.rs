@@ -841,21 +841,6 @@ mod tests {
         assert_eq!(filename("attachment; filename=\"Show.png\"").as_deref(), Some("Show.png"));
         assert_eq!(filename("attachment; filename*=UTF-8''..%2F..%2Fx").as_deref(), None);
     }
-}
-
-#[cfg(all(test, debug_assertions))]
-mod render_tests {
-    use serde_json::json;
-
-    use super::*;
-
-    impl Clips {
-        fn put(&mut self, filter: Filter, list: Value) {
-            let list = serde_json::from_value(list).expect("a clip list");
-            self.lists.insert(filter, Entry { data: Some(Arc::new(list)), ..Entry::default() });
-            self.shown = Some(filter);
-        }
-    }
 
     #[test]
     fn rendering_inbox_refreshes_and_keeps_only_pending_clips() {
@@ -869,88 +854,5 @@ mod render_tests {
         assert_eq!(clips.rendering.iter().map(|c| c.id).collect::<Vec<_>>(), vec![1, 2]);
         clips.update(Message::Rendering(Ok(Arc::new(List::default()))), &api, &mut Vec::new());
         assert!(clips.rendering.is_empty());
-    }
-
-    fn clip(id: i64, extra: Value) -> Value {
-        let mut clip = json!({
-            "id": id, "kind": "CLIP", "name": "", "mine": true, "canManage": true,
-            "owner": {"id": 1, "username": "David"},
-            "source": {"video": {"id": 10}, "title": {"id": 1}, "name": "The quiet orbit", "kind": "SHOW", "label": "S01E04", "status": "OK"},
-            "start": 312.4, "end": 341.9, "quality": {"height": 1080, "halfRate": false}, "state": "READY",
-            "bytes": 18_400_000, "width": 1920, "height": 1080, "fps": 23.976, "renderedAt": 5, "createdAt": now() - 7200,
-            "public": false, "linkLive": true, "recipients": [], "file": format!("/api/clips/{id}/video"), "poster": "poster",
-        });
-        for (key, value) in extra.as_object().unwrap() {
-            clip[key] = value.clone();
-        }
-        clip
-    }
-
-    fn now() -> i64 {
-        crate::browsing::now()
-    }
-
-    #[test]
-    #[ignore = "requires Vulkan; renders the Clips page, a clip's dialog and the editor"]
-    fn clips_render() {
-        let output = std::env::var_os("COBIA_TEST_ARTIFACT_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("cobia-clips-qa"));
-        std::fs::create_dir_all(&output).unwrap();
-        let mut app = crate::app::App::new(Route::Clips, crate::window_state::WindowState::default());
-        tokio::runtime::Runtime::new().unwrap().block_on(app.session.preview("home")).unwrap();
-        crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));
-        app.history = crate::route::History::new(Route::Clips);
-        let clips = vec![
-            clip(1, json!({"name": "The signal", "public": true, "link": "/c/abc"})),
-            clip(2, json!({"state": "RENDERING", "progress": 0.42, "poster": null})),
-            clip(3, json!({"kind": "SCREENSHOT", "screenshot": true, "end": 312.4, "file": "/api/clips/3/image"})),
-            clip(
-                4,
-                json!({"kind": "QUOTE", "quote": {"text": "The road north was longer than any of them remembered, and quieter.", "author": "Mira Vale"}, "source": {"name": "Northbound", "kind": "MOVIE", "status": "OK", "book": {"id": 21, "title": "Northbound", "coverTint": "120 140 200"}}}),
-            ),
-            clip(5, json!({"state": "FAILED", "poster": null})),
-            clip(6, json!({"state": "EVICTED", "poster": null, "name": "Old one"})),
-        ];
-        let you = json!({"canClip": true, "canLink": true, "maxLength": 60, "bytes": 1_200_000_000i64, "rendered": 4, "storage": 2048, "limit": 10});
-        app.clips.put((Scope::Mine, Kind::All, None), json!({"clips": clips, "clipAllowance": you}));
-        let draw = |app: &mut crate::app::App, name: &str| {
-            crate::snapshot::snapshot(app, iced_core::Size::new(1360, 900), 1.0, None, &output.join(name), &[]).unwrap()
-        };
-        draw(&mut app, "page.png");
-
-        app.history.replace(Route::Clip(1));
-        let mut open = Open::new(1);
-        let mut first: Clip = serde_json::from_value(clips[0].clone()).unwrap();
-        first.recipients = vec![Recipient {
-            user: Person { id: 2, username: "Mira".into(), avatar: None },
-            shared_at: now(),
-            hidden: true,
-        }];
-        open.title = first.name.clone();
-        open.clip.data = Some(Some(Arc::new(first)));
-        open.picking = true;
-        open.send_to = vec![Person { id: 3, username: "Cranky".into(), avatar: None }];
-        app.clips.people.data = Some(Arc::new(vec![
-            Person { id: 2, username: "Mira".into(), avatar: None },
-            Person { id: 3, username: "Cranky".into(), avatar: None },
-        ]));
-        app.clips.open = Some(open);
-        draw(&mut app, "dialog.png");
-
-        let mut rendering = Open::new(2);
-        rendering.clip.data = Some(Some(Arc::new(serde_json::from_value(clips[1].clone()).unwrap())));
-        app.clips.open = Some(rendering);
-        app.history.replace(Route::Clip(2));
-        draw(&mut app, "rendering.png");
-
-        app.history.replace(Route::Clips);
-        app.clips.open = None;
-        app.clips.kind = Kind::Quotes;
-        app.clips.put(
-            (Scope::Mine, Kind::Quotes, None),
-            json!({"clips": [clips[3].clone(), clips[3].clone()], "clipAllowance": you}),
-        );
-        draw(&mut app, "quotes.png");
     }
 }

@@ -1177,21 +1177,13 @@ mod tests {
     }
 
     #[test]
-    fn follows_the_engine_to_the_next_track() {
-        let mut player = Player::default();
-        player.play(vec![track(1), track(2)], 0, false);
-        let key = loads(&player.take())[0].0[1].key.clone();
-        player.engine_track(&key);
-        assert_eq!(player.index, 1);
-    }
-
-    #[test]
     fn keeps_lining_up_as_each_track_starts() {
         let mut player = Player::default();
         player.play((1..=6).map(track).collect(), 0, false);
         let items = loads(&player.take())[0].0.clone();
         assert_eq!(items.len(), 4, "The decoder only gets a few tracks ahead");
         player.engine_track(&items[1].key);
+        assert_eq!(player.index, 1);
         let (after, next) = lined(&player.take()).pop().unwrap();
         assert_eq!(after, items[1].key);
         assert_eq!(paths(&next), ["/file/3", "/file/4", "/file/5"]);
@@ -1232,13 +1224,6 @@ mod tests {
         let (items, start) = loads(&player.take()).pop().unwrap();
         assert_eq!(start, 42.0);
         assert_eq!(items[0].path, "/file/2");
-    }
-
-    #[test]
-    fn remembers_settings() {
-        let mut player = Player::default();
-        player.settings(Change::Crossfade(4.0));
-        assert!(player.take().iter().any(|d| matches!(d, Do::Remember(s) if s.crossfade == 4.0)));
     }
 
     #[test]

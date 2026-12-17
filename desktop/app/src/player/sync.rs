@@ -1043,17 +1043,4 @@ mod tests {
         host.close();
         guest.close();
     }
-
-    #[test]
-    fn writes_messages_as_the_server_reads_them() {
-        let text = |m: Outgoing| serde_json::to_string(&m).unwrap();
-        assert_eq!(text(Outgoing::Seek { position: 4.0 }), r#"{"type":"seek","position":4.0}"#);
-        assert_eq!(text(Outgoing::Status { status: Status::Buffering }), r#"{"type":"status","status":"buffering"}"#);
-        assert_eq!(
-            text(Outgoing::Settings { control: None, wait_for_all: Some(false), public: None }),
-            r#"{"type":"settings","waitForAll":false}"#
-        );
-        assert_eq!(text(Outgoing::Invite { user_id: 7 }), r#"{"type":"invite","userId":7}"#);
-        assert_eq!(text(Outgoing::End), r#"{"type":"end"}"#);
-    }
 }

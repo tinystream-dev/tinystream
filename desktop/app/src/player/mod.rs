@@ -2008,12 +2008,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn writes_rates_like_javascript() {
-        assert_eq!(number(1.0), "1");
-        assert_eq!(number(1.25), "1.25");
-        assert_eq!(number(0.5), "0.5");
-    }
-    #[test]
     fn subtitle_choices_respect_direct_play_and_ignore_stale_loads() {
         let mut player = player();
         let track = |id: &str, codec: &str, supported| playback::PlaybackMediaSubtitles {

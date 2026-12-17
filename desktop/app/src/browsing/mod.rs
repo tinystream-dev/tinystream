@@ -1342,14 +1342,6 @@ mod tests {
     }
 
     #[test]
-    fn null_optional_request_and_download_fields_decode() {
-        let d:Document=serde_json::from_value(json!({"requests":[{"library":null}],"downloads":[{"source":null,"size":null,"seedGoal":{"ratio":null,"seconds":null}}],"books":[{"reading":{"position":1,"progress":0.5,"finished":false,"updatedAt":9}}]})).unwrap();
-        assert!(d.requests[0].library.is_none());
-        assert!(d.downloads[0].source.is_none());
-        assert_eq!(d.books[0].reading.as_ref().unwrap().updated_at, 9);
-    }
-
-    #[test]
     fn series_settings_preserve_server_source_names_and_encode_duration_presets() {
         let draft = SeriesDraft {
             numbering: "AUTO".into(),

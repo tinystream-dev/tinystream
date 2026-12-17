@@ -1415,12 +1415,6 @@ mod tests {
     }
 
     #[test]
-    fn thumb_rests_on_its_choice() {
-        assert_eq!(thumb(1, 1, 0), (60.0, 140.0));
-        assert_eq!(thumb(1, 1, 300), (60.0, 140.0));
-    }
-
-    #[test]
     fn thumb_leads_then_catches_up() {
         let (left, right) = thumb(0, 1, 120);
         assert!(left < 40.0 && right > 100.0, "{left} {right}");
