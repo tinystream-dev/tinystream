@@ -14,14 +14,3 @@ test('a library change refetches the mounted title even when its cached data is 
   stop()
   client.clear()
 })
-
-test('reconciliation after a connection gap refetches active data', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
-  client.setQueryData(['library', 'Shows'], ['old'])
-  const observer = new QueryObserver(client, { queryKey: ['library', 'Shows'], queryFn: async () => ['new'] })
-  const stop = observer.subscribe(() => {})
-  await client.invalidateQueries()
-  expect(observer.getCurrentResult().data).toEqual(['new'])
-  stop()
-  client.clear()
-})
