@@ -730,10 +730,8 @@ export function createPlayer<T extends MusicTrack>(host: MusicHost<T>, codecs: I
         set({ queue: keep(tracks) })
         if (engine && state.index === index) lineUp()
       }
-      const here = position()
-      const local = here ? state.queue.slice(0, state.index).reduce((n, e) => n + e.track.duration, 0) + here.time : 0
-      const target = state.queue.slice(0, index).reduce((n, e) => n + e.track.duration, 0) + time
-      const off = !engine || state.index !== index || (playing ? Math.abs(local - target) > 0.35 : Math.abs(local - target) > 1)
+      const here = engine?.position()
+      const off = !here || here.key !== state.queue[index]?.uid || state.index !== index || Math.abs(here.time - time) > (playing ? 0.35 : 1)
       if (off) {
         await jump(index, playing, false, time)
         return
