@@ -123,6 +123,23 @@ pub(super) fn book_tile<'a>(
             .boxed(),
     )
 }
+fn group_books(books: Vec<&Book>) -> Vec<(Option<&str>, Vec<&Book>)> {
+    let mut groups: Vec<(Option<&str>, Vec<&Book>)> = Vec::new();
+    let mut indices = std::collections::HashMap::new();
+    for book in books {
+        if let Some(series) = &book.series {
+            let index = *indices.entry(series.to_ascii_lowercase()).or_insert(groups.len());
+            if let Some((name, members)) = groups.get_mut(index) {
+                *name = members[0].series.as_deref();
+                members.push(book);
+                continue;
+            }
+        }
+        groups.push((None, vec![book]));
+    }
+    groups
+}
+
 pub(super) fn books<'a>(b: &'a Browsing, name: &str, series: Option<&str>, look: &Look) -> View<'a> {
     let key = Key::Books(name.into());
     let Some(d) = b.data(&key) else { return pending(b, &key, look) };
@@ -236,34 +253,8 @@ pub(super) fn books<'a>(b: &'a Browsing, name: &str, series: Option<&str>, look:
             .boxed(),
         );
     }
-    let mut groups: Vec<(Option<&str>, Vec<&Book>)> = Vec::new();
-    if series.is_some() {
-        for book in books {
-            groups.push((None, vec![book]));
-        }
-    } else {
-        for book in &books {
-            let members = book
-                .series
-                .as_deref()
-                .map(|s| {
-                    books
-                        .iter()
-                        .filter(|b| b.series.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(s)))
-                        .copied()
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            if members.len() < 2 {
-                groups.push((None, vec![book]));
-            } else if !groups
-                .iter()
-                .any(|(s, _)| s.is_some_and(|s| book.series.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(s))))
-            {
-                groups.push((book.series.as_deref(), members));
-            }
-        }
-    }
+    let groups =
+        if series.is_some() { books.into_iter().map(|book| (None, vec![book])).collect() } else { group_books(books) };
     let l = *look;
     let library = name.to_owned();
     let volume = series.is_some();
@@ -288,6 +279,29 @@ pub(super) fn books<'a>(b: &'a Browsing, name: &str, series: Option<&str>, look:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn series_follow_the_filtered_order_and_keep_the_current_cover() {
+        let mut books = [Some("Orbit"), None, Some("Other"), Some("ORBIT"), Some("other"), Some("orbit")]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| Book { id: i as i64, series: name.map(str::to_owned), ..Default::default() })
+            .collect::<Vec<_>>();
+        books[3].reading = Some(Reading { position: 1.0, ..Default::default() });
+        let groups = group_books(books.iter().collect());
+        assert_eq!(
+            groups.iter().map(|(name, members)| (*name, members.len())).collect::<Vec<_>>(),
+            [(Some("Orbit"), 3), (None, 1), (Some("Other"), 2)]
+        );
+        assert_eq!(groups[1].1[0].id, 1);
+        assert_eq!(current_book(&groups[0].1).unwrap().id, 3);
+
+        let filtered = group_books(vec![&books[5], &books[2], &books[0]]);
+        assert_eq!(filtered[0].0, Some("orbit"));
+        assert_eq!(filtered[0].1.iter().map(|b| b.id).collect::<Vec<_>>(), [5, 0]);
+        assert_eq!(filtered[1].0, None);
+        assert_eq!(filtered[1].1[0].id, 2);
+    }
 
     #[test]
     fn continues_the_most_recently_read_volume_then_moves_past_the_last_finished_one() {
