@@ -90,7 +90,7 @@ impl ClipPlayer {
         let prefs = Prefs::load(server, user);
         let volume = prefs.f64("volume").unwrap_or(1.0).clamp(0.0, 1.0);
         let mut player = Self {
-            screen: engine.as_ref().map(|engine| Screen::new(engine.mpv.clone())),
+            screen: engine.as_ref().map(|engine| Screen::new(engine.mpv().clone())),
             error: engine.is_none().then(|| "the video player couldn't start".to_owned()),
             engine,
             prefs: (!muted).then_some(prefs),

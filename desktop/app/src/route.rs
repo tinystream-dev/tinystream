@@ -29,13 +29,13 @@ pub enum Route {
     Album(u64),
     Playlist(u64),
     Book(u64),
-    Read(u64),
+    Read(u64, Option<i64>),
     Together(String),
     Listen(String),
 }
 
 impl Route {
-    /// Parses a path like `/title/12`, ignoring any query or fragment but a video's start (`t`).
+    /// Parses a web path and any parameters used by its desktop screen.
     pub fn parse(path: &str) -> Option<Self> {
         let path = path.split('#').next().unwrap_or_default();
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
@@ -71,7 +71,10 @@ impl Route {
             ["album", n] => Self::Album(id(n)?),
             ["playlist", n] => Self::Playlist(id(n)?),
             ["book", n] => Self::Book(id(n)?),
-            ["read", n] => Self::Read(id(n)?),
+            ["read", n] => Self::Read(
+                id(n)?,
+                query.split('&').find_map(|pair| pair.strip_prefix("quote=")).and_then(|quote| quote.parse().ok()),
+            ),
             ["together", code] => Self::Together(code.to_owned()),
             ["listen", code] => Self::Listen(code.to_owned()),
             _ => return None,
@@ -106,7 +109,8 @@ impl fmt::Display for Route {
             Self::Album(id) => write!(f, "/album/{id}"),
             Self::Playlist(id) => write!(f, "/playlist/{id}"),
             Self::Book(id) => write!(f, "/book/{id}"),
-            Self::Read(id) => write!(f, "/read/{id}"),
+            Self::Read(id, None) => write!(f, "/read/{id}"),
+            Self::Read(id, Some(quote)) => write!(f, "/read/{id}?quote={quote}"),
             Self::Together(code) => write!(f, "/together/{}", encode(code)),
             Self::Listen(code) => write!(f, "/listen/{}", encode(code)),
         }
@@ -249,7 +253,8 @@ mod tests {
             Route::Together("AB12".into()),
             Route::Watch(9, Some(95)),
             Route::Clip(42),
-            Route::Read(3),
+            Route::Read(3, None),
+            Route::Read(3, Some(42)),
         ] {
             assert_eq!(Route::parse(&route.to_string()), Some(route));
         }

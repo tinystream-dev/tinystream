@@ -130,6 +130,8 @@ pub struct Books {
     pub menu: Option<usize>,
     pub note: String,
     pub opened_quote: Option<i64>,
+    quote_anchor: Option<i64>,
+    pending_quote: Option<i64>,
     pub busy: bool,
     pub can_quote: bool,
     pub can_edit: bool,
@@ -168,6 +170,8 @@ impl Default for Books {
             menu: None,
             note: String::new(),
             opened_quote: None,
+            quote_anchor: None,
+            pending_quote: None,
             busy: false,
             can_quote: false,
             can_edit: false,
@@ -203,10 +207,10 @@ impl Books {
     }
 
     pub fn follow(&mut self, generation: u64, route: &Route, api: &Api, effects: &mut Vec<Effect>) {
-        let (id, reading) = match route {
-            Route::Book(id) => (Some(*id as i64), false),
-            Route::Read(id) => (Some(*id as i64), true),
-            _ => (None, false),
+        let (id, reading, quote) = match route {
+            Route::Book(id) => (Some(*id as i64), false, None),
+            Route::Read(id, quote) => (Some(*id as i64), true, *quote),
+            _ => (None, false, None),
         };
         if !reading && self.reading {
             self.flush(effects);
@@ -223,6 +227,18 @@ impl Books {
         }
         if reading && self.detail.is_some() && self.document.is_none() && !self.loading && self.error.is_none() {
             self.load_document(effects);
+        }
+        if self.quote_anchor != quote {
+            self.quote_anchor = quote;
+            self.pending_quote = quote;
+        }
+        if self.document.is_some()
+            && self.detail.is_some()
+            && let Some(id) = self.pending_quote.take()
+            && let Some(range) = self.quotes().iter().find(|quote| quote.id == id).and_then(Quote::range)
+        {
+            self.update(Message::Jump(range.start), effects);
+            self.update(Message::OpenQuote(id), effects);
         }
     }
 
@@ -286,6 +302,17 @@ impl Books {
         self.position = position;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
         self.observed_ms = now.max(self.observed_ms + 1);
+    }
+
+    fn save_position(&mut self, position: usize, effects: &mut Vec<Effect>) {
+        if position != self.position {
+            self.observe(position);
+            let revision = self.observed_ms;
+            self.request(effects, async move {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                Message::Save(revision)
+            });
+        }
     }
 
     pub fn flush(&mut self, effects: &mut Vec<Effect>) {
@@ -385,20 +412,20 @@ impl Books {
                 self.viewport = height;
                 if let Some(doc) = &self.document {
                     let position = self.metrics.lock().unwrap().position(doc, y, height, self.anchor());
-                    if position != self.position {
-                        self.observe(position);
-                        let revision = self.observed_ms;
-                        self.request(effects, async move {
-                            tokio::time::sleep(Duration::from_millis(1500)).await;
-                            Message::Save(revision)
-                        });
-                    }
+                    self.save_position(position, effects);
                 }
             },
             Message::LaidOut => {
                 if let Some(doc) = &self.document {
-                    let y = self.metrics.lock().unwrap().y(doc, self.position);
-                    self.scroll(y - self.anchor(), effects);
+                    let (fits, y) = {
+                        let metrics = self.metrics.lock().unwrap();
+                        (metrics.fits(self.viewport), metrics.y(doc, self.position))
+                    };
+                    if self.reading && fits {
+                        self.save_position(doc.length, effects);
+                    } else {
+                        self.scroll(y - self.anchor(), effects);
+                    }
                 }
             },
             Message::Jump(position) => {
@@ -643,6 +670,58 @@ mod tests {
         books.update(Message::Document(2, Ok(document())), &mut Vec::new());
         assert!(books.document.is_some());
     }
+
+    #[test]
+    fn a_book_that_fits_is_saved_as_complete_without_scrolling() {
+        let doc = document();
+        let mut books = Books { id: Some(1), document: Some(doc.clone()), reading: true, ..Books::default() };
+        let mut effects = vec![];
+        books.update(Message::Viewport(500.0), &mut effects);
+        for height in [0.0, 501.0] {
+            books.metrics.lock().unwrap().total = height;
+            books.update(Message::LaidOut, &mut effects);
+            assert_eq!(books.position, 0);
+            assert!(matches!(effects.pop(), Some(Effect::Operate(_))));
+        }
+
+        books.metrics.lock().unwrap().total = 500.0;
+        books.update(Message::LaidOut, &mut effects);
+        assert_eq!(books.position, doc.length);
+        assert!(matches!(effects.pop(), Some(Effect::Request(_))));
+        books.update(Message::LaidOut, &mut effects);
+        assert!(effects.is_empty());
+    }
+
+    #[test]
+    fn reader_deep_links_open_the_quote_once_when_the_book_is_ready() {
+        let mut books = Books::default();
+        let api = Api::new("http://localhost:9876/".parse().unwrap(), None).unwrap();
+        let mut effects = vec![];
+        let route = Route::parse("/read/1?quote=42").unwrap();
+        books.follow(0, &route, &api, &mut effects);
+        let quote = |id, start| Quote {
+            id,
+            quote: Some(QuoteText { range: Some(Range { start, end: start + 5 }), ..QuoteText::default() }),
+            ..Quote::default()
+        };
+        let detail = Detail { quotes: vec![quote(41, 12), quote(42, 30)], ..Detail::default() };
+        books.update(Message::Detail(1, Ok(Arc::new(detail))), &mut effects);
+        books.follow(0, &route, &api, &mut effects);
+        assert_eq!(books.opened_quote, None);
+
+        books.update(Message::Document(1, Ok(document())), &mut effects);
+        books.follow(0, &route, &api, &mut effects);
+        assert_eq!(books.position, 30);
+        assert_eq!(books.opened_quote, Some(42));
+        assert!(books.show_quotes);
+
+        books.update(Message::ClearSelection, &mut effects);
+        books.follow(0, &route, &api, &mut effects);
+        assert_eq!(books.opened_quote, None);
+        books.follow(0, &Route::Read(1, Some(41)), &api, &mut effects);
+        assert_eq!(books.position, 12);
+        assert_eq!(books.opened_quote, Some(41));
+    }
     #[test]
     fn selection_and_keyboard_navigation_use_character_positions() {
         let mut books = Books { id: Some(1), document: Some(document()), ..Books::default() };
@@ -663,7 +742,7 @@ mod tests {
         use iced_core::Size;
         let dir = std::path::Path::new("/tmp/cobia-reader-qa");
         std::fs::create_dir_all(dir).unwrap();
-        let mut app = crate::app::App::new(Route::Read(1), crate::window_state::WindowState::default());
+        let mut app = crate::app::App::new(Route::Read(1, None), crate::window_state::WindowState::default());
         app.session.screen = crate::session::Screen::Ready;
         app.books.id = Some(1);
         app.books.reading = true;

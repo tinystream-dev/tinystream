@@ -23,8 +23,8 @@ use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use super::tracks::{self, AudioChoice, SubtitleChoice, same_audio, same_subtitle};
-use crate::api::Api;
 use crate::api::playback::{Playback, PlaybackMediaSubtitles as Subtitle};
+use crate::api::{Api, RoomSocketError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,6 +146,7 @@ pub struct Snapshot {
     pub you: Option<u64>,
     pub connected: bool,
     pub ended: bool,
+    pub terminal_error: Option<&'static str>,
     /// The last thing the server refused, in words.
     pub error: Option<(String, Instant)>,
 }
@@ -363,13 +364,22 @@ impl SyncClient {
     async fn run(self, api: Api) {
         let mut retry = 0;
         while !self.closed.load(Ordering::Relaxed) {
-            if let Err(error) = self.session(&api, &mut retry).await {
-                tracing::info!("watch together connection: {error}");
-            }
+            let result = self.session(&api, &mut retry).await;
             {
                 let mut inner = self.lock();
                 inner.outbox = None;
                 inner.snap.connected = false;
+                match result {
+                    Err(RoomSocketError::Retry(error)) => tracing::info!("watch together connection: {error}"),
+                    Err(RoomSocketError::Ended(error)) => {
+                        inner.snap.ended = true;
+                        inner.snap.terminal_error = Some(error);
+                        self.closed.store(true, Ordering::Relaxed);
+                        self.attached.fetch_add(1, Ordering::Relaxed);
+                        inner.steer = None;
+                    },
+                    Ok(()) => {},
+                }
                 inner.changed();
                 if inner.snap.ended {
                     return;
@@ -385,7 +395,7 @@ impl SyncClient {
         }
     }
 
-    async fn session(&self, api: &Api, retry: &mut u32) -> Result<(), String> {
+    async fn session(&self, api: &Api, retry: &mut u32) -> Result<(), RoomSocketError> {
         let mut url = api.origin.join(&format!("api/together/{}/ws", self.code)).map_err(|e| e.to_string())?;
         url.set_scheme(if api.origin.scheme() == "https" { "wss" } else { "ws" }).map_err(|_| "bad address")?;
         if let Some(name) = self.lock().name.clone() {
@@ -400,7 +410,7 @@ impl SyncClient {
         let (socket, _) = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(request))
             .await
             .map_err(|_| "timed out")?
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| RoomSocketError::handshake(&error, || error.to_string()))?;
         let (mut write, mut read) = socket.split();
         let (send, mut outbox) = mpsc::unbounded_channel();
         {
@@ -457,10 +467,16 @@ impl SyncClient {
         self.lock().send(&message);
     }
 
+    fn send_and_predict(&self, message: Outgoing, change: impl FnOnce(&mut Clock, f64)) {
+        let mut inner = self.lock();
+        if inner.send(&message) {
+            inner.predict(change);
+        }
+    }
+
     pub fn play(&self, position: f64) {
-        self.send(Outgoing::Play { position });
         // The server starts everyone a moment from now; so do we.
-        self.lock().predict(|c, now| {
+        self.send_and_predict(Outgoing::Play { position }, |c, now| {
             c.paused = false;
             c.running = true;
             c.position = position;
@@ -469,8 +485,7 @@ impl SyncClient {
     }
 
     pub fn pause(&self, position: f64) {
-        self.send(Outgoing::Pause { position });
-        self.lock().predict(|c, _| {
+        self.send_and_predict(Outgoing::Pause { position }, |c, _| {
             c.paused = true;
             c.running = false;
             c.position = position;
@@ -478,16 +493,14 @@ impl SyncClient {
     }
 
     pub fn seek(&self, position: f64) {
-        self.send(Outgoing::Seek { position });
-        self.lock().predict(|c, _| {
+        self.send_and_predict(Outgoing::Seek { position }, |c, _| {
             c.running = false;
             c.position = position;
         });
     }
 
     pub fn set_rate(&self, rate: f64) {
-        self.send(Outgoing::Rate { rate });
-        self.lock().predict(|c, now| {
+        self.send_and_predict(Outgoing::Rate { rate }, |c, now| {
             c.position = position_at(c, now);
             c.rate = rate;
         });
@@ -579,10 +592,11 @@ impl Inner {
         }
     }
 
-    fn send(&self, message: &Outgoing) {
+    fn send(&self, message: &Outgoing) -> bool {
         if let (Some(outbox), Ok(text)) = (&self.outbox, serde_json::to_string(message)) {
-            let _ = outbox.send(text);
+            return outbox.send(text).is_ok();
         }
+        false
     }
 
     fn ping(&mut self) {
@@ -819,6 +833,53 @@ mod tests {
     }
 
     #[test]
+    fn watch_together_retries_transient_handshakes_and_stops_when_access_is_lost() {
+        crate::test_support::run(async {
+            let (api, server) =
+                crate::test_support::room_handshakes("/api/together/ROOM/ws", &["503 Retry", "403 Forbidden"]).await;
+            let client = SyncClient::new("ROOM".into(), None);
+            client.closed.store(false, Ordering::Relaxed);
+            tokio::time::timeout(Duration::from_secs(3), client.clone().run(api)).await.unwrap();
+            let snapshot = client.snapshot();
+            assert!(!snapshot.connected);
+            assert!(snapshot.ended);
+            assert_eq!(snapshot.terminal_error, Some("You no longer have access to this room."));
+            server.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn disconnected_watch_commands_do_not_change_the_room_clock() {
+        let client = SyncClient::new("ROOM".into(), None);
+        client.lock().receive(
+            r#"{"type":"state","mediaId":1,"host":{"id":1,"name":"host"},"public":false,
+                "settings":{"control":"everyone","waitForAll":true},"tracks":{},
+                "clock":{"paused":true,"running":false,"position":4.0,"at":10.0,"rate":1.0},"members":[]}"#,
+            &client,
+        );
+        let clock = || client.snapshot().room.unwrap().clock;
+        let (disconnected, receiver) = mpsc::unbounded_channel();
+        drop(receiver);
+        for outbox in [None, Some(disconnected)] {
+            client.lock().outbox = outbox;
+            client.play(6.0);
+            client.pause(15.0);
+            client.seek(22.0);
+            client.set_rate(1.5);
+            let current = clock();
+            assert_eq!((current.position, current.at, current.rate), (4.0, 10.0, 1.0));
+            assert!(current.paused);
+        }
+
+        let (send, mut receive) = mpsc::unbounded_channel();
+        client.lock().outbox = Some(send);
+        client.play(9.0);
+        assert!(receive.try_recv().is_ok());
+        assert_eq!(clock().position, 9.0);
+        assert!(clock().running);
+    }
+
+    #[test]
     fn replacement_players_start_when_the_room_releases_them() {
         let video = concat!(env!("CARGO_MANIFEST_DIR"), "/../mpv/tests/data/testsrc.mp4");
         let client = SyncClient::new("test".into(), None);
@@ -890,6 +951,8 @@ mod tests {
         }
         let duration = mpv.get_property::<f64>("duration").unwrap();
         let client = SyncClient::new("test".into(), None);
+        let (send, _outgoing) = mpsc::unbounded_channel();
+        client.lock().outbox = Some(send);
         let state = |position: f64, at: f64| {
             format!(
                 r#"{{"type":"state","mediaId":1,"host":{{"id":1,"name":"host"}},"public":false,
@@ -987,9 +1050,9 @@ mod tests {
         engine.set("vo", "null");
         engine.set("ao", "null");
         engine.load(&Source::Direct.path(&format!("api/together/{code}/media/{id}"), None, None), guest.target(), true);
-        wait("the file loading", &|| engine.mpv.get_property::<f64>("time-pos").is_ok());
-        let duration = engine.mpv.get_property::<f64>("duration").unwrap();
-        guest.attach(engine.mpv.clone(), id, duration, true, Arc::new(|_| {}));
+        wait("the file loading", &|| engine.mpv().get_property::<f64>("time-pos").is_ok());
+        let duration = engine.mpv().get_property::<f64>("duration").unwrap();
+        guest.attach(engine.mpv().clone(), id, duration, true, Arc::new(|_| {}));
         let me = guest.snapshot().you;
         wait("the guest saying it's ready", &|| {
             host.snapshot()
@@ -1003,7 +1066,7 @@ mod tests {
         let drift = |what: &str| {
             let mut worst: f64 = 0.0;
             for _ in 0..20 {
-                let at = engine.mpv.get_property::<f64>("time-pos").unwrap();
+                let at = engine.mpv().get_property::<f64>("time-pos").unwrap();
                 worst = worst.max((at - host.target()).abs());
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -1014,7 +1077,7 @@ mod tests {
 
         host.seek(40.0);
         wait("the guest following a seek", &|| {
-            engine.mpv.get_property::<f64>("time-pos").is_ok_and(|at| (at - 40.0).abs() < 0.05)
+            engine.mpv().get_property::<f64>("time-pos").is_ok_and(|at| (at - 40.0).abs() < 0.05)
         });
         host.play(40.0);
         std::thread::sleep(Duration::from_secs(3));
@@ -1025,8 +1088,8 @@ mod tests {
             host.snapshot().room.is_some_and(|room| room.clock.paused && room.clock.position == 42.0)
         });
         wait("the guest holding still", &|| {
-            engine.mpv.get_property::<bool>("pause").unwrap_or(false)
-                && engine.mpv.get_property::<f64>("time-pos").is_ok_and(|at| (at - 42.0).abs() < 0.05)
+            engine.mpv().get_property::<bool>("pause").unwrap_or(false)
+                && engine.mpv().get_property::<f64>("time-pos").is_ok_and(|at| (at - 42.0).abs() < 0.05)
         });
 
         // Guests can't invite; the host's invites show in the room.

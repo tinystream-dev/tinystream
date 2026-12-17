@@ -93,6 +93,7 @@ pub enum Message {
     CloseRequested,
     Quit,
     OpenLink(String),
+    AccountLinkBlocked,
     LinkChoice(u8),
     Shown,
     HideRequested,
@@ -293,6 +294,9 @@ impl App {
         }
         self.follow_title_theme();
         self.follow_downloads(effects);
+        if !self.shell_shortcuts_available() {
+            self.keys = Keys::default();
+        }
         let active = self.player.as_ref().is_some_and(crate::player::Player::playback_active);
         if active != self.video_active {
             self.video_active = active;
@@ -599,6 +603,9 @@ impl App {
                 }
             },
             Message::OpenLink(link) => self.pending_link = Some(link),
+            Message::AccountLinkBlocked => {
+                self.toast("Sign out to use this link.".into(), None, crate::ui::overlay::Tone::Quiet, effects);
+            },
             Message::HideRequested if self.tray_available && self.session.config.show_tray => self.hide(effects),
             Message::HideRequested => {},
             Message::CloseRequested
@@ -620,7 +627,8 @@ impl App {
             },
             Message::Chrome(message) => effects.extend(self.chrome.update(message).map(Effect::Window)),
             Message::ButtonLayout(layout) => self.chrome.layout = layout,
-            Message::Shortcut(shortcut) => self.shortcut(shortcut, effects),
+            Message::Shortcut(shortcut) if self.allows_shortcut(&shortcut) => self.shortcut(shortcut, effects),
+            Message::Shortcut(_) => {},
             Message::HostRoom(id) => {
                 self.pending_host = Some(id);
                 self.navigate(Route::Watch(id as u64, None), effects);
@@ -950,6 +958,12 @@ impl App {
             return;
         }
         let Some(together) = &mut self.together else { return };
+        if together.snap.terminal_error.is_some() {
+            if let Some(mut player) = self.player.take() {
+                player.save(effects);
+            }
+            return;
+        }
         let Some(state) = together.snap.room.as_ref() else { return };
         let media_id = state.media_id;
         if together.snap.ended {
@@ -1156,7 +1170,7 @@ impl App {
             }
         }
         if status != event::Status::Captured
-            && matches!(self.history.current().route, Route::Read(_))
+            && matches!(self.history.current().route, Route::Read(..))
             && let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
             && let Some(message) = self.books.key(key, *modifiers)
         {
@@ -1177,13 +1191,15 @@ impl App {
             return Some(message);
         }
         let watching = matches!(self.history.current().route, Route::Watch(..) | Route::Together(_));
-        self.listen_in(event, status, watching)
+        self.listen_in(event, status, watching, false)
     }
 
-    pub fn listen_in(&mut self, event: &Event, status: event::Status, watching: bool) -> Option<Message> {
-        if self.clips.pip()
-            && let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
-        {
+    pub fn listen_in(&mut self, event: &Event, status: event::Status, watching: bool, pip: bool) -> Option<Message> {
+        if pip && self.clips.pip() {
+            let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else { return None };
+            if status == event::Status::Captured {
+                return None;
+            }
             let open = self.clips.open.as_mut()?;
             return open
                 .player
@@ -1225,6 +1241,7 @@ impl App {
                 _ => {},
             }
         }
+        let shell_shortcuts = self.shell_shortcuts_available();
         match event {
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
                 if *key == keyboard::Key::Named(keyboard::key::Named::Tab) =>
@@ -1234,9 +1251,7 @@ impl App {
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
                 if modifiers.command()
                     && matches!(key.as_ref(), keyboard::Key::Character("k" | "K"))
-                    && self.session.removing.is_none()
-                    && !self.gallery.as_ref().is_some_and(|g| g.modal_open())
-                    && matches!(self.overlay, None | Some(Overlay::Search)) =>
+                    && self.allows_shortcut(&Shortcut::ToggleSearch) =>
             {
                 Some(Message::Shortcut(Shortcut::ToggleSearch))
             },
@@ -1255,7 +1270,7 @@ impl App {
                 let player = self.player.as_mut()?;
                 match player.key(key, modified_key, *modifiers, fullscreen) {
                     Some(message) => Some(Message::Player(player.serial, message)),
-                    None if player.clipping.is_some() => None,
+                    None if player.clipping.is_some() || !shell_shortcuts => None,
                     None => self.keys.press(modified_key, *modifiers, Instant::now()).map(Message::Shortcut),
                 }
             },
@@ -1263,11 +1278,13 @@ impl App {
                 let player = self.player.as_ref()?;
                 Some(Message::Player(player.serial, crate::player::Message::Poke))
             },
-            Event::Keyboard(keyboard::Event::KeyPressed { modified_key: key, modifiers, .. }) => {
+            Event::Keyboard(keyboard::Event::KeyPressed { modified_key: key, modifiers, .. }) if shell_shortcuts => {
                 self.keys.press(key, *modifiers, Instant::now()).map(Message::Shortcut)
             },
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) => Some(Message::Shortcut(Shortcut::Back)),
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) => {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back)) if shell_shortcuts => {
+                Some(Message::Shortcut(Shortcut::Back))
+            },
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Forward)) if shell_shortcuts => {
                 Some(Message::Shortcut(Shortcut::Forward))
             },
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
@@ -1277,11 +1294,34 @@ impl App {
         }
     }
 
+    fn shell_shortcuts_available(&self) -> bool {
+        self.overlay.is_none() && self.shell_input_available()
+    }
+
+    fn shell_input_available(&self) -> bool {
+        self.session.screen == crate::session::Screen::Ready
+            && self.session.removing.is_none()
+            && self.browsing.dialog.is_none()
+            && self.unknown_link.is_none()
+            && !self.gallery.as_ref().is_some_and(|g| g.modal_open())
+            && !self.music.fullscreen
+            && !self.music.expanded
+    }
+
+    fn allows_shortcut(&self, shortcut: &Shortcut) -> bool {
+        match shortcut {
+            Shortcut::Zoom(_) => true,
+            Shortcut::ToggleSearch if self.overlay == Some(Overlay::Search) => self.shell_input_available(),
+            _ => self.shell_shortcuts_available(),
+        }
+    }
+
     /// Keys for the open clip's player, as `ClipPlayer.tsx` listens for them.
     fn clip_key(&mut self, event: &Event, status: event::Status) -> Option<Message> {
         let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else { return None };
         if status == event::Status::Captured
             || self.overlay.is_some()
+            || self.clips.pip()
             || !matches!(self.history.current().route, Route::Clip(_))
         {
             return None;
@@ -1412,8 +1452,41 @@ mod tests {
     }
 
     #[test]
+    fn clip_pip_shortcuts_only_handle_uncaptured_keys_in_the_pip_window() {
+        use crate::player::clip_player::{ClipPlayer, Message as ClipMessage};
+        let mut app = App::new(Route::Clip(1), WindowState::default());
+        app.session.screen = crate::session::Screen::Ready;
+        let api = crate::api::Api::new("http://localhost:9876/".parse().unwrap(), None).unwrap();
+        let mut effects = vec![];
+        app.clips.follow(
+            app.session.generation,
+            &Route::Clip(1),
+            crate::clips::Context { api: &api, runtime: None, who: (0, 0), origin: String::new() },
+            &mut effects,
+        );
+        let mut player = ClipPlayer::new(api, None, "", true, (0, 0), Arc::new(|_| Message::Quit), &mut effects);
+        player.pip = true;
+        app.clips.open.as_mut().unwrap().player = Some(player);
+
+        let toggle = key("k", keyboard::Modifiers::empty());
+        assert!(app.listen(&toggle, event::Status::Ignored).is_none());
+        assert!(app.listen_in(&toggle, event::Status::Captured, true, true).is_none());
+        assert!(matches!(
+            app.listen_in(&toggle, event::Status::Ignored, true, true),
+            Some(Message::Clips(_, crate::clips::Message::Player(1, ClipMessage::Toggle)))
+        ));
+        for (character, expected) in [("k", Shortcut::ToggleSearch), ("=", Shortcut::Zoom(1))] {
+            let event = key(character, keyboard::Modifiers::COMMAND);
+            assert!(matches!(app.listen(&event, event::Status::Captured), Some(Message::Shortcut(s)) if s == expected));
+        }
+        let quit = key("q", keyboard::Modifiers::COMMAND);
+        assert!(matches!(app.listen(&quit, event::Status::Ignored), Some(Message::Quit)));
+    }
+
+    #[test]
     fn search_toggles_while_typing() {
         let mut app = App::new(Route::Home, WindowState::default());
+        app.session.screen = crate::session::Screen::Ready;
         let mut effects = Vec::new();
         app.update(Message::Overlay(Some(Overlay::Search)), &mut effects);
 
@@ -1432,8 +1505,45 @@ mod tests {
     }
 
     #[test]
+    fn shell_shortcuts_only_run_in_the_active_shell() {
+        let mut app = App::new(Route::Downloads, WindowState::default());
+        let press =
+            |app: &mut App, character, modifiers| app.listen(&key(character, modifiers), event::Status::Ignored);
+        let bare = keyboard::Modifiers::empty();
+        let blocked = |app: &mut App| {
+            for character in ["/", "?", "n", "g", "h"] {
+                assert!(press(app, character, bare).is_none(), "{character} reached the shell");
+            }
+            assert!(press(app, "k", keyboard::Modifiers::COMMAND).is_none());
+            app.update(Message::Shortcut(Shortcut::Go(Route::Home)), &mut Vec::new());
+            assert_eq!(app.history.current().route, Route::Downloads);
+        };
+
+        blocked(&mut app);
+        app.session.screen = crate::session::Screen::Ready;
+        app.overlay = Some(Overlay::Credits);
+        blocked(&mut app);
+        app.overlay = None;
+        app.browsing.dialog = Some(crate::browsing::Dialog::Match(1));
+        blocked(&mut app);
+        app.browsing.dialog = None;
+        app.music.fullscreen = true;
+        blocked(&mut app);
+        app.music.fullscreen = false;
+        app.music.expanded = true;
+        blocked(&mut app);
+        app.music.expanded = false;
+
+        assert!(press(&mut app, "h", bare).is_none());
+        assert!(matches!(press(&mut app, "/", bare), Some(Message::Shortcut(Shortcut::Search))));
+        assert!(press(&mut app, "g", bare).is_none());
+        assert!(matches!(press(&mut app, "h", bare), Some(Message::Shortcut(Shortcut::Go(Route::Home)))));
+    }
+
+    #[test]
     fn shifted_slash_opens_shortcuts() {
         let mut app = App::new(Route::Home, WindowState::default());
+        app.session.screen = crate::session::Screen::Ready;
         let mut event = key("/", keyboard::Modifiers::SHIFT);
         if let Event::Keyboard(keyboard::Event::KeyPressed { modified_key, .. }) = &mut event {
             *modified_key = keyboard::Key::Character("?".into());

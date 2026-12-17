@@ -30,13 +30,17 @@ impl Metrics {
     }
 
     pub fn position(&self, doc: &Document, y: f32, viewport: f32, anchor: f32) -> usize {
-        if y > 0.0 && y + viewport >= self.total - 4.0 {
+        if self.fits(viewport) || (y > 0.0 && y + viewport >= self.total - 4.0) {
             return doc.length;
         }
         let i = self.tops.partition_point(|top| *top <= y + anchor).saturating_sub(1);
         let fraction = (y + anchor - self.tops.get(i).copied().unwrap_or(0.0))
             / self.heights.get(i).copied().unwrap_or(1.0).max(1.0);
         doc.position_of(i, fraction)
+    }
+
+    pub fn fits(&self, viewport: f32) -> bool {
+        self.total > 0.0 && self.total <= viewport
     }
 }
 

@@ -1199,7 +1199,9 @@ impl Music {
         self.fill_room_menu();
         if self.snapshot.ended {
             if self.room_gone.is_none() {
-                self.room_gone = Some("Whoever started this room has ended it.".into());
+                self.room_gone = Some(
+                    self.snapshot.error.clone().unwrap_or_else(|| "Whoever started this room has ended it.".into()),
+                );
                 self.player.leave_room();
             }
             return;

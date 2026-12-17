@@ -619,7 +619,7 @@ mod tests {
         let engine = crate::player::engine::Engine::local().unwrap();
         engine.set("ao", "null");
         engine.set("pause", true);
-        let mpv = &engine.mpv;
+        let mpv = engine.mpv();
         assert!(mpv.get_property::<String>("libass-version").is_err());
         let screen = Screen::new(mpv.clone());
         engine.listener(Some(&screen))(Box::new(|_| {}));

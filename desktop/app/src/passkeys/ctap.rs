@@ -441,6 +441,9 @@ fn select(devices: Vec<Device>, cancel: &AtomicBool) -> Result<Device, Error> {
     for thread in threads {
         let _ = thread.join();
     }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
+    }
     chosen.ok_or_else(|| explain(failure.unwrap_or(Failure::Cancelled)))
 }
 
@@ -659,6 +662,14 @@ mod tests {
         let mut device = Device::open(Box::new(key)).unwrap();
         let result = device.command(GET_ASSERTION, None, &AtomicBool::new(false), &|| {});
         assert!(matches!(result, Err(Failure::Status(ERR_NO_CREDENTIALS))));
+    }
+
+    #[test]
+    fn dismissed_selection_takes_precedence_over_a_sibling_error() {
+        let devices =
+            || (0..2).map(|_| Device { hid: Box::new(Sink(vec![])), channel: [1, 2, 3, 4], cbor: false }).collect();
+        assert!(matches!(select(devices(), &AtomicBool::new(true)), Err(Error::Cancelled)));
+        assert!(matches!(select(devices(), &AtomicBool::new(false)), Err(Error::Failed(_))));
     }
 
     #[test]

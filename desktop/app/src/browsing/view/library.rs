@@ -243,7 +243,7 @@ pub(super) fn books<'a>(b: &'a Browsing, name: &str, series: Option<&str>, look:
                     .primary()
                     .large()
                     .icon(Icon::BookOpen)
-                    .on_press(AppMessage::Navigate(Route::Read(current.id as u64)))
+                    .on_press(AppMessage::Navigate(Route::Read(current.id as u64, None)))
                     .boxed()
                 ]
                 .spacing(16)

@@ -38,6 +38,38 @@ pub struct Error {
     pub message: String,
 }
 
+pub enum RoomSocketError {
+    Retry(String),
+    Ended(&'static str),
+}
+
+impl RoomSocketError {
+    pub fn handshake(error: &tokio_tungstenite::tungstenite::Error, retry: impl FnOnce() -> String) -> Self {
+        use tokio_tungstenite::tungstenite::Error::Http;
+        if let Http(response) = error {
+            match response.status().as_u16() {
+                401 => return Self::Ended("Sign in to join this room."),
+                403 => return Self::Ended("You no longer have access to this room."),
+                404 => return Self::Ended("This room has ended, or the link isn’t right."),
+                _ => {},
+            }
+        }
+        Self::Retry(retry())
+    }
+}
+
+impl From<&str> for RoomSocketError {
+    fn from(message: &str) -> Self {
+        Self::Retry(message.into())
+    }
+}
+
+impl From<String> for RoomSocketError {
+    fn from(message: String) -> Self {
+        Self::Retry(message)
+    }
+}
+
 /// What a request says when the server can't be reached at all.
 const UNREACHABLE: &str = "Couldn't reach the server. Check the address and your connection.";
 

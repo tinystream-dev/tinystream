@@ -43,14 +43,14 @@ impl Viewer {
     pub fn open(path: &Path, hardware_decoding: bool, effects: &mut Vec<Effect>) -> Result<Self, String> {
         let engine = Engine::local()?;
         engine.set("hwdec", if hardware_decoding { "auto-safe" } else { "no" });
-        let screen = Screen::new(engine.mpv.clone());
+        let screen = Screen::new(engine.mpv().clone());
         let listener = engine.listener(Some(&screen));
         effects.push(Effect::Listen(Box::new(move |send| {
             listener(Box::new(move |update| send(AppMessage::LocalVideo(Message::Mpv(update)))));
         })));
         let file = url::Url::from_file_path(path).map_err(|_| "invalid local video path")?;
         engine.command(&["loadfile", file.as_str()]);
-        let volume = engine.mpv.get_property::<f64>("volume").unwrap_or(100.0) / 100.0;
+        let volume = engine.mpv().get_property::<f64>("volume").unwrap_or(100.0) / 100.0;
         Ok(Self {
             engine,
             screen,
@@ -70,7 +70,7 @@ impl Viewer {
             Message::Mpv(Update::Time(at)) => self.time = at,
             Message::Mpv(Update::Paused(paused)) => self.paused = paused,
             Message::Mpv(Update::Loaded(_)) => {
-                self.duration = self.engine.mpv.get_property::<f64>("duration").unwrap_or(0.0);
+                self.duration = self.engine.mpv().get_property::<f64>("duration").unwrap_or(0.0);
             },
             Message::Mpv(Update::Failed(error)) => self.error = Some(error),
             Message::Toggle => self.engine.set("pause", !self.paused),

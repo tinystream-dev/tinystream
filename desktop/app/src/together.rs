@@ -129,6 +129,9 @@ pub fn view<'a>(app: &'a crate::app::App, look: &Look) -> Element<'a, AppMessage
     if let Some(gone) = &together.gone {
         return self::gone(gone, signed_in, look);
     }
+    if let Some(reason) = together.snap.terminal_error {
+        return gone(reason, signed_in, look);
+    }
     let title = together.info.as_ref().map(|info| info.title.name.as_str());
     if together.snap.ended && !together.is_host() {
         return gone("Whoever started this room has ended it.", signed_in, look);

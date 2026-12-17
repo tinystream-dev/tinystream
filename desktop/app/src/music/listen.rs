@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-use crate::api::Api;
+use crate::api::{Api, RoomSocketError};
 use crate::player::sync::{Clock, Member, Settings, position_at};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -95,8 +95,13 @@ impl Client {
                 let mut inner = self.inner.lock().unwrap();
                 inner.outbox = None;
                 inner.snapshot.connected = false;
-                if let Err(error) = result {
-                    inner.snapshot.error = Some(error);
+                match result {
+                    Err(RoomSocketError::Retry(error)) => inner.snapshot.error = Some(error),
+                    Err(RoomSocketError::Ended(error)) => {
+                        inner.snapshot.ended = true;
+                        inner.snapshot.error = Some(error.into());
+                    },
+                    Ok(()) => {},
                 }
                 if inner.snapshot.ended {
                     notify();
@@ -115,7 +120,7 @@ impl Client {
         code: &str,
         name: Option<&str>,
         notify: &Arc<dyn Fn() + Send + Sync>,
-    ) -> Result<(), String> {
+    ) -> Result<(), RoomSocketError> {
         let mut url = api.origin.join(&format!("api/listen/{code}/ws")).map_err(|_| "Invalid room link")?;
         url.set_scheme(if api.origin.scheme() == "https" { "wss" } else { "ws" })
             .map_err(|_| "Invalid room address")?;
@@ -131,7 +136,7 @@ impl Client {
         let (socket, _) = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(request))
             .await
             .map_err(|_| "Room connection timed out")?
-            .map_err(|_| "Couldn't connect to the room")?;
+            .map_err(|error| RoomSocketError::handshake(&error, || "Couldn't connect to the room".into()))?;
         let (mut write, mut read) = socket.split();
         let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
         {
@@ -189,6 +194,7 @@ impl Client {
                         },
                         Some("ended") => {
                             inner.snapshot.ended = true;
+                            inner.snapshot.error = None;
                             drop(inner);
                             notify();
                             return Ok(());
@@ -203,7 +209,7 @@ impl Client {
             Ok::<(), String>(())
         };
         match futures::future::select(Box::pin(writer), Box::pin(reader)).await {
-            futures::future::Either::Left((r, _)) | futures::future::Either::Right((r, _)) => r,
+            futures::future::Either::Left((r, _)) | futures::future::Either::Right((r, _)) => r.map_err(Into::into),
         }
     }
 }
@@ -226,6 +232,33 @@ impl Drop for Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listen_together_retries_transient_handshakes_and_stops_for_an_ended_room() {
+        crate::test_support::run(async {
+            let (api, server) =
+                crate::test_support::room_handshakes("/api/listen/ROOM/ws", &["503 Retry", "404 Not Found"]).await;
+            let (changed, mut changes) = mpsc::unbounded_channel();
+            let client = Client::connect(
+                api,
+                "ROOM".into(),
+                None,
+                Arc::new(move || {
+                    let _ = changed.send(());
+                }),
+            );
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while !client.snapshot().ended {
+                    changes.recv().await.unwrap();
+                }
+            })
+            .await
+            .unwrap();
+            assert!(!client.snapshot().connected);
+            assert_eq!(client.snapshot().error.as_deref(), Some("This room has ended, or the link isn’t right."));
+            server.await.unwrap();
+        });
+    }
     #[test]
     fn listening_socket_authenticates_and_follows_web_clock_messages() {
         crate::test_support::run(async {
