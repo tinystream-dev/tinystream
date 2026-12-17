@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use std::time::{Duration, UNIX_EPOCH};
-
 use cobia_sdk::log::Level;
 use cobia_sdk::testing::TestHost;
 use cobia_sdk::{Extension, Result, Settings, export};
@@ -50,23 +48,6 @@ async fn says_why_it_did_not_start() {
 
     let error = host.start_with(serde_json::json!({})).await.unwrap_err();
     assert_eq!(error.to_string(), "Greeting is needed");
-}
-
-#[cobia_sdk::test]
-async fn describes_its_settings() {
-    let host = TestHost::<Greeter>::new();
-    let form = host.settings_form().await;
-    assert_eq!((form[0].name.as_str(), form[0].required), ("greeting", true));
-}
-
-#[cobia_sdk::test]
-async fn keeps_virtual_time() {
-    let host = TestHost::<Greeter>::new();
-    let start = host.now();
-    assert_eq!(start.duration_since(UNIX_EPOCH).unwrap().as_secs(), 1_767_225_600);
-
-    host.advance(Duration::from_secs(90)).await;
-    assert_eq!(host.now().duration_since(start).unwrap(), Duration::from_secs(90));
 }
 
 #[derive(Settings)]

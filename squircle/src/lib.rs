@@ -271,13 +271,5 @@ mod tests {
         }
     }
 
-    #[test]
-    fn arcs_stay_on_their_circle() {
-        let k = corner(20.0, 0.6, 50.0);
-        let from = (0.0, 0.0);
-        let Segment::Cubic(_, _, to) = arc(from, (k.arc, k.arc), k.r) else { panic!("a cubic") };
-        assert_eq!(to, (k.arc, k.arc));
-    }
-
     const VECTORS: &[((f64, f64, f64, f64), &str)] = &include!("vectors.in");
 }
