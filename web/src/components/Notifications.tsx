@@ -257,7 +257,7 @@ export function PriorityPill() {
   const navigate = useNavigate()
   const read = useMarkRead()
   const follow = useFollow()
-  const [fresh, setFresh] = useState(false)
+  const [fresh, setFresh] = useState(0)
   const [hover, setHover] = useState(false)
   const [tapped, setTapped] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -270,23 +270,23 @@ export function PriorityPill() {
   const shown = visible ? notices : last.current.notices
   const busy = visible ? renders : last.current.renders
   const count = shown.length + busy.length
-  const open = visible && (fresh || hover || tapped)
+  const open = visible && (fresh > 0 || hover || tapped)
 
   useEffect(
     () =>
       onArrival((n) => {
-        if (n.priority) setFresh(true)
+        if (n.priority) setFresh((arrival) => arrival + 1)
       }),
     [],
   )
   // Whatever's waiting when the page opens (or playback ends) gets a moment too.
   const loaded = !!data
   useEffect(() => {
-    if (loaded && notices.length) setFresh(true)
+    if (loaded && notices.length) setFresh((arrival) => arrival + 1)
   }, [loaded])
   useEffect(() => {
     if (!fresh || hover) return
-    const t = setTimeout(() => setFresh(false), OPEN_FOR)
+    const t = setTimeout(() => setFresh((arrival) => (arrival === fresh ? 0 : arrival)), OPEN_FOR)
     return () => clearTimeout(t)
   }, [fresh, hover])
   // Taps elsewhere close it on touch screens.
