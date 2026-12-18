@@ -78,6 +78,46 @@ struct State {
     failure: Option<String>,
 }
 
+struct Ring<'a> {
+    shared: &'a Shared,
+    gl: &'a Gl,
+    wait_for_gpu: &'a dyn Fn() -> Result<(), String>,
+    slots: Vec<Slot>,
+    textures: Vec<wgpu::Texture>,
+}
+
+impl Ring<'_> {
+    fn clear(&mut self) -> Result<(), String> {
+        if self.slots.is_empty() {
+            return Ok(());
+        }
+        {
+            let mut state = self.shared.state.lock().unwrap();
+            state.ready = None;
+            state.shown = None;
+            state.overlays.clear();
+            state.textures.clear();
+        }
+        // Stop handing out frames before waiting. wgpu retains its reference to the shared
+        // allocation for any frames the UI has already taken, even if the wait fails.
+        let result = (self.wait_for_gpu)();
+        unsafe { (self.gl.finish)() };
+        for slot in self.slots.drain(..) {
+            slot.free(self.gl);
+        }
+        self.textures.clear();
+        result
+    }
+}
+
+impl Drop for Ring<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.clear() {
+            tracing::warn!("can't finish retiring the video ring: {error}");
+        }
+    }
+}
+
 impl Surface {
     pub fn start(
         device: &wgpu::Device,
@@ -191,23 +231,24 @@ fn render<I: Interop>(
     });
     let _ = ready.try_send(Ok(()));
 
-    let mut slots: Vec<Slot> = Vec::new();
+    let wait_for_gpu = || {
+        device
+            .poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(5)) })
+            .map(|_| ())
+            .map_err(|error| format!("waiting for video memory: {error}"))
+    };
+    let mut ring = Ring { shared, gl: &gl, wait_for_gpu: &wait_for_gpu, slots: Vec::new(), textures: Vec::new() };
     let mut redraw = false;
     let mut overlay = Overlay::default();
     let mut subtitle_revision = 0;
     loop {
-        let (wanted, swaps, frame, target, document) = {
+        let (wanted, resize, swaps, frame, target, document) = {
             let mut state = shared.state.lock().unwrap();
             loop {
                 if state.quit {
-                    drop(state);
-                    for slot in slots.drain(..) {
-                        slot.free(&gl);
-                    }
-                    drop(context);
                     return Ok(());
                 }
-                let free = (0..slots.len()).find(|i| state.ready != Some(*i) && state.shown != Some(*i));
+                let free = (0..ring.slots.len()).find(|i| state.ready != Some(*i) && state.shown != Some(*i));
                 if state.subtitle_revision != subtitle_revision {
                     subtitle_revision = state.subtitle_revision;
                     redraw = true;
@@ -217,9 +258,10 @@ fn render<I: Interop>(
                 }
                 state = shared.changed.wait(state).unwrap();
             }
-            let free = (0..slots.len()).find(|i| state.ready != Some(*i) && state.shown != Some(*i));
+            let free = (0..ring.slots.len()).find(|i| state.ready != Some(*i) && state.shown != Some(*i));
             (
                 state.wanted,
+                state.wanted != state.size,
                 std::mem::take(&mut state.swaps),
                 std::mem::take(&mut state.update),
                 free,
@@ -231,25 +273,20 @@ fn render<I: Interop>(
             context.report_swap();
         }
 
-        if wanted != (slots.first().map_or((0, 0), |slot| (slot.width, slot.height))) {
-            for slot in slots.drain(..) {
-                slot.free(&gl);
-            }
+        if resize {
+            ring.clear()?;
             let (width, height) = wanted;
-            let mut textures = Vec::new();
             if width > 0 && height > 0 {
                 for _ in 0..RING {
                     let (slot, texture) = interop.slot(&gl_context, &gl, device, width, height)?;
-                    slots.push(slot);
-                    textures.push(texture);
+                    ring.slots.push(slot);
+                    ring.textures.push(texture);
                 }
             }
             let mut state = shared.state.lock().unwrap();
-            state.overlays = vec![None; textures.len()];
-            state.textures = textures;
+            state.overlays = vec![None; ring.textures.len()];
+            state.textures.clone_from(&ring.textures);
             state.size = wanted;
-            state.ready = None;
-            state.shown = None;
             // Draw the frame that's up again, at the new size.
             redraw = true;
             continue;
@@ -268,10 +305,8 @@ fn render<I: Interop>(
 
         // A slot stops being shown before the UI starts its next frame. Finish the preceding
         // submission before OpenGL reuses its memory.
-        device
-            .poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(5)) })
-            .map_err(|error| format!("waiting for video memory: {error}"))?;
-        let slot = &slots[target];
+        wait_for_gpu()?;
+        let slot = &ring.slots[target];
         context
             .render(slot.framebuffer as i32, slot.width as i32, slot.height as i32, slot.flip)
             .map_err(|error| error.to_string())?;
@@ -438,4 +473,102 @@ impl Gl {
 pub fn proc<T>(lookup: &dyn Fn(&CStr) -> *mut c_void, name: &CStr) -> Option<T> {
     let address = lookup(name);
     (!address.is_null()).then(|| unsafe { std::mem::transmute_copy(&address) })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    fn test_gl() -> Gl {
+        unsafe extern "system" fn finish() {}
+        unsafe extern "system" fn generate(_: c_int, _: *mut c_uint) {}
+        unsafe extern "system" fn delete(_: c_int, _: *const c_uint) {}
+        unsafe extern "system" fn bind(_: c_uint, _: c_uint) {}
+        unsafe extern "system" fn parameter(_: c_uint, _: c_uint, _: c_int) {}
+        unsafe extern "system" fn attach(_: c_uint, _: c_uint, _: c_uint, _: c_uint, _: c_int) {}
+        unsafe extern "system" fn status(_: c_uint) -> c_uint {
+            GL_FRAMEBUFFER_COMPLETE
+        }
+        Gl {
+            finish,
+            gen_textures: generate,
+            delete_textures: delete,
+            bind_texture: bind,
+            tex_parameteri: parameter,
+            gen_framebuffers: generate,
+            delete_framebuffers: delete,
+            bind_framebuffer: bind,
+            framebuffer_texture_2d: attach,
+            check_framebuffer_status: status,
+            extensions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn resizing_unpublishes_frames_before_waiting_and_releases_slots_after() {
+        let shared = Shared {
+            state: Mutex::new(State { ready: Some(0), shown: Some(1), overlays: vec![None; RING], ..State::default() }),
+            changed: Condvar::new(),
+        };
+        let gl = test_gl();
+        let step = Arc::new(AtomicUsize::new(0));
+        let wait_for_gpu = || {
+            let state = shared.state.lock().unwrap();
+            assert_eq!(state.ready, None);
+            assert_eq!(state.shown, None);
+            assert!(state.overlays.is_empty());
+            assert_eq!(step.fetch_add(1, Ordering::SeqCst), 0);
+            Ok(())
+        };
+        let release = step.clone();
+        let slot = Slot::new(
+            &gl,
+            GL_TEXTURE_2D,
+            1,
+            640,
+            360,
+            Some(Box::new(move || assert_eq!(release.fetch_add(1, Ordering::SeqCst), 1))),
+        )
+        .unwrap();
+        let mut ring =
+            Ring { shared: &shared, gl: &gl, wait_for_gpu: &wait_for_gpu, slots: vec![slot], textures: vec![] };
+
+        ring.clear().unwrap();
+        drop(ring);
+        assert_eq!(step.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn an_allocation_error_releases_previously_allocated_slots() {
+        let shared = Shared { state: Mutex::default(), changed: Condvar::new() };
+        let gl = test_gl();
+        let released = Arc::new(AtomicUsize::new(0));
+        let allocate = || -> Result<(), String> {
+            let mut ring =
+                Ring { shared: &shared, gl: &gl, wait_for_gpu: &|| Ok(()), slots: Vec::new(), textures: Vec::new() };
+            for texture in 1..=RING as c_uint {
+                let released = released.clone();
+                let slot = Slot::new(
+                    &gl,
+                    GL_TEXTURE_2D,
+                    texture,
+                    640,
+                    360,
+                    Some(Box::new(move || {
+                        released.fetch_add(1, Ordering::SeqCst);
+                    })),
+                )?;
+                ring.slots.push(slot);
+                if texture == 2 {
+                    return Err("allocation failed".into());
+                }
+            }
+            Ok(())
+        };
+
+        assert_eq!(allocate(), Err("allocation failed".into()));
+        assert_eq!(released.load(Ordering::SeqCst), 2);
+    }
 }
