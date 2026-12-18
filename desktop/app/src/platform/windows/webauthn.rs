@@ -19,7 +19,7 @@ use windows::Win32::Networking::WindowsWebServices::{
     WEBAUTHN_CREDENTIAL_ATTESTATION, WEBAUTHN_CREDENTIAL_CURRENT_VERSION, WEBAUTHN_CREDENTIALS,
     WEBAUTHN_HASH_ALGORITHM_SHA_256, WEBAUTHN_RP_ENTITY_INFORMATION, WEBAUTHN_RP_ENTITY_INFORMATION_CURRENT_VERSION,
     WEBAUTHN_USER_ENTITY_INFORMATION, WEBAUTHN_USER_ENTITY_INFORMATION_CURRENT_VERSION,
-    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED,
+    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED, WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -211,7 +211,11 @@ impl Authenticator for WebAuthn {
                     pCredentials: exclude.as_mut_ptr(),
                 },
                 dwAuthenticatorAttachment: WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
-                dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED,
+                dwUserVerificationRequirement: if request.require_verification {
+                    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED
+                } else {
+                    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED
+                },
                 dwAttestationConveyancePreference: WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_NONE,
                 pCancellationId: cancel,
                 ..Default::default()
@@ -251,7 +255,11 @@ impl Authenticator for WebAuthn {
                     pCredentials: allow.as_mut_ptr(),
                 },
                 dwAuthenticatorAttachment: WEBAUTHN_AUTHENTICATOR_ATTACHMENT_CROSS_PLATFORM,
-                dwUserVerificationRequirement: WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED,
+                dwUserVerificationRequirement: if request.require_verification {
+                    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_REQUIRED
+                } else {
+                    WEBAUTHN_USER_VERIFICATION_REQUIREMENT_PREFERRED
+                },
                 pCancellationId: cancel,
                 ..Default::default()
             };

@@ -58,6 +58,7 @@ pub struct MakeCredential {
     pub algorithms: Vec<i64>,
     pub exclude: Vec<Vec<u8>>,
     pub timeout: Duration,
+    pub require_verification: bool,
 }
 
 pub struct Attestation {
@@ -74,6 +75,7 @@ pub struct GetAssertion {
     pub rp_id: String,
     pub allow: Vec<Vec<u8>>,
     pub timeout: Duration,
+    pub require_verification: bool,
 }
 
 pub struct Assertion {
@@ -355,6 +357,7 @@ fn registration(options: &Value, origin: &Url) -> Result<(MakeCredential, Vec<u8
         algorithms,
         exclude: credentials(&options["excludeCredentials"])?,
         timeout: timeout(options),
+        require_verification: options["authenticatorSelection"]["userVerification"] == "required",
     };
     Ok((request, client_data))
 }
@@ -368,6 +371,7 @@ fn sign_in(options: &Value, origin: &Url) -> Result<(GetAssertion, Vec<u8>), Err
         rp_id: relying_party(options["rpId"].as_str(), origin)?,
         allow: credentials(&options["allowCredentials"])?,
         timeout: timeout(options),
+        require_verification: options["userVerification"] == "required",
     };
     Ok((request, client_data))
 }
@@ -429,7 +433,7 @@ mod tests {
             "pubKeyCredParams": [{"type": "public-key", "alg": -7}, {"type": "public-key", "alg": -257}],
             "timeout": 60000,
             "excludeCredentials": [{"type": "public-key", "id": "BAUG"}],
-            "authenticatorSelection": {"requireResidentKey": false, "userVerification": "discouraged"},
+            "authenticatorSelection": {"requireResidentKey": false, "userVerification": "required"},
             "attestation": "none",
         }});
         let (request, client_data) = registration(&options, &origin()).unwrap();
@@ -438,6 +442,7 @@ mod tests {
         assert_eq!(request.algorithms, [-7, -257]);
         assert_eq!(request.exclude, [vec![4, 5, 6]]);
         assert_eq!(request.timeout, Duration::from_secs(60));
+        assert!(request.require_verification);
         assert_eq!(request.client_data_hash, hash(&client_data));
         let client: Value = serde_json::from_slice(&client_data).unwrap();
         assert_eq!(client["challenge"], "q83v");
@@ -450,12 +455,17 @@ mod tests {
             "challenge": "q83v",
             "rpId": "example.com",
             "allowCredentials": [{"type": "public-key", "id": "BAUG"}, {"type": "other", "id": "AAAA"}],
-            "userVerification": "discouraged",
+            "userVerification": "required",
         }});
         let (request, _) = sign_in(&options, &origin()).unwrap();
         assert_eq!(request.rp_id, "example.com");
         assert_eq!(request.allow, [vec![4, 5, 6]]);
         assert_eq!(request.timeout, Duration::from_secs(120));
+        assert!(request.require_verification);
+
+        let mut legacy = options;
+        legacy["publicKey"]["userVerification"] = json!("discouraged");
+        assert!(!sign_in(&legacy, &origin()).unwrap().0.require_verification);
     }
 
     #[test]

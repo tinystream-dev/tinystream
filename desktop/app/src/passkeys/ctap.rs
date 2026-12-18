@@ -214,6 +214,18 @@ impl Info {
         self.option("clientPin") == Some(true)
     }
 
+    fn verify_internally(&self, required: bool) -> Result<bool, Error> {
+        if !required || self.pin_set() {
+            return Ok(false);
+        }
+        if self.option("uv") == Some(true) {
+            return Ok(true);
+        }
+        Err(Error::Failed(
+            "This security key needs a PIN or built-in verification. Set it up first or use your password.".into(),
+        ))
+    }
+
     fn protocol(&self) -> Protocol {
         self.protocols.first().copied().unwrap_or(Protocol::One)
     }
@@ -473,8 +485,11 @@ fn touch_to_select(device: &mut Device, stop: &AtomicBool) -> Result<(), Failure
 impl Authenticator for Ctap2 {
     fn make_credential(&self, request: &MakeCredential, prompt: &dyn Prompt) -> Result<Attestation, Error> {
         let mut session = self.session(prompt, request.timeout)?;
+        let verify_internally = session.info.verify_internally(request.require_verification)?;
         let needs_pin = session.info.pin_set()
-            && (session.info.option("makeCredUvNotRqd") != Some(true) || session.info.option("alwaysUv") == Some(true));
+            && (request.require_verification
+                || session.info.option("makeCredUvNotRqd") != Some(true)
+                || session.info.option("alwaysUv") == Some(true));
         let response = session.with_pin(needs_pin, |session, token| {
             let mut parameters = vec![
                 (Value::Int(1), Value::Bytes(request.client_data_hash.to_vec())),
@@ -501,6 +516,9 @@ impl Authenticator for Ctap2 {
             if !request.exclude.is_empty() {
                 parameters.push((Value::Int(5), credential_list(&request.exclude)));
             }
+            if verify_internally {
+                parameters.push((Value::Int(7), cbor::map([("uv", Value::Bool(true))])));
+            }
             pin_parameters(&mut parameters, 8, token, &request.client_data_hash);
             session.command(MAKE_CREDENTIAL, Some(Value::Map(parameters)))
         })?;
@@ -517,7 +535,9 @@ impl Authenticator for Ctap2 {
 
     fn get_assertion(&self, request: &GetAssertion, prompt: &dyn Prompt) -> Result<Assertion, Error> {
         let mut session = self.session(prompt, request.timeout)?;
-        let needs_pin = session.info.pin_set() && session.info.option("alwaysUv") == Some(true);
+        let verify_internally = session.info.verify_internally(request.require_verification)?;
+        let needs_pin =
+            session.info.pin_set() && (request.require_verification || session.info.option("alwaysUv") == Some(true));
         let response = session.with_pin(needs_pin, |session, token| {
             let mut parameters = vec![
                 (Value::Int(1), Value::from(request.rp_id.as_str())),
@@ -525,6 +545,9 @@ impl Authenticator for Ctap2 {
             ];
             if !request.allow.is_empty() {
                 parameters.push((Value::Int(3), credential_list(&request.allow)));
+            }
+            if verify_internally {
+                parameters.push((Value::Int(5), cbor::map([("uv", Value::Bool(true))])));
             }
             pin_parameters(&mut parameters, 6, token, &request.client_data_hash);
             session.command(GET_ASSERTION, Some(Value::Map(parameters)))
@@ -659,6 +682,15 @@ mod tests {
         let mut device = Device::open(Box::new(key)).unwrap();
         let result = device.command(GET_ASSERTION, None, &AtomicBool::new(false), &|| {});
         assert!(matches!(result, Err(Failure::Status(ERR_NO_CREDENTIALS))));
+    }
+
+    #[test]
+    fn required_verification_uses_a_pin_or_the_keys_built_in_verification() {
+        let info = |pin, uv| Info { options: cbor::map([("clientPin", pin), ("uv", uv)]), protocols: vec![] };
+        assert!(!info(true, true).verify_internally(true).unwrap());
+        assert!(info(false, true).verify_internally(true).unwrap());
+        assert!(info(false, false).verify_internally(true).is_err());
+        assert!(!info(false, false).verify_internally(false).unwrap());
     }
 
     #[test]

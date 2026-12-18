@@ -17,8 +17,8 @@ use webauthn_rs::prelude::*;
 use crate::error::{ApiError, ApiResult};
 
 enum Pending {
-    Register { user_id: i64, name: String, state: SecurityKeyRegistration },
-    Login { user_id: i64, state: SecurityKeyAuthentication },
+    Register { user_id: i64, name: String, state: PasskeyRegistration },
+    Login { user_id: i64, state: PasskeyAuthentication },
     Decoy,
 }
 
@@ -113,7 +113,7 @@ pub fn webauthn_for(headers: &HeaderMap) -> ApiResult<Webauthn> {
     let (rp_id, origin) = origin(headers)?;
 
     WebauthnBuilder::new(&rp_id, &origin)
-        .and_then(|b| b.rp_name("Cobia").danger_set_user_presence_only_security_keys(true).build())
+        .and_then(|b| b.rp_name("Cobia").build())
         .map_err(|e| ApiError::bad_request(format!("passkeys need a secure page (https, or http://localhost): {e}")))
 }
 
@@ -128,13 +128,12 @@ pub fn start_registration(
     handle: Uuid,
     username: &str,
     name: String,
-    existing: Vec<SecurityKey>,
+    existing: Vec<Passkey>,
 ) -> ApiResult<(String, CreationChallengeResponse)> {
     let exclude = existing.iter().map(|k| k.cred_id().clone()).collect();
 
-    let (ccr, state) = wa
-        .start_securitykey_registration(handle, username, username, Some(exclude), None, None)
-        .map_err(webauthn_err)?;
+    let (ccr, state) =
+        wa.start_passkey_registration(handle, username, username, Some(exclude)).map_err(webauthn_err)?;
 
     let id = challenges.put(Pending::Register { user_id, name, state });
     Ok((id, ccr))
@@ -146,10 +145,10 @@ pub fn finish_registration(
     user_id: i64,
     challenge: &str,
     credential: &RegisterPublicKeyCredential,
-) -> ApiResult<(String, SecurityKey)> {
+) -> ApiResult<(String, Passkey)> {
     match challenges.take(challenge) {
         Some(Pending::Register { user_id: u, name, state }) if u == user_id => {
-            let key = wa.finish_securitykey_registration(credential, &state).map_err(webauthn_err)?;
+            let key = wa.finish_passkey_registration(credential, &state).map_err(webauthn_err)?;
             Ok((name, key))
         },
         _ => Err(ApiError::bad_request("that took too long; try again")),
@@ -160,9 +159,9 @@ pub fn start_login(
     challenges: &Challenges,
     wa: &Webauthn,
     user_id: i64,
-    keys: &[SecurityKey],
+    keys: &[Passkey],
 ) -> ApiResult<(String, RequestChallengeResponse)> {
-    let (rcr, state) = wa.start_securitykey_authentication(keys).map_err(webauthn_err)?;
+    let (rcr, state) = wa.start_passkey_authentication(keys).map_err(webauthn_err)?;
     let id = challenges.put(Pending::Login { user_id, state });
     Ok((id, rcr))
 }
@@ -185,8 +184,7 @@ pub fn start_decoy_login(
             "timeout": DEFAULT_AUTHENTICATOR_TIMEOUT.as_millis() as u64,
             "rpId": rp_id,
             "allowCredentials": [{ "type": "public-key", "id": URL_SAFE_NO_PAD.encode(challenges.decoy_key(account)) }],
-            "userVerification": "discouraged",
-            "hints": ["security-key"],
+            "userVerification": "required",
         },
     }))
     .map_err(|e| ApiError::bad_request(format!("can't start a passkey sign-in: {e}")))?;
@@ -202,7 +200,7 @@ pub fn finish_login(
 ) -> ApiResult<(i64, AuthenticationResult)> {
     match challenges.take(challenge) {
         Some(Pending::Login { user_id, state }) => {
-            let result = wa.finish_securitykey_authentication(credential, &state).map_err(|e| {
+            let result = wa.finish_passkey_authentication(credential, &state).map_err(|e| {
                 tracing::debug!("a passkey sign-in failed: {e}");
                 ApiError::bad_request(LOGIN_FAILED)
             })?;
@@ -238,6 +236,43 @@ mod tests {
         assert_ne!(a.public_key.challenge, again.public_key.challenge);
         assert_eq!(a.public_key.rp_id, "cobia.example");
         assert!(matches!(challenges.take(&first), Some(Pending::Decoy)));
+    }
+
+    #[test]
+    fn passwordless_ceremonies_require_user_verification() {
+        let challenges = Challenges::default();
+        let wa = webauthn_for(&headers()).unwrap();
+        let coordinate = [0u8; 32];
+        let legacy: Passkey = serde_json::from_value(json!({
+            "cred": {
+                "cred_id": "YQ",
+                "cred": { "type_": "ES256", "key": { "EC_EC2": { "curve": "SECP256R1", "x": coordinate, "y": coordinate } } },
+                "counter": 0,
+                "user_verified": false,
+                "backup_eligible": false,
+                "backup_state": false,
+                "registration_policy": "discouraged",
+                "extensions": {},
+                "attestation": { "data": "None", "metadata": "None" },
+                "attestation_format": "none",
+            },
+        }))
+        .unwrap();
+
+        let (_, registration) =
+            start_registration(&challenges, &wa, 1, Uuid::new_v4(), "alice", "Key".into(), vec![legacy.clone()])
+                .unwrap();
+        let registration = serde_json::to_value(registration).unwrap();
+        assert_eq!(registration["publicKey"]["authenticatorSelection"]["userVerification"], "required");
+        assert_eq!(registration["publicKey"]["excludeCredentials"][0]["id"], "YQ");
+
+        let (_, sign_in) = start_login(&challenges, &wa, 1, &[legacy]).unwrap();
+        let sign_in = serde_json::to_value(sign_in).unwrap();
+        assert_eq!(sign_in["publicKey"]["userVerification"], "required");
+        assert_eq!(sign_in["publicKey"]["allowCredentials"][0]["id"], "YQ");
+
+        let (_, decoy) = start_decoy_login(&challenges, &headers(), "username:alice").unwrap();
+        assert_eq!(serde_json::to_value(decoy).unwrap()["publicKey"]["userVerification"], "required");
     }
 
     #[test]
