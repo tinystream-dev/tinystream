@@ -513,8 +513,14 @@ mod tests {
             r#"mutation { pinExtensionKey(extension: "dev.example.bot", key: "x") { id } }"#,
             r#"mutation { unpinExtensionKey(extension: "dev.example.bot") { id } }"#,
         ] {
-            let session =
-                Session { user: Some(bob.clone()), token: None, headers: HeaderMap::new(), ip: None, secure: false };
+            let session = Session {
+                user: Some(bob.clone()),
+                token: None,
+                headers: HeaderMap::new(),
+                ip: None,
+                secure: false,
+                passkey_origin: None,
+            };
             let response = schema.execute(Request::new(query).data(session)).await;
             assert_eq!(response.errors.len(), 1, "{query}");
             assert_eq!(response.errors[0].message, ApiError::forbidden().message, "{query}");

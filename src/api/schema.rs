@@ -155,6 +155,7 @@ pub struct Session {
     pub headers: HeaderMap,
     pub ip: Option<std::net::IpAddr>,
     pub secure: bool,
+    pub passkey_origin: Option<url::Url>,
 }
 
 pub trait Ctx {
