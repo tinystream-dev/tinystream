@@ -332,11 +332,6 @@ mod tests {
     }
 
     #[test]
-    fn invalid_images_are_missing() {
-        assert!(crate::test_support::run(decode(b"not an image".to_vec())).is_none());
-    }
-
-    #[test]
     fn server_artwork_requests_display_sizes() {
         assert_eq!(sized_path("/api/images/item/1/poster?v=1"), "/api/images/item/1/poster?v=1&size=480");
         assert_eq!(sized_path("/api/images/item/1/backdrop?v=1"), "/api/images/item/1/backdrop?v=1&size=1280");

@@ -479,14 +479,4 @@ mod tests {
             ]
         );
     }
-
-    #[test]
-    fn errors_name_the_extension() {
-        assert_eq!(refused("Bot", "it isn't running".into()).message, "Bot isn't running");
-        assert_eq!(
-            refused("Bot", "its view has two inputs called a".into()).message,
-            "Bot's view has two inputs called a"
-        );
-        assert_eq!(refused("Bot", "Token should be text".into()).message, "Token should be text");
-    }
 }

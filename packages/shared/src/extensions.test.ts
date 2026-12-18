@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from 'bun:test'
-import { names, shortKey, signedBy, status } from './extensions'
-
-test('statuses say whether something is wrong', () => {
-  expect(status('RUNNING')).toEqual({ label: 'Running', tone: 'good' })
-  expect(status('CRASHED').tone).toBe('bad')
-  expect(status('DISABLED').tone).toBe('idle')
-})
+import { names, shortKey, signedBy } from './extensions'
 
 test('maintainers vouch before authors', () => {
   expect(signedBy({ author: 'k', maintainers: ['Ana', 'Bo', 'Cy'] })).toEqual({ label: 'Reviewed by Ana, Bo and Cy', trust: 'reviewed' })

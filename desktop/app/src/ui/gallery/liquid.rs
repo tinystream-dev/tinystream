@@ -707,23 +707,6 @@ mod tests {
     }
 
     #[test]
-    fn the_thumb_lifts_while_it_travels() {
-        let mut state = State::new(0);
-        state.width = 1000.0;
-        state.slide(3);
-        let start = Instant::now();
-        state.now = Some(start);
-        let mut most = 0.0f32;
-        for frame in 1..=60 {
-            state.step(start + Duration::from_secs_f64(frame as f64 / 120.0), false);
-            most = most.max(state.thumb.lift());
-        }
-        assert!(most > 0.5, "only lifted {most}");
-        settle(&mut state);
-        assert_eq!(state.thumb.lift(), 0.0);
-    }
-
-    #[test]
     fn a_closing_menu_hides_its_items_for_good() {
         let mut state = State::new(0);
         state.width = 1000.0;

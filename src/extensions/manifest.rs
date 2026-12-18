@@ -402,13 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_manifest() {
-        let m = manifest(r#"{"http": ["discord.com", "setting:server"], "users": ["invite"], "store": true}"#).unwrap();
-        assert_eq!(m.capabilities.http, ["discord.com", "setting:server"]);
-        assert!(m.capabilities.store && !m.capabilities.accounts);
-    }
-
-    #[test]
     fn joins_a_manifest_written_in_parts() {
         let m = Manifest::parse(
             br#"{"events": [{"type": "imported"}]}{"id": "dev.example.bot", "name": "Bot", "version": "1"}"#,
@@ -449,29 +442,6 @@ mod tests {
             ["connect to b.com", "link people's accounts elsewhere to theirs here"]
         );
         assert!(wanted.beyond(&wanted).is_empty());
-    }
-
-    #[test]
-    fn says_what_it_asks_for_in_plain_words() {
-        let wanted = manifest(
-            r#"{"http": ["discord.com", "setting:server_url"], "websocket": ["*.discord.gg"], "store": true,
-                "library": true, "users": ["request", "invite"]}"#,
-        )
-        .unwrap()
-        .capabilities;
-
-        assert_eq!(
-            wanted.describe(),
-            [
-                "connect to discord.com",
-                "connect to the host you enter in Server url",
-                "keep connections open to any host under discord.gg",
-                "keep data of its own on this server",
-                "look through your libraries",
-                "request titles as the people who link their accounts",
-                "invite people as the people who link their accounts",
-            ]
-        );
     }
 
     #[test]

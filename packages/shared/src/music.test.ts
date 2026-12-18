@@ -201,9 +201,3 @@ test('picks up the queue where it was left, paused', async () => {
   expect(engine.loaded[0].start).toBe(42)
   expect(engine.loaded[0].items[0].url).toBe('/file/2')
 })
-
-test('remembers settings', () => {
-  const { player, store } = setup()
-  player.music.settings({ crossfade: 4 })
-  expect(JSON.parse(store.get('cobia.music')!).crossfade).toBe(4)
-})

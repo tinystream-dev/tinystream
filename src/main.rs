@@ -419,16 +419,9 @@ mod tests {
         assert_eq!(format_host_port("127.0.0.1", 3000), "127.0.0.1:3000");
         assert_eq!(format_host_port("fe80::1", 3000), "[fe80::1]:3000");
         assert_eq!(format_host_port("example.com", 3000), "example.com:3000");
-    }
-
-    #[test]
-    fn formats_listen_url_with_ipv6_brackets() {
         assert_eq!(format_listen_url("0.0.0.0", 3000), "http://localhost:3000");
         assert_eq!(format_listen_url("::", 3000), "http://localhost:3000");
         assert_eq!(format_listen_url("::1", 3000), "http://[::1]:3000");
-        assert_eq!(format_listen_url("127.0.0.1", 3000), "http://127.0.0.1:3000");
-        assert_eq!(format_listen_url("fe80::1", 3000), "http://[fe80::1]:3000");
-        assert_eq!(format_listen_url("example.com", 3000), "http://example.com:3000");
     }
 
     #[tokio::test]

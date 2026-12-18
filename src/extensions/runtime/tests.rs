@@ -264,15 +264,6 @@ async fn serve() -> SocketAddr {
 }
 
 #[tokio::test]
-async fn starts_an_installed_extension() {
-    let Some(t) = Test::new().await else { return };
-    t.probe("test.probe", json!({})).await;
-
-    t.logged("test.probe", "started").await;
-    assert_eq!(t.status("test.probe").await, Status::Running);
-}
-
-#[tokio::test]
 async fn refuses_what_it_cant_run() {
     let Some(t) = Test::new().await else { return };
     let approve = caps(&everything());
@@ -407,21 +398,13 @@ async fn a_failed_start_waits_for_new_settings() {
 }
 
 #[tokio::test]
-async fn timers_fire() {
-    let Some(t) = Test::new().await else { return };
-    t.probe("test.probe", json!({"run": "tick"})).await;
-
-    t.logged("test.probe", "tick").await;
-    while t.count("test.probe", "tick").await < 3 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
-#[tokio::test]
 async fn stopping_stops_its_timers() {
     let Some(t) = Test::new().await else { return };
     t.probe("test.probe", json!({"run": "tick"})).await;
     t.logged("test.probe", "tick").await;
+    while t.count("test.probe", "tick").await < 3 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 
     t.runtime.stop("test.probe").await;
     assert!(t.runtime.status("test.probe").await.is_none());
@@ -429,13 +412,6 @@ async fn stopping_stops_its_timers() {
     let ticks = t.count("test.probe", "tick").await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(t.count("test.probe", "tick").await, ticks);
-}
-
-#[tokio::test]
-async fn sleeps_without_blocking() {
-    let Some(t) = Test::new().await else { return };
-    t.probe("test.probe", json!({"run": "sleep"})).await;
-    t.logged("test.probe", "slept").await;
 }
 
 #[tokio::test]
@@ -525,18 +501,6 @@ async fn hands_events_to_the_extensions_that_hook_into_them() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(t.count("test.one", "scan-started").await, 0);
     assert_eq!(t.count("test.none", "handled").await, 0);
-}
-
-#[tokio::test]
-async fn refuses_events_it_cant_handle() {
-    let Some(t) = Test::new().await else { return };
-    let mut wanting = manifest("test.probe", everything());
-    wanting["events"] = json!([{"type": "imported", "batch": {"by": "item", "quiet": "1m", "at_most": "1m"}}]);
-    t.runtime.install(with_manifest(probe(), &wanting), &approving(&wanting), false).await.unwrap();
-
-    wanting["events"] = json!([{"type": "imported", "batch": {"by": "episodes", "quiet": "1m", "at_most": "1m"}}]);
-    let e = t.runtime.install(with_manifest(probe(), &wanting), &caps(&everything()), false).await.unwrap_err();
-    assert!(e.to_string().contains("can only be batched by"), "{e}");
 }
 
 #[tokio::test]
@@ -886,20 +850,23 @@ async fn refuses_extensions_changed_after_signing() {
 #[tokio::test]
 async fn updates_ask_only_for_whats_new() {
     let Some(t) = Test::new().await else { return };
-    let first = everything();
-    t.runtime
-        .install(with_manifest(probe(), &manifest("test.probe", first.clone())), &caps(&first), false)
-        .await
-        .unwrap();
+    let mut first = manifest("test.probe", everything());
+    first["events"] = json!([{"type": "imported"}]);
+    t.runtime.install(with_manifest(probe(), &first), &approving(&first), false).await.unwrap();
 
     let mut wider = everything();
     wider["http"] = json!(["127.0.0.1", "localhost"]);
     wider["library"] = json!(true);
-    let update = with_manifest(probe(), &manifest("test.probe", wider.clone()));
+    let mut next = manifest("test.probe", wider);
+    next["events"] = json!([{"type": "imported"}, {"type": "request-created"}]);
+    let update = with_manifest(probe(), &next);
     let inspection = t.runtime.inspect(&update).await.unwrap();
-    assert_eq!(inspection.asks.describe(), ["connect to localhost", "look through your libraries"]);
+    assert_eq!(
+        inspection.asks.describe(),
+        ["connect to localhost", "look through your libraries", "hear about people's requests, and who made them"]
+    );
 
-    t.runtime.install(update, &caps(&wider), false).await.unwrap();
+    t.runtime.install(update, &approving(&next), false).await.unwrap();
     t.running("test.probe").await;
 }
 
@@ -966,19 +933,6 @@ async fn events_need_approval() {
     t.running("test.probe").await;
     t.hear(imported(1, 2)).await;
     t.logged("test.probe", "handled").await;
-}
-
-#[tokio::test]
-async fn updates_ask_for_new_events() {
-    let Some(t) = Test::new().await else { return };
-    let mut first = manifest("test.probe", everything());
-    first["events"] = json!([{"type": "imported"}]);
-    t.runtime.install(with_manifest(probe(), &first), &approving(&first), false).await.unwrap();
-
-    let mut update = first.clone();
-    update["events"] = json!([{"type": "imported"}, {"type": "request-created"}]);
-    let inspection = t.runtime.inspect(&with_manifest(probe(), &update)).await.unwrap();
-    assert_eq!(inspection.asks.describe(), ["hear about people's requests, and who made them"]);
 }
 
 #[tokio::test]

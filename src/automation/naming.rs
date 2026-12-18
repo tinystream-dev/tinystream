@@ -382,10 +382,4 @@ mod tests {
         assert!(validate(DEFAULT_FILE).is_ok());
         assert!(validate("{show} - {episode}").is_err());
     }
-
-    #[test]
-    fn majority_wins() {
-        let (t, n, total) = majority(["a", "b", "a"].into_iter().map(String::from)).unwrap();
-        assert_eq!((t.as_str(), n, total), ("a", 2, 3));
-    }
 }

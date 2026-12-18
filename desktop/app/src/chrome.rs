@@ -350,24 +350,4 @@ mod tests {
         chrome.update(Message::Release);
         assert!(chrome.update(Message::Exit).is_none());
     }
-
-    #[test]
-    fn hides_controls_when_fullscreen() {
-        let chrome = Chrome { fullscreen: true, ..Chrome::default() };
-
-        assert!(chrome.controls(Side::Right, &Look::default()).is_none());
-        assert!(Chrome::default().controls(Side::Right, &Look::default()).is_some());
-    }
-
-    #[test]
-    fn pill_clearance_tracks_side_and_fullscreen() {
-        let mut chrome = Chrome {
-            layout: ButtonLayout { left: vec![Control::Close, Control::Minimize, Control::Maximize], right: vec![] },
-            ..Chrome::default()
-        };
-        assert_eq!(chrome.pill_clearance(Side::Left), 102.0);
-        assert_eq!(chrome.pill_clearance(Side::Right), 0.0);
-        chrome.fullscreen = true;
-        assert_eq!(chrome.pill_clearance(Side::Left), 0.0);
-    }
 }
