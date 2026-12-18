@@ -7,7 +7,7 @@ import { type CSSProperties, useEffect, useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import { Login } from '../components/Login'
 import { toast } from '../components/feedback'
-import { Button, ButtonLink, Panel, Popover, Spinner } from '../components/ui'
+import { Button, ButtonLink, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { graphql } from '../gql'
 import { ApiError, request } from '../lib/api'
 import { useMe, usePeople } from '../lib/hooks'
@@ -225,6 +225,7 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
   const paused = usePlayer((s) => !s.playing)
   const tint = entry?.track.coverTint ?? null
   const navigate = useNavigate()
+  const [view, setView] = useState<'player' | 'queue'>('player')
   useEffect(() => {
     if (snap.ended && info.signedIn) void navigate({ to: '/' })
   }, [snap.ended, info.signedIn, navigate])
@@ -247,8 +248,19 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
           <Members snap={snap} />
           <RoomMenu client={client} snap={snap} info={info} />
         </div>
-        <div className="grid min-h-0 flex-1 gap-10 pt-6 md:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] md:gap-16">
-          <div className="flex min-h-0 flex-col justify-center">
+        <div className="flex justify-center pt-2 md:hidden">
+          <Segmented
+            size="sm"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'player', label: 'Player' },
+              { value: 'queue', label: 'Queue' },
+            ]}
+          />
+        </div>
+        <div className="grid min-h-0 flex-1 gap-10 pt-4 md:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] md:gap-16 md:pt-6">
+          <div className={`flex min-h-0 flex-col justify-center ${view === 'queue' ? 'max-md:hidden' : ''}`}>
             <Cover src={t.cover} size={480} className="aspect-square w-full max-w-[min(28rem,48vh)] self-center shadow-[0_40px_80px_-30px_var(--color-shade)]" />
             <div className="mx-auto mt-6 w-full max-w-[min(28rem,48vh)]">
               <div className="flex items-start gap-3">
@@ -271,7 +283,7 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
               </div>
             </div>
           </div>
-          <div className="min-h-0 overflow-y-auto pr-1 max-md:hidden">
+          <div className={`min-h-0 overflow-y-auto pr-1 ${view === 'player' ? 'max-md:hidden' : ''}`}>
             <p className="mb-2 px-2 text-xs text-ink-3">Up next</p>
             {queue.map((e, i) => (
               <div

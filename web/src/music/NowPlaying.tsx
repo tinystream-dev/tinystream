@@ -125,7 +125,7 @@ function Queue() {
                 ev.stopPropagation()
                 music.remove(e.uid)
               }}
-              className="grid size-7 place-items-center rounded-full text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink"
+              className="grid size-7 place-items-center rounded-full text-ink-3 opacity-100 transition-opacity hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100"
             >
               <X className="size-3.5" />
             </button>
