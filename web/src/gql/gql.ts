@@ -111,6 +111,7 @@ type Documents = {
     "\n  mutation UpdateSeries($id: Int!, $patch: SeriesPatch!) {\n    updateSeries(id: $id, patch: $patch) {\n      ...SeriesFields\n    }\n  }\n": typeof types.UpdateSeriesDocument,
     "\n  mutation RefreshSeriesSchedule($id: Int!) {\n    refreshSeriesSchedule(id: $id) {\n      id\n    }\n  }\n": typeof types.RefreshSeriesScheduleDocument,
     "\n  mutation RemoveSeries($id: Int!) {\n    removeSeries(id: $id)\n  }\n": typeof types.RemoveSeriesDocument,
+    "\n  query SeriesOptions {\n    seriesOptions {\n      profiles\n      sources\n    }\n  }\n": typeof types.SeriesOptionsDocument,
     "\n  query NamingPreview($id: Int!, $file: String!) {\n    series(id: $id) {\n      namingPreview(file: $file) {\n        samples\n        error\n      }\n    }\n  }\n": typeof types.NamingPreviewDocument,
     "\n  query Transfers {\n    downloadEngine {\n      downloadRate\n      killSwitch\n    }\n    downloads {\n      id\n      state\n      size\n      live {\n        done\n      }\n    }\n  }\n": typeof types.TransfersDocument,
     "\n  mutation SignOut {\n    signOut\n  }\n": typeof types.SignOutDocument,
@@ -332,6 +333,7 @@ const documents: Documents = {
     "\n  mutation UpdateSeries($id: Int!, $patch: SeriesPatch!) {\n    updateSeries(id: $id, patch: $patch) {\n      ...SeriesFields\n    }\n  }\n": types.UpdateSeriesDocument,
     "\n  mutation RefreshSeriesSchedule($id: Int!) {\n    refreshSeriesSchedule(id: $id) {\n      id\n    }\n  }\n": types.RefreshSeriesScheduleDocument,
     "\n  mutation RemoveSeries($id: Int!) {\n    removeSeries(id: $id)\n  }\n": types.RemoveSeriesDocument,
+    "\n  query SeriesOptions {\n    seriesOptions {\n      profiles\n      sources\n    }\n  }\n": types.SeriesOptionsDocument,
     "\n  query NamingPreview($id: Int!, $file: String!) {\n    series(id: $id) {\n      namingPreview(file: $file) {\n        samples\n        error\n      }\n    }\n  }\n": types.NamingPreviewDocument,
     "\n  query Transfers {\n    downloadEngine {\n      downloadRate\n      killSwitch\n    }\n    downloads {\n      id\n      state\n      size\n      live {\n        done\n      }\n    }\n  }\n": types.TransfersDocument,
     "\n  mutation SignOut {\n    signOut\n  }\n": types.SignOutDocument,
@@ -841,6 +843,10 @@ export function graphql(source: "\n  mutation RefreshSeriesSchedule($id: Int!) {
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RemoveSeries($id: Int!) {\n    removeSeries(id: $id)\n  }\n"): typeof import('./graphql').RemoveSeriesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query SeriesOptions {\n    seriesOptions {\n      profiles\n      sources\n    }\n  }\n"): typeof import('./graphql').SeriesOptionsDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

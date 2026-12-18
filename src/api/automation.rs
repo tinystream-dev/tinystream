@@ -1263,6 +1263,12 @@ async fn tell_requester(state: &AppState, id: i64, admin: &User, decision: Resul
     .await;
 }
 
+#[derive(SimpleObject)]
+pub struct SeriesOptions {
+    profiles: Vec<String>,
+    sources: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct AutomationQuery;
 
@@ -1485,6 +1491,16 @@ impl AutomationQuery {
             Err(e) if e.status == axum::http::StatusCode::NOT_FOUND => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// Configured profile and source names for people who manage shows.
+    async fn series_options(&self, ctx: &Context<'_>) -> ApiResult<SeriesOptions> {
+        ctx.allowed(|p| p.manage_shows)?;
+        let config = ctx.state().config.current();
+        Ok(SeriesOptions {
+            profiles: config.profiles.iter().map(|p| p.name.clone()).collect(),
+            sources: config.sources.iter().map(|s| s.name.clone()).collect(),
+        })
     }
 
     #[graphql(complexity = "super::schema::SLOW + child_complexity")]

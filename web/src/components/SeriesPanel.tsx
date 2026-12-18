@@ -5,7 +5,7 @@ import { CalendarClock, CircleAlert, Ellipsis, RefreshCw, RotateCcw, Search, Sli
 import { useEffect, useState } from 'react'
 import { graphql } from '../gql'
 import type { SeedingInput } from '../gql/graphql'
-import { type Item, type Monitor, type Seeding, type Series, request, settingsQuery } from '../lib/api'
+import { type Item, type Monitor, type Seeding, type Series, request } from '../lib/api'
 import { airs, countdown, episodeCode, monitorLabels, relative, useNow } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { DeleteItems, ReleaseDialog, useDeleteDownloaded, useLookForAgain } from './downloads'
@@ -70,6 +70,15 @@ const RemoveSeries = graphql(`
   }
 `)
 
+const SeriesOptionsQuery = graphql(`
+  query SeriesOptions {
+    seriesOptions {
+      profiles
+      sources
+    }
+  }
+`)
+
 const NamingPreviewQuery = graphql(`
   query NamingPreview($id: Int!, $file: String!) {
     series(id: $id) {
@@ -83,10 +92,12 @@ const NamingPreviewQuery = graphql(`
 
 export type SeriesGlimpse = Pick<Series, 'id' | 'monitor' | 'status' | 'next'>
 
+const itemSeriesKey = (itemId: number, manage: boolean) => ['series', 'item', itemId, manage] as const
+
 /** A title's managed show: all of it for people who manage shows, what's next for everyone else. */
 export function useItemSeries(itemId: number, enabled: boolean, manage: boolean) {
   return useQuery({
-    queryKey: ['series', 'item', itemId, manage],
+    queryKey: itemSeriesKey(itemId, manage),
     queryFn: async (): Promise<Series | SeriesGlimpse | null> =>
       manage
         ? ((await request(TitleSeriesQuery, { id: itemId })).title?.series ?? null)
@@ -113,7 +124,7 @@ export function NextEpisode({ series }: { series: Pick<Series, 'next' | 'status'
   )
 }
 
-/** An admin's controls for downloading a show automatically, as a card beside the episodes. */
+/** A show manager's controls for downloading a show automatically, as a card beside the episodes. */
 export function SeriesPanel({ item, series, season }: { item: Item; series: Series | null; season: number | null }) {
   const qc = useQueryClient()
   const [settings, setSettings] = useState(false)
@@ -124,11 +135,15 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
     void qc.invalidateQueries({ queryKey: ['wanted'] })
   }
   const manage = useMutation({
+    scope: { id: `series-monitor-${item.id}` },
     mutationFn: async (monitor: Monitor) => {
       const id = series?.id ?? (await request(ManageTitle, { titleId: item.id })).manageTitle.id
       return request(UpdateSeries, { id, patch: { monitor } })
     },
-    onSuccess: refresh,
+    onSuccess: ({ updateSeries }) => {
+      qc.setQueryData(itemSeriesKey(item.id, true), updateSeries)
+      refresh()
+    },
   })
   const schedule = useMutation({ mutationFn: () => request(RefreshSchedule, { id: series!.id }), onSuccess: refresh, onError: toastError })
   const canDelete = !!useMe()?.permissions.downloads
@@ -137,23 +152,26 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
 
   if (item.kind !== 'SHOW') return null
   const unmatched = !item.providerId
-  const monitor = series?.monitor ?? 'NONE'
+  const monitor = manage.isPending ? manage.variables : series?.monitor ?? 'NONE'
   const c = series?.counts
-  const status = !c || c.total === 0
-    ? null
-    : c.grabbed > 0
-      ? { tone: 'bg-info', text: `${c.grabbed} downloading` }
-      : c.missing > 0
-        ? { tone: 'bg-danger', text: `${c.missing} missing` }
-        : c.wanted > 0
-          ? { tone: 'bg-warn', text: `${c.wanted} to find` }
-          : c.have >= c.total
-            ? { tone: 'bg-ok', text: `All ${c.total} episodes are in the library` }
-            : { tone: 'bg-ink-3', text: `${c.have} of ${c.total} in the library` }
+  const [action, ...otherActions] = c
+    ? [
+        { count: c.grabbed, tone: 'bg-info', label: 'downloading' },
+        { count: c.missing, tone: 'bg-danger', label: 'missing' },
+        { count: c.wanted, tone: 'bg-warn', label: 'to find' },
+      ]
+        .filter(({ count }) => count > 0)
+        .map(({ count, tone, label }) => ({ tone, text: `${count} ${label}` }))
+    : []
+  const status = action ?? (c && c.total > 0
+    ? c.have >= c.total
+      ? { tone: 'bg-ok', text: `All ${c.total} episodes are in the library` }
+      : { tone: 'bg-ink-3', text: `${c.have} of ${c.total} in the library` }
+    : null)
   const more = c
     ? [
-        (c.grabbed > 0 || c.missing > 0 || c.wanted > 0) && c.have < c.total && `${c.have} of ${c.total} in the library`,
-        c.grabbed > 0 && c.wanted > 0 && `${c.wanted} to find`,
+        action && c.have < c.total && `${c.have} of ${c.total} in the library`,
+        ...otherActions.map(({ text }) => text),
         c.upcoming > 0 && `${c.upcoming} not aired yet`,
         c.skipped > 0 && `${c.skipped} skipped`,
       ].filter(Boolean)
@@ -166,13 +184,14 @@ export function SeriesPanel({ item, series, season }: { item: Item; series: Seri
         <div className="w-40">
           <Select
             value={monitor}
+            disabled={manage.isPending}
             options={(['NONE', 'FUTURE', 'MISSING'] as const).map((m) => ({ value: m, label: monitorLabels[m].label }))}
             onChange={(m) => manage.mutate(m)}
           />
         </div>
       </div>
       {unmatched && <p className="mt-3 text-xs text-ink-3">Match this show to AniList or TMDB first.</p>}
-      {manage.error && <p className="mt-3 text-xs text-danger">{(manage.error as Error).message}</p>}
+      {manage.error && <p role="alert" className="mt-3 text-xs text-danger">{manage.error.message}</p>}
 
       {series && (
         <>
@@ -267,7 +286,12 @@ const list = (s: string) =>
 
 function SeriesSettings({ series, onClose }: { series: Series; onClose: () => void }) {
   const qc = useQueryClient()
-  const { data: settings } = useQuery(settingsQuery)
+  const me = useMe()
+  const { data: options, isError: optionsFailed } = useQuery({
+    queryKey: ['settings', 'series-options'],
+    queryFn: async () => (await request(SeriesOptionsQuery)).seriesOptions,
+    enabled: !!me?.permissions.manageShows,
+  })
   const [profile, setProfile] = useState(series.profile ?? '')
   const [sources, setSources] = useState<string[]>(series.sources)
   const [groups, setGroups] = useState(series.groups.join(', '))
@@ -312,11 +336,16 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
       onClose()
     },
   })
-  const allSources = settings?.sources ?? []
+  const busy = save.isPending || remove.isPending
+  const close = () => {
+    if (!remove.isPending) onClose()
+  }
+  const allProfiles = [...new Set([...(options?.profiles ?? []), profile].filter(Boolean))]
+  const allSources = [...new Set([...(options?.sources ?? []), ...sources])]
   const inferred = series.style.agreement !== null
 
   return (
-    <Dialog onClose={onClose} width="max-w-2xl">
+    <Dialog onClose={close} width="max-w-2xl">
       <p className="text-[15px] font-medium">{series.name}</p>
 
       <div className="mt-6 space-y-5">
@@ -324,9 +353,10 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <Field label="Quality profile">
             <Select
               value={profile}
+              disabled={!options}
               options={[
                 { value: '', label: 'Library default' },
-                ...(settings?.profiles ?? []).map((p) => ({ value: p.name, label: p.name })),
+                ...allProfiles.map((name) => ({ value: name, label: name })),
               ]}
               onChange={setProfile}
             />
@@ -338,25 +368,40 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
 
         <div>
           <p className="mb-1.5 text-[13px] text-ink-2">Sources</p>
-          <div className="flex flex-wrap gap-1.5">
+          <fieldset aria-label="Sources" disabled={!options} className="flex min-w-0 flex-wrap gap-1.5 disabled:opacity-50">
             <ToggleChip on={sources.length === 0} onClick={() => setSources([])}>
               All sources
             </ToggleChip>
-            {allSources.map((s) => {
-              const on = sources.includes(s.name)
+            {allSources.map((name) => {
+              const index = sources.indexOf(name)
               return (
-                <ToggleChip key={s.name} on={on} onClick={() => setSources(on ? sources.filter((x) => x !== s.name) : [...sources, s.name])}>
-                  {sources.indexOf(s.name) >= 0 && <span className="opacity-60">{sources.indexOf(s.name) + 1}</span>}
-                  {s.name}
+                <ToggleChip
+                  key={name}
+                  on={index >= 0}
+                  onClick={() => setSources(index >= 0 ? sources.filter((x) => x !== name) : [...sources, name])}
+                >
+                  {index >= 0 && <span className="opacity-60">{index + 1}</span>}
+                  {name}
                 </ToggleChip>
               )
             })}
-            {allSources.length === 0 && (
-              <Link to="/settings" search={{ tab: 'sources' }} className="text-xs text-ink-3 underline underline-offset-4">
-                Add a source first
-              </Link>
-            )}
-          </div>
+          </fieldset>
+          {!options && (
+            <p role={optionsFailed ? 'alert' : 'status'} className="mt-1.5 text-xs text-ink-3">
+              {optionsFailed ? 'Could not load profiles and sources.' : 'Loading profiles and sources…'}
+            </p>
+          )}
+          {options?.sources.length === 0 && (
+            <p className="mt-1.5 text-xs text-ink-3">
+              {me?.isAdmin ? (
+                <Link to="/settings" search={{ tab: 'sources' }} className="underline underline-offset-4">
+                  Add a source first
+                </Link>
+              ) : (
+                'No sources configured.'
+              )}
+            </p>
+          )}
         </div>
 
         <Field
@@ -413,11 +458,13 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <Segmented size="sm" value={seeding} onChange={setSeeding} options={seedingPresets.map((p) => ({ value: p.value, label: p.label }))} />
         </div>
         {save.error && <p className="text-sm text-danger">{(save.error as Error).message}</p>}
+        {remove.error && <p role="alert" className="text-sm text-danger">{remove.error.message}</p>}
       </div>
 
       <div className="mt-7 flex items-center gap-2">
         <Button
           variant="danger"
+          disabled={busy}
           onClick={async () =>
             (await ask({ title: `Stop managing ${series.name}?`, body: 'Its files stay exactly where they are.', confirm: 'Stop managing', danger: true })) &&
             remove.mutate()
@@ -426,10 +473,10 @@ function SeriesSettings({ series, onClose }: { series: Series; onClose: () => vo
           <Trash2 className="size-4" /> Stop managing
         </Button>
         <div className="flex-1" />
-        <Button variant="plain" onClick={onClose}>
+        <Button variant="plain" disabled={remove.isPending} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="primary" disabled={save.isPending || !!preview?.error} onClick={() => save.mutate()}>
+        <Button variant="primary" disabled={busy || !!preview?.error} onClick={() => save.mutate()}>
           Save
         </Button>
       </div>

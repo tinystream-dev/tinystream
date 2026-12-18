@@ -440,10 +440,12 @@ export function Select<T extends string>({
   value,
   options,
   onChange,
+  disabled,
 }: {
   value: T
   options: { value: T; label: string }[]
   onChange: (v: T) => void
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -530,14 +532,15 @@ export function Select<T extends string>({
         <button
           ref={button}
           type="button"
+          disabled={disabled}
           role="combobox"
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           aria-activedescendant={open ? `${id}-${active}` : undefined}
           onClick={() => (open ? setOpen(false) : show())}
-          onKeyDown={onKeyDown}
-          className="flex h-9 w-full items-center gap-2 pr-2.5 pl-3 text-left text-sm text-ink outline-none transition-colors hover:bg-hover"
+          onKeyDown={disabled ? undefined : onKeyDown}
+          className="flex h-9 w-full items-center gap-2 pr-2.5 pl-3 text-left text-sm text-ink outline-none transition-colors hover:enabled:bg-hover disabled:opacity-50"
         >
           <span className="min-w-0 flex-1 truncate">{options[chosen]?.label ?? ''}</span>
           <ChevronDown className={`size-4 shrink-0 text-ink-3 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />

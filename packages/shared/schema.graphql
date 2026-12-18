@@ -2145,6 +2145,10 @@ type Query {
 	wanted: [WantedEpisode!]!
 	allSeries: [Series!]!
 	series(id: Int!): Series
+	"""
+	Configured profile and source names for people who manage shows.
+	"""
+	seriesOptions: SeriesOptions!
 	detectSource(url: String!, apiKey: String): DetectedSource!
 	renameSuggestions: [RenameSuggestion!]!
 	fileHistory: [HistoryBatch!]!
@@ -2475,6 +2479,11 @@ type SeriesEpisode {
 	nextSearch: Int
 	downloadId: Int
 	video: Video
+}
+
+type SeriesOptions {
+	profiles: [String!]!
+	sources: [String!]!
 }
 
 input SeriesPatch {
