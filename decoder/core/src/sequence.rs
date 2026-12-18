@@ -250,8 +250,9 @@ impl Sequencer {
         let Some(current) = &mut self.current else { return 0 };
 
         if let Some(fade) = &mut self.fade {
-            let n = Self::pull(current, out, &mut self.events);
-            let mix = &mut self.mix[..frames * 2];
+            let upto = frames.min(fade.total.saturating_sub(fade.done) as usize);
+            let n = Self::pull(current, &mut out[..upto * 2], &mut self.events);
+            let mix = &mut self.mix[..upto * 2];
             let m = Self::pull(&mut fade.next, mix, &mut self.events);
             let len = n.max(m);
             out[n * 2..len * 2].fill(0.0);
@@ -267,9 +268,17 @@ impl Sequencer {
             fade.done += len as u64;
             self.written += len as u64;
 
-            if n < frames {
-                self.current = self.fade.take().map(|f| f.next);
+            if n < upto || fade.done >= fade.total {
+                let next = self.fade.take().map(|f| f.next);
                 self.index += 1;
+
+                if m < upto {
+                    self.current = None;
+                    self.index += 1;
+                    self.begin(0.0);
+                } else {
+                    self.current = next;
+                }
             }
 
             return len;
@@ -328,5 +337,152 @@ impl Sequencer {
         let rate = self.rate as f64;
         let done = (self.written - c.began) as f64 + c.offset * rate;
         Some((c.track.duration() * rate - total as f64 - done).ceil().max(0.0) as usize)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::path::PathBuf;
+
+    use super::*;
+
+    struct Bytes(Vec<u8>);
+
+    impl RangeSource for Bytes {
+        fn len(&self) -> io::Result<u64> {
+            Ok(self.0.len() as u64)
+        }
+
+        fn read_range(&self, start: u64, end: u64) -> io::Result<Vec<u8>> {
+            Ok(self.0[start as usize..=end as usize].to_vec())
+        }
+    }
+
+    fn wav(frames: usize, rate: u32, sample: i16) -> Arc<dyn RangeSource> {
+        let data_len = (frames * 4) as u32;
+        let mut buf = Vec::with_capacity(44 + data_len as usize);
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36 + data_len).to_le_bytes());
+        buf.extend_from_slice(b"WAVE");
+        buf.extend_from_slice(b"fmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&2u16.to_le_bytes());
+        buf.extend_from_slice(&rate.to_le_bytes());
+        buf.extend_from_slice(&(rate * 4).to_le_bytes());
+        buf.extend_from_slice(&4u16.to_le_bytes());
+        buf.extend_from_slice(&16u16.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&data_len.to_le_bytes());
+
+        for _ in 0..frames * 2 {
+            buf.extend_from_slice(&sample.to_le_bytes());
+        }
+
+        Arc::new(Bytes(buf))
+    }
+
+    fn flac_with_reported_frames(name: &str, reported: u64) -> Arc<dyn RangeSource> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+        let mut data = std::fs::read(path).unwrap();
+        assert_eq!(&data[..4], b"fLaC");
+        data[21] = (data[21] & 0xF0) | ((reported >> 32) as u8 & 0x0F);
+        data[22..26].copy_from_slice(&(reported as u32).to_be_bytes());
+        Arc::new(Bytes(data))
+    }
+
+    fn item(key: &str, source: Arc<dyn RangeSource>, ext: &str, crossfade: f64) -> Item {
+        Item { key: key.into(), source, size: 0, ext: ext.into(), gain: 1.0, crossfade }
+    }
+
+    fn drain(seq: &mut Sequencer, chunk: usize) -> Vec<f32> {
+        let mut all = Vec::new();
+        let mut out = vec![0.0; chunk * 2];
+
+        loop {
+            let n = seq.read(&mut out);
+            all.extend_from_slice(&out[..n * 2]);
+
+            if n < chunk {
+                return all;
+            }
+        }
+    }
+
+    fn marks(events: &[Event]) -> Vec<(String, u64)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Mark { key, frame, .. } => Some((key.clone(), *frame)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn promotes_next_when_fade_finishes_before_underestimated_current() {
+        let rate = 44100;
+        let a_src = flac_with_reported_frames("b.flac", 11025);
+        let a_track = Track::open(a_src.clone(), 0, "flac", rate).unwrap();
+        assert!((a_track.duration() - 0.25).abs() < 1e-9);
+
+        let mut seq = Sequencer::new(rate);
+        seq.play(
+            vec![
+                item("a", a_src, "flac", 0.1),
+                item("b", wav(8820, rate, 16000), "wav", 0.05),
+                item("c", wav(4410, rate, 16000), "wav", 0.0),
+            ],
+            0.0,
+            0,
+        );
+
+        let all = drain(&mut seq, 1024);
+        let events = seq.events();
+        let frames = all.len() / 2;
+
+        assert_eq!(frames, 6615 + 8820 - 2205 + 4410);
+        assert_eq!(marks(&events), [("a".into(), 0), ("b".into(), 6615), ("c".into(), 13230)]);
+        assert_eq!(events.last(), Some(&Event::End { frame: frames as u64 }));
+        assert!(seq.finished());
+
+        let after_fade = &all[11025 * 2..];
+        assert!(after_fade.iter().all(|&s| s.abs() > 0.1));
+    }
+
+    #[test]
+    fn handles_next_ending_before_current_finishes_fade() {
+        let rate = 44100;
+        let mut seq = Sequencer::new(rate);
+        seq.play(
+            vec![
+                item("a", wav(11025, rate, 16000), "wav", 0.1),
+                item("b", wav(1000, rate, 16000), "wav", 0.0),
+                item("c", wav(4410, rate, 16000), "wav", 0.0),
+            ],
+            0.0,
+            0,
+        );
+
+        let all = drain(&mut seq, 1024);
+        let events = seq.events();
+        assert_eq!(all.len() / 2, 11025 + 4410);
+        assert_eq!(marks(&events), [("a".into(), 0), ("b".into(), 6615), ("c".into(), 11025)]);
+        assert_eq!(events.last(), Some(&Event::End { frame: 11025 + 4410 }));
+        assert!(seq.finished());
+
+        let mut seq_end = Sequencer::new(rate);
+        seq_end.play(
+            vec![item("a", wav(11025, rate, 16000), "wav", 0.1), item("b", wav(1000, rate, 16000), "wav", 0.0)],
+            0.0,
+            0,
+        );
+        let all_end = drain(&mut seq_end, 1024);
+        let events_end = seq_end.events();
+        assert_eq!(all_end.len() / 2, 11025);
+        assert_eq!(marks(&events_end), [("a".into(), 0), ("b".into(), 6615)]);
+        assert_eq!(events_end.last(), Some(&Event::End { frame: 11025 }));
+        assert!(seq_end.finished());
     }
 }
