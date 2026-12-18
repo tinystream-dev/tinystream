@@ -56,16 +56,15 @@ const player = createPlayer<MusicTrack>({
   save: (input) => request(SavePlayQueue, { input }),
   played: (trackId) => request(Played, { trackId }),
   nowPlaying: (trackId, position, paused) => request(NowPlaying, { trackId, position, paused }),
-  playing: silence,
-  started(e) {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
-    const t = e.track
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.title,
-      artist: t.artist,
-      album: t.album,
-      artwork: t.cover ? [256, 512].map((s) => ({ src: cover(t.cover, s / 2)!, sizes: `${s}x${s}` })) : [],
-    })
+  playing(on) {
+    silence(on)
+    if (on) restoreMediaSession()
+    else if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = current() ? 'paused' : 'none'
+    }
+  },
+  started() {
+    restoreMediaSession()
   },
   progress(e, time) {
     if (!('mediaSession' in navigator) || e.track.duration <= 0) return
@@ -110,13 +109,34 @@ export function usePosition(): number {
 
 if (browser) window.addEventListener('pagehide', () => void player.flush())
 
-if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+export function restoreMediaSession() {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
   const ms = navigator.mediaSession
-  ms.setActionHandler('play', () => void music.resume())
-  ms.setActionHandler('pause', () => music.pause())
-  ms.setActionHandler('nexttrack', () => music.next())
-  ms.setActionHandler('previoustrack', () => music.previous())
-  ms.setActionHandler('seekto', (d) => d.seekTime != null && music.seek(d.seekTime))
-  ms.setActionHandler('seekbackward', (d) => music.seek((position()?.time ?? 0) - (d.seekOffset ?? 10)))
-  ms.setActionHandler('seekforward', (d) => music.seek((position()?.time ?? 0) + (d.seekOffset ?? 10)))
+  const set = (a: MediaSessionAction, h: MediaSessionActionHandler) => {
+    try {
+      ms.setActionHandler(a, h)
+    } catch {}
+  }
+  set('play', () => void music.resume())
+  set('pause', () => music.pause())
+  set('nexttrack', () => music.next())
+  set('previoustrack', () => music.previous())
+  set('seekto', (d) => d.seekTime != null && music.seek(d.seekTime))
+  set('seekbackward', (d) => music.seek((position()?.time ?? 0) - (d.seekOffset ?? 10)))
+  set('seekforward', (d) => music.seek((position()?.time ?? 0) + (d.seekOffset ?? 10)))
+  const e = current()
+  if (e && typeof MediaMetadata !== 'undefined') {
+    const t = e.track
+    ms.metadata = new MediaMetadata({
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      artwork: t.cover ? [256, 512].map((s) => ({ src: cover(t.cover, s / 2)!, sizes: `${s}x${s}` })) : [],
+    })
+  } else if (!e) {
+    ms.metadata = null
+  }
+  ms.playbackState = e ? (getState().playing ? 'playing' : 'paused') : 'none'
 }
+
+restoreMediaSession()
