@@ -45,4 +45,6 @@ for name, actual in versions.items():
 
 if errors:
     sys.exit("\n".join(errors))
+if os.environ["GITHUB_REF_TYPE"] != "tag":
+    expected = f"{expected}-{os.environ['GITHUB_SHA'][:7]}"
 print(f"version={expected}")
