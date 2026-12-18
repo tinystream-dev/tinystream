@@ -9,6 +9,8 @@ import * as TaskManager from 'expo-task-manager'
 import { AppState, PermissionsAndroid } from 'react-native'
 import { postNotices } from '../modules/notify'
 import { connect } from './lib/graphql'
+import { quietHours } from './notificationSettings'
+import { muted } from './quietHours'
 import { InboxQuery } from './notifications'
 import { servers, tokenOf } from './servers'
 import { stored } from './storage'
@@ -30,9 +32,15 @@ export async function check(post = true) {
     list
       .filter((s) => signedIn.has(s.id))
       .map(async (s) => {
+        if (!backgroundChecks.get()) return
         try {
-          const inbox = (await connect(s.url, tokenOf(s.id)).request(InboxQuery)).notifications
-          const newest = Math.max(0, ...inbox.items.map((n) => n.id))
+          const { notifications } = await connect(s.url, tokenOf(s.id)).request(InboxQuery)
+          if (!backgroundChecks.get()) return
+          // The cursor covers every notice, even those silenced on this phone.
+          const newest = Math.max(0, ...notifications.items.map((n) => n.id))
+          const hours = quietHours.get()[s.id]
+          const checkedAt = new Date()
+          const inbox = hours ? { items: notifications.items.filter((n) => !muted(hours, n.createdAt, checkedAt)) } : notifications
           const since = last[s.id]
           last[s.id] = Math.max(since ?? 0, newest)
           // The first look only notes where things are: what came before isn't news.

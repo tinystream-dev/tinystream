@@ -6,17 +6,21 @@ import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
 import { Bell, Bug, ClipboardCopy, Settings2 } from 'lucide-react-native'
 import { useState } from 'react'
+import { Text, View } from 'react-native'
 import { type HapticIntensity, haptic, hapticIntensity, setHapticIntensity } from '../../modules/haptics'
 import { openNotificationSettings } from '../../modules/notify'
 import { backgroundChecks, setBackgroundChecks } from '../background'
 import { toast, toastError } from '../components/Feedback'
-import { Group, ListRow, Segmented, Toggle } from '../components/ui'
+import { Button, Field, Group, Input, ListRow, Segmented, Toggle } from '../components/ui'
 import { logText } from '../log'
+import { quietHours } from '../notificationSettings'
 import { useStatus } from '../queries'
+import { clock, minutes } from '../quietHours'
+import { useSession } from '../session'
 import { useTheme } from '../theme/ThemeProvider'
 import { themeSongs } from '../themeSongs'
 import { checkForUpdates } from '../updates'
-import { Card } from './kit'
+import { Card, FormRow } from './kit'
 
 const ICON_INSET = 50
 
@@ -56,6 +60,8 @@ export function Device() {
         <ListRow icon={icon(Settings2)} label="Android notification settings" onPress={openNotificationSettings} />
       </Group>
 
+      <QuietHoursSettings />
+
       <Group title="Playback">
         <ListRow label="Play theme songs" right={<Toggle label="Play theme songs" value={themes} onChange={themeSongs.set} />} />
       </Group>
@@ -82,5 +88,58 @@ export function Device() {
         <ListRow label="The server" value={status?.server.version ?? '—'} />
       </Group>
     </>
+  )
+}
+
+function QuietHoursSettings() {
+  const { server } = useSession()
+  const hours = quietHours.use()[server.id]
+  const [from, setFrom] = useState(clock(hours?.start ?? 22 * 60))
+  const [until, setUntil] = useState(clock(hours?.end ?? 7 * 60))
+  const start = minutes(from)
+  const end = minutes(until)
+  const valid = start !== null && end !== null && start !== end
+  const save = (on: boolean) => {
+    const next = { ...quietHours.get() }
+    if (on) {
+      if (!valid) return
+      next[server.id] = { start, end }
+      setFrom(clock(start))
+      setUntil(clock(end))
+    } else {
+      delete next[server.id]
+      setFrom(clock(hours?.start ?? 22 * 60))
+      setUntil(clock(hours?.end ?? 7 * 60))
+    }
+    quietHours.set(next)
+  }
+  return (
+    <Card title="Quiet hours" description="Silence alerts on this phone during local hours. Notices stay unread in the inbox.">
+      <View className="gap-4">
+        <FormRow label={server.name} hint={server.username}>
+          <Toggle label={`Quiet hours for ${server.name}`} value={!!hours} onChange={save} />
+        </FormRow>
+        {hours && (
+          <>
+            <View className="flex-row gap-3">
+              <View className="flex-1">
+                <Field label="From">
+                  <Input accessibilityLabel="Quiet hours start" keyboardType="number-pad" selectTextOnFocus value={from} onChangeText={setFrom} maxLength={5} />
+                </Field>
+              </View>
+              <View className="flex-1">
+                <Field label="Until">
+                  <Input accessibilityLabel="Quiet hours end" keyboardType="number-pad" selectTextOnFocus value={until} onChangeText={setUntil} maxLength={5} />
+                </Field>
+              </View>
+            </View>
+            {!valid && <Text className="font-sans text-sm text-danger">Enter two different 24-hour times, such as 2200 and 0700.</Text>}
+            {(hours.start !== start || hours.end !== end) && (
+              <Button variant="primary" disabled={!valid} onPress={() => save(true)}>Save quiet hours</Button>
+            )}
+          </>
+        )}
+      </View>
+    </Card>
   )
 }

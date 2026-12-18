@@ -10,7 +10,9 @@ import { useFollow } from '../nav'
 import { receive, refresh as refreshNotifications } from '../notifications'
 import { useMe } from '../queries'
 import { useMusic } from '../music/context'
-import { useApi } from '../session'
+import { quietHours } from '../notificationSettings'
+import { muted } from '../quietHours'
+import { useSession } from '../session'
 import { toast } from './Feedback'
 
 const EventsSubscription = graphql(`
@@ -55,7 +57,7 @@ const EventsSubscription = graphql(`
 `)
 
 export function LiveUpdates() {
-  const api = useApi()
+  const { api, server } = useSession()
   const music = useMusic()
   const qc = useQueryClient()
   const signedIn = !!useMe()
@@ -125,6 +127,7 @@ export function LiveUpdates() {
           case 'NotificationReceived': {
             const n = e.notification
             receive(qc, n)
+            if (muted(quietHours.get()[server.id], n.createdAt)) break
             toast({ title: n.title, body: n.body, image: n.image, onPress: n.link ? () => follow.current(n.link) : undefined })
             break
           }
@@ -138,7 +141,7 @@ export function LiveUpdates() {
       },
       onConnected,
     )
-  }, [api, qc, signedIn, music])
+  }, [api, qc, signedIn, music, server.id])
 
   return null
 }
