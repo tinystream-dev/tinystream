@@ -332,7 +332,7 @@ pub fn view<'a>(app: &'a App, route: &'a Route, look: &Look) -> Option<View<'a>>
         Route::Discover => b.data(&b.add_media_key()).is_some(),
         Route::Calendar => b.data(&Key::Calendar(calendar_start(b.week))).is_some(),
         Route::Requests => b.data(&Key::Requests).is_some(),
-        Route::Wanted => b.data(&Key::Wanted).is_some(),
+        Route::Wanted => b.data(&Key::Wanted(b.wanted_offset)).is_some(),
         Route::Downloads => b.data(&Key::Downloads).is_some(),
         _ => false,
     };

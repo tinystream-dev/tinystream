@@ -44,7 +44,7 @@ pub enum Key {
     Calendar(i64),
     Soon,
     Requests,
-    Wanted,
+    Wanted(i64),
     Downloads,
     Engine,
     Inbox,
@@ -131,6 +131,7 @@ pub enum Message {
     Season(i64),
     Overview(i64),
     Week(i64),
+    WantedPage(i64),
     Dialog(Option<Dialog>),
     Note(String),
     Monitor(String),
@@ -187,6 +188,7 @@ pub struct Browsing {
     notice_at: Option<Instant>,
     pending_notice: Option<String>,
     pub week: i64,
+    pub wanted_offset: i64,
     pub shelves: HashMap<String, iced_widget::scrollable::Viewport>,
     pub dialog: Option<Dialog>,
     pub note: String,
@@ -414,7 +416,7 @@ impl Browsing {
                 self.ensure(Key::Soon, api, effects);
             },
             Route::Requests => self.ensure(Key::Requests, api, effects),
-            Route::Wanted => self.ensure(Key::Wanted, api, effects),
+            Route::Wanted => self.ensure(Key::Wanted(self.wanted_offset), api, effects),
             Route::Downloads if self.can().downloads => {
                 self.ensure(Key::Downloads, api, effects);
                 self.ensure(Key::Engine, api, effects);
@@ -502,7 +504,7 @@ impl Browsing {
                             k,
                             Key::Downloads
                                 | Key::Engine
-                                | Key::Wanted
+                                | Key::Wanted(_)
                                 | Key::Coming
                                 | Key::Calendar(_)
                                 | Key::Soon
@@ -523,7 +525,7 @@ impl Browsing {
                 E::SeriesChanged(_) => self.invalidate(|k| {
                     matches!(
                         k,
-                        Key::Series(_) | Key::Schedule(_) | Key::Wanted | Key::Calendar(_) | Key::Soon | Key::Coming
+                        Key::Series(_) | Key::Schedule(_) | Key::Wanted(_) | Key::Calendar(_) | Key::Soon | Key::Coming
                     )
                 }),
                 _ => {},
@@ -735,6 +737,7 @@ impl Browsing {
                 }
             },
             Message::Week(offset) => self.week = offset,
+            Message::WantedPage(offset) => self.wanted_offset = offset,
             Message::Dialog(dialog) => {
                 self.error = None;
                 if dialog.is_none()
@@ -945,7 +948,7 @@ impl Browsing {
                         {
                             2
                         },
-                        Key::Wanted => 10,
+                        Key::Wanted(_) => 10,
                         Key::Requests => 15,
                         Key::Inbox => 60,
                         _ => continue,
@@ -1119,7 +1122,7 @@ async fn load(api: &Api, key: &Key) -> Result<Document, api::Error> {
         Key::Calendar(start) => query::<BrowseCalendar>(api, json!({"from":start,"to":shift_days(*start,7)})).await,
         Key::Soon => query::<BrowseCalendar>(api, json!({"from":now()-12*3600,"to":now()+30*86400})).await,
         Key::Requests => query::<BrowseRequests>(api, json!({})).await,
-        Key::Wanted => query::<BrowseWanted>(api, json!({})).await,
+        Key::Wanted(offset) => query::<BrowseWanted>(api, json!({ "offset": offset })).await,
         Key::Downloads => query::<BrowseDownloads>(api, json!({})).await,
         Key::Engine => query::<BrowseEngine>(api, json!({})).await,
         Key::Inbox => query::<BrowseInbox>(api, json!({})).await,
@@ -1456,7 +1459,7 @@ mod tests {
             Key::Calendar(0),
             Key::Soon,
             Key::Requests,
-            Key::Wanted,
+            Key::Wanted(0),
             Key::Downloads,
             Key::Engine,
             Key::Inbox,

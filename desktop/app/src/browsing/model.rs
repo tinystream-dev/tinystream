@@ -20,7 +20,7 @@ pub struct Document {
     pub library: Option<LibraryTitles>,
     pub title: Option<Title>,
     pub calendar: Vec<CalendarEntry>,
-    pub wanted: Vec<Wanted>,
+    pub wanted_page: Option<WantedPage>,
     pub requests: Vec<Request>,
     pub downloads: Vec<Download>,
     pub download_engine: Option<Engine>,
@@ -363,6 +363,14 @@ pub struct Wanted {
     pub searched_at: Option<i64>,
     pub next_search: Option<i64>,
 }
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WantedPage {
+    pub episodes: Vec<Wanted>,
+    pub previous_offset: Option<i64>,
+    pub next_offset: Option<i64>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Request {

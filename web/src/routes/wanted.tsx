@@ -14,29 +14,33 @@ import type { WantedQuery } from '../gql/graphql'
 import { request } from '../lib/api'
 
 const WantedQueryDoc = graphql(`
-  query Wanted {
-    wanted {
-      seriesId
-      title {
-        id
-        poster
-        backdrop
+  query Wanted($offset: Int!) {
+    wantedPage(offset: $offset) {
+      previousOffset
+      nextOffset
+      episodes {
+        seriesId
+        title {
+          id
+          poster
+          backdrop
+        }
+        show
+        season
+        episode
+        name
+        airAt
+        aired
+        state
+        attempts
+        searchedAt
+        nextSearch
       }
-      show
-      season
-      episode
-      name
-      airAt
-      aired
-      state
-      attempts
-      searchedAt
-      nextSearch
     }
   }
 `)
 
-type WantedEntry = WantedQuery['wanted'][number]
+type WantedEntry = WantedQuery['wantedPage']['episodes'][number]
 import { airs, duration, episodeCode, relative, useNow } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
@@ -84,7 +88,13 @@ function Poster({ src }: { src?: string | null }) {
 
 function WantedPage() {
   const now = useNow(1000)
-  const { data } = useQuery({ queryKey: ['wanted'], queryFn: async () => (await request(WantedQueryDoc)).wanted, refetchInterval: 10_000 })
+  const [offset, setOffset] = useState(0)
+  const { data: page } = useQuery({
+    queryKey: ['wanted', offset],
+    queryFn: async () => (await request(WantedQueryDoc, { offset })).wantedPage,
+    refetchInterval: 10_000,
+  })
+  const data = page?.episodes
   const [filter, setFilter] = useState<Filter>('all')
   const canDelete = !!useMe()?.permissions.downloads
   const deleteDownloaded = useDeleteDownloaded()
@@ -101,7 +111,7 @@ function WantedPage() {
   }, [data, filter])
   const count = (s: Filter) => (data ?? []).filter((e) => s === 'all' || filterOf(e) === s).length
   useTitle('Wanted')
-  if (!data) return <ListSkeleton rows={3} />
+  if (!page) return <ListSkeleton rows={3} />
 
   return (
     <Page>
@@ -117,8 +127,14 @@ function WantedPage() {
       >
         Wanted
       </PageTitle>
+      {(page.previousOffset != null || page.nextOffset != null) && (
+        <div className="mb-4 flex justify-end gap-2">
+          <Button size="sm" disabled={page.previousOffset == null} onClick={() => setOffset(page.previousOffset ?? 0)}>Previous page</Button>
+          <Button size="sm" disabled={page.nextOffset == null} onClick={() => setOffset(page.nextOffset ?? 0)}>Next page</Button>
+        </div>
+      )}
       <Swap value={filter} order={FILTERS}>
-        {groups.length === 0 && <Empty title={filter === 'all' ? 'Nothing is missing' : 'Nothing here'} />}
+        {groups.length === 0 && <Empty title={offset > 0 || page.nextOffset != null ? 'Nothing on this page' : filter === 'all' ? 'Nothing is missing' : 'Nothing here'} />}
         <div className="space-y-4">
           {groups.map((list) => {
             const first = list[0]

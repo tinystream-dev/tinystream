@@ -23,27 +23,31 @@ import { STACK } from '../../../src/theme/layout'
 import { useTheme } from '../../../src/theme/ThemeProvider'
 
 const WantedQueryDoc = graphql(`
-  query Wanted {
-    wanted {
-      seriesId
-      title {
-        id
+  query Wanted($offset: Int!) {
+    wantedPage(offset: $offset) {
+      previousOffset
+      nextOffset
+      episodes {
+        seriesId
+        title {
+          id
+        }
+        show
+        season
+        episode
+        name
+        airAt
+        aired
+        state
+        attempts
+        searchedAt
+        nextSearch
       }
-      show
-      season
-      episode
-      name
-      airAt
-      aired
-      state
-      attempts
-      searchedAt
-      nextSearch
     }
   }
 `)
 
-type WantedEntry = WantedQuery['wanted'][number]
+type WantedEntry = WantedQuery['wantedPage']['episodes'][number]
 type Filter = 'all' | 'wanted' | 'upcoming' | 'missing' | 'grabbed'
 const FILTERS: Filter[] = ['all', 'wanted', 'grabbed', 'upcoming', 'missing']
 const FILTER_LABELS: Record<Filter, string> = { all: 'All', wanted: 'Searching', grabbed: 'Downloading', upcoming: 'Upcoming', missing: 'Missing' }
@@ -65,7 +69,13 @@ export default function Wanted() {
   const api = useApi()
   const now = useNow(1000)
   const motion = useMotion()
-  const { data, refetch } = useQuery({ queryKey: ['wanted'], queryFn: async () => (await api.request(WantedQueryDoc)).wanted, refetchInterval: 10_000 })
+  const [offset, setOffset] = useState(0)
+  const { data: page, refetch } = useQuery({
+    queryKey: ['wanted', offset],
+    queryFn: async () => (await api.request(WantedQueryDoc, { offset })).wantedPage,
+    refetchInterval: 10_000,
+  })
+  const data = page?.episodes
   const arrived = useArrived(!!data)
   const [filter, setFilter] = useState<Filter>('all')
   const [searching, setSearching] = useState<Searching | null>(null)
@@ -99,7 +109,13 @@ export default function Wanted() {
       }
     >
       {!data && <ListSkeleton rows={3} height={140} />}
-      {data && groups.length === 0 && <Empty title={filter === 'all' ? 'Nothing is missing' : 'Nothing here'} />}
+      {page && (page.previousOffset != null || page.nextOffset != null) && (
+        <View className="mb-4 flex-row justify-end gap-2">
+          <Button size="sm" disabled={page.previousOffset == null} onPress={() => setOffset(page.previousOffset ?? 0)}>Previous page</Button>
+          <Button size="sm" disabled={page.nextOffset == null} onPress={() => setOffset(page.nextOffset ?? 0)}>Next page</Button>
+        </View>
+      )}
+      {page && groups.length === 0 && <Empty title={offset > 0 || page.nextOffset != null ? 'Nothing on this page' : filter === 'all' ? 'Nothing is missing' : 'Nothing here'} />}
       <Swap value={filter} order={FILTERS} style={{ gap: 16 }}>
         {groups.map((list, i) => (
           <Animated.View key={`${list[0].seriesId}:${list[0].season}`} style={arrived ? motion.developIn(i) : undefined}>
