@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { SecretState } from '@cobia/shared/schema'
-import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@cobia/shared/views'
+import { acknowledgeSettings, type Branch, cards, changes, editSetting, inputValues, selectField, type SettingsDraft, tree, typedNumber } from '@cobia/shared/views'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import { graphql } from '../gql'
@@ -90,13 +90,25 @@ export function useContributions() {
 }
 
 /** A form field an extension describes, drawn with Cobia's own inputs. */
-export function FormInput({ field, value, onChange, secret }: { field: ExtensionFieldFragment; value: unknown; onChange: (v: unknown) => void; secret?: SecretState }) {
+export function FormInput({
+  field,
+  value,
+  onChange,
+  secret,
+  inheritDefault,
+}: {
+  field: ExtensionFieldFragment
+  value: unknown
+  onChange: (v: unknown) => void
+  secret?: SecretState
+  inheritDefault?: boolean
+}) {
   const hint = field.help ?? undefined
   switch (field.kind) {
     case 'TOGGLE':
       return (
         <Row label={field.label} hint={hint}>
-          <Toggle label={field.label} checked={!!value} onChange={onChange} />
+          <Toggle label={field.label} checked={!!(value ?? (inheritDefault ? field.default : undefined))} onChange={onChange} />
         </Row>
       )
     case 'LIBRARY_MAP': {
@@ -132,7 +144,17 @@ export function FormInput({ field, value, onChange, secret }: { field: Extension
     default:
       return (
         <Field label={field.label} hint={hint}>
-          <Control kind={field.kind} label={field.label} choices={field.choices} required={field.required} value={value} onChange={onChange} secret={secret} fallback={field.default} />
+          <Control
+            kind={field.kind}
+            label={field.label}
+            choices={field.choices}
+            required={field.required}
+            value={value}
+            onChange={onChange}
+            secret={secret}
+            fallback={field.default}
+            inheritDefault={inheritDefault}
+          />
         </Field>
       )
   }
@@ -147,6 +169,7 @@ function Control({
   onChange,
   secret,
   fallback,
+  inheritDefault,
 }: {
   kind: ExtensionFieldFragment['kind']
   label: string
@@ -157,6 +180,7 @@ function Control({
   secret?: SecretState
   /** The default, shown while it's empty. */
   fallback?: unknown
+  inheritDefault?: boolean
 }) {
   const placeholder = fallback == null ? undefined : String(fallback)
   switch (kind) {
@@ -164,10 +188,8 @@ function Control({
       return <Toggle label={label} checked={!!value} onChange={onChange} />
     case 'NUMBER':
       return <NumberInput value={value} onChange={onChange} placeholder={placeholder} />
-    case 'SELECT': {
-      const none = value == null || !required ? [{ value: '', label: required ? 'Choose…' : 'None' }] : []
-      return <Select value={typeof value === 'string' ? value : ''} options={[...none, ...choices]} onChange={(v) => onChange(v || null)} />
-    }
+    case 'SELECT':
+      return <Select {...selectField(value, choices, required, inheritDefault ? fallback : undefined)} onChange={(v) => onChange(v || null)} />
     case 'SECRET': {
       const placeholder = secret === 'SET' ? 'Set; type to replace it' : secret === 'NEEDS_ENTERING' ? 'Needs entering again' : 'Not set'
       return <Input type="password" autoComplete="new-password" placeholder={placeholder} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
@@ -287,10 +309,9 @@ function Part({ branch, draw, listed }: { branch: Branch<Node>; draw: Draw; list
 
 /** An extension's section in your settings, in cards: one per top-level section. */
 export function ExtensionSection({ extension, name }: { extension: string; name: string }) {
-  const qc = useQueryClient()
   const navigate = useNavigate()
   const key = ['extension-view', extension]
-  const { data: fetched, error } = useQuery({ queryKey: key, queryFn: async () => (await request(ViewQuery, { extension })).extensionView })
+  const { data: fetched, error, refetch } = useQuery({ queryKey: key, queryFn: async () => (await request(ViewQuery, { extension })).extensionView })
   const [replaced, setReplaced] = useState<View | null>(null)
   const view = replaced ?? fetched
   const [values, setValues] = useState<Values>({})
@@ -301,9 +322,12 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
 
   const act = useMutation({
     mutationFn: (action: string) => request(Act, { extension, action, values }),
-    onSuccess: ({ extensionAction: r }) => {
-      if (r.kind === 'REFRESH') void qc.invalidateQueries({ queryKey: key })
-      else if (r.kind === 'REPLACE' && r.view) setReplaced(r.view)
+    onSuccess: async ({ extensionAction: r }) => {
+      if (r.kind === 'REFRESH') {
+        const { data } = await refetch({ throwOnError: true })
+        setReplaced(null)
+        if (data) setValues(inputValues(data.nodes))
+      } else if (r.kind === 'REPLACE' && r.view) setReplaced(r.view)
       else if (r.kind === 'NAVIGATE' && r.to) {
         if (r.to.startsWith('/')) void navigate({ to: r.to })
         else window.open(r.to, '_blank', 'noopener')
@@ -312,7 +336,8 @@ export function ExtensionSection({ extension, name }: { extension: string; name:
     onError: toastError,
   })
 
-  if (error)
+  // A failed Refresh already reports its error through the action and can be retried from the replacement.
+  if (error && (!replaced || (!act.isPending && error !== act.error)))
     return (
       <Card title={name}>
         <p className="text-sm text-danger">{(error as Error).message}</p>
@@ -350,30 +375,26 @@ export function ExtensionSettings({ extension }: { extension: string }) {
   const qc = useQueryClient()
   const key = ['extension-settings', extension]
   const { data, error: failed } = useQuery({ queryKey: key, queryFn: async () => (await request(SettingsQuery, { extension })).extensionSettings })
-  const [draft, setDraft] = useState<Values | null>(null)
-  const [secrets, setSecrets] = useState<Record<string, string | null>>({})
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    setDraft(null)
-    setSecrets({})
-    setError(null)
-  }, [extension])
+  const [draft, setDraft] = useState<SettingsDraft>(() => new Map())
+  useEffect(() => setDraft(new Map()), [extension])
 
   const saved = (data?.values ?? {}) as Values
-  const values = draft ?? saved
-  const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-  const patch = { ...changes(saved, values), ...typed }
+  const patch = changes(saved, draft)
   const save = useMutation({
-    mutationFn: () => request(SaveSettings, { extension, values: patch }),
-    onSuccess: ({ saveExtensionSettings: page }) => {
-      qc.setQueryData(key, page)
-      setDraft(null)
-      setSecrets({})
-      setError(null)
+    mutationKey: key,
+    mutationFn: ({ extension, patch }: { extension: string; patch: Values; draft: SettingsDraft }) => request(SaveSettings, { extension, values: patch }),
+    onSuccess: async ({ saveExtensionSettings: page }, submitted) => {
+      const savedKey = ['extension-settings', submitted.extension]
+      await qc.cancelQueries({ queryKey: savedKey, exact: true })
+      qc.setQueryData(savedKey, page)
+      setDraft((current) => acknowledgeSettings(current, submitted.draft, submitted.patch))
       toast({ title: 'Saved', body: `${page.extensionName} starts again with these settings.`, tone: 'ok' })
     },
-    onError: (e) => setError((e as Error).message),
   })
+  const set = (field: ExtensionFieldFragment, value: unknown) => {
+    const edit = { value, secret: field.kind === 'SECRET' }
+    setDraft((current) => editSetting(current, saved, field.name, edit, save.isPending ? save.variables.patch : undefined))
+  }
 
   if (failed)
     return (
@@ -388,15 +409,19 @@ export function ExtensionSettings({ extension }: { extension: string }) {
       <div className="space-y-4">
         {data.fields.length === 0 && <p className="text-sm text-ink-3">It has no settings.</p>}
         {data.fields.map((f) => {
-          if (f.kind !== 'SECRET') return <FormInput key={f.name} field={f} value={values[f.name] ?? null} onChange={(v) => setDraft({ ...values, [f.name]: v })} />
+          const edit = draft.get(f.name)
+          if (f.kind !== 'SECRET') {
+            const value = edit ? edit.value : Object.hasOwn(saved, f.name) ? saved[f.name] : undefined
+            return <FormInput key={f.name} field={f} value={value} onChange={(v) => set(f, v)} inheritDefault />
+          }
           const state = data.secrets.find((s) => s.name === f.name)?.state ?? 'NOT_SET'
-          const cleared = secrets[f.name] === null
+          const cleared = edit?.value === null
           return (
             <Fragment key={f.name}>
-              <FormInput field={f} value={secrets[f.name] ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => setSecrets({ ...secrets, [f.name]: v as string })} />
+              <FormInput field={f} value={edit?.value ?? ''} secret={cleared ? 'NOT_SET' : state} onChange={(v) => set(f, v)} />
               {state !== 'NOT_SET' && !cleared && (
                 <div className="-mt-2 flex justify-end">
-                  <Button variant="plain" size="sm" onClick={() => setSecrets({ ...secrets, [f.name]: null })}>
+                  <Button variant="plain" size="sm" onClick={() => set(f, null)}>
                     Clear {f.label}
                   </Button>
                 </div>
@@ -406,19 +431,18 @@ export function ExtensionSettings({ extension }: { extension: string }) {
         })}
       </div>
       <div className="mt-5 flex items-center justify-end gap-3">
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
         <Button
           variant="plain"
           disabled={!Object.keys(patch).length}
           onClick={() => {
-            setDraft(null)
-            setSecrets({})
-            setError(null)
+            setDraft(new Map())
+            if (!save.isPending) save.reset()
           }}
         >
           Discard
         </Button>
-        <Button variant="primary" disabled={!Object.keys(patch).length || save.isPending} onClick={() => save.mutate()}>
+        <Button variant="primary" disabled={!Object.keys(patch).length || save.isPending} onClick={() => save.mutate({ extension, draft, patch })}>
           Save
         </Button>
       </div>
