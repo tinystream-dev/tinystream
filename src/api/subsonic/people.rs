@@ -253,29 +253,14 @@ fn playback(state: &AppState, call: &Call, playing: Option<Playing>) {
 pub async fn play_queue(state: &Arc<AppState>, call: &Call, name: &str) -> Result<Reply> {
     let q = queue::load(&state.db, call.user.id).await?;
     let libs = crate::music::libraries(state, &call.user);
-    let mut unique = q.tracks.clone();
-    unique.sort_unstable();
-    unique.dedup();
-    let found = catalog::tracks(&state.db, &libs, &unique).await?;
-    let mut kept = Vec::new();
-    let mut current = 0usize;
-
-    for (i, id) in q.tracks.iter().enumerate() {
-        if let Some(t) = found.iter().find(|t| t.id == *id) {
-            if i == q.current {
-                current = kept.len();
-            }
-
-            kept.push(t.clone());
-        }
-    }
+    let (kept, current, position) = queue::visible_tracks(&state.db, &libs, &q).await?;
 
     if kept.is_empty() {
         return Ok(Reply::empty());
     }
 
     let mut v = json!({
-        "position": (q.position * 1000.0) as i64,
+        "position": (position * 1000.0) as i64,
         "username": call.user.username,
         "changed": iso(q.updated_at),
         "changedBy": q.changed_by.unwrap_or_default(),

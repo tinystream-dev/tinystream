@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
+use super::catalog::{self, Track};
 use crate::db::now;
 use crate::events::Event;
 use crate::state::AppState;
@@ -68,6 +69,27 @@ pub async fn load(db: &SqlitePool, user_id: i64) -> sqlx::Result<Queue> {
         },
         None => Queue::default(),
     })
+}
+
+/// Visible tracks in queue order, with the position reset when the current entry is gone.
+pub async fn visible_tracks(
+    db: &SqlitePool,
+    libraries: &[String],
+    queue: &Queue,
+) -> sqlx::Result<(Vec<Track>, usize, f64)> {
+    let tracks = catalog::tracks(db, libraries, &queue.tracks).await?;
+    let visible = tracks.iter().map(|t| t.id).collect();
+    let (current, position) = visible_position(queue, &visible);
+    Ok((tracks, current, position))
+}
+
+fn visible_position(queue: &Queue, visible: &HashSet<i64>) -> (usize, f64) {
+    if queue.tracks.get(queue.current).is_some_and(|id| visible.contains(id)) {
+        let current = queue.tracks[..queue.current].iter().filter(|id| visible.contains(id)).count();
+        (current, queue.position)
+    } else {
+        (0, 0.0)
+    }
 }
 
 pub async fn save(state: &AppState, user_id: i64, mut q: Queue) -> sqlx::Result<Queue> {
@@ -169,5 +191,18 @@ mod tests {
         let all = now_playing.all();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].0, 2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retains_playback_time_only_when_the_current_entry_survives() {
+        let queue = Queue { tracks: vec![1, 2, 3, 2], current: 3, position: 15.0, ..Queue::default() };
+        assert_eq!(visible_position(&queue, &HashSet::from([2, 3])), (2, 15.0));
+        assert_eq!(visible_position(&queue, &HashSet::from([1, 3])), (0, 0.0));
+        assert_eq!(visible_position(&queue, &HashSet::new()), (0, 0.0));
     }
 }
