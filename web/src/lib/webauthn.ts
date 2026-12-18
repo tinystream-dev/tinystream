@@ -16,16 +16,31 @@ const toB64 = (buf: ArrayBuffer | null) => {
 
 type Json = Record<string, any>
 
+export function passkeyUnavailable() {
+  if (!globalThis.isSecureContext) return 'Passkeys require HTTPS or localhost.'
+  if (typeof PublicKeyCredential === 'undefined' || !navigator.credentials)
+    return 'This browser does not support passkeys.'
+  return null
+}
+
+function credentialStore() {
+  const unavailable = passkeyUnavailable()
+  if (unavailable) throw new Error(unavailable)
+  return navigator.credentials
+}
+
 export async function createCredential(options: unknown) {
+  const credentials = credentialStore()
   const pk = (options as Json).publicKey as Json
-  const cred = (await navigator.credentials.create({
+  const cred = (await credentials.create({
     publicKey: {
       ...pk,
       challenge: toBytes(pk.challenge),
       user: { ...pk.user, id: toBytes(pk.user.id) },
       excludeCredentials: (pk.excludeCredentials ?? []).map((c: Json) => ({ ...c, id: toBytes(c.id) })),
     } as unknown as PublicKeyCredentialCreationOptions,
-  })) as PublicKeyCredential
+  })) as PublicKeyCredential | null
+  if (!cred) throw new DOMException('The passkey prompt was closed.', 'NotAllowedError')
   const r = cred.response as AuthenticatorAttestationResponse
   return {
     id: cred.id,
@@ -41,15 +56,17 @@ export async function createCredential(options: unknown) {
 }
 
 export async function getCredential(options: unknown, signal?: AbortSignal) {
+  const credentials = credentialStore()
   const pk = (options as Json).publicKey as Json
-  const cred = (await navigator.credentials.get({
+  const cred = (await credentials.get({
     signal,
     publicKey: {
       ...pk,
       challenge: toBytes(pk.challenge),
       allowCredentials: (pk.allowCredentials ?? []).map((c: Json) => ({ ...c, id: toBytes(c.id) })),
     } as unknown as PublicKeyCredentialRequestOptions,
-  })) as PublicKeyCredential
+  })) as PublicKeyCredential | null
+  if (!cred) throw new DOMException('The passkey prompt was closed.', 'NotAllowedError')
   const r = cred.response as AuthenticatorAssertionResponse
   return {
     id: cred.id,

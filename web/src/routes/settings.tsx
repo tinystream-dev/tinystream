@@ -209,7 +209,7 @@ const SMTP_PORTS = { STARTTLS: 587, TLS: 465, NONE: 25 }
 import { useEmailOn, useMe, useStatus } from '../lib/hooks'
 import { notifyEnabled, setNotify } from '../lib/notify'
 import { useTitle } from '../lib/title'
-import { createCredential } from '../lib/webauthn'
+import { createCredential, passkeyUnavailable } from '../lib/webauthn'
 
 type Tab = 'libraries' | 'server' | 'clips' | 'music' | 'downloads' | 'sources' | 'profiles' | 'automation' | 'renames' | 'users' | 'account' | 'appearance' | 'file' | 'skipped' | 'extensions' | 'extension' | 'credits'
 
@@ -1031,6 +1031,7 @@ function Account() {
   const { data: keys } = useQuery({ queryKey: ['passkeys'], queryFn: async () => (await request(PasskeysQuery)).viewer?.passkeys ?? [] })
   const [name, setName] = useState('')
   const [keyError, setKeyError] = useState<string | null>(null)
+  const unavailable = passkeyUnavailable()
   const addKey = useMutation({
     mutationFn: async () => {
       const { challenge, options } = (await request(StartRegistration, { name: name || null })).startPasskeyRegistration
@@ -1088,12 +1089,13 @@ function Account() {
         </div>
         <div className="flex gap-2">
           <div className="flex-1">
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. YubiKey" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. YubiKey" disabled={!!unavailable} />
           </div>
-          <Button variant="primary" onClick={() => addKey.mutate()} disabled={addKey.isPending}>
+          <Button variant="primary" onClick={() => addKey.mutate()} disabled={addKey.isPending || !!unavailable}>
             Add passkey
           </Button>
         </div>
+        {unavailable && <p className="mt-2 text-sm text-ink-3">{unavailable}</p>}
         {keyError && <p className="mt-2 text-sm text-danger">{keyError}</p>}
       </Card>
 

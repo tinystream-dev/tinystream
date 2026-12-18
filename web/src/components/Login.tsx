@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom'
 import { graphql } from '../gql'
 import { request } from '../lib/api'
 import { useEmailOn } from '../lib/hooks'
-import { getCredential } from '../lib/webauthn'
+import { getCredential, passkeyUnavailable } from '../lib/webauthn'
 import { Avatar } from './Avatar'
 import { Logo } from './Logo'
 import { Button, ButtonLink, Field, Input, Panel, Spinner } from './ui'
@@ -223,7 +223,8 @@ function Picker({
 
 /** The picked person: their passkey first, if they have one, else (or after closing it) their password. */
 function Unlock({ profile, onBack, onDone }: { profile: Profile; onBack: () => void; onDone: () => Promise<unknown> }) {
-  const [waiting, setWaiting] = useState(profile.passkey)
+  const unavailable = passkeyUnavailable()
+  const [waiting, setWaiting] = useState(profile.passkey && !unavailable)
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -249,10 +250,10 @@ function Unlock({ profile, onBack, onDone }: { profile: Profile; onBack: () => v
   }
 
   useEffect(() => {
-    if (profile.passkey) void passkey()
+    if (profile.passkey && !unavailable) void passkey()
     return () => prompt.current?.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile])
+  }, [profile, unavailable])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -302,11 +303,12 @@ function Unlock({ profile, onBack, onDone }: { profile: Profile; onBack: () => v
               Sign in
             </Button>
             {profile.passkey && (
-              <Button type="button" size="lg" className="w-full" disabled={busy} onClick={passkey}>
+              <Button type="button" size="lg" className="w-full" disabled={busy || !!unavailable} onClick={passkey}>
                 <KeyRound className="size-4.5" />
                 Use your passkey
               </Button>
             )}
+            {profile.passkey && unavailable && <p className="text-sm text-ink-3">{unavailable}</p>}
             <Forgot />
           </form>
         )}
@@ -325,6 +327,7 @@ function Forgot() {
 }
 
 function UsernameForm({ setup, onDone, onBack }: { setup: boolean; onDone: () => Promise<unknown>; onBack?: () => void }) {
+  const unavailable = passkeyUnavailable()
   const [username, setUsername] = useState(() => localStorage.getItem(LAST_USER) ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -374,7 +377,7 @@ function UsernameForm({ setup, onDone, onBack }: { setup: boolean; onDone: () =>
           <Field label="Username">
             <Input
               autoFocus={!username}
-              autoComplete="username webauthn"
+              autoComplete={unavailable ? 'username' : 'username webauthn'}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
@@ -401,10 +404,11 @@ function UsernameForm({ setup, onDone, onBack }: { setup: boolean; onDone: () =>
               or
               <span className="h-px flex-1 bg-line" />
             </div>
-            <Button size="lg" className="w-full" disabled={busy} onClick={passkey}>
+            <Button size="lg" className="w-full" disabled={busy || !!unavailable} onClick={passkey}>
               <KeyRound className="size-4.5" />
               Sign in with a passkey
             </Button>
+            {unavailable && <p className="mt-2 text-sm text-ink-3">{unavailable}</p>}
           </>
         )}
       </Panel>
