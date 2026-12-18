@@ -5,9 +5,9 @@
 //! server's answers about it, so the app can ask again without a connection.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::{fmt, io};
 
 use ring::digest;
 use serde::{Deserialize, Serialize};
@@ -201,27 +201,56 @@ pub fn answer_key(operation: &str, variables: &Value) -> String {
 /// One server's downloads, in `root`.
 pub struct Store {
     root: PathBuf,
-    index: Mutex<Index>,
+    index: Mutex<io::Result<Index>>,
 }
 
 impl Store {
     pub fn open(root: PathBuf) -> Self {
-        let index = std::fs::read(root.join("index.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).inspect_err(|e| tracing::warn!("offline index: {e}")).ok())
-            .unwrap_or_default();
+        let index = Self::load(&root);
         Self { root, index: Mutex::new(index) }
     }
 
-    pub fn read<T>(&self, read: impl FnOnce(&Index) -> T) -> T {
-        read(&self.index.lock().unwrap_or_else(|e| e.into_inner()))
+    fn load(root: &Path) -> io::Result<Index> {
+        match std::fs::read(root.join("index.json")) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Index::default()),
+            Err(error) => Err(error),
+        }
     }
 
-    /// Changes the index and saves it.
-    pub fn change<T>(&self, change: impl FnOnce(&mut Index) -> T) -> T {
+    pub fn read<T: Default>(&self, read: impl FnOnce(&Index) -> T) -> T {
+        let index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        index.as_ref().map(read).unwrap_or_default()
+    }
+
+    pub fn load_error(&self) -> Option<String> {
+        let index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        let error = index.as_ref().err()?;
+        Some(format!("{}: {error}", self.root.join("index.json").display()))
+    }
+
+    pub fn retry(&self) {
         let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
-        let out = change(&mut index);
-        if let Err(error) = self.write(&index) {
+        if index.is_err() {
+            *index = Self::load(&self.root);
+        }
+    }
+
+    /// Never change a placeholder index when the previous downloads couldn't be read.
+    pub fn change<T: Default>(&self, change: impl FnOnce(&mut Index) -> T) -> T {
+        let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        if index.is_err() {
+            *index = Self::load(&self.root);
+        }
+        let index = match index.as_mut() {
+            Ok(index) => index,
+            Err(error) => {
+                tracing::warn!("can't load the offline index: {error}");
+                return T::default();
+            },
+        };
+        let out = change(index);
+        if let Err(error) = self.write(index) {
             tracing::warn!("can't save the offline index: {error}");
         }
         out
@@ -373,6 +402,49 @@ mod tests {
         assert_eq!(index.evict(0), vec!["t1".to_owned()]);
         assert!(index.items.contains_key(&Key::Track(3)));
         assert!(index.items.contains_key(&Key::Track(4)));
+    }
+
+    #[test]
+    fn a_failed_open_reloads_saved_downloads_and_reports_before_changing() {
+        let dir = crate::test_support::Directory::new("index-retry");
+        let file = dir.0.join("index.json");
+        let saved = dir.0.join("saved.json");
+        let pending = json!({"operationName": "SaveProgress", "variables": {"videoId": 4, "position": 60}});
+        let first = Store::open(dir.0.clone());
+        assert!(first.load_error().is_none());
+        first.change(|index| {
+            index.add(Key::Video(4), true);
+            index.reports.push(pending.clone());
+        });
+        std::fs::rename(&file, &saved).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let store = Store::open(dir.0.clone());
+        assert!(store.load_error().is_some());
+        store.change::<()>(|_| panic!("must not mutate an unreadable index"));
+        assert!(!dir.0.join("index.json.tmp").exists());
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(&saved, &file).unwrap();
+        store.change(|index| index.add(Key::Video(8), true));
+        assert!(store.load_error().is_none());
+        let index = Store::open(dir.0.clone()).read(Clone::clone);
+        assert!(index.items.contains_key(&Key::Video(4)));
+        assert!(index.items.contains_key(&Key::Video(8)));
+        assert_eq!(index.reports, vec![pending]);
+    }
+
+    #[test]
+    fn malformed_index_stays_intact_until_repaired() {
+        let dir = crate::test_support::Directory::new("index-repair");
+        let file = dir.0.join("index.json");
+        std::fs::write(&file, b"{").unwrap();
+        let store = Store::open(dir.0.clone());
+        store.change(|index| index.add(Key::Video(8), true));
+        assert_eq!(std::fs::read(&file).unwrap(), b"{");
+        assert!(store.load_error().is_some());
+        std::fs::write(&file, br#"{"reports":[{"operationName":"MusicPlayed"}]}"#).unwrap();
+        store.retry();
+        assert!(store.load_error().is_none());
+        assert_eq!(store.read(|index| index.reports.len()), 1);
     }
 
     #[test]
