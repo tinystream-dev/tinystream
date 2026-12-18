@@ -143,6 +143,28 @@ fn range(integer: bool, min: f64, max: f64) -> Range {
     Range { min: (min >= -EXACT).then_some(min), max: (max <= EXACT).then_some(max), integer }
 }
 
+fn whole(value: &Value) -> Result<i128, &'static str> {
+    if let Some(n) = value.as_i64() {
+        return Ok(i128::from(n));
+    }
+    if let Some(n) = value.as_u64() {
+        return Ok(i128::from(n));
+    }
+    let Some(f) = value.as_f64() else {
+        return Err("should be a number");
+    };
+    if !f.is_finite() || f.fract() != 0.0 {
+        return Err("should be a whole number");
+    }
+    if f >= 0.0 && f < (u64::MAX as f64) {
+        Ok(i128::from(f as u64))
+    } else if f >= (i64::MIN as f64) && f < 0.0 {
+        Ok(i128::from(f as i64))
+    } else {
+        Err("is out of range")
+    }
+}
+
 macro_rules! integers {
     ($($t:ty),*) => {$(
         impl Setting for $t {
@@ -152,12 +174,8 @@ macro_rules! integers {
 
             fn parse(value: Option<&Value>) -> Result<Self, String> {
                 let number = value.ok_or(NEEDED)?;
-                let whole = number.as_i64().map(i128::from).or(number.as_u64().map(i128::from));
-                match whole {
-                    Some(n) => <$t>::try_from(n).map_err(|_| "is out of range".into()),
-                    None if number.is_number() => Err("should be a whole number".into()),
-                    None => Err("should be a number".into()),
-                }
+                let n = whole(number)?;
+                <$t>::try_from(n).map_err(|_| "is out of range".into())
             }
 
             fn to_value(&self) -> Option<Value> {
@@ -419,4 +437,31 @@ pub trait Choices: Sized {
 
     #[doc(hidden)]
     fn from_value(value: &str) -> Option<Self>;
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Setting;
+
+    #[test]
+    fn parses_whole_number_floats_as_integers() {
+        assert_eq!(u8::parse(Some(&json!(5.0))), Ok(5));
+        assert_eq!(i32::parse(Some(&json!(-3.0))), Ok(-3));
+        assert_eq!(u64::parse(Some(&json!(-0.0))), Ok(0));
+        assert_eq!(i64::parse(Some(&json!(i64::MIN as f64))), Ok(i64::MIN));
+        assert_eq!(u64::parse(Some(&json!(9_223_372_036_854_775_808.0))), Ok(1_u64 << 63));
+
+        assert_eq!(u8::parse(Some(&json!(5.5))), Err("should be a whole number".into()));
+        assert_eq!(i32::parse(Some(&json!(-3.5))), Err("should be a whole number".into()));
+        assert_eq!(u8::parse(Some(&json!("5"))), Err("should be a number".into()));
+
+        assert_eq!(u8::parse(Some(&json!(256.0))), Err("is out of range".into()));
+        assert_eq!(u8::parse(Some(&json!(-1.0))), Err("is out of range".into()));
+        assert_eq!(i64::parse(Some(&json!(9_223_372_036_854_775_808.0))), Err("is out of range".into()));
+        assert_eq!(u64::parse(Some(&json!(18_446_744_073_709_551_616.0))), Err("is out of range".into()));
+        assert_eq!(u64::parse(Some(&json!(1e30))), Err("is out of range".into()));
+        assert_eq!(i64::parse(Some(&json!(-1e30))), Err("is out of range".into()));
+    }
 }
