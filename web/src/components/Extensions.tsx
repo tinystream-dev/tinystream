@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { replaceEqualDeep, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { SecretState } from '@cobia/shared/schema'
 import { type Branch, cards, changes, inputValues, tree, typedNumber } from '@cobia/shared/views'
@@ -472,9 +472,21 @@ export const KINDS: { kind: NotificationKind; label: string }[] = [
   { kind: 'CLIP_READY', label: 'Finished clips' },
 ]
 
+const channelsKey = ['notification-channels'] as const
+type Edit<T> = { before: T; value: T }
+type Kinds = ChannelFieldsFragment['kinds']
+
+function sameChannelValue(a: unknown, b: unknown) {
+  return replaceEqualDeep(a ?? null, b ?? null) === (a ?? null)
+}
+
+function sameKinds(a: Kinds, b: Kinds) {
+  return sameChannelValue(a?.toSorted(), b?.toSorted())
+}
+
 /** Extensions that deliver your notifications somewhere else too, like ntfy. */
 export function NotificationChannels() {
-  const { data } = useQuery({ queryKey: ['notification-channels'], queryFn: async () => (await request(ChannelsQuery)).notificationChannels })
+  const { data } = useQuery({ queryKey: channelsKey, queryFn: async () => (await request(ChannelsQuery)).notificationChannels })
   if (!data?.length) return null
   return (
     <Card title="Notification channels" description="Get your notifications somewhere else too, besides cobia.">
@@ -489,43 +501,111 @@ export function NotificationChannels() {
 
 function Channel({ channel }: { channel: ChannelFieldsFragment }) {
   const qc = useQueryClient()
-  const [open, setOpen] = useState(channel.on)
-  const [recipient, setRecipient] = useState<Values>(channel.recipient as Values)
-  const [kinds, setKinds] = useState<NotificationKind[] | null>(channel.kinds ?? null)
-  const [error, setError] = useState<string | null>(null)
-  const done = () => void qc.invalidateQueries({ queryKey: ['notification-channels'] })
+  const [configuring, setConfiguring] = useState(false)
+  const [lastChannel, setLastChannel] = useState(channel)
+  const [recipientEdits, setRecipientEdits] = useState(new Map<string, Edit<unknown>>())
+  const [kindsEdit, setKindsEdit] = useState<Edit<Kinds> | null>(null)
+  const savedRecipient = channel.recipient as Values
+  const savedKinds = channel.kinds
+  const fields = new Set(channel.form.map((field) => field.name))
+  const recipient = { ...savedRecipient, ...Object.fromEntries([...recipientEdits].map(([name, edit]) => [name, edit.value])) }
+  const kinds = kindsEdit ? kindsEdit.value : savedKinds
+  const recipientConflicts = [...recipientEdits].filter(([name, { before, value }]) =>
+    !fields.has(name) || (!sameChannelValue(savedRecipient[name], before) && !sameChannelValue(savedRecipient[name], value)),
+  )
+  const kindsConflict = kindsEdit && !sameKinds(savedKinds, kindsEdit.before) && !sameKinds(savedKinds, kindsEdit.value)
+  const conflict = recipientConflicts.length > 0 || kindsConflict === true
+
+  if (lastChannel !== channel) {
+    setLastChannel(channel)
+    if (channel.on) setConfiguring(false)
+    setRecipientEdits(new Map([...recipientEdits].filter(([name, { value }]) => !sameChannelValue(savedRecipient[name], value))))
+    if (kindsEdit && sameKinds(savedKinds, kindsEdit.value)) setKindsEdit(null)
+  }
+
+  const changeRecipient = (name: string, value: unknown) => {
+    const next = new Map(recipientEdits)
+    const saved = savedRecipient[name]
+    const edit = next.get(name)
+    if (sameChannelValue(value, saved)) next.delete(name)
+    else next.set(name, { before: edit ? edit.before : saved, value })
+    setRecipientEdits(next)
+  }
+  const resolveConflict = (keep: boolean) => {
+    const next = new Map(recipientEdits)
+    for (const [name, { value }] of recipientConflicts) {
+      if (keep) next.set(name, { before: savedRecipient[name], value })
+      else next.delete(name)
+    }
+    setRecipientEdits(next)
+    if (kindsConflict) setKindsEdit(keep ? { before: savedKinds, value: kindsEdit.value } : null)
+  }
+  const clearEdits = () => {
+    setRecipientEdits(new Map())
+    setKindsEdit(null)
+  }
+
+  const open = channel.on || configuring
+  const mutationKey = ['notification-channel', channel.extension] as const
+  const busy = useIsMutating({ mutationKey }) > 0
+  const canWrite = () =>
+    qc.isMutating({ mutationKey }) === 0 &&
+    qc.getQueryData<ChannelFieldsFragment[]>(channelsKey)?.find((current) => current.extension === channel.extension) === channel
+  const refresh = () => qc.invalidateQueries({ queryKey: channelsKey })
+  const updateChannel = async (update: (current: ChannelFieldsFragment) => ChannelFieldsFragment) => {
+    await qc.cancelQueries({ queryKey: channelsKey })
+    qc.setQueryData<ChannelFieldsFragment[]>(channelsKey, (channels) =>
+      channels?.map((current) => current.extension === channel.extension ? update(current) : current),
+    )
+  }
   const save = useMutation({
+    mutationKey,
     mutationFn: () => request(SaveChannel, { extension: channel.extension, recipient, kinds }),
-    onSuccess: () => {
-      setError(null)
+    onSuccess: async ({ saveNotificationChannel }) => {
+      await updateChannel(() => saveNotificationChannel)
+      clearEdits()
       toast({ title: channel.on ? 'Saved' : `${channel.extensionName} is on`, tone: 'ok' })
-      done()
     },
-    onError: (e) => setError((e as Error).message),
+    onSettled: async () => {
+      await refresh()
+      setConfiguring(false)
+    },
   })
   const remove = useMutation({
+    mutationKey,
     mutationFn: () => request(RemoveChannel, { extension: channel.extension }),
-    onSuccess: () => {
-      setOpen(false)
-      done()
+    onSuccess: async () => {
+      await updateChannel((current) => ({ ...current, on: false, recipient: {}, kinds: null }))
+      clearEdits()
     },
     onError: toastError,
+    onSettled: refresh,
   })
   const picked = (k: NotificationKind) => kinds === null || kinds.includes(k)
   const pick = (k: NotificationKind) => {
     const next = picked(k) ? KINDS.map((x) => x.kind).filter((x) => x !== k && picked(x)) : [...(kinds ?? []), k]
-    setKinds(next.length === KINDS.length ? null : next)
+    const value = next.length === KINDS.length ? null : next
+    setKindsEdit(sameKinds(value, savedKinds) ? null : { before: kindsEdit ? kindsEdit.before : savedKinds, value })
   }
 
   return (
     <div>
       <Row label={channel.extensionName} hint={channel.on ? 'On' : undefined}>
-        <Toggle label={channel.extensionName} checked={open} onChange={(v) => (v ? setOpen(true) : channel.on ? remove.mutate() : setOpen(false))} />
+        <Toggle
+          label={channel.extensionName}
+          checked={open}
+          disabled={busy}
+          onChange={(v) => {
+            if (!canWrite()) return
+            if (channel.on) remove.mutate()
+            else setConfiguring(v)
+          }}
+        />
       </Row>
       {open && (
-        <div className="mt-4 space-y-4 border-l-2 border-line pl-4">
+        <fieldset disabled={busy} className="mt-4 min-w-0 space-y-4 border-l-2 border-line pl-4">
           {channel.form.map((f) => (
-            <FormInput key={f.name} field={f} value={recipient[f.name] ?? null} onChange={(v) => setRecipient({ ...recipient, [f.name]: v === '' ? null : v })} />
+            <FormInput key={f.name} field={f} value={recipient[f.name] ?? null} onChange={(v) => !busy && changeRecipient(f.name, v === '' ? null : v)} />
           ))}
           <div>
             <p className="mb-2 text-[13px] text-ink-2">What it gets</p>
@@ -537,14 +617,25 @@ function Channel({ channel }: { channel: ChannelFieldsFragment }) {
               ))}
             </div>
           </div>
+          {conflict && (
+            <div className="space-y-2">
+              <p role="alert" className="text-sm text-warn">Some of the settings you edited have changed on the server.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => canWrite() && resolveConflict(false)}>Use latest settings</Button>
+                {recipientConflicts.every(([name]) => fields.has(name)) && (
+                  <Button size="sm" onClick={() => canWrite() && resolveConflict(true)}>Keep my edits</Button>
+                )}
+              </div>
+            </div>
+          )}
           <div className="flex items-center justify-end gap-3">
-            {error && <p className="text-sm text-danger">{error}</p>}
-            <Button variant="primary" disabled={save.isPending || kinds?.length === 0} onClick={() => save.mutate()}>
+            <Button variant="primary" disabled={busy || conflict || kinds?.length === 0} onClick={() => canWrite() && save.mutate()}>
               {channel.on ? 'Save' : 'Turn on'}
             </Button>
           </div>
-        </div>
+        </fieldset>
       )}
+      {save.error && <p role="alert" className="mt-2 text-sm text-danger">{save.error.message}</p>}
     </div>
   )
 }
