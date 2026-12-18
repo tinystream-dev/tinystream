@@ -72,6 +72,7 @@ export function MusicPill() {
   const playing = usePlayer((s) => s.playing)
   const hidden = usePlayer((s) => s.dismissed || s.suspended || s.queue.length === 0)
   const next = usePlayer((s) => s.queue[s.index + 1]?.track ?? null)
+  const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || (s.repeat === 'ALL' && s.queue.length > 0))
   const error = usePlayer((s) => s.error)
   const room = usePlayer((s) => s.room != null)
   const remote = usePlayer((s) => s.remote)
@@ -82,6 +83,7 @@ export function MusicPill() {
   const root = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const [drag, setDrag] = useState<{ y: number; start: number } | null>(null)
+  const dragged = useRef(false)
   const [leaving, setLeaving] = useState(false)
   // Keeps showing the last track while the pill goes away.
   const last = useRef(track)
@@ -121,7 +123,7 @@ export function MusicPill() {
 
   // Pulled down while paused, it goes away; while playing it springs back.
   const onDown = (e: PointerEvent) => {
-    if (card || (e.target as HTMLElement).closest('button,a')) return
+    if (card || (e.target as HTMLElement).closest('button:not([data-pill-trigger]),a')) return
     setDrag({ y: 0, start: e.clientY })
     e.currentTarget.setPointerCapture(e.pointerId)
   }
@@ -133,6 +135,12 @@ export function MusicPill() {
   const onUp = () => {
     if (!drag) return
     const moved = Math.abs(drag.y) > 4
+    if (moved) {
+      dragged.current = true
+      setTimeout(() => {
+        dragged.current = false
+      }, 0)
+    }
     if (drag.y > 36 && !playing) {
       setLeaving(true)
       setTimeout(() => {
@@ -237,17 +245,29 @@ export function MusicPill() {
                   onPointerCancel={() => setDrag(null)}
                   className="group flex h-[52px] max-w-[calc(100vw-1.5rem)] animate-[fade_260ms_ease-out] cursor-pointer touch-none items-center gap-3 pr-2 pl-[7px] select-none"
                 >
-                  <Cover src={shown.cover} size={38} round className={`size-[38px] shrink-0 ${open === 'pill' ? '[view-transition-name:now-playing]' : ''}`} />
-                  <div className="w-[min(13rem,calc(100vw-13.5rem))] min-w-0">
-                    <p key={shown.id} className="animate-[fade_300ms_ease-out] truncate text-[13px] leading-tight font-medium">
-                      {error ?? shown.title}
-                    </p>
-                    <p className="truncate text-xs leading-tight text-ink-3">{remote ? `${remote.paused ? 'Paused' : 'Playing'} on ${remote.client}` : shown.artist}</p>
-                  </div>
+                  <button
+                    type="button"
+                    data-pill-trigger
+                    aria-label="Open player"
+                    onClick={() => {
+                      if (dragged.current) return
+                      setView({ open: 'card' })
+                    }}
+                    className="flex min-w-0 cursor-pointer items-center gap-3 rounded-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ink/40"
+                  >
+                    <Cover src={shown.cover} size={38} round className={`size-[38px] shrink-0 ${open === 'pill' ? '[view-transition-name:now-playing]' : ''}`} />
+                    <div className="w-[min(13rem,calc(100vw-13.5rem))] min-w-0">
+                      <p key={shown.id} className="animate-[fade_300ms_ease-out] truncate text-[13px] leading-tight font-medium">
+                        {error ?? shown.title}
+                      </p>
+                      <p className="truncate text-xs leading-tight text-ink-3">{remote ? `${remote.paused ? 'Paused' : 'Playing'} on ${remote.client}` : shown.artist}</p>
+                    </div>
+                  </button>
                   <PlayButton size="sm" />
                   <button
+                    type="button"
                     aria-label="Next"
-                    disabled={!next}
+                    disabled={!hasNext}
                     onClick={() => music.next()}
                     className="grid size-9 place-items-center rounded-full text-ink-2 transition-[color,scale] hover:text-ink active:scale-90 disabled:opacity-30"
                   >
