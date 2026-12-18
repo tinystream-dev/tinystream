@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
 
 use crate::config::{Config, RequestMode};
 use crate::error::ApiResult;
@@ -294,12 +295,16 @@ pub async fn defaults(state: &AppState) -> ApiResult<Permissions> {
 }
 
 pub async fn set_defaults(state: &AppState, p: &Permissions) -> ApiResult<()> {
+    write_defaults(&state.db, p).await
+}
+
+async fn write_defaults(db: &SqlitePool, p: &Permissions) -> ApiResult<()> {
     sqlx::query(
         "INSERT INTO server_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     )
     .bind(DEFAULTS_KEY)
     .bind(serde_json::to_string(p).map_err(anyhow::Error::from)?)
-    .execute(&state.db)
+    .execute(db)
     .await?;
 
     if let Ok(mut guard) = state.permission_defaults.write() {
@@ -309,8 +314,35 @@ pub async fn set_defaults(state: &AppState, p: &Permissions) -> ApiResult<()> {
     Ok(())
 }
 
+async fn edit_libraries(db: &SqlitePool, edit: impl Fn(&mut Vec<String>) -> bool) -> ApiResult<()> {
+    let stored: Option<String> = sqlx::query_scalar("SELECT value FROM server_settings WHERE key = ?")
+        .bind(DEFAULTS_KEY)
+        .fetch_optional(db)
+        .await?;
+
+    if let Some(json) = stored {
+        let mut d: Permissions = serde_json::from_str(&json).unwrap_or_default();
+
+        if edit(&mut d.libraries) {
+            write_defaults(db, &d).await?;
+        }
+    }
+
+    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, permissions FROM users").fetch_all(db).await?;
+
+    for (id, json) in rows {
+        let mut o = Overrides::parse(&json);
+
+        if o.libraries.as_mut().is_some_and(&edit) {
+            sqlx::query("UPDATE users SET permissions = ? WHERE id = ?").bind(o.to_json()).bind(id).execute(db).await?;
+        }
+    }
+
+    Ok(())
+}
+
 pub async fn rename_library(state: &AppState, old: &str, new: &str) -> ApiResult<()> {
-    let rename = |list: &mut Vec<String>| {
+    edit_libraries(&state.db, |list| {
         let mut changed = false;
 
         for l in list.iter_mut().filter(|l| *l == old) {
@@ -319,29 +351,25 @@ pub async fn rename_library(state: &AppState, old: &str, new: &str) -> ApiResult
         }
 
         changed
-    };
-
-    let mut d = defaults(state).await?;
-
-    if rename(&mut d.libraries) {
-        set_defaults(state, &d).await?;
-    }
-
-    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, permissions FROM users").fetch_all(&state.db).await?;
-
-    for (id, json) in rows {
-        let mut o = Overrides::parse(&json);
-
-        if o.libraries.as_mut().is_some_and(rename) {
-            sqlx::query("UPDATE users SET permissions = ? WHERE id = ?")
-                .bind(o.to_json())
-                .bind(id)
-                .execute(&state.db)
-                .await?;
-        }
-    }
+    })
+    .await?;
 
     super::invites::rename_library(&state.db, old, new).await
+}
+
+pub async fn forget_library(state: &AppState, name: &str) -> ApiResult<()> {
+    forget_library_in(&state.db, name).await
+}
+
+async fn forget_library_in(db: &SqlitePool, name: &str) -> ApiResult<()> {
+    edit_libraries(db, |list| {
+        let before = list.len();
+        list.retain(|l| l != name);
+        list.len() != before
+    })
+    .await?;
+
+    super::invites::forget_library(db, name).await
 }
 
 #[cfg(test)]
@@ -403,5 +431,68 @@ mod tests {
                 .delegated(&Permissions::default(), &own())
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn forget_library_prunes_defaults_users_and_invites() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE users (id INTEGER PRIMARY KEY, handle TEXT UNIQUE, username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT, is_admin INTEGER, permissions TEXT NOT NULL DEFAULT '{}', created_at INTEGER);
+             INSERT INTO users VALUES (1, 'admin', 'Admin', 'hash', 1, '{}', 0);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0016_invites.sql")).execute(&db).await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0018_invite_scopes.sql")).execute(&db).await.unwrap();
+
+        let defaults = Permissions {
+            all_libraries: false,
+            libraries: vec!["Anime".into(), "Movies".into()],
+            ..Permissions::default()
+        };
+        write_defaults(&db, &defaults).await.unwrap();
+
+        let both = Overrides { libraries: Some(vec!["Anime".into(), "Movies".into()]), ..Default::default() };
+        sqlx::query("INSERT INTO users VALUES (2, 'alice', 'Alice', 'hash', 0, ?, 0)")
+            .bind(both.to_json())
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO users VALUES (3, 'bob', 'Bob', 'hash', 0, '{}', 0)").execute(&db).await.unwrap();
+
+        let admin = crate::auth::User {
+            id: 1,
+            handle: "admin".into(),
+            username: "Admin".into(),
+            is_admin: true,
+            avatar: None,
+            permissions: Permissions::everything(),
+        };
+        crate::auth::invites::create(&db, &admin, "Both", 1, 1, &both).await.unwrap();
+        crate::auth::invites::create(&db, &admin, "Unscoped", 1, 1, &Overrides::default()).await.unwrap();
+
+        forget_library_in(&db, "Movies").await.unwrap();
+
+        let stored_defaults: String = sqlx::query_scalar("SELECT value FROM server_settings WHERE key = ?")
+            .bind(DEFAULTS_KEY)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let stored_defaults: Permissions = serde_json::from_str(&stored_defaults).unwrap();
+        assert_eq!(stored_defaults.libraries, vec!["Anime".to_string()]);
+
+        let alice: String =
+            sqlx::query_scalar("SELECT permissions FROM users WHERE id = 2").fetch_one(&db).await.unwrap();
+        assert_eq!(Overrides::parse(&alice).libraries, Some(vec!["Anime".to_string()]));
+
+        let bob: String =
+            sqlx::query_scalar("SELECT permissions FROM users WHERE id = 3").fetch_one(&db).await.unwrap();
+        assert_eq!(Overrides::parse(&bob), Overrides::default());
+
+        let invites = crate::auth::invites::list(&db, None).await.unwrap();
+        assert_eq!(invites[1].scope.libraries, Some(vec!["Anime".to_string()]));
+        assert_eq!(invites[0].scope, Overrides::default());
     }
 }
