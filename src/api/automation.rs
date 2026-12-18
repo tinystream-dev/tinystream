@@ -26,7 +26,9 @@ use crate::notifications;
 use crate::state::AppState;
 
 #[cfg(test)]
-mod test_support;
+mod download_tests;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 fn bad(e: anyhow::Error) -> ApiError {
     ApiError::bad_request(format!("{e:#}"))
@@ -98,6 +100,18 @@ impl TorrentStage {
 
 fn eta(s: &libtorrent_sys::Status) -> Option<i64> {
     (s.download_rate > 0 && s.total_wanted > s.total_done).then(|| (s.total_wanted - s.total_done) / s.download_rate)
+}
+
+fn torrent_error(
+    state: DownloadState,
+    stored: Option<String>,
+    live: Option<&libtorrent_sys::Status>,
+) -> Option<String> {
+    match live {
+        Some(status) => (!status.error.is_empty()).then(|| status.error.clone()),
+        None if state == DownloadState::Done => None,
+        None => stored,
+    }
 }
 
 #[derive(SimpleObject)]
@@ -208,13 +222,20 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
     let access = ctx.access()?;
 
     let rows: Vec<DownloadRow> = sqlx::query_as(
-        "SELECT d.id, d.hash, d.name, d.series_id, d.episodes, d.source, d.size, d.save_path, d.state, d.import_state,
+        "WITH history AS (
+             SELECT id, COALESCE(removed_at, finished_at, added_at) AS recent_at FROM downloads
+             WHERE ?1 IS NULL AND state NOT IN ('downloading', 'seeding', 'paused')
+               AND COALESCE(removed_at, finished_at, added_at) > ?2
+             ORDER BY recent_at DESC, id DESC LIMIT 300
+         )
+         SELECT d.id, d.hash, d.name, d.series_id, d.episodes, d.source, d.size, d.save_path, d.state, d.import_state,
                 d.import_error, d.import_mode, d.error, d.added_at, d.finished_at, d.imported_at, d.seeding,
                 COALESCE(s.title, m.title, d.media_title) AS series_title, COALESCE(s.path, m.path) AS series_path,
                 COALESCE(s.poster, m.poster, d.media_poster) AS series_poster, d.requested_by, d.movie_id
          FROM downloads d LEFT JOIN series s ON s.id = d.series_id LEFT JOIN movies m ON m.id = d.movie_id
-         WHERE (?1 IS NULL AND (d.state IN ('downloading', 'seeding', 'paused') OR d.added_at > ?2)) OR d.id = ?1
-         ORDER BY d.added_at DESC LIMIT 300",
+         LEFT JOIN history h ON h.id = d.id
+         WHERE (?1 IS NULL AND (d.state IN ('downloading', 'seeding', 'paused') OR h.id IS NOT NULL)) OR d.id = ?1
+         ORDER BY COALESCE(h.recent_at, d.added_at) DESC, d.id DESC",
     )
     .bind(id)
     .bind(now() - 14 * 86400)
@@ -249,6 +270,7 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
         };
 
         let episodes: Vec<(u32, u32)> = serde_json::from_str(&r.episodes).unwrap_or_default();
+        let download_state = DownloadState::parse(&r.state);
 
         out.push(Download {
             category: if r.movie_id.is_some() {
@@ -269,11 +291,11 @@ async fn downloads(ctx: &Context<'_>, id: Option<i64>) -> ApiResult<Vec<Download
             source: r.source,
             size: live.as_ref().map(|s| s.total_wanted).filter(|s| *s > 0).or(r.size),
             save_path: r.save_path,
-            state: DownloadState::parse(&r.state),
+            state: download_state,
             import_state: ImportState::parse(&r.import_state),
             import_error: r.import_error,
             import_mode: r.import_mode,
-            error: r.error.or_else(|| live.as_ref().map(|s| s.error.clone()).filter(|e| !e.is_empty())),
+            error: torrent_error(download_state, r.error, live.as_ref()),
             added_at: r.added_at,
             finished_at: r.finished_at,
             imported_at: r.imported_at,
@@ -1660,6 +1682,7 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
+            let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
             let (hash, current) = download_hash(state, id).await?;
 
             if !matches!(current.as_str(), "downloading" | "seeding") {
@@ -1685,6 +1708,7 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
+            let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
             let (hash, current) = download_hash(state, id).await?;
 
             if current != "paused" {
@@ -1695,17 +1719,13 @@ impl AutomationMutation {
                 state.automation.engine.resume(&h);
             }
 
-            let finished: Option<i64> = sqlx::query_scalar("SELECT finished_at FROM downloads WHERE id = ?")
-                .bind(id)
-                .fetch_one(&state.db)
-                .await?;
-
-            let next = if finished.is_some() { "seeding" } else { "downloading" };
-            sqlx::query("UPDATE downloads SET state = ? WHERE id = ? AND state = 'paused'")
-                .bind(next)
-                .bind(id)
-                .execute(&state.db)
-                .await?;
+            sqlx::query(
+                "UPDATE downloads SET state = CASE WHEN finished_at IS NULL THEN 'downloading' ELSE 'seeding' END
+                 WHERE id = ? AND state = 'paused'",
+            )
+            .bind(id)
+            .execute(&state.db)
+            .await?;
         }
 
         state.events.send(Event::DownloadsChanged);
@@ -1749,17 +1769,18 @@ impl AutomationMutation {
         ctx.allowed(|p| p.downloads)?;
 
         for &id in &ids {
+            let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
             let (hash, _) = download_hash(state, id).await?;
-
-            if let Some(h) = hash {
-                state.automation.engine.remove(&h, delete_files);
-            }
 
             sqlx::query("UPDATE downloads SET state = 'removed', removed_at = ? WHERE id = ?")
                 .bind(now())
                 .bind(id)
                 .execute(&state.db)
                 .await?;
+
+            if let Some(h) = hash {
+                state.automation.engine.remove(&h, delete_files);
+            }
         }
 
         state.events.send(Event::DownloadsChanged);
@@ -1773,15 +1794,14 @@ impl AutomationMutation {
         Series::load(state, user, series_id).await?;
         let show = series::get(state, series_id).await.map_err(bad)?;
 
-        let downloads: Vec<(i64, Option<String>, String, String)> =
-            sqlx::query_as("SELECT id, hash, state, episodes FROM downloads WHERE series_id = ?")
-                .bind(series_id)
-                .fetch_all(&state.db)
-                .await?;
+        let downloads: Vec<(i64, String)> = sqlx::query_as("SELECT id, episodes FROM downloads WHERE series_id = ?")
+            .bind(series_id)
+            .fetch_all(&state.db)
+            .await?;
 
         let mut report = UndoReport::default();
 
-        for (id, hash, current, episodes) in downloads {
+        for (id, episodes) in downloads {
             let seasons: Vec<u32> = serde_json::from_str::<Vec<(u32, u32)>>(&episodes)
                 .unwrap_or_default()
                 .into_iter()
@@ -1794,16 +1814,23 @@ impl AutomationMutation {
 
             let whole = season.is_none_or(|n| seasons.iter().all(|&s| s == n));
 
-            if whole && !matches!(current.as_str(), "removed" | "done") {
-                if let Some(h) = &hash {
-                    state.automation.engine.remove(h, true);
-                }
+            if whole {
+                let _turn = state.automation.engine.download_turn().await.map_err(bad)?;
+                let hash: Option<Option<String>> = sqlx::query_scalar(
+                    "UPDATE downloads SET state = 'removed', removed_at = ?
+                     WHERE id = ? AND series_id = ? AND episodes = ? AND state NOT IN ('removed', 'done')
+                     RETURNING hash",
+                )
+                .bind(now())
+                .bind(id)
+                .bind(series_id)
+                .bind(&episodes)
+                .fetch_optional(&state.db)
+                .await?;
 
-                sqlx::query("UPDATE downloads SET state = 'removed', removed_at = ? WHERE id = ?")
-                    .bind(now())
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
+                if let Some(hash) = hash.flatten() {
+                    state.automation.engine.remove(&hash, true);
+                }
             }
 
             let placed = fsops::delete_placed(&state.db, &format!("import-{id}"), season).await.map_err(bad)?;

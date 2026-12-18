@@ -199,7 +199,7 @@ impl Engine {
         self.session.add(params).map_err(|e| anyhow::anyhow!("{}", e.what()))
     }
 
-    pub(super) async fn download_turn(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, bool>> {
+    pub(crate) async fn download_turn(&self) -> anyhow::Result<tokio::sync::MutexGuard<'_, bool>> {
         let turn = self.turn.lock().await;
         if *turn {
             anyhow::bail!("the torrent engine is shutting down");
@@ -301,6 +301,13 @@ async fn restore(
     engine: &Engine,
     pending_imports: &mut HashMap<String, i64>,
 ) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE downloads SET state = 'removed'
+         WHERE state IN ('downloading', 'seeding', 'paused') AND removed_at IS NOT NULL",
+    )
+    .execute(&state.db)
+    .await?;
+
     let rows: Vec<Stored> = sqlx::query_as(
         "SELECT id, hash, link, save_path, state, torrent, resume,
                 (import_state = 'pending' AND (series_id IS NOT NULL OR movie_id IS NOT NULL OR target_library IS NOT NULL)
@@ -432,6 +439,30 @@ fn seeding_outcome(import_state: &str, import_mode: Option<&str>, then: SeedActi
     }
 }
 
+async fn record_seeding_outcome(
+    db: &sqlx::SqlitePool,
+    id: i64,
+    hash: &str,
+    outcome: SeedingOutcome,
+) -> sqlx::Result<bool> {
+    let (next, removed_at) = match outcome {
+        SeedingOutcome::Skip => return Ok(false),
+        SeedingOutcome::Pause => ("paused", None),
+        SeedingOutcome::Remove { .. } => ("done", Some(now())),
+    };
+    let result = sqlx::query(
+        "UPDATE downloads SET state = ?, removed_at = ?
+         WHERE id = ? AND hash = ? AND state = 'seeding' AND removed_at IS NULL",
+    )
+    .bind(next)
+    .bind(removed_at)
+    .bind(id)
+    .bind(hash)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() != 0)
+}
+
 async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     let config = state.config.current();
 
@@ -455,22 +486,20 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
         let rules = rules(seeding.as_deref(), &config);
         let Some(why) = seeding_done(&rules, &status) else { continue };
 
-        match seeding_outcome(&import_state, import_mode.as_deref(), rules.then) {
+        let outcome = seeding_outcome(&import_state, import_mode.as_deref(), rules.then);
+        if !record_seeding_outcome(&state.db, id, &hash, outcome).await? {
+            continue;
+        }
+
+        match outcome {
             SeedingOutcome::Skip => continue,
             SeedingOutcome::Remove { delete_files } => {
                 tracing::info!("done seeding {} ({why}); removing it", status.name);
                 engine.remove(&hash, delete_files);
-
-                sqlx::query("UPDATE downloads SET state = 'done', removed_at = ? WHERE id = ?")
-                    .bind(now())
-                    .bind(id)
-                    .execute(&state.db)
-                    .await?;
             },
             SeedingOutcome::Pause => {
                 tracing::info!("done seeding {} ({why}); pausing it", status.name);
                 engine.pause(&hash);
-                sqlx::query("UPDATE downloads SET state = 'paused' WHERE id = ?").bind(id).execute(&state.db).await?;
             },
         }
 
@@ -480,32 +509,29 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
     Ok(())
 }
 
+async fn record_completion(db: &sqlx::SqlitePool, hash: &str) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar(
+        "UPDATE downloads SET state = CASE WHEN state = 'paused' THEN 'paused' ELSE 'seeding' END,
+                              finished_at = ?, error = NULL
+         WHERE hash = ? AND state IN ('downloading', 'paused') AND finished_at IS NULL RETURNING id",
+    )
+    .bind(now())
+    .bind(hash)
+    .fetch_optional(db)
+    .await
+}
+
 async fn handle_events(state: &Arc<AppState>, engine: &Engine) -> anyhow::Result<()> {
     for e in engine.session.poll() {
         match e.kind {
             1 => {
-                let updated = sqlx::query(
-                    "UPDATE downloads SET state = 'seeding', finished_at = COALESCE(finished_at, ?) WHERE hash = ? AND state = 'downloading'",
-                )
-                .bind(now())
-                .bind(&e.hash)
-                .execute(&state.db)
-                .await?
-                .rows_affected();
+                let id = record_completion(&state.db, &e.hash).await?;
 
                 engine.session.save_resume(&e.hash);
 
-                if updated > 0 {
+                if let Some(id) = id {
                     state.events.send(Event::DownloadsChanged);
-
-                    let id: Option<i64> = sqlx::query_scalar("SELECT id FROM downloads WHERE hash = ?")
-                        .bind(&e.hash)
-                        .fetch_optional(&state.db)
-                        .await?;
-
-                    if let Some(id) = id {
-                        queue_import(state, id, None);
-                    }
+                    queue_import(state, id, None);
                 }
             },
             2 => {
@@ -549,8 +575,11 @@ pub fn spawn(state: Arc<AppState>) {
         let engine = &state.automation.engine;
         let mut pending_imports = HashMap::new();
 
-        if let Err(e) = restore(&state, engine, &mut pending_imports).await {
-            tracing::error!("restoring downloads: {e:#}");
+        {
+            let Ok(_turn) = engine.download_turn().await else { return };
+            if let Err(e) = restore(&state, engine, &mut pending_imports).await {
+                tracing::error!("restoring downloads: {e:#}");
+            }
         }
 
         let mut last_rules = Instant::now();
@@ -655,6 +684,123 @@ pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::automation::test_support::{Fixture, user};
+
+    async fn database() -> sqlx::SqlitePool {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn completion_clears_the_torrent_error_and_preserves_a_later_import_failure() {
+        let db = database().await;
+        sqlx::query(
+            "INSERT INTO downloads (id, hash, name, link, save_path, added_at, error)
+             VALUES (1, 'hash', 'Release', 'magnet:', '.', 1, 'temporary disk error')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        assert_eq!(record_completion(&db, "hash").await.unwrap(), Some(1));
+        sqlx::query("UPDATE downloads SET import_state = 'failed', import_error = 'library unavailable' WHERE id = 1")
+            .execute(&db)
+            .await
+            .unwrap();
+        let (error, import_error): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT error, import_error FROM downloads WHERE id = 1").fetch_one(&db).await.unwrap();
+        assert_eq!(error, None);
+        assert_eq!(import_error.as_deref(), Some("library unavailable"));
+    }
+
+    #[tokio::test]
+    async fn pause_and_completion_preserve_the_pause_and_schedule_import_in_either_order() {
+        let fixture = Fixture::new("", reqwest::Client::new()).await;
+        let mut admin = user(true);
+        admin.permissions.downloads = true;
+        let db = &fixture.state.db;
+
+        for (id, pause_first) in [(1_i64, true), (2, false)] {
+            let hash = format!("{id:040x}");
+            sqlx::query(
+                "INSERT INTO downloads (id, hash, name, link, save_path, added_at)
+                 VALUES (?, ?, 'Release', 'magnet:', '.', 1)",
+            )
+            .bind(id)
+            .bind(&hash)
+            .execute(db)
+            .await
+            .unwrap();
+
+            if !pause_first {
+                assert_eq!(record_completion(db, &hash).await.unwrap(), Some(id));
+            }
+            let pause =
+                fixture.execute(admin.clone(), format!("mutation {{ pauseDownloads(ids: [{id}]) {{ state }} }}")).await;
+            assert!(pause.errors.is_empty(), "{:?}", pause.errors);
+            assert_eq!(pause.data.into_json().unwrap()["pauseDownloads"][0]["state"], "PAUSED");
+            if pause_first {
+                assert_eq!(record_completion(db, &hash).await.unwrap(), Some(id));
+            }
+            assert_eq!(record_completion(db, &hash).await.unwrap(), None);
+            let (paused, finished): (String, i64) =
+                sqlx::query_as("SELECT state, finished_at FROM downloads WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(db)
+                    .await
+                    .unwrap();
+            assert_eq!(paused, "paused");
+            let resume = fixture
+                .execute(admin.clone(), format!("mutation {{ resumeDownloads(ids: [{id}]) {{ state finishedAt }} }}"))
+                .await;
+            assert!(resume.errors.is_empty(), "{:?}", resume.errors);
+            let resumed = resume.data.into_json().unwrap();
+            assert_eq!(resumed["resumeDownloads"][0]["state"], "SEEDING");
+            assert_eq!(resumed["resumeDownloads"][0]["finishedAt"], finished);
+        }
+        fixture.close().await;
+    }
+
+    #[tokio::test]
+    async fn stale_seeding_actions_leave_a_manually_removed_download_out_of_restore() {
+        let fixture = Fixture::new("", reqwest::Client::new()).await;
+        let mut admin = user(true);
+        admin.permissions.downloads = true;
+        let state = &fixture.state;
+        let db = &state.db;
+        let engine = &state.automation.engine;
+        let hash = "0000000000000000000000000000000000000001";
+        sqlx::query(
+            "INSERT INTO downloads (id, hash, name, link, save_path, state, import_state, added_at)
+             VALUES (1, ?1, 'Release', 'magnet:?xt=urn:btih:' || ?1, ?2, 'seeding', 'done', 1),
+                    (2, '0000000000000000000000000000000000000002', 'Legacy',
+                     'magnet:?xt=urn:btih:0000000000000000000000000000000000000002', ?2, 'paused', 'done', 1)",
+        )
+        .bind(hash)
+        .bind(state.paths.data_dir.to_string_lossy().as_ref())
+        .execute(db)
+        .await
+        .unwrap();
+
+        let response = fixture.execute(admin, "mutation { removeDownloads(ids: [1]) }").await;
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+
+        for outcome in [SeedingOutcome::Pause, SeedingOutcome::Remove { delete_files: true }] {
+            assert!(!record_seeding_outcome(db, 1, hash, outcome).await.unwrap());
+        }
+        sqlx::query("UPDATE downloads SET removed_at = 2 WHERE id = 2").execute(db).await.unwrap();
+        restore(state, engine, &mut HashMap::new()).await.unwrap();
+        let (current, removed_at): (String, i64) =
+            sqlx::query_as("SELECT state, removed_at FROM downloads WHERE id = 1").fetch_one(db).await.unwrap();
+        assert_eq!(current, "removed");
+        assert!(removed_at > 0);
+        let legacy: (String, i64) =
+            sqlx::query_as("SELECT state, removed_at FROM downloads WHERE id = 2").fetch_one(db).await.unwrap();
+        assert_eq!(legacy, ("removed".to_owned(), 2));
+        assert!(engine.session.statuses().is_empty());
+        fixture.close().await;
+    }
 
     #[test]
     fn paused_import_requires_verified_files_and_a_finished_torrent() {
