@@ -216,9 +216,7 @@ export class SyncClient {
   private samples: { rtt: number; offset: number }[] = []
   private pingSeq = 0
 
-  private video: HTMLVideoElement | null = null
-  private mediaId: number | null = null
-  private duration = 0
+  private attachment: { video: HTMLVideoElement; mediaId: number; duration: number } | null = null
   private loop: ReturnType<typeof setInterval> | undefined
   private starvingSince: number | null = null
   private lastSeek = 0
@@ -260,38 +258,49 @@ export class SyncClient {
     this.checking = null
     clearTimeout(this.retryTimer)
     clearInterval(this.pingTimer)
-    this.ws?.close()
+    const ws = this.ws
     this.ws = null
+    ws?.close()
     this.detach()
+    if (this.snap.connected) this.set({ connected: false })
   }
 
   private open() {
+    if (this.closed || this.ws) return
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const q = new URLSearchParams()
     const name = this.guestName()
     if (name) q.set('name', name)
     const ws = new WebSocket(`${proto}//${location.host}/api/together/${this.code}/ws?${q}`)
     this.ws = ws
+    const ping = () => {
+      if (this.ws === ws) this.ping()
+    }
     ws.onopen = () => {
+      if (this.ws !== ws) return
       this.retry = 0
       this.checking = null
       this.samples = []
-      this.set({ connected: true })
       // A quick burst to lock onto the server's clock, then a steady trickle.
-      for (let i = 0; i < 6; i++) setTimeout(() => this.ping(), i * 120)
+      for (let i = 0; i < 6; i++) setTimeout(ping, i * 120)
       clearInterval(this.pingTimer)
-      this.pingTimer = setInterval(() => this.ping(), 4000)
+      this.pingTimer = setInterval(ping, 4000)
+      this.set({ connected: true })
     }
-    ws.onmessage = (m) => this.receive(JSON.parse(m.data as string))
+    ws.onmessage = (m) => {
+      if (this.ws === ws) this.receive(JSON.parse(m.data as string))
+    }
     ws.onclose = () => {
+      if (this.ws !== ws) return
+      this.ws = null
       clearInterval(this.pingTimer)
-      if (this.ws === ws) this.ws = null
+      if (!this.closed && !this.snap.ended) {
+        // Back off, but not by much: people are waiting.
+        const wait = Math.min(5000, 400 * 2 ** this.retry++)
+        this.retryTimer = setTimeout(() => this.open(), wait)
+        if (this.retry >= 3) void this.checkRoom()
+      }
       this.set({ connected: false })
-      if (this.closed || this.snap.ended) return
-      // Back off, but not by much: people are waiting.
-      const wait = Math.min(5000, 400 * 2 ** this.retry++)
-      this.retryTimer = setTimeout(() => this.open(), wait)
-      if (this.retry >= 3) void this.checkRoom()
     }
   }
 
@@ -358,7 +367,8 @@ export class SyncClient {
     const room = this.snap.room
     if (!room) return 0
     const t = positionAt(room.clock, this.now())
-    return this.duration ? Math.min(t, this.duration) : t
+    const attached = this.attachment
+    return attached?.mediaId === room.mediaId && attached.duration ? Math.min(t, attached.duration) : t
   }
   /**
    * Applies a change to our copy of the room right away, so the video
@@ -421,15 +431,14 @@ export class SyncClient {
   unblock() {
     this.set({ blocked: false })
     this.sentStatus = null
-    if (this.video && this.snap.room?.clock.running) void this.video.play().catch(() => {})
+    const video = this.attachment?.video
+    if (video && this.snap.room?.clock.running) void video.play().catch(() => {})
     this.tick()
   }
   /** Starts steering `video`, which is playing `mediaId`. */
   attach(video: HTMLVideoElement, mediaId: number, duration: number) {
     this.detach()
-    this.video = video
-    this.mediaId = mediaId
-    this.duration = duration
+    this.attachment = { video, mediaId, duration }
     this.starvingSince = null
     this.sentStatus = null
     this.ranDry = false
@@ -442,28 +451,21 @@ export class SyncClient {
     clearInterval(this.loop)
     clearTimeout(this.startTimer)
     this.startTimer = undefined
-    this.video = null
-    this.mediaId = null
-  }
-
-  private playOwn(v: HTMLVideoElement) {
-    if (this.snap.blocked) return
-    v.play().catch((e: DOMException) => {
-      if (e.name === 'NotAllowedError') this.set({ blocked: true })
-    })
+    this.attachment = null
   }
 
   private tick() {
-    const v = this.video
+    const attached = this.attachment
     const room = this.snap.room
-    if (!v || !room || room.mediaId !== this.mediaId) return
+    if (!attached || !room || room.mediaId !== attached.mediaId) return
+    const v = attached.video
     // Nothing to steer until the stream has something to show.
     if (v.readyState === 0) return this.report('buffering')
     if (this.snap.blocked) return this.report('blocked')
 
     const c = room.clock
     const now = this.now()
-    const end = this.duration || Infinity
+    const end = attached.duration || v.duration || Infinity
     const target = Math.min(positionAt(c, now), end)
     const starving = v.readyState < 3 || v.seeking
     this.starvingSince = starving ? (this.starvingSince ?? now) : null
@@ -493,10 +495,10 @@ export class SyncClient {
     this.startTimer = undefined
 
     // The credits are over for everyone.
-    if (v.ended || target >= end - 0.05) return this.report('ready')
+    if (target >= end - 0.05) return this.report('ready')
 
     const drift = v.currentTime - target
-    if (Math.abs(drift) > HARD_DRIFT) {
+    if (v.ended || Math.abs(drift) > HARD_DRIFT) {
       // One seek at a time: let the last one land before judging again.
       if (!v.seeking && now - this.lastSeek > 600) {
         this.lastSeek = now
@@ -508,7 +510,13 @@ export class SyncClient {
       // Where a seek or a stall leaves currentTime says nothing about drift.
       this.restartSteering()
     } else this.steer(v, c, drift, now)
-    if (v.paused) this.playOwn(v)
+    if (v.paused && !v.ended) {
+      void v.play().catch((e: DOMException) => {
+        if (e.name === 'NotAllowedError' && this.attachment === attached && this.snap.room?.mediaId === attached.mediaId) {
+          this.set({ blocked: true })
+        }
+      })
+    }
     const buffering = this.starvingSince !== null && now - this.starvingSince > STARVE_MS
     if (buffering) this.ranDry = true
     this.report(buffering ? 'buffering' : 'ready')
