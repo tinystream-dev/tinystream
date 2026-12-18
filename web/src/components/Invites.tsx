@@ -2,8 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { graphql } from '../gql'
+import type { CreateInviteMutationVariables } from '../gql/graphql'
 import { librariesQuery, request } from '../lib/api'
 import { relative } from '../lib/downloads'
 import { useEmailOn, useMe, useOrigin, useStatus } from '../lib/hooks'
@@ -70,6 +71,7 @@ const LIFETIMES = [
   { value: '720', label: '30 days' },
   { value: '8760', label: '1 year' },
 ]
+const MAX_TIMEOUT = 2_147_483_647
 
 /**
  * Links people make their own account with: everyone's in Settings → Users, or your own in
@@ -80,13 +82,28 @@ export function Invites({ people }: { people?: { id: number; username: string }[
   const qc = useQueryClient()
   const { data } = useQuery({ queryKey: ['invites'], queryFn: async () => (await request(InvitesQuery)).invites })
   const [adding, setAdding] = useState(false)
+  const [expiryCheck, checkExpiry] = useReducer((count: number) => count + 1, 0)
   const revoke = useMutation({
     mutationFn: (id: number) => request(RevokeInvite, { id }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['invites'] }),
     onError: toastError,
   })
   // Used up, expired and revoked links are of no use to anyone; the people they let in are in Users.
-  const live = data?.filter((i) => !i.revoked && i.uses < i.maxUses && i.expiresAt * 1000 > Date.now())
+  const now = Date.now()
+  const live = data?.filter((i) => !i.revoked && i.uses < i.maxUses && i.expiresAt * 1000 > now)
+  const nextExpiry = live?.reduce((soonest, i) => Math.min(soonest, i.expiresAt * 1000), Infinity) ?? Infinity
+  useEffect(() => {
+    if (nextExpiry === Infinity) return
+    const timer = setTimeout(checkExpiry, Math.max(0, Math.min(nextExpiry - Date.now(), MAX_TIMEOUT)))
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkExpiry()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [nextExpiry, expiryCheck])
   return (
     <>
       <Card
@@ -109,7 +126,7 @@ export function Invites({ people }: { people?: { id: number; username: string }[
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{i.label}</p>
                 <p className="text-xs text-ink-3">
-                  {i.uses} of {i.maxUses} used · expires {relative(i.expiresAt)}
+                  {i.uses} of {i.maxUses} used · expires {relative(i.expiresAt, now)}
                   {Object.keys(setOnly(i.scope)).length > 0 && ' · own permissions'}
                   {people && i.createdBy !== me?.id && ` · by ${people.find((p) => p.id === i.createdBy)?.username ?? 'someone who left'}`}
                 </p>
@@ -141,7 +158,6 @@ function NewInvite({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState('')
   const [scope, setScope] = useState<Overrides>({})
   const [picking, setPicking] = useState(false)
-  const [link, setLink] = useState<string | null>(null)
   const { data: defaults } = usePermissionDefaults()
   const { data: libraries } = useQuery(librariesQuery)
   const me = useMe()
@@ -151,22 +167,22 @@ function NewInvite({ onClose }: { onClose: () => void }) {
   const maxUses = Number(uses)
   const valid = !!label.trim() && Number.isInteger(maxUses) && maxUses >= 1 && maxUses <= 1000
   const create = useMutation({
-    mutationFn: async () =>
-      (await request(CreateInvite, { label: label.trim(), maxUses, expiresInHours: Number(lifetime), email: email.trim() || null, scope })).createInvite,
-    onSuccess: (r) => {
-      setLink(`${origin}${r.link}`)
-      void qc.invalidateQueries({ queryKey: ['invites'] })
+    mutationFn: async (input: CreateInviteMutationVariables) => {
+      const { createInvite } = await request(CreateInvite, input)
+      return { link: `${origin}${createInvite.link}`, label: input.label, email: input.email }
     },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['invites'] }),
   })
+  const invite = create.data
   return (
     <Dialog onClose={onClose} width={picking ? 'max-w-xl' : undefined}>
-      <p className="text-[15px] font-medium">{link ? `Invite link for ${label.trim()}` : 'New invite link'}</p>
-      {link ? (
+      <p className="text-[15px] font-medium">{invite ? `Invite link for ${invite.label}` : 'New invite link'}</p>
+      {invite ? (
         <>
           <Squircle radius={12} edge className="mt-5 space-y-1.5 bg-panel p-4">
-            <Copyable label="Link" value={link} />
+            <Copyable label="Link" value={invite.link} />
             <p className="pt-2 text-xs text-ink-3">
-              {email.trim() ? `It’s on its way to ${email.trim()}. ` : ''}This is the only time the link is shown.
+              {invite.email ? `It’s on its way to ${invite.email}. ` : ''}This is the only time the link is shown.
             </p>
           </Squircle>
           <div className="flex justify-end pt-6">
@@ -180,7 +196,9 @@ function NewInvite({ onClose }: { onClose: () => void }) {
           className="mt-5 space-y-4"
           onSubmit={(e) => {
             e.preventDefault()
-            if (valid) create.mutate()
+            if (valid && !create.isPending) {
+              create.mutate({ label: label.trim(), maxUses, expiresInHours: Number(lifetime), email: email.trim() || null, scope })
+            }
           }}
         >
           <Field label="Name">
