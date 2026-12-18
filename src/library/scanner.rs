@@ -512,7 +512,10 @@ async fn scan_library(state: &Arc<AppState>, name: &str) -> anyhow::Result<()> {
     state.events.send(Event::ScanStarted { library: name.to_string() });
 
     if library.is_music() {
-        return super::music::scan(state, name, &root, download_dirs(state, &config)).await;
+        if super::music::scan(&state.db, &state.events, name, &root, download_dirs(state, &config)).await? {
+            crate::music::loudness::wake(state);
+        }
+        return Ok(());
     }
 
     if library.is_books() {

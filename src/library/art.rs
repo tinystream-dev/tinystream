@@ -21,11 +21,25 @@ struct DirArtEntry {
     files: HashMap<String, (PathBuf, String)>,
 }
 
-static DIR_ART_CACHE: LazyLock<RwLock<HashMap<PathBuf, DirArtEntry>>> = LazyLock::new(|| RwLock::new(HashMap::new()));
+#[derive(Default)]
+struct DirArtCache {
+    entries: HashMap<PathBuf, DirArtEntry>,
+    generation: u64,
+}
+
+static DIR_ART_CACHE: LazyLock<RwLock<DirArtCache>> = LazyLock::new(|| RwLock::new(DirArtCache::default()));
 
 pub fn clear_local_art_cache() {
-    if let Ok(mut guard) = DIR_ART_CACHE.write() {
-        guard.clear();
+    if let Ok(mut cache) = DIR_ART_CACHE.write() {
+        cache.entries.clear();
+        cache.generation += 1;
+    }
+}
+
+pub(super) fn invalidate_local_art_cache(mut matches: impl FnMut(&Path) -> bool) {
+    if let Ok(mut cache) = DIR_ART_CACHE.write() {
+        cache.entries.retain(|dir, _| !matches(dir));
+        cache.generation += 1;
     }
 }
 
@@ -51,22 +65,17 @@ fn scan_dir_images(dir: &Path) -> HashMap<String, (PathBuf, String)> {
         }
 
         let path = entry.path();
-        let is_file = match entry.file_type() {
-            Ok(ft) if ft.is_file() => true,
-            Ok(ft) if ft.is_symlink() => path.is_file(),
-            _ => false,
+        let metadata = match entry.file_type() {
+            Ok(ft) if ft.is_file() => entry.metadata().or_else(|_| path.metadata()),
+            Ok(ft) if ft.is_symlink() => path.metadata(),
+            _ => continue,
         };
 
-        if !is_file {
-            continue;
+        if let Ok(metadata) = metadata
+            && metadata.is_file()
+        {
+            files.insert(name_str.to_string(), (path, format_version(&metadata)));
         }
-
-        let version = entry
-            .metadata()
-            .or_else(|_| std::fs::metadata(&path))
-            .map(|m| format_version(&m))
-            .unwrap_or_else(|_| "0".into());
-        files.insert(name_str.to_string(), (path, version));
     }
 
     files
@@ -92,21 +101,29 @@ fn find_in_map(files: &HashMap<String, (PathBuf, String)>, names: &[&str]) -> Op
 pub fn local_art_cached(dir: &Path, names: &[&str]) -> Option<(PathBuf, String)> {
     let now = Instant::now();
 
-    if let Ok(guard) = DIR_ART_CACHE.read()
-        && let Some(entry) = guard.get(dir)
-        && now.duration_since(entry.checked) < DIR_CACHE_TTL
-    {
-        return find_in_map(&entry.files, names);
-    }
+    let generation = match DIR_ART_CACHE.read() {
+        Ok(cache) => {
+            if let Some(entry) = cache.entries.get(dir)
+                && now.duration_since(entry.checked) < DIR_CACHE_TTL
+            {
+                return find_in_map(&entry.files, names);
+            }
+            Some(cache.generation)
+        },
+        Err(_) => None,
+    };
 
     let files = scan_dir_images(dir);
     let hit = find_in_map(&files, names);
 
-    if let Ok(mut guard) = DIR_ART_CACHE.write() {
-        if guard.len() >= DIR_CACHE_MAX {
-            guard.clear();
+    // A directory read already in flight must not refill the cache after a rescan invalidates it.
+    if let Ok(mut cache) = DIR_ART_CACHE.write()
+        && generation == Some(cache.generation)
+    {
+        if cache.entries.len() >= DIR_CACHE_MAX {
+            cache.entries.clear();
         }
-        guard.insert(dir.to_path_buf(), DirArtEntry { checked: now, files });
+        cache.entries.insert(dir.to_path_buf(), DirArtEntry { checked: now, files });
     }
 
     hit
@@ -269,6 +286,37 @@ mod tests {
         fs::write(&image, b"second picture").unwrap();
         assert_ne!(local_version(Some(&image)), before);
         assert_eq!(local_version(None), "0");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_posters_and_stills_follow_the_target_revision() {
+        use std::os::unix::fs::symlink;
+
+        let dir = directory();
+        let target = dir.join("design.jpg");
+        let poster = dir.join("poster.jpg");
+        let still = dir.join("Episode.thumbnail.jpg");
+        let video = dir.join("Episode.mkv");
+        fs::write(&target, b"first").unwrap();
+        symlink("design.jpg", &poster).unwrap();
+        symlink("design.jpg", &still).unwrap();
+
+        let before = local_art_cached(&dir, POSTER_NAMES).unwrap();
+        let still_before = local_still_cached(&video).unwrap();
+        clear_local_art_cache();
+        assert_eq!(local_art_cached(&dir, POSTER_NAMES), Some(before.clone()));
+        assert_eq!(local_still_cached(&video), Some(still_before.clone()));
+
+        fs::write(&target, b"replacement picture").unwrap();
+        clear_local_art_cache();
+        let after = local_art_cached(&dir, POSTER_NAMES).unwrap();
+        let still_after = local_still_cached(&video).unwrap();
+        assert_ne!(after.1, before.1);
+        assert_ne!(still_after.1, still_before.1);
+        assert_eq!(after, (poster, local_version(Some(&target))));
+        assert_eq!(still_after, (still, after.1));
         fs::remove_dir_all(dir).unwrap();
     }
 

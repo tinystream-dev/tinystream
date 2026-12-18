@@ -8,8 +8,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex as AsyncMutex;
 
 use super::catalog::Album;
-use crate::library::local_art;
 use crate::library::music::{COVER_NAMES, embedded_cover};
+use crate::library::{local_art, local_version};
 use crate::state::AppState;
 
 static SCALING: LazyLock<Mutex<HashMap<PathBuf, Weak<AsyncMutex<()>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -27,17 +27,8 @@ fn scale_lock(file: &Path) -> Arc<AsyncMutex<()>> {
     lock
 }
 
-fn mtime(path: &Path) -> i64 {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 fn key(path: &Path) -> String {
-    hex::encode(&Sha256::digest(format!("{}\0{}", path.display(), mtime(path)))[..12])
+    hex::encode(&Sha256::digest(format!("{}\0{}", path.display(), local_version(Some(path))))[..12])
 }
 
 /// The picture inside a track, written out once so it can be served and scaled like any other.
@@ -97,7 +88,7 @@ pub async fn track_cover(state: &AppState, path: &Path, embedded_art: bool, albu
 }
 
 /// `original` made `size` pixels wide, unless it's that small already or an animated GIF.
-pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> PathBuf {
+pub async fn scaled(cache_dir: &Path, original: PathBuf, size: Option<u32>) -> PathBuf {
     let Some(size) = size.filter(|&s| (16..=2048).contains(&s)) else { return original };
 
     if original.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("gif")) {
@@ -105,7 +96,7 @@ pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> P
     }
 
     let size = size.next_multiple_of(8);
-    let file = state.paths.cache_dir().join("scaled").join(format!("{}-{size}.jpg", key(&original)));
+    let file = cache_dir.join("scaled").join(format!("{}-{size}.jpg", key(&original)));
     // Marks an original that scaling wouldn't make any smaller, so it isn't decoded again.
     let keep = file.with_extension("orig");
 
@@ -153,5 +144,63 @@ pub async fn scaled(state: &AppState, original: PathBuf, size: Option<u32>) -> P
             original
         },
         Err(_) => original,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, File};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::{ExtendedColorType, ImageEncoder};
+
+    use super::*;
+
+    fn write_picture(path: &Path, width: u32, color: [u8; 3], millis: u64) {
+        let file = File::create(path).unwrap();
+        let pixels = color.repeat((width * width) as usize);
+        PngEncoder::new_with_quality(&file, CompressionType::Uncompressed, FilterType::NoFilter)
+            .write_image(&pixels, width, width, ExtendedColorType::Rgb8)
+            .unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000) + Duration::from_millis(millis)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn resized_artwork_refreshes_jpegs_and_original_markers() {
+        let dir = std::env::temp_dir().join(format!("cobia-scaled-art-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let poster = dir.join("poster.png");
+        write_picture(&poster, 64, [255, 0, 0], 100);
+        let old_version = local_version(Some(&poster));
+        let old_len = fs::metadata(&poster).unwrap().len();
+        let old_jpeg = scaled(&dir, poster.clone(), Some(32)).await;
+        assert_ne!(old_jpeg, poster);
+        let old_bytes = fs::read(&old_jpeg).unwrap();
+
+        write_picture(&poster, 64, [0, 0, 255], 900);
+        assert_eq!(fs::metadata(&poster).unwrap().len(), old_len);
+        let timed_version = local_version(Some(&poster));
+        assert_ne!(timed_version, old_version);
+        let timed_jpeg = scaled(&dir, poster.clone(), Some(32)).await;
+        assert_ne!(timed_jpeg, old_jpeg);
+        assert_ne!(fs::read(&timed_jpeg).unwrap(), old_bytes);
+        assert_eq!(scaled(&dir, poster.clone(), Some(64)).await, poster);
+        let old_marker = dir.join("scaled").join(format!("{}-64.orig", key(&poster)));
+        assert!(old_marker.is_file());
+
+        write_picture(&poster, 128, [0, 255, 0], 900);
+        assert_ne!(local_version(Some(&poster)), timed_version);
+        let new_jpeg = scaled(&dir, poster.clone(), Some(32)).await;
+        assert_ne!(new_jpeg, timed_jpeg);
+        let wider_jpeg = scaled(&dir, poster.clone(), Some(64)).await;
+        assert_ne!(wider_jpeg, poster);
+        assert_ne!(wider_jpeg.with_extension("orig"), old_marker);
+
+        let cached_at = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+        File::options().write(true).open(&new_jpeg).unwrap().set_modified(cached_at).unwrap();
+        assert_eq!(scaled(&dir, poster, Some(32)).await, new_jpeg);
+        assert_eq!(fs::metadata(&new_jpeg).unwrap().modified().unwrap(), cached_at);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
