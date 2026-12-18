@@ -118,14 +118,16 @@ impl Sequencer {
     /// gives the frame it went back to, and everything from there on has to go.
     pub fn upcoming(&mut self, after: &str, items: Vec<Item>, heard: u64) -> Option<u64> {
         let at = self.list.iter().position(|i| i.key == after)?;
-        let old = std::mem::take(&mut self.list);
-        self.list = old[..=at].iter().cloned().chain(items).collect();
+        let new_list: Vec<Item> = self.list[..=at].iter().cloned().chain(items).collect();
 
-        let len = self.list.len().max(old.len());
-        let changed = (0..len).find(|&i| old.get(i).map(|o| &o.key) != self.list.get(i).map(|l| &l.key))?;
+        let len = new_list.len().max(self.list.len());
+        let changed =
+            (0..len).find(|&i| self.list.get(i).map(Self::item_key) != new_list.get(i).map(Self::item_key))?;
         let begun = if self.current.is_some() { self.index + 1 + self.fade.is_some() as usize } else { self.index };
 
         if changed >= begun {
+            self.list = new_list;
+
             if self.current.is_none() && self.index < self.list.len() {
                 self.finished = false;
                 self.begin(0.0);
@@ -134,13 +136,25 @@ impl Sequencer {
             return None;
         }
 
-        let key = &old[changed].key;
+        let key = &self.list[changed].key;
         let &(_, frame) = self.started.iter().rev().find(|(k, _)| k == key)?;
 
         if frame <= heard {
             return None;
         }
 
+        if changed > self.index {
+            let c = self.current.as_mut()?;
+            let at = c.offset + (frame - c.began) as f64 / self.rate as f64;
+            if let Err(e) = c.track.seek(at) {
+                self.events.push(Event::Error { key: c.key.clone(), message: e.0 });
+                return None;
+            }
+            c.began = frame;
+            c.offset = at;
+        }
+
+        self.list = new_list;
         self.written = frame;
         self.started.retain(|&(_, f)| f < frame);
         self.events.push(Event::Rewind { frame });
@@ -151,16 +165,6 @@ impl Sequencer {
             self.index = changed;
             self.finished = false;
             self.begin(0.0);
-        } else if let Some(c) = &mut self.current {
-            // Only the next one changed, while fading into it: back to before the fade began.
-            let at = c.offset + (frame - c.began) as f64 / self.rate as f64;
-
-            if let Err(e) = c.track.seek(at) {
-                self.events.push(Event::Error { key: c.key.clone(), message: e.0 });
-            }
-
-            c.began = frame;
-            c.offset = at;
         }
 
         Some(frame)
@@ -319,6 +323,10 @@ impl Sequencer {
             Some(item) if self.list.len() > self.index + 1 => (item.crossfade * self.rate as f64).round() as u64,
             _ => 0,
         }
+    }
+
+    fn item_key(item: &Item) -> (&str, u32, u64) {
+        (&item.key, item.gain.to_bits(), item.crossfade.to_bits())
     }
 
     /// Frames to go before the current item's last `total` begin; its length is the decoder's best

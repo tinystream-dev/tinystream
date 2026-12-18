@@ -228,3 +228,41 @@ fn undoes_a_fade_into_what_changed() {
     assert_eq!(rest.len() / 2, 22050 - back as usize);
     assert!(alone[back as usize * 2..].iter().zip(&rest).all(|(x, y)| (x - y).abs() < 1e-3));
 }
+
+#[test]
+fn rejected_upcoming_preserves_list_and_does_not_skip_tracks() {
+    let mut seq = Sequencer::new(44100);
+    seq.play(vec![item("a", "a.flac"), item("b", "b.flac"), item("c", "c.flac")], 0.0, 0);
+    let mut out = vec![0.0; 30000 * 2];
+    assert_eq!(seq.read(&mut out), 30000);
+    seq.events();
+
+    assert_eq!(seq.upcoming("a", vec![item("c", "c.flac")], 25000), None);
+
+    let rest = drain(&mut seq, 4096);
+    assert_eq!(rest.len() / 2, 22050 + 33075 + 22050 - 30000);
+    assert_eq!(marks(&seq.events()), [("c".into(), 22050 + 33075)]);
+}
+
+#[test]
+fn upcoming_detects_gain_and_crossfade_changes() {
+    let mut seq = Sequencer::new(44100);
+    seq.play(vec![item("a", "a.flac"), item("b", "b.flac")], 0.0, 0);
+    let mut out = vec![0.0; 30000 * 2];
+    assert_eq!(seq.read(&mut out), 30000);
+
+    let mut b_quiet = item("b", "b.flac");
+    b_quiet.gain = 0.5;
+    assert_eq!(seq.upcoming("a", vec![b_quiet], 20000), Some(22050));
+
+    let mut seq = Sequencer::new(44100);
+    seq.play(vec![item("a", "a.flac"), item("b", "b.flac"), item("c", "c.flac")], 0.0, 0);
+    let mut out = vec![0.0; 10000 * 2];
+    assert_eq!(seq.read(&mut out), 10000);
+
+    let mut b_fade = item("b", "b.flac");
+    b_fade.crossfade = 0.1;
+    assert_eq!(seq.upcoming("a", vec![b_fade, item("c", "c.flac")], 0), None);
+    let rest = drain(&mut seq, 1024);
+    assert_eq!(rest.len() / 2, 22050 + 33075 + 22050 - 4410 - 10000);
+}
