@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useLocation, useRouter } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
@@ -22,10 +22,13 @@ import { request } from '../lib/api'
 import { useMe } from '../lib/hooks'
 import { useTitle } from '../lib/title'
 
+function validateSearch(s: Record<string, unknown>): { q?: string } {
+  const { q } = s
+  return { q: typeof q === 'string' || typeof q === 'number' || typeof q === 'boolean' ? String(q) : undefined }
+}
+
 export const Route = createFileRoute('/discover')({
-  validateSearch: (s: Record<string, unknown>): { q?: string } => ({
-    q: typeof s.q === 'string' ? s.q : undefined,
-  }),
+  validateSearch,
   component: AddMediaPage,
 })
 
@@ -169,10 +172,14 @@ const CATEGORY_OPTIONS: Array<{ value: string; label: string }> = [
 
 function AddMediaPage() {
   const me = useMe()
-  const { q: initial } = Route.useSearch()
-  const navigate = useNavigate()
-  const [q, setQ] = useState(initial ?? '')
-  const [query, setQuery] = useState(initial ?? '')
+  const router = useRouter()
+  const { search, state } = useLocation()
+  const { q: urlQuery = '' } = validateSearch(search)
+  const query = urlQuery.trim()
+  const locationKey = state.__TSR_key
+  const [draft, setDraft] = useState({ value: query, locationKey })
+  const q = draft.locationKey === locationKey || draft.value.trim() === query ? draft.value : query
+  if (draft.locationKey !== locationKey) setDraft({ value: q, locationKey })
   const [kind, setKind] = useState<AddMediaKind | ''>('')
   const [source, setSource] = useState('')
   const [picked, setPicked] = useState<MediaDiscoveryItem | null>(null)
@@ -182,14 +189,17 @@ function AddMediaPage() {
   useTitle('Add media')
 
   useEffect(() => {
+    const next = q.trim()
+    if (next === query) return
     const t = setTimeout(() => {
-      setQuery(q.trim())
-      void navigate({ to: '/discover', search: { q: q.trim() || undefined }, replace: true })
+      if (router.history.location.state.__TSR_key !== locationKey) return
+      void router.navigate({ to: '/discover', search: { q: next || undefined }, replace: true })
     }, 350)
     return () => clearTimeout(t)
-  }, [q, navigate])
+  }, [locationKey, q, query, router])
 
-  const { data, isFetching, isPending, error } = useQuery({
+  const tooShort = Array.from(query).length === 1
+  const { data, isFetching, isLoading, error } = useQuery({
     queryKey: ['addMedia', query, kind, source],
     queryFn: async () =>
       (
@@ -199,8 +209,8 @@ function AddMediaPage() {
           source: source || null,
         })
       ).addMedia,
-    enabled: query.length !== 1 && canBrowse,
-    placeholderData: (prev) => prev,
+    enabled: !tooShort && canBrowse,
+    placeholderData: (prev, previousQuery) => previousQuery?.queryKey[1] === query ? prev : undefined,
     staleTime: 60_000,
   })
 
@@ -232,7 +242,7 @@ function AddMediaPage() {
           <input
             autoFocus
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => setDraft({ value: e.target.value, locationKey })}
             placeholder="Search RSS or Torznab sources"
             className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
           />
@@ -262,6 +272,7 @@ function AddMediaPage() {
       </div>
 
       {me && !canBrowse && <Empty title="You can't add or request media" />}
+      {canBrowse && tooShort && <Empty title="Enter at least 2 characters to search" />}
       {error && <p className="mb-6 text-sm text-danger">{(error as Error).message}</p>}
 
       {data && data.errors.length > 0 && (
@@ -270,7 +281,7 @@ function AddMediaPage() {
         </p>
       )}
 
-      {canBrowse && isPending && !data && (
+      {isLoading && (
         <>
           <RowSkeleton />
           <PosterGridSkeleton count={12} />

@@ -47,7 +47,7 @@ import { albumTracks } from '../music/components'
 import { music, usePlayer } from '../music/player'
 import type { MusicTrack } from '../music/api'
 import { setIconProgress } from '../lib/logo'
-import { Dialog, Panel, Popover } from './ui'
+import { Button, Dialog, Panel, Popover } from './ui'
 import { Link } from './Link'
 
 function NavLink({ to, params, icon, children, count }: {
@@ -637,12 +637,20 @@ function MoreSheet({
     document.body,
   )
 }
+let trackSelection = 0
+
 /** Plays a song from the search with the rest of its album after it. */
 async function playTrack(t: MusicTrack) {
-  if (t.albumId == null) return music.play([t])
-  const tracks = await albumTracks(t.albumId)
+  const selection = ++trackSelection
+  const tracks = t.albumId == null ? [] : await albumTracks(t.albumId).catch(() => [])
+  if (selection !== trackSelection) return
   const i = tracks.findIndex((x) => x.id === t.id)
-  return i < 0 ? music.play([t]) : music.play(tracks, i)
+  try {
+    if (i < 0) await music.play([t])
+    else await music.play(tracks, i)
+  } catch (e) {
+    if (selection === trackSelection) toastError(e)
+  }
 }
 
 type Command = {
@@ -668,26 +676,29 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
   const can = user.permissions
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const first = useRef(pathname)
+  const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const { data: libraries } = useQuery(librariesQuery)
+  const term = q.trim()
 
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(q), 120)
+    const t = setTimeout(() => setDebounced(term), 120)
     return () => clearTimeout(t)
-  }, [q])
+  }, [term])
   useEffect(() => {
     if (pathname !== first.current) onClose()
   }, [pathname, onClose])
 
-  const { data } = useQuery({
+  const searchCurrent = !!term && term === debounced
+  const search = useQuery({
     queryKey: ['search', debounced],
     queryFn: async () => {
       const r = await request(SearchQuery, { query: debounced })
       return { ...r.search, music: r.musicSearch }
     },
-    enabled: debounced.trim().length > 0,
-    placeholderData: (prev) => prev,
+    enabled: searchCurrent,
   })
+  const data = searchCurrent ? search.data : undefined
   const [stored] = useState(recents)
   const { data: recent } = useQuery({
     queryKey: ['recents', stored.map((r) => r.id)],
@@ -751,7 +762,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
     return { pages, actions }
   }, [features, clipsOn, can, libraries, navigate, onClose, onShortcuts, qc])
 
-  const needle = q.trim().toLowerCase()
+  const needle = term.toLowerCase()
   const matches = (c: Command) => c.title.toLowerCase().includes(needle)
   const results: Command[] = needle
     ? [
@@ -808,10 +819,13 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
               {
                 key: 'discover',
                 group: 'Elsewhere',
-                title: `${can.manageShows || can.downloads ? 'Add' : 'Request'} “${q.trim()}”`,
+                title: `${can.manageShows || can.downloads ? 'Add' : 'Request'} “${term}”`,
                 meta: 'Search RSS & Torznab sources',
                 icon: <Plus />,
-                go: () => void navigate({ to: '/discover', search: { q: q.trim() } }),
+                go: () => {
+                  onClose()
+                  void navigate({ to: '/discover', search: { q: term } })
+                },
               },
             ]
           : []),
@@ -830,10 +844,13 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
         ...commands.actions,
       ]
 
-  useEffect(() => setIndex(0), [debounced])
+  const lastIndex = Math.max(0, results.length - 1)
+  const selectedIndex = Math.min(index, lastIndex)
+  const selected = results[selectedIndex]
+  if (index !== selectedIndex) setIndex(selectedIndex)
   useEffect(() => {
-    list.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [index])
+    list.current?.querySelector(`[data-index="${selectedIndex}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selectedIndex, selected?.key])
 
   return (
     <div
@@ -846,22 +863,43 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
             <Search className="size-4.5 text-ink-3" />
             <input
               autoFocus
+              ref={input}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value)
+                setIndex(0)
+              }}
               placeholder="Search, or jump anywhere"
               className="h-13 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
               onKeyDown={(e) => {
                 if (e.key === 'Escape') onClose()
-                else if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.min(results.length - 1, i + 1)))
+                else if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.min(lastIndex, i + 1)))
                 else if (e.key === 'ArrowUp') (e.preventDefault(), setIndex((i) => Math.max(0, i - 1)))
-                else if (e.key === 'Enter' && results[index]) results[index].go()
+                else if (e.key === 'Enter') selected?.go()
               }}
             />
             <kbd className="font-sans text-2xs text-ink-3">Esc</kbd>
           </div>
           <div ref={list} className="max-h-[56vh] overflow-y-auto p-1.5">
-            {needle && results.length === 0 && data && (
-              <p className="px-3 py-6 text-center text-sm text-ink-3">Nothing called “{debounced}”.</p>
+            {searchCurrent && search.isError && !search.isFetching && (
+              <div className="flex items-center justify-between gap-3 px-3 py-2">
+                <p role="status" className="text-sm text-danger">Search failed. Try again.</p>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    input.current?.focus()
+                    void search.refetch()
+                  }}
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+            {term && results.length === 0 && (!searchCurrent || search.isPending) && (
+              <p role="status" className="px-3 py-6 text-center text-sm text-ink-3">Searching…</p>
+            )}
+            {searchCurrent && search.isSuccess && results.length === 0 && (
+              <p role="status" className="px-3 py-6 text-center text-sm text-ink-3">Nothing called “{term}”.</p>
             )}
             {results.map((r, i) => (
               <div key={r.key}>
@@ -869,7 +907,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
                   <p className="px-3 pt-2.5 pb-1 text-2xs font-medium tracking-wide text-ink-3 uppercase">{r.group}</p>
                 )}
                 <button data-index={i} className="block w-full text-left" onMouseMove={() => setIndex(i)} onClick={r.go}>
-                  <Squircle radius={10} className={`flex items-center gap-3 px-3 py-2 ${i === index ? 'bg-hover' : ''}`}>
+                  <Squircle radius={10} className={`flex items-center gap-3 px-3 py-2 ${i === selectedIndex ? 'bg-hover' : ''}`}>
                     {r.image !== undefined ? (
                       <Squircle radius={5} className={`${r.square ? 'aspect-square' : 'aspect-[2/3]'} w-6 shrink-0 bg-panel`}>
                         {r.image && <img src={r.image} alt="" loading="lazy" className="size-full object-cover" />}
@@ -879,7 +917,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
                     )}
                     <span className="min-w-0 flex-1 truncate text-sm">{r.title}</span>
                     {r.meta && <span className="shrink-0 truncate text-xs text-ink-3">{r.meta}</span>}
-                    {i === index && <CornerDownLeft className="size-3.5 shrink-0 text-ink-3" />}
+                    {i === selectedIndex && <CornerDownLeft className="size-3.5 shrink-0 text-ink-3" />}
                   </Squircle>
                 </button>
               </div>
