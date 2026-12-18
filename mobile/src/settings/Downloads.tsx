@@ -880,6 +880,9 @@ export function Renames() {
               </Button>
             </View>
           )}
+          {apply.data && apply.data.renamed > 0 && apply.data.problems.length > 0 && (
+            <Text className="font-sans text-xs text-ink-3">Renamed {apply.data.renamed} file{apply.data.renamed === 1 ? '' : 's'}</Text>
+          )}
           {apply.data?.problems.map((p) => (
             <ErrorText key={p}>{p}</ErrorText>
           ))}
