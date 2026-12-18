@@ -689,9 +689,13 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
     placeholderData: (prev) => prev,
   })
   const [stored] = useState(recents)
+  const ids = stored.map((r) => r.id)
   const { data: recent } = useQuery({
-    queryKey: ['recents', stored.map((r) => r.id)],
-    queryFn: async () => prune(new Set((await request(RecentTitles, { ids: stored.map((r) => r.id) })).titles.map((t) => t.id))),
+    queryKey: ['recents', ids],
+    queryFn: async () => {
+      const { titles } = await request(RecentTitles, { ids })
+      return prune(new Set(titles.map((t) => t.id)), ids)
+    },
     enabled: stored.length > 0,
     gcTime: 0,
   })
