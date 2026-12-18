@@ -5,7 +5,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, Focus, List, Minus, Plus, Type } from 'lucide-react'
-import { type CSSProperties, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   type Block,
   type BookDocument,
@@ -21,29 +21,56 @@ import {
   styleOf,
 } from '@cobia/shared/books'
 import { Empty, Page } from '../components/Page'
-import { IconButton, Panel, Popover, Spinner } from '../components/ui'
+import { IconButton, Panel, Popover, Segmented, Spinner } from '../components/ui'
 import { request } from '../lib/api'
 import { useClipsOn } from '../lib/hooks'
 import { type BookDetail, SaveReading, contentQuery, patchReading } from './api'
+import { Find } from './Find'
 import { setFocus, useFocus } from './focus'
 import { type Mark, QuoteCard, QuoteList, SelectionBar, marksByBlock, useQuotes, useSelectionIn } from './quotes'
 import { Link } from '../components/Link'
 
 const SIZES = [15, 16, 17, 18, 20, 22, 24, 27]
-const SIZE_KEY = 'reader.size'
+const FAMILIES = { Sans: 'font-sans', Serif: 'font-serif', Mono: 'font-mono' }
+const HEIGHTS = { Compact: 1.4, Normal: 1.75, Loose: 2 }
+const WIDTHS = { Narrow: '30em', Normal: '38em', Wide: '48em' }
 
-function useTextSize() {
-  const [size, setSize] = useState(() => {
-    const saved = Number(typeof localStorage === 'undefined' ? NaN : localStorage.getItem(SIZE_KEY))
-    return SIZES.includes(saved) ? saved : 18
-  })
-  const step = (by: number) => {
-    const next = SIZES[Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(size) + by))]
-    setSize(next)
-    localStorage.setItem(SIZE_KEY, String(next))
+function preference<T extends string | number>(key: string, choices: readonly T[], fallback: T): T {
+  try {
+    const saved = localStorage.getItem('reader.' + key)
+    return choices.find((v) => String(v) === saved) ?? fallback
+  } catch {
+    return fallback
   }
-  return { size, smaller: () => step(-1), larger: () => step(1), smallest: size === SIZES[0], largest: size === SIZES[SIZES.length - 1] }
 }
+
+function useTypography() {
+  const [style, setStyle] = useState(() => ({
+    size: preference('size', SIZES, 18),
+    family: preference('family', Object.keys(FAMILIES) as (keyof typeof FAMILIES)[], 'Sans'),
+    height: preference('height', Object.keys(HEIGHTS) as (keyof typeof HEIGHTS)[], 'Normal'),
+    width: preference('width', Object.keys(WIDTHS) as (keyof typeof WIDTHS)[], 'Normal'),
+  }))
+  const change = <K extends keyof typeof style,>(key: K, value: typeof style[K]) => {
+    setStyle({ ...style, [key]: value })
+    try {
+      localStorage.setItem('reader.' + key, String(value))
+    } catch {
+      // Storage may be disabled.
+    }
+  }
+  const i = SIZES.indexOf(style.size)
+  return {
+    style,
+    change,
+    smaller: () => i > 0 && change('size', SIZES[i - 1]),
+    larger: () => i < SIZES.length - 1 && change('size', SIZES[i + 1]),
+    smallest: i === 0,
+    largest: i === SIZES.length - 1,
+  }
+}
+
+type TypographyStyle = ReturnType<typeof useTypography>['style']
 
 function SpanView({ span, onJump }: { span: Span; onJump: (block: number) => void }) {
   const s = styleOf(span.f)
@@ -221,7 +248,8 @@ const AHEAD = 3
  * How tall each block is at one text size and column width: as measured once it's been on screen,
  * guessed from its length (and how far off the guesses have run) until then.
  */
-function heightsOf(doc: BookDocument, em: number, width: number) {
+function heightsOf(doc: BookDocument, style: TypographyStyle, width: number) {
+  const em = style.size
   const n = doc.blocks.length
   const sizes = new Float64Array(n)
   const known = new Uint8Array(n)
@@ -233,7 +261,7 @@ function heightsOf(doc: BookDocument, em: number, width: number) {
     if (b.k === 'img') return innerHeight * 0.5
     if (b.k === 'hr') return em * 3.5
     const scale = b.k === 'h' ? 1.4 : 1
-    return Math.ceil((lengthOf(doc, i) * scale) / perLine) * em * 1.75 * scale + em * 0.9
+    return Math.ceil((lengthOf(doc, i) * scale) / perLine) * em * HEIGHTS[style.height] * scale + em * 0.9
   }
   // A guess is kept once made, so the space it stands for doesn't change under the reader.
   const of = (i: number) => sizes[i] || (sizes[i] = rough(i) * (guessed > 0 ? measured / guessed : 1))
@@ -264,7 +292,7 @@ function heightsOf(doc: BookDocument, em: number, width: number) {
     while (i < n - 1 && y >= of(i)) y -= of(i++)
     return i
   }
-  return { em, width, of, learn, sum, around, at }
+  return { style, width, of, learn, sum, around, at }
 }
 
 type Heights = ReturnType<typeof heightsOf>
@@ -308,25 +336,49 @@ function Contents({ doc, position, onJump }: { doc: BookDocument; position: numb
   )
 }
 
-function TextSize({ text }: { text: ReturnType<typeof useTextSize> }) {
+function options<T extends string>(choices: Record<T, unknown>) {
+  return (Object.keys(choices) as T[]).map((value) => ({ value, label: value }))
+}
+
+function Typography({ text }: { text: ReturnType<typeof useTypography> }) {
   return (
     <Popover
       align="end"
       trigger={({ toggle }) => (
-        <IconButton label="Text size" onClick={toggle}>
+        <IconButton label="Typography" onClick={toggle}>
           <Type className="size-4.5" />
         </IconButton>
       )}
     >
       {() => (
-        <Panel className="flex items-center gap-1 p-1.5">
-          <IconButton label="Smaller" onClick={text.smaller} disabled={text.smallest}>
-            <Minus className="size-4" />
-          </IconButton>
-          <span className="w-10 text-center text-sm text-ink-2 tabular">{text.size}</span>
-          <IconButton label="Larger" onClick={text.larger} disabled={text.largest}>
-            <Plus className="size-4" />
-          </IconButton>
+        <Panel className="max-h-[65dvh] w-64 max-w-[calc(100vw-6.5rem)] space-y-3 overflow-y-auto p-3 text-sm">
+          <div className="flex items-center justify-between">
+            Font size
+            <div className="flex items-center">
+              <IconButton label="Smaller" onClick={text.smaller} disabled={text.smallest}>
+                <Minus className="size-4" />
+              </IconButton>
+              <span className="w-10 text-center text-ink-2 tabular">{text.style.size}</span>
+              <IconButton label="Larger" onClick={text.larger} disabled={text.largest}>
+                <Plus className="size-4" />
+              </IconButton>
+            </div>
+          </div>
+          <fieldset>
+            <legend className="mb-1">Font family</legend>
+            <Segmented fill size="sm" value={text.style.family} onChange={(v) => text.change('family', v)}
+              options={options(FAMILIES)} />
+          </fieldset>
+          <fieldset>
+            <legend className="mb-1">Line height</legend>
+            <Segmented fill size="sm" value={text.style.height} onChange={(v) => text.change('height', v)}
+              options={options(HEIGHTS)} />
+          </fieldset>
+          <fieldset>
+            <legend className="mb-1">Column width</legend>
+            <Segmented fill size="sm" value={text.style.width} onChange={(v) => text.change('width', v)}
+              options={options(WIDTHS)} />
+          </fieldset>
         </Panel>
       )}
     </Popover>
@@ -375,7 +427,7 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
   const { data: doc, error } = useQuery(contentQuery(book.content))
   const focus = useFocus()
   const idle = useIdlePointer(focus)
-  const text = useTextSize()
+  const text = useTypography()
   const article = useRef<HTMLElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const start = useRef(book.reading && !book.reading.finished ? book.reading.position : 0)
@@ -412,13 +464,13 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
   // Where the reading line is: just under the bar, or the top of the screen in focus mode.
   const line = useCallback(() => (bar.current && !focus ? bar.current.getBoundingClientRect().bottom : 0) + 12, [focus])
 
-  /** The heights at this text size and column width, kept while those are. */
+  /** The heights with this typography and column width, kept while those are. */
   const sizes = useCallback((): Heights | null => {
     const width = article.current?.clientWidth ?? 0
     if (!doc || !width) return null
     const h = heights.current
-    return h && h.em === text.size && h.width === width ? h : (heights.current = heightsOf(doc, text.size, width))
-  }, [doc, text.size])
+    return h && h.style === text.style && h.width === width ? h : (heights.current = heightsOf(doc, text.style, width))
+  }, [doc, text.style])
 
   /** Remembers how tall the blocks laid out are (pictures once they've loaded). */
   const learn = useCallback(() => {
@@ -506,13 +558,13 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
     return () => clearTimeout(t)
   }, [flash])
 
-  // A new text size moves everything (and focus mode moves the reading line): stay on the same sentence.
-  const laid = useRef({ size: text.size, focus })
+  // Typography changes move everything (and focus mode moves the reading line): stay on the same sentence.
+  const laid = useRef({ style: text.style, focus })
   useLayoutEffect(() => {
-    if (laid.current.size === text.size && laid.current.focus === focus) return
-    laid.current = { size: text.size, focus }
+    if (laid.current.style === text.style && laid.current.focus === focus) return
+    laid.current = { style: text.style, focus }
     if (placed) goTo(here.current)
-  }, [text.size, focus, placed, goTo])
+  }, [text.style, focus, placed, goTo])
 
   useEffect(() => {
     let frame = 0
@@ -635,7 +687,8 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
             <span className="px-2 text-xs text-ink-3 tabular">{pct}%</span>
             {doc && clipsOn && <QuoteList doc={doc} marks={marks} onJump={goTo} />}
             {doc && <Contents doc={doc} position={position} onJump={jump} />}
-            <TextSize text={text} />
+            <Typography text={text} />
+            {doc && <Find doc={doc} onJump={goTo} />}
             <IconButton label="Focus (F)" onClick={() => setFocus(true)}>
               <Focus className="size-4.5" />
             </IconButton>
@@ -651,8 +704,8 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
         </div>
       ) : (
         <div
-          className={`mx-auto max-w-[38em] px-6 leading-[1.75] text-ink transition-opacity duration-150 ${focus ? 'py-[18vh]' : 'pt-10 pb-[40vh]'} ${placed ? 'opacity-100' : 'opacity-0'}`}
-          style={{ fontSize: text.size } as CSSProperties}
+          className={`mx-auto ${FAMILIES[text.style.family]} px-6 text-ink transition-opacity duration-150 ${focus ? 'py-[18vh]' : 'pt-10 pb-[40vh]'} ${placed ? 'opacity-100' : 'opacity-0'}`}
+          style={{ fontSize: text.style.size, lineHeight: HEIGHTS[text.style.height], maxWidth: WIDTHS[text.style.width] }}
         >
           <Text doc={doc} win={win} above={above} below={below} files={book.files} marks={byBlock} flash={flash} onJump={jump} onMark={onMark} articleRef={article} />
           <p className="mt-16 text-center text-sm text-ink-3 tabular">{pct >= 100 ? 'The end' : `${pct}% read`}</p>
@@ -666,6 +719,11 @@ export function Reader({ book, quote }: { book: BookDetail; quote?: number }) {
         >
           <Focus className="size-4.5" />
         </button>
+      )}
+      {focus && doc && (
+        <div className={`fixed top-4 right-16 z-50 rounded-full bg-float/80 transition-opacity focus-within:opacity-100 ${idle ? 'pointer-events-none opacity-0 focus-within:pointer-events-auto' : ''}`}>
+          <Find doc={doc} onJump={goTo} />
+        </div>
       )}
       {picked && doc && !card && <SelectionBar book={book.id} doc={doc} picked={picked} onDone={unpick} />}
       {card && (
