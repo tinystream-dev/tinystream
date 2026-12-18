@@ -29,12 +29,18 @@ import { Squircle } from '../components/Squircle'
 import { Ticker } from '../components/Ticker'
 import { Badge, Button, IconButton, MenuItem, Panel, Popover, Select, Tip } from '../components/ui'
 import { graphql } from '../gql'
-import { type Download, type EngineOverview, request } from '../lib/api'
+import type { DownloadsQuery as DownloadsResult } from '../gql/graphql'
+import { type EngineOverview, request } from '../lib/api'
+
+type Download = DownloadsResult['downloads'][number]
 
 const DownloadsQuery = graphql(`
   query Downloads {
     downloads {
       ...DownloadFields
+      seedGoal {
+        idleSeconds
+      }
     }
   }
 `)
@@ -94,7 +100,7 @@ function run(action: Action, ids: number[]): Promise<unknown> {
   if (action === 'resume') return request(ResumeDoc, { ids })
   return request(RecheckDoc, { ids })
 }
-import { bytes, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
+import { bytes, canImportDownload, clockTime, duration, episodeCode, relative, speed } from '../lib/downloads'
 import { useMe } from '../lib/hooks'
 import { mediaLabels, mediaOptions, ofMediaType } from '@cobia/shared/media'
 import { useTitle } from '../lib/title'
@@ -114,7 +120,7 @@ function DownloadsPage() {
   useTitle('Downloads')
   const [category, setCategory] = useState('')
   const qc = useQueryClient()
-  const { data, dataUpdatedAt } = useQuery({
+  const { data, dataUpdatedAt, isLoadingError, isFetching, refetch } = useQuery({
     queryKey: ['downloads'],
     staleTime: 0,
     refetchOnMount: 'always',
@@ -151,6 +157,19 @@ function DownloadsPage() {
     onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
   })
   const arrived = useArrived(!!data && !enginePending)
+
+  if (isLoadingError) {
+    return (
+      <Page>
+        <PageTitle>Downloads</PageTitle>
+        <Empty title="Couldn’t load downloads">
+          <Button size="sm" onClick={() => void refetch()} disabled={isFetching}>
+            Retry
+          </Button>
+        </Empty>
+      </Page>
+    )
+  }
 
   if (!data || enginePending) return <ListSkeleton rows={3} />
 
@@ -523,7 +542,7 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
   const live = downloading || d.state === 'SEEDING' || paused
   const seeded = (d.state === 'SEEDING' || (paused && d.finishedAt)) && l
   const removable = d.state !== 'REMOVED' && d.state !== 'DONE'
-  const importable = !!d.finishedAt && d.importState !== 'DONE' && d.state !== 'REMOVED'
+  const importable = canImportDownload(d)
 
   return (
     <div className={`group relative flex gap-3.5 overflow-hidden px-4 py-3.5 ${arrived ? 'animate-[arrive_2.4s_ease-out]' : ''}`}>
@@ -694,26 +713,26 @@ function Row({ d, where, stamp, nested }: { d: Download; where: Where; stamp: nu
 function SeedLine({ d }: { d: Download }) {
   const l = d.live!
   const paused = d.state === 'PAUSED'
-  const goal = d.seedGoal
-  const toward =
-    goal.ratio != null && goal.ratio > 0
-      ? { value: l.ratio / goal.ratio, text: `ratio ${l.ratio.toFixed(2)} of ${goal.ratio.toFixed(1)}` }
-      : goal.seconds
-        ? { value: l.seedingSeconds / goal.seconds, text: `${duration(l.seedingSeconds)} of ${duration(goal.seconds)}` }
+  const { ratio, seconds, idleSeconds } = d.seedGoal
+  const progress =
+    ratio != null && ratio > 0
+      ? l.ratio / ratio
+      : seconds != null && seconds > 0
+        ? l.seedingSeconds / seconds
         : null
   return (
     <div className="mt-2.5">
-      {toward && (
+      {progress != null && (
         <div className="mb-1.5 h-1 max-w-md overflow-hidden rounded-full bg-press">
           <div
             className={`h-full rounded-full transition-[width] duration-700 ${paused ? 'bg-ink-3' : 'bg-ok'}`}
-            style={{ width: `${Math.max(1, Math.min(1, toward.value) * 100)}%` }}
+            style={{ width: `${Math.max(1, Math.min(1, progress) * 100)}%` }}
           />
         </div>
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-3 tabular">
         <span className="flex items-center gap-1">
-          <Sprout className="size-3" /> {toward ? toward.text : `ratio ${l.ratio.toFixed(2)}`}
+          <Sprout className="size-3" /> {`ratio ${l.ratio.toFixed(2)}${ratio == null ? '' : ` of ${ratio.toFixed(1)}`}`}
         </span>
         <span>{bytes(l.uploaded)} shared</span>
         {!paused && l.uploadRate > 0 && (
@@ -722,7 +741,9 @@ function SeedLine({ d }: { d: Download }) {
           </span>
         )}
         <span>{paused ? `paused · seeded for ${duration(l.seedingSeconds)}` : `seeding for ${duration(l.seedingSeconds)}`}</span>
-        {!toward && !paused && <span>no end set</span>}
+        {seconds != null && <span>time limit {duration(seconds)}</span>}
+        {idleSeconds != null && <span>idle cutoff {duration(idleSeconds)}</span>}
+        {ratio == null && seconds == null && idleSeconds == null && !paused && <span>no end set</span>}
       </div>
     </div>
   )

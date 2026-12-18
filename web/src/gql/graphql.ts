@@ -1934,7 +1934,7 @@ export type AddMediaQuery = { addMedia: { hasSources: boolean, sources: Array<st
 export type DownloadsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type DownloadsQuery = { downloads: Array<{ category: MediaCategory, id: number, name: string, seriesId: number | null, seriesName: string | null, poster: string | null, source: string | null, size: number | null, savePath: string, state: DownloadState, importState: ImportState, importError: string | null, importMode: string | null, error: string | null, addedAt: number, finishedAt: number | null, importedAt: number | null, title: { id: number } | null, episodes: Array<{ season: number, episode: number }>, requestedBy: { username: string } | null, live: { stage: TorrentStage, paused: boolean, progress: number, downloadRate: number, uploadRate: number, done: number, uploaded: number, ratio: number, peers: number, seeds: number, seedingSeconds: number, eta: number | null, pieces: Array<number> } | null, seedGoal: { ratio: number | null, seconds: number | null } }> };
+export type DownloadsQuery = { downloads: Array<{ category: MediaCategory, id: number, name: string, seriesId: number | null, seriesName: string | null, poster: string | null, source: string | null, size: number | null, savePath: string, state: DownloadState, importState: ImportState, importError: string | null, importMode: string | null, error: string | null, addedAt: number, finishedAt: number | null, importedAt: number | null, seedGoal: { idleSeconds: number | null, ratio: number | null, seconds: number | null }, title: { id: number } | null, episodes: Array<{ season: number, episode: number }>, requestedBy: { username: string } | null, live: { stage: TorrentStage, paused: boolean, progress: number, downloadRate: number, uploadRate: number, done: number, uploaded: number, ratio: number, peers: number, seeds: number, seedingSeconds: number, eta: number | null, pieces: Array<number> } | null }> };
 
 export type EngineQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -7933,6 +7933,9 @@ export const DownloadsDocument = new TypedDocumentString(`
     query Downloads {
   downloads {
     ...DownloadFields
+    seedGoal {
+      idleSeconds
+    }
   }
 }
     fragment DownloadFields on Download {

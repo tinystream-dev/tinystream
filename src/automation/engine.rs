@@ -380,7 +380,7 @@ fn recover_imports(state: &Arc<AppState>, engine: &Engine, pending_imports: &mut
     });
 }
 
-fn rules(json: Option<&str>, config: &Config) -> Seeding {
+pub(crate) fn seeding_rules(json: Option<&str>, config: &Config) -> Seeding {
     json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_else(|| config.downloads.seeding.clone())
 }
 
@@ -452,7 +452,7 @@ async fn apply_seeding_rules(state: &Arc<AppState>, engine: &Engine) -> anyhow::
             continue;
         }
 
-        let rules = rules(seeding.as_deref(), &config);
+        let rules = seeding_rules(seeding.as_deref(), &config);
         let Some(why) = seeding_done(&rules, &status) else { continue };
 
         match seeding_outcome(&import_state, import_mode.as_deref(), rules.then) {
