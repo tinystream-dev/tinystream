@@ -117,6 +117,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/listen/{code}/avatars/{user}", get(listen::avatar))
         .route("/books/{id}/content", get(books::content))
         .route("/books/{id}/files/{*name}", get(books::resource))
+        .route("/books/{id}/revisions/{revision}/files/{*name}", get(books::versioned_resource))
         .route("/books/{id}/cover", get(books::cover))
         .route("/books/{id}/file", get(books::file))
         .route("/clips/still/{media}", get(clips::still))

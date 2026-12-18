@@ -51,6 +51,14 @@ pub struct BookView {
     reading: Option<Reading>,
 }
 
+fn reader_revision(book: &BookRow) -> String {
+    format!("{}-{}", book.mtime, book.size)
+}
+
+fn reader_files(book: &BookRow) -> String {
+    format!("/api/books/{}/revisions/{}/files/", book.id, reader_revision(book))
+}
+
 #[Object(name = "Book")]
 impl BookView {
     async fn id(&self) -> i64 {
@@ -182,12 +190,12 @@ impl BookView {
 
     /// The text, as the readers show it: JSON, as `packages/shared/src/books.ts` describes it.
     async fn content(&self) -> String {
-        format!("/api/books/{}/content?v={}", self.b.id, self.b.mtime)
+        format!("/api/books/{}/content?v={}", self.b.id, reader_revision(&self.b))
     }
 
     /// Where the pictures in `content` are, each at this followed by its `src`.
     async fn files(&self) -> String {
-        format!("/api/books/{}/files/", self.b.id)
+        reader_files(&self.b)
     }
 
     /// The file as it is.
@@ -398,13 +406,13 @@ pub async fn content(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let b = visible(&state, &user, id).await?;
-    let etag = format!("\"{}-{}-{}\"", b.id, b.mtime, b.size);
+    let etag = format!("\"{}-{}\"", b.id, reader_revision(&b));
 
     if super::etag_matches(&headers, &etag) {
         return Ok(StatusCode::NOT_MODIFIED.into_response());
     }
 
-    let book = state.books.get(FsPath::new(&b.path), b.mtime).await.map_err(|e| {
+    let book = state.books.get(FsPath::new(&b.path), (b.mtime, b.size)).await.map_err(|e| {
         tracing::warn!("reading {}: {e:#}", b.path);
         ApiError::not_found("book")
     })?;
@@ -426,7 +434,31 @@ pub async fn resource(
     Path((id, name)): Path<(i64, String)>,
 ) -> ApiResult<Response> {
     let b = visible(&state, &user, id).await?;
-    let book = state.books.get(FsPath::new(&b.path), b.mtime).await.map_err(|_| ApiError::not_found("book"))?;
+    resource_response(&state.books, &b, None, name).await
+}
+
+pub async fn versioned_resource(
+    State(state): State<Arc<AppState>>,
+    user: User,
+    Path((id, revision, name)): Path<(i64, String, String)>,
+) -> ApiResult<Response> {
+    let b = visible(&state, &user, id).await?;
+    resource_response(&state.books, &b, Some(&revision), name).await
+}
+
+async fn resource_response(
+    books: &books::Books,
+    b: &BookRow,
+    revision: Option<&str>,
+    name: String,
+) -> ApiResult<Response> {
+    let cache = match revision {
+        Some(revision) if revision == reader_revision(b) => "private, max-age=86400",
+        Some(_) => return Err(ApiError::not_found("file")),
+        None => "private, no-cache",
+    };
+
+    let book = books.get(FsPath::new(&b.path), (b.mtime, b.size)).await.map_err(|_| ApiError::not_found("book"))?;
     let path = PathBuf::from(&b.path);
     let found =
         tokio::task::spawn_blocking(move || book.resource(&path, &name)).await.map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -435,7 +467,7 @@ pub async fn resource(
     Ok((
         [
             (header::CONTENT_TYPE, mime),
-            (header::CACHE_CONTROL, "private, max-age=86400".into()),
+            (header::CACHE_CONTROL, cache.into()),
             (header::CONTENT_SECURITY_POLICY, super::SANDBOX.into()),
         ],
         data,
@@ -475,4 +507,68 @@ pub async fn file(
     }
 
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::io::Write;
+
+    use axum::body::to_bytes;
+    use sqlx::SqlitePool;
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
+
+    use super::*;
+
+    fn illustrated_epub(path: &FsPath, image: &[u8]) -> i64 {
+        let mut zip = ZipWriter::new(File::create(path).unwrap());
+        for (name, data) in [
+            ("META-INF/container.xml", b"<container><rootfile full-path='book.opf'/></container>".as_slice()),
+            ("book.opf", b"<package><manifest><item id='c' href='chapter.xhtml'/></manifest><spine><itemref idref='c'/></spine></package>"),
+            ("chapter.xhtml", b"<html><body><p>Chapter</p><img src='art.svg'/></body></html>"),
+            ("art.svg", image),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().metadata().unwrap().len() as i64
+    }
+
+    #[tokio::test]
+    async fn uses_a_fresh_resource_url_when_an_epub_is_replaced() {
+        let path = std::env::temp_dir().join(format!("cobia-illustrated-{}.epub", uuid::Uuid::new_v4()));
+        let old_image = b"<svg><title>Old</title></svg>";
+        let new_image = b"<svg><title>Replacement</title></svg>";
+        let old_size = illustrated_epub(&path, old_image);
+        let db = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0014_books.sql")).execute(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO books (id, library, path, size, mtime, format, title, sort_title, length, added_at)
+             VALUES (1, 'books', ?, ?, 1, 'epub', 'Book', 'book', 10, 1)",
+        )
+        .bind(path.to_str().unwrap())
+        .bind(old_size)
+        .execute(&db)
+        .await
+        .unwrap();
+        let books = books::Books::default();
+        let before = catalog::book(&db, 1).await.unwrap().unwrap();
+        let old_revision = reader_revision(&before);
+        let old = resource_response(&books, &before, Some(&old_revision), "art.svg".into()).await.unwrap();
+        assert_eq!(old.headers()[header::CACHE_CONTROL], "private, max-age=86400");
+        assert_eq!(to_bytes(old.into_body(), 1024).await.unwrap().as_ref(), old_image);
+
+        let new_size = illustrated_epub(&path, new_image);
+        assert_ne!(old_size, new_size);
+        sqlx::query("UPDATE books SET size = ? WHERE id = 1").bind(new_size).execute(&db).await.unwrap();
+        let after = catalog::book(&db, 1).await.unwrap().unwrap();
+        assert_ne!(reader_files(&before), reader_files(&after));
+        assert!(resource_response(&books, &after, Some(&old_revision), "art.svg".into()).await.is_err());
+        let new = resource_response(&books, &after, Some(&reader_revision(&after)), "art.svg".into()).await.unwrap();
+        let legacy = resource_response(&books, &after, None, "art.svg".into()).await.unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(to_bytes(new.into_body(), 1024).await.unwrap().as_ref(), new_image);
+        assert_eq!(legacy.headers()[header::CACHE_CONTROL], "private, no-cache");
+    }
 }
