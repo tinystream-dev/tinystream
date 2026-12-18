@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_graphql::{Context, Enum, Object, SimpleObject};
+use futures::TryStreamExt;
 
 use super::library::{PopularTitle, Title, parse_provider};
 use super::schema::{Access, Ctx};
@@ -393,7 +394,6 @@ pub struct Similar {
 pub(super) async fn similar(ctx: &Context<'_>, title: &Title) -> ApiResult<Similar> {
     let state = ctx.state();
     let access = ctx.access()?;
-    let user = access.person();
     let id = title.row.id;
 
     let (provider, provider_id): (Option<String>, Option<String>) =
@@ -415,40 +415,59 @@ pub(super) async fn similar(ctx: &Context<'_>, title: &Title) -> ApiResult<Simil
         }
     }
 
-    let also: Vec<i64> = sqlx::query_scalar(
-        "WITH viewers AS (
-             SELECT DISTINCT p.user_id FROM progress p JOIN media m ON m.path = p.media_path
-             WHERE m.item_id = ?1 AND p.user_id != ?2
-         ), mine AS (
-             SELECT DISTINCT m.item_id FROM progress p JOIN media m ON m.path = p.media_path WHERE p.user_id = ?2
-         )
-         SELECT m.item_id FROM progress p JOIN media m ON m.path = p.media_path
-         WHERE p.user_id IN (SELECT user_id FROM viewers) AND m.item_id != ?1 AND m.item_id NOT IN (SELECT item_id FROM mine)
-         GROUP BY m.item_id ORDER BY COUNT(DISTINCT p.user_id) DESC, MAX(p.updated_at) DESC LIMIT 60",
-    )
-    .bind(id)
-    .bind(user.id)
-    .fetch_all(&state.db)
-    .await?;
-
-    let also_watched = Title::load_many(state, &access, also, 16).await?;
+    let also = ranked_titles(&state.db, &access, Some(id)).await?;
+    let also_watched = Title::load_many(state, &access, also.into_iter().map(|r| r.0), ALSO_WATCHED).await?;
     Ok(Similar { recommendations, also_watched })
 }
 
-pub(super) async fn popular_here(state: &AppState, access: &Arc<Access>) -> ApiResult<Vec<PopularTitle>> {
-    let rows: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT m.item_id, COUNT(DISTINCT p.user_id) FROM progress p JOIN media m ON m.path = p.media_path
-         WHERE p.user_id != ?1 AND p.updated_at > ?2 AND m.item_id NOT IN (
-             SELECT m2.item_id FROM progress p2 JOIN media m2 ON m2.path = p2.media_path WHERE p2.user_id = ?1)
-         GROUP BY m.item_id ORDER BY COUNT(DISTINCT p.user_id) DESC, MAX(p.updated_at) DESC LIMIT 60",
-    )
-    .bind(access.person().id)
-    .bind(now() - 30 * 86400)
-    .fetch_all(&state.db)
-    .await?;
+const ALSO_WATCHED: usize = 16;
 
+async fn ranked_titles(db: &sqlx::SqlitePool, access: &Access, seed: Option<i64>) -> ApiResult<Vec<(i64, i64)>> {
+    let user = access.person().id;
+    let (sql, first, second, limit) = match seed {
+        Some(id) => (
+            "WITH viewers AS (
+                 SELECT DISTINCT p.user_id FROM progress p JOIN media m ON m.path = p.media_path
+                 WHERE m.item_id = ?1 AND p.user_id != ?2
+             ), mine AS (
+                 SELECT DISTINCT m.item_id FROM progress p JOIN media m ON m.path = p.media_path WHERE p.user_id = ?2
+             )
+             SELECT m.item_id, i.library, COUNT(DISTINCT p.user_id) FROM progress p JOIN media m ON m.path = p.media_path
+             JOIN items i ON i.id = m.item_id
+             WHERE p.user_id IN (SELECT user_id FROM viewers) AND m.item_id != ?1 AND m.item_id NOT IN (SELECT item_id FROM mine)
+             GROUP BY m.item_id ORDER BY COUNT(DISTINCT p.user_id) DESC, MAX(p.updated_at) DESC",
+            id, user, ALSO_WATCHED,
+        ),
+        None => (
+            "SELECT m.item_id, i.library, COUNT(DISTINCT p.user_id) FROM progress p JOIN media m ON m.path = p.media_path
+             JOIN items i ON i.id = m.item_id
+             WHERE p.user_id != ?1 AND p.updated_at > ?2 AND m.item_id NOT IN (
+                 SELECT m2.item_id FROM progress p2 JOIN media m2 ON m2.path = p2.media_path WHERE p2.user_id = ?1)
+             GROUP BY m.item_id ORDER BY COUNT(DISTINCT p.user_id) DESC, MAX(p.updated_at) DESC",
+            user, now() - 30 * 86400, ROW,
+        ),
+    };
+
+    let mut rows = sqlx::query_as::<_, (i64, String, i64)>(sql).bind(first).bind(second).fetch(db);
+    let mut visible = Vec::new();
+
+    while let Some((id, library, people)) = rows.try_next().await? {
+        if access.sees(id, &library) {
+            visible.push((id, people));
+
+            if visible.len() == limit {
+                break;
+            }
+        }
+    }
+
+    Ok(visible)
+}
+
+pub(super) async fn popular_here(state: &AppState, access: &Arc<Access>) -> ApiResult<Vec<PopularTitle>> {
+    let rows = ranked_titles(&state.db, access, None).await?;
     let people: HashMap<i64, i64> = rows.iter().copied().collect();
-    let titles = Title::load_many(state, access, rows.into_iter().map(|r| r.0), 20).await?;
+    let titles = Title::load_many(state, access, rows.into_iter().map(|r| r.0), ROW).await?;
 
     Ok(titles
         .into_iter()
@@ -543,6 +562,55 @@ mod tests {
 
     fn seed(id: &str, weight: f64) -> Seed {
         Seed { id: id.into(), title: format!("seed {id}"), weight }
+    }
+
+    #[tokio::test]
+    async fn ranked_shelves_skip_hidden_titles_before_counting_the_limit() {
+        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, library TEXT);
+             CREATE TABLE media (path TEXT, item_id INTEGER);
+             CREATE TABLE progress (user_id INTEGER, media_path TEXT, updated_at INTEGER);
+             WITH RECURSIVE ids(id) AS (VALUES(0) UNION ALL SELECT id + 1 FROM ids WHERE id < 85)
+             INSERT INTO items SELECT id, CASE WHEN id BETWEEN 1 AND 60 THEN 'hidden' ELSE 'shared' END FROM ids;
+             INSERT INTO media SELECT id, id FROM items;
+             INSERT INTO progress SELECT 2, path, unixepoch() - item_id FROM media WHERE item_id <= 61;
+             INSERT INTO progress VALUES (1, '0', unixepoch());",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let access = Access::User(User {
+            id: 1,
+            handle: "viewer".into(),
+            username: "viewer".into(),
+            is_admin: false,
+            avatar: None,
+            permissions: crate::auth::permissions::Permissions {
+                all_libraries: false,
+                libraries: vec!["shared".into()],
+                ..Default::default()
+            },
+        });
+
+        for seed in [Some(0), None] {
+            assert_eq!(ranked_titles(&db, &access, seed).await.unwrap(), [(61, 1)]);
+        }
+
+        sqlx::raw_sql(
+            "INSERT INTO progress SELECT 2, path, unixepoch() - 100 - item_id FROM media WHERE item_id > 61;
+             INSERT INTO progress VALUES (1, '62', unixepoch()), (3, '0', unixepoch()), (3, '85', unixepoch());",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for (seed, limit) in [(Some(0), 16), (None, 20)] {
+            let rows = ranked_titles(&db, &access, seed).await.unwrap();
+            assert_eq!(rows.len(), limit);
+            assert_eq!(&rows[..3], &[(85, 2), (61, 1), (63, 1)]);
+        }
     }
 
     #[test]
