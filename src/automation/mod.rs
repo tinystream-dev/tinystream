@@ -130,20 +130,24 @@ impl ShowSearch {
 
                 Candidate { release, attributes, episodes, batch, verdict }
             },
-            None => Candidate {
-                release,
-                attributes,
-                episodes: Vec::new(),
-                batch: false,
-                verdict: Verdict {
-                    accepted: false,
-                    score: 0,
-                    rejections: vec![
-                        "Couldn't resolve this show's season and episode; choose them manually or search again".into(),
-                    ],
-                    warnings: Vec::new(),
-                    nonstandard: false,
-                },
+            None => {
+                let warnings = self.rules.judge(&release, &attributes, 1, false).warnings;
+                Candidate {
+                    release,
+                    attributes,
+                    episodes: Vec::new(),
+                    batch: false,
+                    verdict: Verdict {
+                        accepted: false,
+                        score: 0,
+                        rejections: vec![
+                            "Couldn't resolve this show's season and episode; choose them manually or search again"
+                                .into(),
+                        ],
+                        warnings,
+                        nonstandard: false,
+                    },
+                }
             },
         }
     }
@@ -525,5 +529,22 @@ mod tests {
         assert!(!candidate.verdict.accepted);
         assert!(candidate.verdict.rejections[0].contains("manually"));
         assert!(choose(&[candidate], &HashSet::from([(1, 18)])).is_empty());
+    }
+
+    #[test]
+    fn unresolved_numbering_keeps_single_episode_size_warning() {
+        let mut huge = release("Show 4th_unknown_18");
+        huge.size = Some(60 << 30);
+        let candidate = search().judge(huge.clone());
+        assert!(candidate.episodes.is_empty());
+        assert_eq!(candidate.verdict.warnings, vec!["60.0 GiB per episode".to_string()]);
+
+        let mut normal = release("Show 4th_unknown_18");
+        normal.size = Some(2 << 30);
+        assert!(search().judge(normal).verdict.warnings.is_empty());
+
+        let mut capped = search();
+        capped.rules = Rules::new(&crate::config::Profile { max_size: Some(100_000), ..Default::default() }, &[]);
+        assert!(capped.judge(huge).verdict.warnings.is_empty());
     }
 }
