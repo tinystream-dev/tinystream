@@ -1157,13 +1157,9 @@ impl ClipMutation {
                 .map_err(|_| ApiError::conflict("the clip's owner can't see this video anymore"))?;
 
             check_recipe(state, &owner, &src, recipe).await?;
-            state.clips.cancel(id);
+            let _persist = state.clips.render_state.lock().await;
 
-            if let Ok(f) = clips::file(state, owner.id, id) {
-                clips::remove_files(&f);
-            }
-
-            sqlx::query(
+            let updated = sqlx::query(
                 "UPDATE clips SET media_id = ?, source_path = ?, source_size = ?, source_mtime = ?, range_start = ?,
                     range_end = ?, audio = ?, subtitles = ?, height = ?, half_rate = ?, state = 'queued', error = NULL,
                     bytes = NULL, rendered_at = NULL WHERE id = ?",
@@ -1180,9 +1176,18 @@ impl ClipMutation {
             .bind(recipe.half_rate)
             .bind(id)
             .execute(&state.db)
-            .await?;
+            .await?
+            .rows_affected();
 
-            state.clips.enqueue(state, id, owner.id);
+            if updated == 0 {
+                return Err(ApiError::not_found("clip"));
+            }
+
+            if let Ok(f) = clips::file(state, owner.id, id) {
+                clips::remove_files(&f);
+            }
+
+            state.clips.replace_render(state, id, owner.id);
         }
 
         clips::changed(state, id).await;
@@ -1247,12 +1252,20 @@ impl ClipMutation {
         let (state, user) = (ctx.state(), ctx.user()?);
         manageable(state, user, id).await?;
 
-        if !state.clips.cancel(id) {
+        let persist = state.clips.render_state.lock().await;
+
+        let stopped = !state.clips.cancel(id);
+
+        if stopped {
             sqlx::query("UPDATE clips SET state = 'failed', error = 'Stopped' WHERE id = ? AND state IN ('queued', 'rendering')")
                 .bind(id)
                 .execute(&state.db)
                 .await?;
+        }
 
+        drop(persist);
+
+        if stopped {
             clips::changed(state, id).await;
         }
 
