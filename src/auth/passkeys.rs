@@ -11,7 +11,6 @@ use rand::RngCore;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use url::Url;
-use webauthn_rs::DEFAULT_AUTHENTICATOR_TIMEOUT;
 use webauthn_rs::prelude::*;
 
 use crate::error::{ApiError, ApiResult};
@@ -93,8 +92,7 @@ impl Challenges {
     }
 
     fn decoy_key(&self, account: &str) -> Vec<u8> {
-        let half = |i: u8| Sha256::new().chain_update(self.decoy).chain_update([i]).chain_update(account).finalize();
-        [half(0), half(1)].concat()
+        Sha256::new().chain_update(self.decoy).chain_update(account).finalize().to_vec()
     }
 }
 
@@ -162,34 +160,29 @@ pub fn start_login(
     user_id: i64,
     keys: &[SecurityKey],
 ) -> ApiResult<(String, RequestChallengeResponse)> {
-    let (rcr, state) = wa.start_securitykey_authentication(keys).map_err(webauthn_err)?;
+    let (mut rcr, state) = wa.start_securitykey_authentication(keys).map_err(webauthn_err)?;
+    for credential in &mut rcr.public_key.allow_credentials {
+        credential.transports = None;
+    }
     let id = challenges.put(Pending::Login { user_id, state });
     Ok((id, rcr))
 }
 
-/// A challenge like [`start_login`]'s for an account that doesn't exist or has no passkeys, so
-/// those can't be told apart from one that has. It asks for one made-up key, the same each time
-/// for the same `account`, and no key can answer it.
+/// Uses the same options as a real login, with a stable synthetic credential ID for this account.
+/// Credential IDs from authenticators must be sent unchanged, and their lengths and counts can
+/// vary.
 pub fn start_decoy_login(
     challenges: &Challenges,
-    headers: &HeaderMap,
+    wa: &Webauthn,
     account: &str,
 ) -> ApiResult<(String, RequestChallengeResponse)> {
-    let (rp_id, _) = origin(headers)?;
-    let mut challenge = [0u8; 32];
-    rand::rng().fill_bytes(&mut challenge);
-
-    let rcr = serde_json::from_value(json!({
-        "publicKey": {
-            "challenge": URL_SAFE_NO_PAD.encode(challenge),
-            "timeout": DEFAULT_AUTHENTICATOR_TIMEOUT.as_millis() as u64,
-            "rpId": rp_id,
-            "allowCredentials": [{ "type": "public-key", "id": URL_SAFE_NO_PAD.encode(challenges.decoy_key(account)) }],
-            "userVerification": "discouraged",
-            "hints": ["security-key"],
-        },
+    let (mut rcr, _) = wa.start_securitykey_authentication(&[]).map_err(webauthn_err)?;
+    let credential = serde_json::from_value(json!({
+        "type": "public-key",
+        "id": URL_SAFE_NO_PAD.encode(challenges.decoy_key(account)),
     }))
     .map_err(|e| ApiError::bad_request(format!("can't start a passkey sign-in: {e}")))?;
+    rcr.public_key.allow_credentials.push(credential);
 
     Ok((challenges.put(Pending::Decoy), rcr))
 }
@@ -228,9 +221,10 @@ mod tests {
     #[test]
     fn decoys_ask_for_the_same_key_each_time() {
         let challenges = Challenges::default();
-        let (first, a) = start_decoy_login(&challenges, &headers(), "username:alice").unwrap();
-        let (second, again) = start_decoy_login(&challenges, &headers(), "username:alice").unwrap();
-        let (_, other) = start_decoy_login(&challenges, &headers(), "username:bob").unwrap();
+        let wa = webauthn_for(&headers()).unwrap();
+        let (first, a) = start_decoy_login(&challenges, &wa, "username:alice").unwrap();
+        let (second, again) = start_decoy_login(&challenges, &wa, "username:alice").unwrap();
+        let (_, other) = start_decoy_login(&challenges, &wa, "username:bob").unwrap();
 
         assert_ne!(first, second);
         assert_eq!(allowed(&a), allowed(&again));
@@ -238,6 +232,42 @@ mod tests {
         assert_ne!(a.public_key.challenge, again.public_key.challenge);
         assert_eq!(a.public_key.rp_id, "cobia.example");
         assert!(matches!(challenges.take(&first), Some(Pending::Decoy)));
+    }
+
+    #[test]
+    fn real_and_decoy_passkey_options_have_the_same_shape() {
+        let challenges = Challenges::default();
+        let wa = webauthn_for(&headers()).unwrap();
+        let coordinate = [0u8; 32];
+        let credential: SecurityKey = serde_json::from_value(json!({
+            "cred": {
+                "cred_id": URL_SAFE_NO_PAD.encode([1u8; 32]),
+                "cred": { "type_": "ES256", "key": { "EC_EC2": { "curve": "SECP256R1", "x": coordinate, "y": coordinate } } },
+                "transports": ["usb"],
+                "counter": 0,
+                "user_verified": false,
+                "backup_eligible": false,
+                "backup_state": false,
+                "registration_policy": "discouraged",
+                "extensions": {},
+                "attestation": { "data": "None", "metadata": "None" },
+                "attestation_format": "none",
+            },
+        }))
+        .unwrap();
+
+        let (_, real) = start_login(&challenges, &wa, 1, &[credential]).unwrap();
+        let (_, decoy) = start_decoy_login(&challenges, &wa, "username:bob").unwrap();
+        let shape = |options| {
+            let mut value = serde_json::to_value(options).unwrap();
+            let public_key = &mut value["publicKey"];
+            let id = public_key["allowCredentials"][0]["id"].as_str().unwrap();
+            assert_eq!(URL_SAFE_NO_PAD.decode(id).unwrap().len(), 32);
+            public_key["allowCredentials"][0]["id"] = json!("id");
+            public_key["challenge"] = json!("challenge");
+            value
+        };
+        assert_eq!(shape(real), shape(decoy));
     }
 
     #[test]
@@ -261,7 +291,7 @@ mod tests {
             start_registration(&challenges, &wa, 1, Uuid::new_v4(), "alice", "Key".into(), Vec::new()).unwrap();
         let (reg_bob, _) =
             start_registration(&challenges, &wa, 2, Uuid::new_v4(), "bob", "Key".into(), Vec::new()).unwrap();
-        let (decoy, _) = start_decoy_login(&challenges, &headers(), "username:charlie").unwrap();
+        let (decoy, _) = start_decoy_login(&challenges, &wa, "username:charlie").unwrap();
 
         challenges.revoke_for_user(1);
 

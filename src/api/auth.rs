@@ -66,6 +66,20 @@ async fn account(
         .await?)
 }
 
+fn passkey_account(username: Option<&str>, profile: Option<&str>) -> ApiResult<String> {
+    match (username, profile) {
+        (Some(username), None) => {
+            auth::validate_username(username)?;
+            Ok(format!("username:{}", username.trim().to_ascii_lowercase()))
+        },
+        (None, Some(profile)) => {
+            Uuid::parse_str(profile).map_err(|_| ApiError::bad_request("pick a sign-in profile"))?;
+            Ok(format!("profile:{profile}"))
+        },
+        _ => Err(ApiError::bad_request("sign in with either a username or a profile")),
+    }
+}
+
 async fn keys_of(db: &sqlx::SqlitePool, user_id: i64) -> ApiResult<Vec<(i64, SecurityKey)>> {
     let rows: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, credential FROM passkeys WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
@@ -325,16 +339,11 @@ impl AuthMutation {
         username: Option<String>,
         profile: Option<String>,
     ) -> ApiResult<PasskeyChallenge> {
+        let who = passkey_account(username.as_deref(), profile.as_deref())?;
         let state = ctx.state();
         let headers = &ctx.session().headers;
         let wa = passkeys::webauthn_for(headers)?;
         guess(ctx)?;
-
-        let who = match (&username, &profile) {
-            (Some(u), _) => format!("username:{}", u.trim().to_lowercase()),
-            (_, Some(p)) => format!("profile:{p}"),
-            _ => String::new(),
-        };
 
         let user_id = account(state, username, profile).await?.map(|(id, _)| id);
 
@@ -348,7 +357,7 @@ impl AuthMutation {
                 let keys: Vec<SecurityKey> = keys.into_iter().map(|(_, k)| k).collect();
                 passkeys::start_login(&state.passkeys, &wa, user_id, &keys)?
             },
-            _ => passkeys::start_decoy_login(&state.passkeys, headers, &who)?,
+            _ => passkeys::start_decoy_login(&state.passkeys, &wa, &who)?,
         };
 
         Ok(PasskeyChallenge { challenge, options: Json(serde_json::to_value(options).unwrap_or_default()) })
@@ -478,6 +487,23 @@ mod tests {
         }
 
         db
+    }
+
+    #[tokio::test]
+    async fn invalid_passkey_account_is_rejected_before_accessing_the_throttle() {
+        use async_graphql::{EmptySubscription, Schema};
+
+        let schema = Schema::build(AuthQuery, AuthMutation, EmptySubscription).finish();
+        for (input, message) in [
+            ("", "sign in with either a username or a profile"),
+            (r#"(username: " ")"#, "pick a username (up to 64 characters)"),
+            (r#"(profile: "invalid")"#, "pick a sign-in profile"),
+            (r#"(username: "alice", profile: "invalid")"#, "sign in with either a username or a profile"),
+        ] {
+            let response = schema.execute(format!("mutation {{ startPasskeySignIn{input} {{ challenge }} }}")).await;
+            assert_eq!(response.errors.len(), 1);
+            assert_eq!(response.errors[0].message, message);
+        }
     }
 
     #[tokio::test]
