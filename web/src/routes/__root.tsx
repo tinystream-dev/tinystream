@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
-import { HeadContent, Outlet, Scripts, createRootRoute, useRouterState } from '@tanstack/react-router'
+import { HeadContent, Outlet, Scripts, createRootRoute, useRouter, useRouterState } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
 import { Feedback } from '../components/feedback'
 import { Login } from '../components/Login'
@@ -120,6 +120,7 @@ const EventsSubscription = graphql(`
 /** Keeps the UI in sync with the server: scans, metadata, config edits. */
 function useLiveUpdates(enabled: boolean) {
   const qc = useQueryClient()
+  const router = useRouter()
   useEffect(() => {
     if (!enabled) return
     const invalidate = (...keys: unknown[][]) => keys.forEach((queryKey) => void qc.invalidateQueries({ queryKey }))
@@ -202,7 +203,7 @@ function useLiveUpdates(enabled: boolean) {
             invalidate(['series'], ['wanted'], ['calendar'])
             break
           case 'NotificationReceived':
-            receive(qc, e.notification)
+            receive(qc, e.notification, (href) => router.navigate({ href }))
             break
           case 'ClipChanged': {
             // Progress ticks in several times a second: patch it in place rather than refetch.
@@ -229,7 +230,7 @@ function useLiveUpdates(enabled: boolean) {
       onConnected,
       () => invalidate(['auth']),
     )
-  }, [enabled, qc])
+  }, [enabled, qc, router])
 }
 
 function Gate() {
