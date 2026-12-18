@@ -16,7 +16,6 @@ import {
   Heart,
   KeyRound,
   Library,
-  Link2,
   type LucideIcon,
   Palette,
   Plus,
@@ -44,6 +43,7 @@ import { ExtensionSections, NotificationChannels } from '../components/Extension
 import { ExtensionPage, InstalledExtensions, useInstalledExtensions } from '../components/ManageExtensions'
 import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
+import { LinkedAccounts } from '../components/LinkedAccounts'
 import { Link } from '../components/Link'
 import { Squircle } from '../components/Squircle'
 import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
@@ -138,23 +138,6 @@ const DeletePasskey = graphql(`
     deletePasskey(id: $id) {
       id
     }
-  }
-`)
-
-const LinkedAccountsQuery = graphql(`
-  query LinkedAccounts {
-    linkedAccounts {
-      extension
-      extensionName
-      identity
-      linkedAt
-    }
-  }
-`)
-
-const UnlinkAccount = graphql(`
-  mutation UnlinkAccount($extension: String!) {
-    unlinkAccount(extension: $extension)
   }
 `)
 
@@ -1124,38 +1107,6 @@ function Account() {
       <LinkedAccounts />
       <ExtensionSections />
     </>
-  )
-}
-
-function LinkedAccounts() {
-  const qc = useQueryClient()
-  const { data } = useQuery({ queryKey: ['linked-accounts'], queryFn: async () => (await request(LinkedAccountsQuery)).linkedAccounts })
-  const unlink = useMutation({
-    mutationFn: (extension: string) => request(UnlinkAccount, { extension }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['linked-accounts'] }),
-  })
-  if (!data?.length) return null
-  const date = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })
-
-  return (
-    <Card title="Linked accounts" description="Accounts elsewhere that extensions connected to yours.">
-      <div className="-mx-2 space-y-0.5">
-        {data.map((a) => (
-          <div key={a.extension} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-hover">
-            <Link2 className="size-4 text-ink-3" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm">{a.identity}</p>
-              <p className="text-xs text-ink-3">
-                {a.extensionName}, linked {date(a.linkedAt)}
-              </p>
-            </div>
-            <Button variant="plain" disabled={unlink.isPending} onClick={() => unlink.mutate(a.extension)}>
-              Unlink
-            </Button>
-          </div>
-        ))}
-      </div>
-    </Card>
   )
 }
 
