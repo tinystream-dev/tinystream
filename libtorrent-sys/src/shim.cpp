@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include <libtorrent/alert_types.hpp>
+#include <libtorrent/error_code.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session_params.hpp>
@@ -128,44 +129,51 @@ rust::String Session::add(const AddParams &params) const {
     p.flags |= lt::torrent_flags::paused;
     p.flags &= ~lt::torrent_flags::auto_managed;
   }
+
+  // Keep the native add/remove and their handle map updates in the same order.
+  std::lock_guard<std::mutex> lock(mutex_);
   lt::torrent_handle h = session_.add_torrent(std::move(p));
   std::string k = key(h.info_hashes());
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    handles_[k] = h;
-  }
+  handles_[k] = h;
   return rust::String(k);
 }
 
-void Session::remove(rust::Str hash, bool delete_files) const {
-  auto h = find(hash);
-  if (!h.is_valid())
-    return;
-  session_.remove_torrent(h, delete_files ? lt::session::delete_files : lt::remove_flags_t{});
+void Session::remove(rust::Str hash, bool delete_files) const try {
   std::lock_guard<std::mutex> lock(mutex_);
-  handles_.erase(std::string(hash));
+  auto it = handles_.find(std::string(hash));
+  if (it == handles_.end())
+    return;
+  auto h = it->second;
+  handles_.erase(it);
+  if (h.is_valid())
+    session_.remove_torrent(h, delete_files ? lt::session::delete_files : lt::remove_flags_t{});
+} catch (const lt::system_error &) {
 }
 
-void Session::pause_torrent(rust::Str hash) const {
+// A handle can expire after lookup, so the infallible bridge treats it like a miss.
+void Session::pause_torrent(rust::Str hash) const try {
   auto h = find(hash);
   if (!h.is_valid())
     return;
   h.unset_flags(lt::torrent_flags::auto_managed);
   h.pause(lt::torrent_handle::graceful_pause);
+} catch (const lt::system_error &) {
 }
 
-void Session::resume_torrent(rust::Str hash) const {
+void Session::resume_torrent(rust::Str hash) const try {
   auto h = find(hash);
   if (!h.is_valid())
     return;
   h.set_flags(lt::torrent_flags::auto_managed);
   h.resume();
+} catch (const lt::system_error &) {
 }
 
-void Session::recheck(rust::Str hash) const {
+void Session::recheck(rust::Str hash) const try {
   auto h = find(hash);
   if (h.is_valid())
     h.force_recheck();
+} catch (const lt::system_error &) {
 }
 
 rust::Vec<Status> Session::statuses() const {
@@ -221,7 +229,7 @@ rust::Vec<Status> Session::statuses() const {
   return out;
 }
 
-rust::Vec<FileEntry> Session::files(rust::Str hash) const {
+rust::Vec<FileEntry> Session::files(rust::Str hash) const try {
   rust::Vec<FileEntry> out;
   auto h = find(hash);
   if (!h.is_valid())
@@ -241,17 +249,22 @@ rust::Vec<FileEntry> Session::files(rust::Str hash) const {
     out.push_back(std::move(f));
   }
   return out;
+} catch (const lt::system_error &) {
+  return {};
 }
 
-void Session::save_resume(rust::Str hash) const {
+void Session::save_resume(rust::Str hash) const try {
   auto h = find(hash);
   if (h.is_valid())
     h.save_resume_data(lt::torrent_handle::save_info_dict);
+} catch (const lt::system_error &) {
 }
 
 rust::Vec<Event> Session::poll() const {
   rust::Vec<Event> out;
   std::vector<lt::alert *> alerts;
+  // libtorrent owns the alert pointers and invalidates them on the next pop.
+  std::lock_guard<std::mutex> lock(poll_mutex_);
   session_.pop_alerts(&alerts);
   for (lt::alert *a : alerts) {
     if (auto *x = lt::alert_cast<lt::torrent_finished_alert>(a)) {
@@ -259,12 +272,17 @@ rust::Vec<Event> Session::poll() const {
     } else if (auto *x = lt::alert_cast<lt::metadata_received_alert>(a)) {
       out.push_back(event(2, key(x->handle.info_hashes()), ""));
     } else if (auto *x = lt::alert_cast<lt::save_resume_data_alert>(a)) {
-      Event e = event(3, key(x->params.info_hashes), "");
-      auto buf = lt::write_resume_data_buf(x->params);
-      e.data.reserve(buf.size());
-      for (char c : buf)
-        e.data.push_back(static_cast<std::uint8_t>(c));
-      out.push_back(std::move(e));
+      const auto hash = key(x->params.info_hashes);
+      try {
+        auto buf = lt::write_resume_data_buf(x->params);
+        Event e = event(3, hash, "");
+        e.data.reserve(buf.size());
+        for (char c : buf)
+          e.data.push_back(static_cast<std::uint8_t>(c));
+        out.push_back(std::move(e));
+      } catch (const lt::system_error &error) {
+        out.push_back(event(8, hash, error.what()));
+      }
     } else if (auto *x = lt::alert_cast<lt::save_resume_data_failed_alert>(a)) {
       out.push_back(event(8, key(x->handle.info_hashes()), x->message()));
     } else if (auto *x = lt::alert_cast<lt::torrent_error_alert>(a)) {

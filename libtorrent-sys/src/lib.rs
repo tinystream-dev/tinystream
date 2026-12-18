@@ -117,6 +117,7 @@ pub use ffi::*;
 mod tests {
     use std::io::{Read, Write};
     use std::net::{TcpListener, UdpSocket};
+    use std::sync::Barrier;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -131,6 +132,45 @@ mod tests {
         out.extend_from_slice(&piece_hash);
         out.extend_from_slice(b"ee");
         out
+    }
+
+    #[test]
+    fn concurrent_remove_and_readd_keeps_torrent_handles_usable() {
+        let session = new_session(&Settings { listen_interfaces: "127.0.0.1:0".into(), ..Default::default() }).unwrap();
+        let session = session.as_ref().unwrap();
+        let torrent = b"d4:infod6:lengthi1e4:name10:sample.bin12:piece lengthi16384e6:pieces20:00000000000000000000ee";
+        let params = AddParams {
+            torrent: torrent.to_vec(),
+            save_path: std::env::temp_dir().to_string_lossy().into_owned(),
+            paused: true,
+            ..Default::default()
+        };
+        let hash = session.add(&params).unwrap();
+        for _ in 0..1000 {
+            let start = Barrier::new(3);
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    start.wait();
+                    session.remove(&hash, false);
+                });
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..4 {
+                        session.files(&hash);
+                        session.save_resume(&hash);
+                    }
+                });
+                start.wait();
+                assert_eq!(session.add(&params).unwrap(), hash);
+            });
+
+            // A concurrent remove may win. If the torrent remains, the shim must still find it.
+            if session.statuses().iter().any(|status| status.hash == hash) {
+                assert!(!session.files(&hash).is_empty(), "an active torrent disappeared from the shim's handle map");
+            }
+            session.poll();
+            session.add(&params).unwrap();
+        }
     }
 
     #[test]
