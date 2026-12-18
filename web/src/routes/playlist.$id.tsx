@@ -21,8 +21,11 @@ const PlaylistQuery = graphql(`
   query Playlist($id: Int!) {
     playlist(id: $id) {
       ...PlaylistCard
-      tracks {
-        ...MusicTrack
+      trackEntries {
+        id
+        track {
+          ...MusicTrack
+        }
       }
     }
   }
@@ -39,6 +42,12 @@ const UpdatePlaylist = graphql(`
 const DeletePlaylist = graphql(`
   mutation DeletePlaylist($id: Int!) {
     deletePlaylist(id: $id)
+  }
+`)
+
+const RemovePlaylistTrack = graphql(`
+  mutation RemovePlaylistTrack($id: Int!, $entryId: Int!) {
+    removePlaylistTrack(id: $id, entryId: $entryId)
   }
 `)
 
@@ -62,13 +71,24 @@ function PlaylistPage() {
   }
   if (list === null) return <Page><Empty title="This playlist isn't here anymore" /></Page>
 
-  const update = async (input: { name?: string; public?: boolean; tracks?: number[] }) => {
+  const tracks = list.trackEntries.map((entry) => entry.track)
+  const update = async (input: { name?: string; public?: boolean }) => {
     try {
       await request(UpdatePlaylist, { id, input })
       await qc.invalidateQueries({ queryKey: ['music'] })
     } catch (e) {
       toastError(e)
     }
+  }
+
+  const remove = async (index: number) => {
+    const entryId = list.trackEntries[index].id
+    try {
+      await request(RemovePlaylistTrack, { id, entryId })
+    } catch (e) {
+      toastError(e)
+    }
+    await qc.invalidateQueries({ queryKey: ['music'] })
   }
 
   return (
@@ -102,10 +122,10 @@ function PlaylistPage() {
             {list.trackCount} song{list.trackCount === 1 ? '' : 's'}, {length(list.duration)}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            <Button variant="primary" size="lg" disabled={!list.tracks.length} onClick={() => music.play(list.tracks)}>
+            <Button variant="primary" size="lg" disabled={!tracks.length} onClick={() => music.play(tracks)}>
               <Play className="size-4.5 fill-current" /> Play
             </Button>
-            <Button size="lg" disabled={!list.tracks.length} onClick={() => music.play(list.tracks, 0, true)}>
+            <Button size="lg" disabled={!tracks.length} onClick={() => music.play(tracks, 0, true)}>
               <Shuffle className="size-4.5" /> Shuffle
             </Button>
             {list.mine && (
@@ -132,8 +152,8 @@ function PlaylistPage() {
         </div>
       </div>
       <div className="mt-10">
-        {list.tracks.length ? (
-          <TrackList tracks={list.tracks} showAlbum onRemove={list.mine ? (i) => void update({ tracks: list.tracks.filter((_, j) => j !== i).map((t) => t.id) }) : undefined} />
+        {tracks.length ? (
+          <TrackList tracks={tracks} showAlbum onRemove={list.mine ? remove : undefined} />
         ) : (
           <Empty title="Nothing in here yet">Add songs from any album or list with their ••• menu.</Empty>
         )}

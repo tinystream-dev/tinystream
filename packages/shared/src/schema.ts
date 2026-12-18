@@ -1311,6 +1311,7 @@ export type Mutation = {
   removeExtensionData: Scalars['Boolean']['output'];
   removeLibrary: Settings;
   removeNotificationChannel: Scalars['Boolean']['output'];
+  removePlaylistTrack: Scalars['Boolean']['output'];
   removeProfile: Settings;
   removeSeries: Scalars['Int']['output'];
   removeSource: Settings;
@@ -1734,6 +1735,12 @@ export type MutationRemoveLibraryArgs = {
 
 export type MutationRemoveNotificationChannelArgs = {
   extension: Scalars['String']['input'];
+};
+
+
+export type MutationRemovePlaylistTrackArgs = {
+  entryId: Scalars['Int']['input'];
+  id: Scalars['Int']['input'];
 };
 
 
@@ -2338,6 +2345,7 @@ export type Playlist = {
   owner: PlaylistOwner;
   public: Scalars['Boolean']['output'];
   trackCount: Scalars['Int']['output'];
+  trackEntries: Array<PlaylistTrack>;
   tracks: Array<Track>;
   updatedAt: Scalars['Int']['output'];
 };
@@ -2353,6 +2361,12 @@ export type PlaylistInput = {
 export type PlaylistOwner = {
   id: Scalars['Int']['output'];
   username: Scalars['String']['output'];
+};
+
+export type PlaylistTrack = {
+  /** Identifies one playlist occurrence, including when a track appears more than once. */
+  id: Scalars['Int']['output'];
+  track: Track;
 };
 
 export type PopularTitle = {

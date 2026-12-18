@@ -866,6 +866,49 @@ pub async fn playlist_paths(db: &SqlitePool, id: i64) -> sqlx::Result<Vec<String
         .await
 }
 
+#[derive(sqlx::FromRow)]
+pub struct PlaylistTrack {
+    pub entry_id: i64,
+    #[sqlx(flatten)]
+    pub track: Track,
+}
+
+pub async fn playlist_tracks(db: &SqlitePool, id: i64, libraries: &[String]) -> sqlx::Result<Vec<PlaylistTrack>> {
+    let mut q = QueryBuilder::new(format!(
+        "SELECT pt.id AS entry_id, {TRACK_COLUMNS} {TRACKS_FROM}
+         JOIN playlist_tracks pt ON pt.track_path = t.path WHERE pt.playlist_id = "
+    ));
+    q.push_bind(id).push(" AND ");
+    in_libraries(&mut q, "t.library", libraries);
+    q.push(" ORDER BY pt.position").build_query_as().fetch_all(db).await
+}
+
+pub async fn remove_playlist_track(
+    db: &SqlitePool,
+    id: i64,
+    entry_id: i64,
+    owner: i64,
+    libraries: &[String],
+) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let mut q = QueryBuilder::new("DELETE FROM playlist_tracks WHERE id = ");
+    q.push_bind(entry_id)
+        .push(" AND playlist_id = ")
+        .push_bind(id)
+        .push(" AND EXISTS (SELECT 1 FROM playlists WHERE id = playlist_tracks.playlist_id AND owner_id = ")
+        .push_bind(owner)
+        .push(") AND EXISTS (SELECT 1 FROM tracks t WHERE t.path = playlist_tracks.track_path AND ");
+    in_libraries(&mut q, "t.library", libraries);
+    let removed = q.push(")").build().execute(&mut *tx).await?.rows_affected() != 0;
+
+    if removed {
+        sqlx::query("UPDATE playlists SET updated_at = ? WHERE id = ?").bind(now()).bind(id).execute(&mut *tx).await?;
+    }
+
+    tx.commit().await?;
+    Ok(removed)
+}
+
 pub async fn set_playlist_paths(tx: &mut sqlx::SqliteConnection, id: i64, paths: &[String]) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM playlist_tracks WHERE playlist_id = ?").bind(id).execute(&mut *tx).await?;
 
@@ -898,6 +941,56 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
     set_playlist_paths(&mut tx, id, paths).await?;
     tx.commit().await?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod playlist_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn removing_playlist_track_keeps_unavailable_and_repeated_occurrences() {
+        let path = std::env::temp_dir().join(format!("cobia-playlist-{}.db", uuid::Uuid::new_v4()));
+        let db = crate::db::open(&path).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'listener', 'Listener', '', 0);
+             INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES (1, 'm', 'a', 0, 0, 'album', 'A', 'Artist', 'Album', 1, 'mp3', 'mp3', 0),
+                    (3, 'm', 'c', 0, 0, 'album', 'C', 'Artist', 'Album', 1, 'mp3', 'mp3', 0);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let libraries = ["m".to_owned()];
+        let id = create_playlist(&db, 1, "Mix", &["a".into(), "b".into(), "c".into()]).await.unwrap();
+        let visible = playlist_tracks(&db, id, &libraries).await.unwrap();
+        assert_eq!(visible.iter().map(|entry| entry.track.id).collect::<Vec<_>>(), [1, 3]);
+        assert!(!remove_playlist_track(&db, id, visible[0].entry_id, 2, &libraries).await.unwrap());
+        assert!(!remove_playlist_track(&db, id, visible[0].entry_id, 1, &[]).await.unwrap());
+        assert!(remove_playlist_track(&db, id, visible[0].entry_id, 1, &libraries).await.unwrap());
+        assert_eq!(playlist_paths(&db, id).await.unwrap(), ["b", "c"]);
+        sqlx::query(
+            "INSERT INTO tracks (id, library, path, size, mtime, album_key, title, artist, album, duration, codec, suffix, added_at)
+             VALUES (2, 'm', 'b', 0, 0, 'album', 'B', 'Artist', 'Album', 1, 'mp3', 'mp3', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        let restored = playlist_tracks(&db, id, &libraries).await.unwrap();
+        assert_eq!(restored.iter().map(|entry| entry.track.id).collect::<Vec<_>>(), [2, 3]);
+
+        let id = create_playlist(&db, 1, "Repeats", &["a".into(), "b".into(), "a".into()]).await.unwrap();
+        let visible = playlist_tracks(&db, id, &libraries).await.unwrap();
+        assert!(remove_playlist_track(&db, id, visible[2].entry_id, 1, &libraries).await.unwrap());
+        assert!(!remove_playlist_track(&db, id, visible[2].entry_id, 1, &libraries).await.unwrap());
+        assert_eq!(playlist_paths(&db, id).await.unwrap(), ["a", "b"]);
+        let mut tx = db.begin().await.unwrap();
+        set_playlist_paths(&mut tx, id, &["a".into(), "b".into(), "a".into()]).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(!remove_playlist_track(&db, id, visible[2].entry_id, 1, &libraries).await.unwrap());
+        assert_eq!(playlist_paths(&db, id).await.unwrap(), ["a", "b", "a"]);
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
 }
 
 #[cfg(test)]

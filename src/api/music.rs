@@ -490,6 +490,24 @@ pub struct PlaylistOwner {
     username: String,
 }
 
+#[derive(SimpleObject)]
+pub struct PlaylistTrack {
+    /// Identifies one playlist occurrence, including when a track appears more than once.
+    id: i64,
+    track: TrackView,
+}
+
+impl PlaylistView {
+    async fn entries(&self, ctx: &Context<'_>) -> ApiResult<Vec<PlaylistTrack>> {
+        let state = ctx.state();
+        let user = ctx.user()?;
+        let entries = catalog::playlist_tracks(&state.db, self.p.id, &crate::music::libraries(state, user)).await?;
+        let (ids, tracks): (Vec<_>, Vec<_>) = entries.into_iter().map(|entry| (entry.entry_id, entry.track)).unzip();
+        let views = track_views(state, Some(user.id), tracks, &Base::api()).await?;
+        Ok(ids.into_iter().zip(views).map(|(id, track)| PlaylistTrack { id, track }).collect())
+    }
+}
+
 #[Object(name = "Playlist")]
 impl PlaylistView {
     async fn id(&self) -> i64 {
@@ -542,11 +560,11 @@ impl PlaylistView {
     }
 
     async fn tracks(&self, ctx: &Context<'_>) -> ApiResult<Vec<TrackView>> {
-        let state = ctx.state();
-        let user = ctx.user()?;
-        let paths = catalog::playlist_paths(&state.db, self.p.id).await?;
-        let tracks = catalog::tracks_by_path(&state.db, &crate::music::libraries(state, user), &paths).await?;
-        track_views(state, Some(user.id), tracks, &Base::api()).await
+        Ok(self.entries(ctx).await?.into_iter().map(|entry| entry.track).collect())
+    }
+
+    async fn track_entries(&self, ctx: &Context<'_>) -> ApiResult<Vec<PlaylistTrack>> {
+        self.entries(ctx).await
     }
 }
 
@@ -1141,6 +1159,17 @@ impl MusicMutation {
         state.events.send(Event::PlaylistsChanged);
         let p = catalog::playlist(&state.db, user.id, id).await?.ok_or_else(|| ApiError::not_found("playlist"))?;
         Ok(PlaylistView { p, user_id: user.id })
+    }
+
+    async fn remove_playlist_track(&self, ctx: &Context<'_>, id: i64, entry_id: i64) -> ApiResult<bool> {
+        let (state, user) = (ctx.state(), ctx.user()?);
+        own_playlist(state, user, id).await?;
+        let libraries = crate::music::libraries(state, user);
+        if !catalog::remove_playlist_track(&state.db, id, entry_id, user.id, &libraries).await? {
+            return Err(ApiError::conflict("this playlist has changed; reload it and try again"));
+        }
+        state.events.send(Event::PlaylistsChanged);
+        Ok(true)
     }
 
     async fn delete_playlist(&self, ctx: &Context<'_>, id: i64) -> ApiResult<bool> {

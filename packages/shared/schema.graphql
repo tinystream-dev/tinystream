@@ -1527,6 +1527,7 @@ type Mutation {
 	createPlaylist(name: String!, tracks: [Int!]! = []): Playlist!
 	updatePlaylist(id: Int!, input: PlaylistInput!): Playlist!
 	addToPlaylist(id: Int!, tracks: [Int!]!): Playlist!
+	removePlaylistTrack(id: Int!, entryId: Int!): Boolean!
 	deletePlaylist(id: Int!): Boolean!
 	createAppPassword(name: String!): NewAppPassword!
 	deleteAppPassword(id: Int!): Boolean!
@@ -1948,6 +1949,7 @@ type Playlist {
 	"""
 	covers: [String!]!
 	tracks: [Track!]!
+	trackEntries: [PlaylistTrack!]!
 }
 
 input PlaylistInput {
@@ -1963,6 +1965,14 @@ input PlaylistInput {
 type PlaylistOwner {
 	id: Int!
 	username: String!
+}
+
+type PlaylistTrack {
+	"""
+	Identifies one playlist occurrence, including when a track appears more than once.
+	"""
+	id: Int!
+	track: Track!
 }
 
 type PopularTitle {
