@@ -14,10 +14,12 @@ import { useMe, usePeople } from '../lib/hooks'
 import { useTitle } from '../lib/title'
 import { guestName } from '../player/Room'
 import { type MusicTrack, cover } from '../music/api'
-import { Artists, Cover, Playing, QualityBadge } from '../music/components'
+import { Artists, Cover, QualityBadge } from '../music/components'
 import { Scrubber, Transport, Volume } from '../music/controls'
 import { ListenClient, type ListenSnapshot, useListen } from '../music/listen'
-import { current, music, usePlayer } from '../music/player'
+import { canControl } from '../player/sync'
+import { QueueRows } from '../music/QueueRows'
+import { current, usePlayer } from '../music/player'
 
 export const Route = createFileRoute('/listen/$code')({ component: Listen })
 
@@ -220,9 +222,6 @@ function RoomMenu({ client, snap, info }: { client: ListenClient; snap: ListenSn
 function Room({ client, info }: { client: ListenClient; info: { isHost: boolean; signedIn: boolean; canShare: boolean; canInvite: boolean; hostName: string } }) {
   const snap = useListen(client)!
   const entry = usePlayer(current)
-  const queue = usePlayer((s) => s.queue)
-  const index = usePlayer((s) => s.index)
-  const paused = usePlayer((s) => !s.playing)
   const tint = entry?.track.coverTint ?? null
   const navigate = useNavigate()
   useEffect(() => {
@@ -273,26 +272,7 @@ function Room({ client, info }: { client: ListenClient; info: { isHost: boolean;
           </div>
           <div className="min-h-0 overflow-y-auto pr-1 max-md:hidden">
             <p className="mb-2 px-2 text-xs text-ink-3">Up next</p>
-            {queue.map((e, i) => (
-              <div
-                key={e.uid}
-                onClick={() => i !== index && music.jumpTo(i)}
-                className={`group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-hover ${i < index ? 'opacity-45' : ''} ${i === index ? 'bg-press' : ''}`}
-              >
-                <span className="relative">
-                  <Cover src={e.track.cover} size={40} className="size-10" />
-                  {i === index && (
-                    <span className="absolute inset-0 grid place-items-center rounded-md bg-media-shade/55 text-media-ink">
-                      <Playing paused={paused} />
-                    </span>
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{e.track.title}</span>
-                  <span className="block truncate text-xs text-ink-3">{e.track.artist}</span>
-                </span>
-              </div>
-            ))}
+            <QueueRows room canMove={snap.connected && canControl(snap.room, snap.you)} />
           </div>
         </div>
       </div>

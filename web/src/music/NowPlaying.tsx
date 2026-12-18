@@ -3,14 +3,15 @@
 // queued, or exactly how the music reaches you.
 
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Trash2, X } from 'lucide-react'
+import { ChevronDown, Trash2 } from 'lucide-react'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef } from 'react'
 import { Segmented } from '../components/ui'
 import { request } from '../lib/api'
 import { LyricsQuery, cover, duration, hiRes, quality } from './api'
-import { Artists, Cover, Playing, QualityBadge, StarButton } from './components'
+import { Artists, Cover, QualityBadge, StarButton } from './components'
 import { Elsewhere, Scrubber, Transport, Volume } from './controls'
 import { current, music, outputRate, usePlayer, usePosition } from './player'
+import { QueueRows } from './QueueRows'
 import { Link } from '../components/Link'
 
 export type Tab = 'lyrics' | 'queue' | 'details'
@@ -83,7 +84,6 @@ function Left({ total }: { total: number }) {
 function Queue() {
   const queue = usePlayer((s) => s.queue)
   const index = usePlayer((s) => s.index)
-  const paused = usePlayer((s) => !s.playing)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('[data-current]')?.scrollIntoView({ block: 'center' })
@@ -98,40 +98,7 @@ function Queue() {
           <Trash2 className="size-3.5" /> Clear
         </button>
       </div>
-      {queue.map((e, i) => (
-        <div
-          key={e.uid}
-          data-current={i === index || undefined}
-          onClick={() => i !== index && music.jumpTo(i)}
-          className={`group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-hover ${i < index ? 'opacity-45' : ''} ${i === index ? 'bg-press' : ''}`}
-        >
-          <span className="relative">
-            <Cover src={e.track.cover} size={40} className="size-10" />
-            {i === index && (
-              <span className="absolute inset-0 grid place-items-center rounded-md bg-media-shade/55 text-media-ink">
-                <Playing paused={paused} />
-              </span>
-            )}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{e.track.title}</span>
-            <span className="block truncate text-xs text-ink-3">{e.track.artist}</span>
-          </span>
-          <span className="text-xs text-ink-3 tabular">{duration(e.track.duration)}</span>
-          {i !== index && (
-            <button
-              aria-label="Remove from queue"
-              onClick={(ev) => {
-                ev.stopPropagation()
-                music.remove(e.uid)
-              }}
-              className="grid size-7 place-items-center rounded-full text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </div>
-      ))}
+      <QueueRows />
     </div>
   )
 }
@@ -212,7 +179,7 @@ export function NowPlaying({ tab, onTab, onClose }: { tab: Tab; onTab: (t: Tab) 
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return
       if (e.key === 'Escape') onClose()
-      else if (e.key === ' ') {
+      else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault()
         void music.toggle()
       } else if (e.key === 'ArrowRight' && e.shiftKey) music.next()

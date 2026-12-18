@@ -157,7 +157,7 @@ function bufferedAhead(v: HTMLVideoElement) {
   return 0
 }
 
-export function canControl(room: RoomState, you: number | null) {
+export function canControl(room: Pick<RoomState, 'settings' | 'members' | 'host'>, you: number | null) {
   if (room.settings.control === 'everyone') return true
   const hostHere = room.members.some((m) => m.userId === room.host.id)
   return !hostHere || room.members.some((m) => m.id === you && m.userId === room.host.id)
