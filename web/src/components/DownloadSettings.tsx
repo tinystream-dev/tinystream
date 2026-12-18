@@ -161,7 +161,7 @@ import { ask } from './feedback'
 import { MonitorPicker } from './downloads'
 import { Card, Row, useSave, useSettings } from './SettingsKit'
 import { Squircle } from './Squircle'
-import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle, ToggleChip } from './ui'
+import { Badge, Button, Checkbox, CsvInput, Dialog, Field, IconButton, Input, Segmented, Select, Spinner, Tip, Toggle, ToggleChip } from './ui'
 
 /** A draft of one config section with save/discard, like the Server tab. */
 function useDraft<K extends Section>(key: K) {
@@ -536,9 +536,9 @@ function SourceDialog({ source, onClose }: { source: SourceConfig | null; onClos
             )}
             {s.kind === 'TORZNAB' && (
               <Field label="Categories" hint="Comma-separated, e.g. 5070 for anime. Empty searches everything.">
-                <Input
-                  value={(s.categories ?? []).join(', ')}
-                  onChange={(e) => set({ categories: e.target.value.split(',').map((x) => Number(x.trim())).filter((x) => x > 0) })}
+                <CsvInput
+                  value={s.categories ?? []}
+                  onChange={(items) => set({ categories: items.map(Number).filter((x) => x > 0) })}
                 />
               </Field>
             )}

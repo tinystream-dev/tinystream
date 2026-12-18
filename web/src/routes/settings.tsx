@@ -46,7 +46,7 @@ import { AppPasswords, MusicSettings } from '../components/MusicSettings'
 import { Card, Row, useSave, useSettings } from '../components/SettingsKit'
 import { Link } from '../components/Link'
 import { Squircle } from '../components/Squircle'
-import { Button, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
+import { Button, CsvInput, Dialog as SharedDialog, Field, IconButton, Input, Segmented, Select, Tip, Toggle } from '../components/ui'
 import { graphql } from '../gql'
 import { type ConfigLibrary, type Provider, type Settings, request } from '../lib/api'
 import { setThemeSongs, useThemeSongs } from '../lib/themeSongs'
@@ -690,26 +690,19 @@ function Server() {
         </div>
         <div className="mt-4">
           <Field label="Allowed origins (CORS)" hint="Comma-separated, or *">
-            <Input
-              value={draft.network.cors.join(', ')}
+            <CsvInput
+              value={draft.network.cors}
               placeholder="https://example.com"
-              onChange={(e) =>
-                set((c) => void (c.network.cors = e.target.value.split(',').map((s) => s.trim()).filter(Boolean)))
-              }
+              onChange={(items) => set((c) => void (c.network.cors = items))}
             />
           </Field>
         </div>
         <div className="mt-4">
           <Field label="Trusted proxies" hint="Reverse proxies not on this machine, comma-separated">
-            <Input
-              value={draft.network.trustedProxies.join(', ')}
+            <CsvInput
+              value={draft.network.trustedProxies}
               placeholder="172.16.0.0/12"
-              onChange={(e) =>
-                set(
-                  (c) =>
-                    void (c.network.trustedProxies = e.target.value.split(',').map((s) => s.trim()).filter(Boolean)),
-                )
-              }
+              onChange={(items) => set((c) => void (c.network.trustedProxies = items))}
             />
           </Field>
         </div>
