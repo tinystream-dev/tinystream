@@ -258,10 +258,9 @@ impl BookQuery {
     async fn reading_now(&self, ctx: &Context<'_>, #[graphql(default = 16)] limit: i64) -> ApiResult<Vec<BookView>> {
         let state = ctx.state();
         let user = ctx.user()?;
-        let books = catalog::reading_now(&state.db, user.id, limit.clamp(1, 100) * 2).await?;
-        let mut out = views(state, user, books.into_iter().filter(|b| sees(state, user, &b.library)).collect()).await?;
-        out.truncate(limit.clamp(1, 100) as usize);
-        Ok(out)
+        let libraries = books::libraries(state, user);
+        let books = catalog::reading_now(&state.db, user.id, &libraries, limit.clamp(1, 100)).await?;
+        views(state, user, books).await
     }
 
     /// The books added last to each book library.
