@@ -735,20 +735,11 @@ impl<T: Clone, Message: Clone> iced_core::Overlay<Message, Theme, Renderer> for 
             shell.request_redraw();
             return;
         }
-        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)))
-            && !cursor.is_over(self.area())
-        {
+        if super::overlay::menu_mouse(event, cursor, self.area(), shell, |shell| {
+            let cursor = self.cursor(cursor);
+            self.content.update(self.tree, event, self.layout, cursor, renderer, shell, &self.layout.bounds());
+        }) {
             self.state.open = false;
-            shell.capture_event();
-            shell.request_redraw();
-            return;
-        }
-        let cursor = self.cursor(cursor);
-        self.content.update(self.tree, event, self.layout, cursor, renderer, shell, &self.layout.bounds());
-        if shell.is_event_captured() && matches!(event, Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)))
-        {
-            self.state.open = false;
-            shell.request_redraw();
         }
     }
 
