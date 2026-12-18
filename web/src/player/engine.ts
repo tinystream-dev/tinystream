@@ -13,7 +13,7 @@ import type { Playback } from '../lib/api'
 const BUFFER_AHEAD = 60
 const KEEP_BEHIND = 30
 const END_SLACK = 5
-const READ_TIMEOUT = 15_000
+const NETWORK_TIMEOUT = 15_000
 /** Largest single appendBuffer call, well under any browser's quota. */
 const APPEND_SIZE = 1 << 20
 
@@ -60,7 +60,9 @@ const FAILURES = 'cobia.directFailures'
 
 function failures(): Record<string, FailureKind> {
   try {
-    return JSON.parse(localStorage.getItem(FAILURES) ?? '{}')
+    const stored: unknown = JSON.parse(localStorage.getItem(FAILURES) ?? '{}')
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    return Object.fromEntries(Object.entries(stored).filter(([, kind]) => typeof kind === 'string' && Object.hasOwn(FAILED, kind)))
   } catch {
     return {}
   }
@@ -136,7 +138,7 @@ export function plan(pb: Playback, audioIndex: number | null, maxHeight: number 
   const why = maxHeight === 'auto' && v && issue && issue !== 'unsupported' ? `, as ${videoKind(v)} didn’t play directly here` : ''
   const describe =
     video === 'copy'
-      ? audioMode === 'copy'
+      ? !a || audioMode === 'copy'
         ? 'Direct play'
         : 'Direct video, converting audio'
       : `Converting to ${height}p (${hw})${why}`
@@ -175,7 +177,14 @@ export class StreamEngine {
   private front: number | null = null
   /** SourceBuffer operations, one at a time (see `exclusive`). */
   private queue = Promise.resolve()
-  private onSeeking = () => this.seeked()
+  private seekedSinceSample = false
+  private onSeeking = () => {
+    this.seekedSinceSample = true
+    this.seeked()
+  }
+  private onBuffering = (e: Event) => {
+    if (e.type === 'stalled' || !this.exhausted()) this.recover()
+  }
   private onError = () => this.fail(mediaFailure(this.video.error))
   private failed = false
   /** Frames the browser says it put on screen (null where it can't say). */
@@ -204,6 +213,8 @@ export class StreamEngine {
       if (this.duration) this.ms.duration = this.duration
       this.sb = this.ms.addSourceBuffer(this.streamPlan.mime)
       this.video.addEventListener('seeking', this.onSeeking)
+      this.video.addEventListener('waiting', this.onBuffering)
+      this.video.addEventListener('stalled', this.onBuffering)
       this.video.addEventListener('error', this.onError)
       this.video.currentTime = start
       this.watchFrames()
@@ -212,6 +223,8 @@ export class StreamEngine {
       if (!this.destroyed) {
         this.ctrl?.abort()
         this.video.removeEventListener('seeking', this.onSeeking)
+        this.video.removeEventListener('waiting', this.onBuffering)
+        this.video.removeEventListener('stalled', this.onBuffering)
         this.video.removeEventListener('error', this.onError)
         this.video.removeAttribute('src')
         this.video.load()
@@ -228,6 +241,8 @@ export class StreamEngine {
     clearInterval(this.watch)
     this.video.cancelVideoFrameCallback?.(this.frameCallback)
     this.video.removeEventListener('seeking', this.onSeeking)
+    this.video.removeEventListener('waiting', this.onBuffering)
+    this.video.removeEventListener('stalled', this.onBuffering)
     this.video.removeEventListener('error', this.onError)
     this.video.removeAttribute('src')
     this.video.load()
@@ -265,15 +280,20 @@ export class StreamEngine {
       }
       next()
     }
-    let last = { time: v.currentTime, ...this.stats() }
+    const sample = () => ({ time: v.currentTime, wallTime: performance.now(), visible: document.visibilityState === 'visible', ...this.stats() })
+    let last = sample()
     let sinceDecoded = 0
     let sinceShown = 0
     let span = { decoded: 0, dropped: 0 }
     this.watch = setInterval(() => {
-      const now = { time: v.currentTime, ...this.stats() }
+      const now = sample()
       const dt = now.time - last.time
-      // Seeks jump, and hidden pages may stop drawing.
-      const watching = !v.paused && !v.seeking && v.readyState >= v.HAVE_FUTURE_DATA && document.visibilityState === 'visible' && dt > 0 && dt < 3
+      const expectedAdvance = ((now.wallTime - last.wallTime) / 1000) * v.playbackRate
+      // Allow timing drift while excluding seek jumps and hidden pages that may stop drawing.
+      const watching =
+        !v.paused && !v.seeking && !this.seekedSinceSample && v.readyState >= v.HAVE_FUTURE_DATA &&
+        last.visible && now.visible && dt > 0 && dt <= expectedAdvance + 1
+      this.seekedSinceSample = false
       sinceDecoded = now.decoded !== last.decoded ? 0 : sinceDecoded + (watching ? dt : 0)
       sinceShown = now.shown !== last.shown ? 0 : sinceShown + (watching ? dt : 0)
       if (watching) {
@@ -423,25 +443,21 @@ export class StreamEngine {
     return `${this.base}/stream?${q}`
   }
 
-  private async read(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal) {
+  private async withDeadline<T>(request: () => Promise<T>, signal: AbortSignal, message: string, canWait?: () => boolean) {
+    signal.throwIfAborted()
     let timer: ReturnType<typeof setTimeout> | undefined
     let abort = () => {}
     const deadline = new Promise<never>((_, reject) => {
-      abort = () => reject(new DOMException('Stream cancelled', 'AbortError'))
+      abort = () => reject(signal.reason)
       signal.addEventListener('abort', abort, { once: true })
       const check = () => {
-        if (this.video.paused || this.bufferedAhead() > 1) {
-          timer = setTimeout(check, READ_TIMEOUT)
-        } else {
-          const error = new Error('The stream stopped sending data. Try again or choose another quality.')
-          error.name = 'TimeoutError'
-          reject(error)
-        }
+        if (canWait?.()) timer = setTimeout(check, NETWORK_TIMEOUT)
+        else reject(new DOMException(message, 'TimeoutError'))
       }
-      timer = setTimeout(check, READ_TIMEOUT)
+      timer = setTimeout(check, NETWORK_TIMEOUT)
     })
     try {
-      return await Promise.race([reader.read(), deadline])
+      return await Promise.race([request(), deadline])
     } finally {
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
@@ -465,18 +481,35 @@ export class StreamEngine {
       await this.exclusive((sb) => gen === this.generation && this.ms.readyState === 'open' && sb.abort())
       if (gen !== this.generation) return
       this.listener({ loading: true })
-      const res = await fetch(this.url(start), { signal: ctrl.signal, credentials: 'same-origin' })
+      const { signal } = ctrl
+      const res = await this.withDeadline(
+        () => fetch(this.url(start), { signal, credentials: 'same-origin' }),
+        signal,
+        'The server took too long to respond. Try again or choose another quality.',
+      )
       if (!res.ok || !res.body) {
         let message = `the server said ${res.status}`
         try {
-          message = (await res.json()).error ?? message
-        } catch {}
+          const error = await this.withDeadline(
+            () => res.json(),
+            signal,
+            'The server took too long to send its error response. Try again or choose another quality.',
+          )
+          message = error?.error ?? message
+        } catch (e) {
+          if (signal.aborted || (e as Error).name === 'TimeoutError') throw e
+        }
         throw new Error(message)
       }
       const reader = res.body.getReader()
       // Backpressure lives in append(): while it waits, we don't read.
       while (gen === this.generation) {
-        const { done, value } = await this.read(reader, ctrl.signal)
+        const { done, value } = await this.withDeadline(
+          () => reader.read(),
+          signal,
+          'The stream stopped sending data. Try again or choose another quality.',
+          () => this.video.paused || this.bufferedAhead() > 1,
+        )
         if (done) break
         stage = 'demux'
         await this.append(value, gen)
@@ -510,11 +543,11 @@ export class StreamEngine {
     return this.endReached && (!this.duration || this.video.currentTime >= this.duration - END_SLACK) && !this.isBuffered(this.video.currentTime)
   }
 
-  /** Called when the video stalls; restarts the stream if ours has ended early. */
-  recover() {
+  /** Restarts playback when the current request can't fill a gap at the playhead. */
+  private recover() {
     const t = this.video.currentTime
-    if (!this.isBuffered(t) && (this.endReached ? !this.duration || t < this.duration - 1 : false)) {
-      void this.load(t)
-    }
+    if (this.failed || this.isBuffered(t)) return
+    const behindStream = this.activeFrom !== null && t + 0.1 < (this.front === null ? this.activeFrom : this.filling()[0])
+    if (behindStream || (this.endReached && (!this.duration || t < this.duration - 1))) void this.load(t)
   }
 }

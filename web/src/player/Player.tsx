@@ -877,7 +877,6 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
         }}
         onPlaying={() => (setWaiting(false), setStarted(true))}
         onCanPlay={() => (setWaiting(false), setStarted(true))}
-        onStalled={() => engine.current?.recover()}
         onEnded={() => (setEnded(true), save())}
         onSeeking={() => {
           // A paused video doesn't play again on seeking back, so ending has to be undone here.
