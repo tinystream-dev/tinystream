@@ -101,6 +101,14 @@ impl Tab {
         matches!(self, Self::Torrents | Self::Sources | Self::Profiles | Self::Automation | Self::Renames)
     }
 
+    pub fn admin_destination(self) -> bool {
+        self.admin() || matches!(self, Self::Appearance | Self::Extensions)
+    }
+
+    pub fn visible(self, admin: bool, downloads: bool, manager: bool) -> bool {
+        (!self.admin() || admin) && (!self.downloads() || downloads) && (!self.manager() || manager)
+    }
+
     fn queries(self) -> &'static [&'static str] {
         match self {
             Self::Account => &["Passkeys", "MyEmail", "AppPasswords"],
@@ -289,6 +297,21 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    fn sync_session(&mut self, generation: u64) {
+        if generation != self.generation {
+            *self = Self { generation, ..Self::default() };
+        }
+    }
+
+    pub fn select(&mut self, generation: u64, tab: Tab) {
+        self.sync_session(generation);
+        self.tab = tab;
+        self.editor = None;
+        self.result = None;
+        self.error = None;
+        self.notice = None;
+    }
+
     pub fn data(&self, query: &str) -> Option<&Value> {
         self.cache.get(query)?.value.as_deref()
     }
@@ -311,9 +334,7 @@ impl Settings {
         api: &Api,
         effects: &mut Vec<Effect>,
     ) {
-        if generation != self.generation {
-            *self = Self { generation, ..Self::default() };
-        }
+        self.sync_session(generation);
         self.downloads = downloads;
         if revision != self.revision {
             self.revision = revision;
@@ -334,7 +355,7 @@ impl Settings {
                     || (manager && *key == "InstalledExtensions")
             });
         }
-        if (self.tab.admin() && !admin) || (self.tab.downloads() && !downloads) || (self.tab.manager() && !manager) {
+        if !self.tab.visible(admin, downloads, manager) {
             self.tab = Tab::Account;
             self.editor = None;
             self.confirm = None;
@@ -398,22 +419,14 @@ impl Settings {
         match message {
             Message::Tab(tab) => {
                 if !self.busy {
-                    self.tab = tab;
-                    self.editor = None;
-                    self.result = None;
-                    self.error = None;
-                    self.notice = None;
+                    self.select(self.generation, tab);
                 }
             },
             Message::OpenExtension(extension) => {
                 if !self.busy {
-                    self.tab = Tab::Extension;
+                    self.select(self.generation, Tab::Extension);
                     self.manage.open(&extension);
                     self.extensions.open(extension);
-                    self.editor = None;
-                    self.result = None;
-                    self.error = None;
-                    self.notice = None;
                 }
             },
             Message::Loaded(g, key, serial, result) => {
@@ -459,6 +472,10 @@ impl Settings {
                         if extensions::channels_changed(&value) {
                             self.invalidate();
                         }
+                    },
+                    Ok(value) if value["scan"] == true => {
+                        self.notice = Some("Scan requested".into());
+                        self.error = None;
                     },
                     Ok(value) => {
                         if let Some(detected) = value.get("detectSource") {
@@ -916,6 +933,22 @@ mod tests {
             assert_eq!(received[1].1["operationName"], "SettingsSettingsEngine");
         });
     }
+    #[test]
+    fn rescan_all_sends_a_null_library_and_reports_the_request() {
+        run(async {
+            let (origin, server) = test_support::http(1, |_| json!({"data":{"scan":true}})).await;
+            let api = Api::new(origin, None).unwrap();
+            let result = requests::request(&api, "Scan", json!({"library":null})).await.unwrap();
+            let received = server.await.unwrap();
+            assert_eq!(received[0].1["operationName"], "SettingsScan");
+            assert_eq!(received[0].1["variables"], json!({"library":null}));
+            let mut state = Settings { busy: true, ..Settings::default() };
+            state.update(Message::Done(0, Ok(Arc::new(result))), &api, &mut vec![]);
+            assert!(!state.busy);
+            assert_eq!(state.notice.as_deref(), Some("Scan requested"));
+        });
+    }
+
     #[test]
     fn typed_settings_requests_use_shared_server_mutations_and_report_validation() {
         run(async {

@@ -21,6 +21,7 @@ pub enum Overlay {
     Shortcuts,
     Notifications,
     Account,
+    Administration,
     Credits,
 }
 
@@ -100,6 +101,7 @@ pub enum Message {
     ButtonLayout(ButtonLayout),
     Shortcut(Shortcut),
     Navigate(Route),
+    AdminTab(crate::settings::Tab),
     HostRoom(i64),
     Scrolled(f32),
     Overlay(Option<Overlay>),
@@ -290,6 +292,9 @@ impl App {
                 &api,
                 effects,
             );
+        }
+        if self.overlay == Some(Overlay::Administration) && !self.can_administer() {
+            self.overlay = None;
         }
         self.follow_title_theme();
         self.follow_downloads(effects);
@@ -624,6 +629,24 @@ impl App {
             Message::HostRoom(id) => {
                 self.pending_host = Some(id);
                 self.navigate(Route::Watch(id as u64, None), effects);
+            },
+            Message::AdminTab(tab) => {
+                if self.can_administer()
+                    && tab.admin_destination()
+                    && tab.visible(
+                        true,
+                        self.browsing.features(),
+                        self.browsing.can().manage_extensions && self.session.online,
+                    )
+                    && !self.settings.busy
+                {
+                    self.settings.select(self.session.generation, tab);
+                    if self.history.current().route == Route::Settings {
+                        self.history.set_scroll(0.0);
+                        self.restore_scroll(effects);
+                    }
+                    self.navigate(Route::Settings, effects);
+                }
             },
             Message::Navigate(route) => self.navigate(route, effects),
             Message::Scrolled(y) => self.history.set_scroll(y),
@@ -1346,6 +1369,10 @@ impl App {
         }
     }
 
+    pub fn can_administer(&self) -> bool {
+        !self.session.offline && self.browsing.viewer().is_some_and(|viewer| viewer.is_admin)
+    }
+
     fn navigate(&mut self, route: Route, effects: &mut Vec<Effect>) {
         self.overlay = None;
         let from = self.history.current().route.clone();
@@ -1382,6 +1409,27 @@ mod tests {
             text: None,
             repeat: false,
         })
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn administration_checks_access_and_opens_the_requested_tab_on_first_visit() {
+        use crate::settings::Tab;
+        let mut app = App::new(Route::Home, WindowState::default());
+        let mut effects = vec![];
+        app.session.online = true;
+        app.update(Message::AdminTab(Tab::Users), &mut effects);
+        assert_eq!(app.history.current().route, Route::Home);
+        crate::browsing::preview::prepare(&mut app, "home", crate::ui::Style::Layered, false, Some(true));
+        app.session.generation = 3;
+        app.overlay = Some(Overlay::Administration);
+        app.update(Message::AdminTab(Tab::Users), &mut effects);
+        assert_eq!(app.history.current().route, Route::Settings);
+        assert_eq!(app.overlay, None);
+        assert_eq!(app.settings.tab, Tab::Users);
+        app.settings.busy = true;
+        app.update(Message::AdminTab(Tab::General), &mut effects);
+        assert_eq!(app.settings.tab, Tab::Users);
     }
 
     #[test]

@@ -107,6 +107,121 @@ fn project(value: &Value, kind: &str) -> Value {
     Value::Object(out)
 }
 
+const GROUPS: &[(&str, &[Tab])] = &[
+    ("You", &[Tab::Account, Tab::Appearance]),
+    ("Library", &[Tab::Libraries, Tab::Music, Tab::Clips, Tab::Skipped]),
+    ("Downloads", &[Tab::Torrents, Tab::Sources, Tab::Profiles, Tab::Automation, Tab::Renames]),
+    ("Server", &[Tab::General, Tab::Users, Tab::File]),
+    ("Extensions", &[Tab::Extensions]),
+    ("Desktop", &[Tab::Desktop]),
+    ("About", &[Tab::Credits]),
+];
+
+fn groups(admin: bool, downloads: bool, manager: bool) -> impl Iterator<Item = (&'static str, Vec<Tab>)> {
+    GROUPS.iter().filter_map(move |&(title, tabs)| {
+        let tabs: Vec<_> = tabs.iter().copied().filter(|tab| tab.visible(admin, downloads, manager)).collect();
+        (!tabs.is_empty()).then_some((title, tabs))
+    })
+}
+
+pub fn administration(app: &App, look: &Look) -> Element<'static, AppMessage> {
+    use crate::ui::controls::{icon_button, panel};
+    use crate::ui::icon::Icon;
+
+    let heading = row![
+        text("Administration", type_::S15, look.ink).font(SEMIBOLD).width(Length::Fill),
+        icon_button(Icon::X, "Close", Some(AppMessage::Overlay(None)), look)
+    ]
+    .align_y(Alignment::Center);
+    let mut list = Column::new().spacing(14).width(Length::Fill);
+    let manager = app.browsing.can().manage_extensions && app.session.online;
+    for (title, tabs) in groups(app.can_administer(), app.browsing.features(), manager) {
+        let appearance = tabs.contains(&Tab::General).then_some(Tab::Appearance);
+        let actions: Vec<_> = tabs
+            .into_iter()
+            .filter(|tab| tab.admin() || tab.manager())
+            .chain(appearance)
+            .map(|tab| {
+                let label = match tab {
+                    Tab::Users => "Users and invites",
+                    Tab::General => "General settings",
+                    Tab::Appearance => "Server appearance",
+                    _ => tab.label(),
+                };
+                button(label, look)
+                    .small()
+                    .icon(tab.icon())
+                    .on_press_maybe((!app.settings.busy).then_some(AppMessage::AdminTab(tab)))
+                    .boxed()
+            })
+            .collect();
+        if !actions.is_empty() {
+            let actions = iced_widget::Row::from_vec(actions).spacing(8);
+            list = list.push(column![text(title, type_::S13, look.ink_2), actions.wrap()].spacing(8).boxed());
+        }
+    }
+    let activity: Vec<_> = [
+        ("Requests", crate::route::Route::Requests, Icon::Inbox),
+        ("Downloads", crate::route::Route::Downloads, Icon::ArrowDownToLine),
+        ("Wanted", crate::route::Route::Wanted, Icon::ListTodo),
+    ]
+    .into_iter()
+    .filter(|(_, route, _)| crate::browsing::allowed(&app.browsing, route))
+    .map(|(title, route, icon)| button(title, look).small().icon(icon).on_press(AppMessage::Navigate(route)).boxed())
+    .collect();
+    if !activity.is_empty() {
+        let actions = iced_widget::Row::from_vec(activity).spacing(8);
+        list = list.push(column![text("Activity", type_::S13, look.ink_2), actions.wrap()].spacing(8).boxed());
+    }
+    let list = container(list).padding(iced_core::Padding { right: 16.0, ..iced_core::Padding::ZERO });
+    let body = column![heading, iced_widget::scrollable(list).width(Length::Fill).height(Length::Shrink)].spacing(16);
+    panel(body, 20.0, look).padding(24).width(Length::Fill.max(600)).boxed()
+}
+
+fn navigation(app: &App, look: &Look, compact: bool) -> Element<'static, AppMessage> {
+    let state = &app.settings;
+    let admin = app.browsing.viewer().is_some_and(|u| u.is_admin);
+    let manager = app.browsing.can().manage_extensions && app.session.online;
+    let mut sidebar = Column::new().spacing(4).width(192);
+    let mut buttons = iced_widget::Row::new().spacing(6).width(Length::Fill);
+    for (title, tabs) in groups(admin, app.browsing.features(), manager) {
+        if !compact {
+            sidebar = sidebar.push(container(text(title, type_::XS, look.ink_3)).padding([12, 10]).boxed());
+        }
+        let mut items = Vec::new();
+        for &tab in &tabs {
+            let label = if tab == Tab::Extensions && !compact { "Installed" } else { tab.label() };
+            items.push((tab, label.to_owned(), state.tab == tab, Message::Tab(tab)));
+        }
+        if tabs.contains(&Tab::Extensions)
+            && let Some(data) = state.data("InstalledExtensions")
+        {
+            for e in array(data, "installedExtensions") {
+                let id = scalar(&e["id"]);
+                let active = state.tab == Tab::Extension && state.extensions.open_page() == Some(id.as_str());
+                items.push((Tab::Extension, name(e), active, Message::OpenExtension(id)));
+            }
+        }
+        for (tab, label, active, message) in items {
+            let press = (!state.busy).then(|| msg(message));
+            if compact {
+                let b = button(label, look).small().on_press_maybe(press);
+                buttons = buttons.push(if active { b.primary() } else { b }.boxed());
+            } else {
+                sidebar = sidebar.push(crate::ui::controls::menu_item(
+                    Some(tab.icon()),
+                    text(label, type_::SM, look.ink_2),
+                    None,
+                    active,
+                    press,
+                    look,
+                ));
+            }
+        }
+    }
+    if compact { buttons.wrap().boxed() } else { sidebar.boxed() }
+}
+
 pub fn view<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
     let look = *look;
     iced_widget::responsive(move |size| view_inner(app, &look, size.width)).boxed()
@@ -114,82 +229,7 @@ pub fn view<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
 fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessage> {
     let compact = width < 760.0;
     let state = &app.settings;
-    let admin = app.browsing.viewer().is_some_and(|u| u.is_admin);
-    let downloads = app.browsing.features();
-    // The installed extensions, by ID and name, for people who manage them.
-    let manager = app.browsing.can().manage_extensions && app.session.online;
-    let pages: Vec<(String, String)> = state
-        .data("InstalledExtensions")
-        .filter(|_| manager)
-        .map(|v| array(v, "installedExtensions"))
-        .unwrap_or_default()
-        .iter()
-        .map(|e| (scalar(&e["id"]), scalar(&e["name"])))
-        .collect();
-    let mut nav = Column::new().spacing(4).width(192);
-    for (title, tabs) in [
-        ("You", &[(Tab::Account, "Account"), (Tab::Appearance, "Appearance")][..]),
-        (
-            "Library",
-            &[
-                (Tab::Libraries, "Libraries"),
-                (Tab::Music, "Music"),
-                (Tab::Clips, "Clips"),
-                (Tab::Skipped, "Skipped files"),
-            ][..],
-        ),
-        (
-            "Downloads",
-            &[
-                (Tab::Torrents, "Torrents"),
-                (Tab::Sources, "Sources"),
-                (Tab::Profiles, "Quality profiles"),
-                (Tab::Automation, "Automation"),
-                (Tab::Renames, "Renames"),
-            ][..],
-        ),
-        ("Server", &[(Tab::General, "General"), (Tab::Users, "Users"), (Tab::File, "Config file")][..]),
-        ("Desktop", &[(Tab::Desktop, "Desktop")][..]),
-        ("About", &[(Tab::Credits, "Credits")][..]),
-    ] {
-        if title == "Desktop" && manager {
-            nav = nav.push((container(text("Extensions", type_::XS, look.ink_3)).padding([12, 10])).boxed());
-            nav = nav.push(crate::ui::controls::menu_item(
-                Some(Tab::Extensions.icon()),
-                text("Installed", type_::SM, look.ink_2),
-                None,
-                state.tab == Tab::Extensions,
-                (!state.busy).then(|| msg(Message::Tab(Tab::Extensions))),
-                look,
-            ));
-            for (extension, name) in &pages {
-                nav = nav.push(crate::ui::controls::menu_item(
-                    Some(Tab::Extension.icon()),
-                    text(name.clone(), type_::SM, look.ink_2),
-                    None,
-                    state.tab == Tab::Extension && state.extensions.open_page() == Some(extension.as_str()),
-                    (!state.busy).then(|| msg(Message::OpenExtension(extension.clone()))),
-                    look,
-                ));
-            }
-        }
-        let visible: Vec<_> =
-            tabs.iter().filter(|(tab, _)| (!tab.admin() || admin) && (!tab.downloads() || downloads)).collect();
-        if visible.is_empty() {
-            continue;
-        }
-        nav = nav.push((container(text(title, type_::XS, look.ink_3)).padding([12, 10])).boxed());
-        for (tab, title) in visible {
-            nav = nav.push(crate::ui::controls::menu_item(
-                Some(tab.icon()),
-                text(*title, type_::SM, look.ink_2),
-                None,
-                *tab == state.tab,
-                (!state.busy).then(|| msg(Message::Tab(*tab))),
-                look,
-            ));
-        }
-    }
+    let nav = navigation(app, look, compact);
     let mut body = Column::new().spacing(20).width(Length::Fill);
     if let Some(error) = &state.error {
         body = body.push((text(error.clone(), type_::SM, look.danger)).boxed());
@@ -257,92 +297,8 @@ fn view_inner<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, AppMessa
     if let Some(result) = &state.result {
         body = body.push((result_view(result, look)).boxed());
     }
-    let layout: Element<'a, AppMessage> = if compact {
-        const PERSONAL: &[Tab] = &[Tab::Account, Tab::Appearance, Tab::Desktop, Tab::Credits];
-        const ADMIN: &[Tab] = &[
-            Tab::Account,
-            Tab::Appearance,
-            Tab::Libraries,
-            Tab::Music,
-            Tab::Clips,
-            Tab::Skipped,
-            Tab::General,
-            Tab::Users,
-            Tab::File,
-            Tab::Desktop,
-            Tab::Credits,
-        ];
-        const ALL: &[Tab] = &[
-            Tab::Account,
-            Tab::Appearance,
-            Tab::Libraries,
-            Tab::Music,
-            Tab::Clips,
-            Tab::Skipped,
-            Tab::Torrents,
-            Tab::Sources,
-            Tab::Profiles,
-            Tab::Automation,
-            Tab::Renames,
-            Tab::General,
-            Tab::Users,
-            Tab::File,
-            Tab::Desktop,
-            Tab::Credits,
-        ];
-        let tabs = if !admin {
-            PERSONAL
-        } else if downloads {
-            ALL
-        } else {
-            ADMIN
-        };
-        #[derive(Clone, PartialEq)]
-        enum CompactTab {
-            Section(Tab),
-            Extensions,
-            Extension(String, String),
-        }
-        let mut choices: Vec<CompactTab> = tabs.iter().copied().map(CompactTab::Section).collect();
-        if manager {
-            choices.push(CompactTab::Extensions);
-            for (extension, name) in &pages {
-                choices.push(CompactTab::Extension(extension.clone(), name.clone()));
-            }
-        }
-        let current = match state.tab {
-            Tab::Extensions if manager => Some(CompactTab::Extensions),
-            Tab::Extension if manager => state.extensions.open_page().and_then(|open| {
-                pages
-                    .iter()
-                    .find(|(ext, _)| ext == open)
-                    .map(|(ext, name)| CompactTab::Extension(ext.clone(), name.clone()))
-            }),
-            tab if !tab.manager() => Some(CompactTab::Section(tab)),
-            _ => None,
-        };
-        Column::new()
-            .spacing(24)
-            .push(crate::ui::select::select(
-                current,
-                choices,
-                |choice| match choice {
-                    CompactTab::Section(tab) => tab.label().into(),
-                    CompactTab::Extensions => "Installed extensions".into(),
-                    CompactTab::Extension(_, name) => name.clone(),
-                },
-                |choice| match choice {
-                    CompactTab::Section(tab) => msg(Message::Tab(tab)),
-                    CompactTab::Extensions => msg(Message::Tab(Tab::Extensions)),
-                    CompactTab::Extension(extension, _) => msg(Message::OpenExtension(extension)),
-                },
-                look,
-            ))
-            .push(body.boxed())
-            .boxed()
-    } else {
-        row![nav, body].spacing(32).boxed()
-    };
+    let layout: Element<'a, AppMessage> =
+        if compact { column![nav, body].spacing(24).boxed() } else { row![nav, body].spacing(32).boxed() };
     let base = page(column![page_title("Settings", None, look), layout], false);
     if let Some((_, ceremony)) = &state.passkey {
         return crate::ui::modal::modal(
@@ -608,6 +564,9 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             if array(settings, key).is_empty() {
                 list = list.push((text("None yet. Add one to get started.", type_::SM, look.ink_3)).boxed());
             }
+            if s.tab == Tab::Libraries && !array(settings, key).is_empty() {
+                list = list.push(action("Rescan all", Action::new("Scan", json!({"library":null})), s.busy, look));
+            }
             for v in array(settings, key) {
                 let n = name(v);
                 let editor =
@@ -659,14 +618,14 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             if kind == "ProfileInput" {
                 blank = json!({"name":"","resolutions":["1080p","720p"],"groups":[],"require":[],"reject":[],"minSize":null,"maxSize":null,"codecs":[],"preferDualAudio":false,"batches":true,"minSeeders":1});
             }
+            let add_label = match s.tab {
+                Tab::Libraries => "Add library",
+                Tab::Sources => "Add source",
+                _ => "Add quality profile",
+            };
             list = list.push(
-                (edit(
-                    format!("Add {}", title.to_lowercase()),
-                    Editor::new(format!("Add {}", title.to_lowercase()), add, kind, "/input", json!({"input":blank})),
-                    s.busy,
-                    look,
-                ))
-                .boxed(),
+                (edit(add_label, Editor::new(add_label, add, kind, "/input", json!({"input":blank})), s.busy, look))
+                    .boxed(),
             );
             if s.tab == Tab::Sources {
                 list = list.push(
@@ -709,14 +668,21 @@ fn content<'a>(app: &'a App, look: &Look) -> Element<'a, AppMessage> {
             };
             let mut cards = Column::new().spacing(20);
             for &(section, kind) in sections {
+                let mut details = Column::new().spacing(16);
+                if section == "log"
+                    && let Some(path) = settings["paths"]["log"].as_str()
+                {
+                    details = details.push(text(path.to_owned(), type_::XS, look.ink_3).boxed());
+                }
                 cards = cards.push(
                     (card(
                         label(section),
-                        column![
-                            summary(&settings[section], look),
-                            edit("Edit", config_editor(settings, section, kind), s.busy, look)
-                        ]
-                        .spacing(16),
+                        details.push(summary(&settings[section], look)).push(edit(
+                            "Edit",
+                            config_editor(settings, section, kind),
+                            s.busy,
+                            look,
+                        )),
                         look,
                     ))
                     .boxed(),
@@ -1610,4 +1576,41 @@ fn scheme_fields<'a>(editor: &'a Editor, look: &Look) -> Element<'a, AppMessage>
         body = body.push(text(error.clone(), type_::XS, look.danger).boxed());
     }
     body.boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_navigation_matches_roles_and_server_features() {
+        let tabs = |admin, downloads, manager| {
+            groups(admin, downloads, manager).flat_map(|(_, tabs)| tabs).collect::<Vec<_>>()
+        };
+        assert_eq!(tabs(false, true, false), [Tab::Account, Tab::Appearance, Tab::Desktop, Tab::Credits]);
+        assert_eq!(
+            tabs(false, true, true),
+            [Tab::Account, Tab::Appearance, Tab::Extensions, Tab::Desktop, Tab::Credits]
+        );
+        assert_eq!(
+            tabs(true, false, false),
+            [
+                Tab::Account,
+                Tab::Appearance,
+                Tab::Libraries,
+                Tab::Music,
+                Tab::Clips,
+                Tab::Skipped,
+                Tab::General,
+                Tab::Users,
+                Tab::File,
+                Tab::Desktop,
+                Tab::Credits
+            ]
+        );
+        assert_eq!(
+            tabs(true, true, true).into_iter().filter(|t| t.downloads()).collect::<Vec<_>>(),
+            [Tab::Torrents, Tab::Sources, Tab::Profiles, Tab::Automation, Tab::Renames]
+        );
+    }
 }

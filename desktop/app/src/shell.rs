@@ -644,6 +644,7 @@ pub fn commands(query: &str) -> Vec<(&'static str, Route)> {
 
 fn overlay<'a>(app: &'a App, overlay: Overlay, look: &Look) -> Element<'a, Message> {
     let (content, dim, at): (Element<'_, Message>, bool, Placement) = match overlay {
+        Overlay::Administration => (crate::settings::view::administration(app, look), true, Placement::Dialog),
         Overlay::Credits => (crate::ui::credits::credits(Message::Overlay(None), look), true, Placement::Dialog),
         Overlay::Search => (crate::browsing::search(app, look), true, Placement::Palette),
         Overlay::Shortcuts => (shortcuts(look), true, Placement::Dialog),
@@ -768,6 +769,9 @@ fn account_items<'a>(app: &'a App, look: &Look) -> Element<'a, Message> {
     menu = menu.push(item(Icon::Plus, "Add server", None, Message::Session(crate::session::Message::Add)));
     menu = menu.push(container(divider(look)).padding([4, 0]).boxed());
     menu = menu.push(item(Icon::Settings, "Settings", Some("G S"), Message::Navigate(Route::Settings)));
+    if app.can_administer() {
+        menu = menu.push(item(Icon::Server, "Administration", None, Message::Overlay(Some(Overlay::Administration))));
+    }
     menu = menu.push(item(Icon::Keyboard, "Keyboard shortcuts", Some("?"), Message::Overlay(Some(Overlay::Shortcuts))));
     menu = menu.push(container(divider(look)).padding([4, 0]).boxed());
     if let Some(id) = app.session.config.active {
