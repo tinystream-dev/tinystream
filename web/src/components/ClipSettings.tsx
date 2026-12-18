@@ -66,22 +66,34 @@ import { Card, Row, useSave, useSettings } from './SettingsKit'
 import { Squircle } from './Squircle'
 import { Button, Field, IconButton, Input, Progress, Toggle } from './ui'
 
+function storageMiB(input: string) {
+  const value = input.trim()
+  if (!value) return 0
+  if (!/^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(value)) return null
+  const gb = Number(value.replace(',', '.'))
+  const mib = Math.round(gb * 1024)
+  return (gb === 0 || mib > 0) && mib <= 2 ** 31 - 1 ? mib : null
+}
+
 /** Settings → Clips: whether clipping is on, and what it takes up. */
 export function ClipSettings() {
   const { data } = useSettings()
-  const { data: admin } = useQuery({ queryKey: ['clips-admin'], queryFn: async () => (await request(ClipStorageQuery)).clipStorage })
+  const { data: admin, isError, isFetching, refetch } = useQuery({ queryKey: ['clips-admin'], queryFn: async () => (await request(ClipStorageQuery)).clipStorage })
   const origin = useOrigin()
   const qc = useQueryClient()
   const refresh = useSave()
+  const [limit, setLimit] = useState<string | null>(null)
   const [draft, setDraft] = useState<ClipsConfig | null>(null)
   useEffect(() => {
     if (data && !draft) setDraft(structuredClone(data.clips))
   }, [data, draft])
+  const maxStorage = limit === null ? draft?.maxStorage : storageMiB(limit)
   const save = useMutation({
-    mutationFn: () => request(SaveClipsConfig, { clips: draft! }),
+    mutationFn: (clips: ClipsConfig) => request(SaveClipsConfig, { clips }),
     onSuccess: () => {
       toast({ title: 'Saved', tone: 'ok' })
       refresh()
+      reload()
       void qc.invalidateQueries({ queryKey: ['auth'] })
     },
     onError: toastError,
@@ -92,15 +104,21 @@ export function ClipSettings() {
   }
   if (!data || !draft) return null
   const set = (change: Partial<ClipsConfig>) => setDraft({ ...draft, ...change })
-  const dirty = JSON.stringify(draft) !== JSON.stringify(data.clips)
-  const text = (v: string) => v.trim() || null
+  const clips = {
+    ...draft,
+    maxStorage: maxStorage ?? draft.maxStorage,
+    path: draft.path?.trim() || null,
+    fontsDir: draft.fontsDir?.trim() || null,
+    defaultFont: draft.defaultFont?.trim() || null,
+  }
+  const dirty = JSON.stringify(clips) !== JSON.stringify(data.clips)
 
   return (
     <>
       <Card
         title="General"
         aside={
-          <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
+          <Button variant="primary" disabled={!dirty || maxStorage == null || save.isPending} onClick={() => save.mutate(clips)}>
             Save
           </Button>
         }
@@ -122,24 +140,33 @@ export function ClipSettings() {
             </Field>
             <Field label="Total storage limit (GB)">
               <Input
-                inputMode="numeric"
+                inputMode="decimal"
                 placeholder="No limit"
-                value={draft.maxStorage ? Math.round(draft.maxStorage / 1024) : ''}
-                onChange={(e) => set({ maxStorage: (Number(e.target.value.replace(/\D/g, '')) || 0) * 1024 })}
+                aria-invalid={maxStorage == null}
+                value={limit ?? (draft.maxStorage ? String(draft.maxStorage / 1024) : '')}
+                onChange={(e) => setLimit(e.target.value)}
               />
+              {maxStorage == null && <span role="alert" className="text-sm text-danger">Enter a limit in GB, such as 1.5, or clear the field.</span>}
             </Field>
             <Field label="Clip folder">
-              <Input value={draft.path ?? ''} placeholder={admin?.dir ?? 'clips, in the data folder'} onChange={(e) => set({ path: text(e.target.value) })} />
+              <Input value={draft.path ?? ''} placeholder={admin?.dir ?? 'clips, in the data folder'} onChange={(e) => set({ path: e.target.value })} />
             </Field>
             <Field label="Subtitle fonts folder">
-              <Input value={draft.fontsDir ?? ''} placeholder="None" onChange={(e) => set({ fontsDir: text(e.target.value) })} />
+              <Input value={draft.fontsDir ?? ''} placeholder="None" onChange={(e) => set({ fontsDir: e.target.value })} />
             </Field>
             <Field label="Fallback subtitle font" hint="Built-in covers Latin, Greek and Cyrillic">
-              <Input value={draft.defaultFont ?? ''} placeholder="Built-in Noto Sans" onChange={(e) => set({ defaultFont: text(e.target.value) })} />
+              <Input value={draft.defaultFont ?? ''} placeholder="Built-in Noto Sans" onChange={(e) => set({ defaultFont: e.target.value })} />
             </Field>
           </div>
         </div>
       </Card>
+
+      {isError && (
+        <Card title="Clip administration">
+          <p role="alert" className="mb-3 text-sm text-danger">Couldn’t load clip storage and public links.</p>
+          <Button disabled={isFetching} onClick={() => void refetch()}>Retry</Button>
+        </Card>
+      )}
 
       {admin && (
         <Card title="Storage" description={`${bytes(admin.bytes)}${admin.dir ? ` in ${admin.dir}` : ''}`}>

@@ -25,33 +25,47 @@ const SaveMusicConfig = graphql(`
 export function MusicSettings() {
   const { data } = useSettings()
   const refresh = useSave()
-  const [draft, setDraft] = useState<MusicConfig | null>(null)
+  const [edits, setEdits] = useState<Partial<MusicConfig>>({})
+  const current = data?.music
   useEffect(() => {
-    if (data && !draft) setDraft(structuredClone(data.music))
-  }, [data, draft])
-  const save = useMutation({ mutationFn: () => request(SaveMusicConfig, { music: draft! }), onSuccess: refresh, onError: toastError })
-  if (!draft || !data) return null
-  const changed = JSON.stringify(draft) !== JSON.stringify(data.music)
+    if (!current) return
+    setEdits((prev) => Object.fromEntries(
+      Object.entries(prev).filter(([key, value]) => current[key as keyof MusicConfig] !== value),
+    ))
+  }, [current])
+  const save = useMutation({
+    mutationFn: (music: MusicConfig) => request(SaveMusicConfig, { music }),
+    onSuccess: refresh,
+    onError: toastError,
+  })
+  if (!current) return null
+  const draft = { ...current, ...edits }
+  const set = <K extends keyof MusicConfig>(key: K, value: MusicConfig[K]) => {
+    const next = { ...edits, [key]: value }
+    if (value === current[key]) delete next[key]
+    setEdits(next)
+  }
+  const changed = Object.keys(edits).length > 0
   return (
     <Card
       title="Music"
       description="How music plays everywhere: in Cobia and in every music app."
       aside={
-        <Button variant="primary" disabled={!changed || save.isPending} onClick={() => save.mutate()}>
+        <Button variant="primary" disabled={!changed || save.isPending} onClick={() => save.mutate(draft)}>
           Save
         </Button>
       }
     >
       <div className="space-y-5">
         <Row label="Even out volume" hint="Measures songs without ReplayGain in their tags, while nothing else is going on; one about to play is measured right away">
-          <Toggle label="Even out volume" checked={draft.analyzeLoudness} onChange={(v) => setDraft({ ...draft, analyzeLoudness: v })} />
+          <Toggle label="Even out volume" checked={draft.analyzeLoudness} onChange={(v) => set('analyzeLoudness', v)} />
         </Row>
         <Row label="Look up lyrics online" hint="When a song has none in its tags or beside it, they're fetched from LRCLIB and kept">
-          <Toggle label="Look up lyrics online" checked={draft.onlineLyrics} onChange={(v) => setDraft({ ...draft, onlineLyrics: v })} />
+          <Toggle label="Look up lyrics online" checked={draft.onlineLyrics} onChange={(v) => set('onlineLyrics', v)} />
         </Row>
         {draft.onlineLyrics && (
           <Field label="Lyrics server">
-            <Input value={draft.lyricsUrl} onChange={(e) => setDraft({ ...draft, lyricsUrl: e.target.value })} placeholder="https://lrclib.net" />
+            <Input value={draft.lyricsUrl} onChange={(e) => set('lyricsUrl', e.target.value)} placeholder="https://lrclib.net" />
           </Field>
         )}
       </div>
