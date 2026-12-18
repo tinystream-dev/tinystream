@@ -111,10 +111,19 @@ impl Tailscale {
     }
 
     async fn remove_entry(&self) {
-        let Some((socket, entry)) = self.entry.lock().unwrap().take() else { return };
+        let owned = self.entry.lock().unwrap().clone();
+        let Some((socket, entry)) = owned else { return };
 
-        match remove(&socket, &entry).await {
-            Ok(()) => tracing::info!("took Cobia off Tailscale Serve"),
+        match edit_serve(&socket, |serve| {
+            unset(serve, &entry);
+            Ok(())
+        })
+        .await
+        {
+            Ok(_) => {
+                *self.entry.lock().unwrap() = None;
+                tracing::info!("took Cobia off Tailscale Serve");
+            },
             Err(e) => tracing::warn!("can't take Cobia off Tailscale Serve: {e}"),
         }
     }
@@ -273,21 +282,19 @@ impl Tailscale {
 
         let entry = Entry { host_port: format!("{name}:{port}"), port, proxy: proxy_target(&config.network) };
         let previous = self.entry.lock().unwrap().as_ref().map(|(_, e)| e.clone());
-        let (mut serve, etag) = read_serve(socket).await?;
-        let before = serve.clone();
 
-        if let Some(old) = previous.as_ref().filter(|old| **old != entry) {
-            unset(&mut serve, old);
-        }
+        let written = edit_serve(socket, |serve| {
+            if let Some(old) = previous.as_ref().filter(|old| **old != entry) {
+                unset(serve, old);
+            }
 
-        let ours = |proxy: &str| {
-            is_ours(proxy, &config.network, ips) || previous.as_ref().is_some_and(|p| p.proxy == proxy.trim())
-        };
+            set(serve, &entry, public, |proxy| {
+                is_ours(proxy, &config.network, ips) || previous.as_ref().is_some_and(|p| p.proxy == proxy.trim())
+            })
+        })
+        .await?;
 
-        set(&mut serve, &entry, public, ours)?;
-
-        if serve != before {
-            write_serve(socket, &serve, &etag).await?;
+        if written {
             let url = https_url(&entry.host_port);
 
             match public {
@@ -384,7 +391,8 @@ fn https_url(host_port: &str) -> String {
 /// Where Serve should send requests to reach Cobia.
 fn proxy_target(network: &Network) -> String {
     let host = match network.host.trim().parse::<IpAddr>() {
-        Ok(ip) if ip.is_unspecified() => "127.0.0.1".to_string(),
+        Ok(IpAddr::V4(ip)) if ip.is_unspecified() => "127.0.0.1".to_string(),
+        Ok(IpAddr::V6(ip)) if ip.is_unspecified() => "[::1]".to_string(),
         Ok(IpAddr::V6(ip)) => format!("[{ip}]"),
         Ok(ip) => ip.to_string(),
         Err(_) => network.host.trim().to_string(),
@@ -521,15 +529,22 @@ fn tidy(serve: &mut Value) {
     }
 }
 
-async fn remove(socket: &Path, entry: &Entry) -> Result<(), String> {
-    let (mut serve, etag) = read_serve(socket).await?;
-    let before = serve.clone();
-    unset(&mut serve, entry);
+async fn edit_serve(socket: &Path, mut edit: impl FnMut(&mut Value) -> Result<(), String>) -> Result<bool, String> {
+    for _ in 0..3 {
+        let (mut serve, etag) = read_serve(socket).await?;
+        let before = serve.clone();
+        edit(&mut serve)?;
 
-    match serve != before {
-        true => write_serve(socket, &serve, &etag).await,
-        false => Ok(()),
+        if serve == before {
+            return Ok(false);
+        }
+
+        if write_serve(socket, &serve, &etag).await? {
+            return Ok(true);
+        }
     }
+
+    Err("Tailscale Serve's config kept changing while Cobia was editing it".into())
 }
 
 fn has_interface() -> bool {
@@ -585,24 +600,23 @@ async fn read_serve(socket: &Path) -> Result<(Value, String), String> {
     read.await.map_err(|e| format!("can't read Tailscale Serve's config: {}", e.root_cause()))
 }
 
+/// Returns false when another client changed the config first.
 #[cfg(unix)]
-async fn write_serve(socket: &Path, serve: &Value, etag: &str) -> Result<(), String> {
+async fn write_serve(socket: &Path, serve: &Value, etag: &str) -> Result<bool, String> {
     let request =
         client(socket).map_err(|e| e.to_string())?.post(endpoint("serve-config")).header("If-Match", etag).json(serve);
 
     let response = request.send().await.map_err(|e| format!("can't reach tailscaled: {e}"))?;
 
     match response.status() {
-        s if s.is_success() => Ok(()),
+        s if s.is_success() => Ok(true),
         reqwest::StatusCode::FORBIDDEN => {
             let user = user_name().unwrap_or_else(|| "<the user Cobia runs as>".into());
             Err(format!(
                 "Cobia isn't allowed to change Tailscale's settings. Run `sudo tailscale set --operator={user}` once."
             ))
         },
-        reqwest::StatusCode::PRECONDITION_FAILED => {
-            Err("Tailscale Serve's config changed while Cobia was editing it; it'll try again shortly".into())
-        },
+        reqwest::StatusCode::PRECONDITION_FAILED => Ok(false),
         s => Err(format!("tailscaled said {s}: {}", response.text().await.unwrap_or_default().trim())),
     }
 }
@@ -632,7 +646,7 @@ async fn read_serve(_: &Path) -> Result<(Value, String), String> {
 }
 
 #[cfg(not(unix))]
-async fn write_serve(_: &Path, _: &Value, _: &str) -> Result<(), String> {
+async fn write_serve(_: &Path, _: &Value, _: &str) -> Result<bool, String> {
     Err("tailscaled's socket can only be reached on Linux".into())
 }
 
@@ -726,10 +740,84 @@ mod tests {
     #[test]
     fn proxy_targets() {
         assert_eq!(proxy_target(&network("0.0.0.0")), "http://127.0.0.1:3000");
-        assert_eq!(proxy_target(&network("::")), "http://127.0.0.1:3000");
+        assert_eq!(proxy_target(&network("::")), "http://[::1]:3000");
         assert_eq!(proxy_target(&network("127.0.0.1")), "http://127.0.0.1:3000");
         assert_eq!(proxy_target(&network("::1")), "http://[::1]:3000");
         assert!(is_ours(&proxy_target(&network("::1")), &network("::1"), &[]));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn serve_edits_retry_with_fresh_etags_and_keep_failed_removals() {
+        use axum::extract::State as AxumState;
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::routing::get;
+        use axum::{Json, Router};
+        use tokio::net::UnixListener;
+
+        #[derive(Default)]
+        struct Serve {
+            config: Value,
+            revision: u32,
+            conflicts: u32,
+        }
+
+        let tailscale = Tailscale::default();
+        let socket = std::env::temp_dir().join(format!("cobia-{}.sock", uuid::Uuid::new_v4()));
+        let ours = entry(443);
+        let theirs = entry(8443);
+        let mut initial = Serve { config: json!({}), revision: 1, conflicts: 1 };
+        set(&mut initial.config, &theirs, false, |_| false).unwrap();
+        let mock = Arc::new(Mutex::new(initial));
+        let app =
+            Router::new()
+                .route(
+                    "/localapi/v0/serve-config",
+                    get(|AxumState(mock): AxumState<Arc<Mutex<Serve>>>| async move {
+                        let mock = mock.lock().unwrap();
+                        ([("etag", mock.revision.to_string())], Json(mock.config.clone()))
+                    })
+                    .post(
+                        |AxumState(mock): AxumState<Arc<Mutex<Serve>>>,
+                         headers: HeaderMap,
+                         Json(config): Json<Value>| async move {
+                            let mut mock = mock.lock().unwrap();
+                            assert_eq!(headers["if-match"], mock.revision.to_string());
+                            mock.revision += 1;
+                            if mock.conflicts > 0 {
+                                mock.conflicts -= 1;
+                                mock.config["ConcurrentChange"] = json!(mock.revision);
+                                return StatusCode::PRECONDITION_FAILED;
+                            }
+
+                            mock.config = config;
+                            StatusCode::OK
+                        },
+                    ),
+                )
+                .with_state(mock.clone());
+        let listener = UnixListener::bind(&socket).unwrap();
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let config = Config { network: network("0.0.0.0"), ..Config::default() };
+        let caps = Caps { https: true, funnel: false, funnel_ports: vec![] };
+        tailscale.apply(&socket, &caps, Some("box.tail1.ts.net"), &[], &config).await.unwrap();
+        assert_eq!(*tailscale.entry.lock().unwrap(), Some((socket.clone(), ours.clone())));
+        assert_eq!(mock.lock().unwrap().config["ConcurrentChange"], 2);
+
+        mock.lock().unwrap().conflicts = 4;
+        tailscale.withdraw().await;
+        assert_eq!(*tailscale.entry.lock().unwrap(), Some((socket.clone(), ours.clone())));
+        assert_eq!(mock.lock().unwrap().conflicts, 1);
+
+        tailscale.withdraw().await;
+        assert!(tailscale.entry.lock().unwrap().is_none());
+        let mut expected = json!({ "ConcurrentChange": 7 });
+        set(&mut expected, &theirs, false, |_| false).unwrap();
+        assert_eq!(mock.lock().unwrap().config, expected);
+
+        task.abort();
+        std::fs::remove_file(socket).unwrap();
     }
 
     #[test]
