@@ -56,7 +56,7 @@ fn describes_each_field() {
 
     let server = &fields[0];
     assert_eq!(server.label, "Server");
-    assert_eq!(server.help.as_deref(), Some("The server notifications go to.\nIt has to be reachable from cobia."));
+    assert_eq!(server.help.as_deref(), Some("The server notifications go to.\nIt has to be reachable from Cobia."));
     assert_eq!((&server.kind, &server.default, server.required), (&Kind::Url, &Some(json!("https://ntfy.sh")), false));
 
     assert_eq!((fields[1].label.as_str(), &fields[1].kind, fields[1].required), ("API token", &Kind::Secret, false));
