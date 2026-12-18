@@ -10,6 +10,9 @@ use super::hooks;
 /// The custom section a `.wasm` carries its manifest in, as JSON.
 pub const SECTION: &str = "cobia:manifest";
 
+/// The custom section name used by extensions built for TinyStream before the Cobia rename.
+pub const LEGACY_SECTION: &str = "tinystream:manifest";
+
 /// The `cobia:ext` version this server speaks.
 pub const INTERFACES: &str = "0.1.0";
 

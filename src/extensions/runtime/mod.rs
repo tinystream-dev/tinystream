@@ -645,6 +645,10 @@ impl Runtime {
             return Ok(Err(missing.describe()));
         }
 
+        if has_legacy_manifest(&wasm) {
+            anyhow::bail!("{}", legacy_manifest_error());
+        }
+
         let component = self.compile(id, &wasm).await?;
         check(&self.engine, &component, &manifest).map_err(anyhow::Error::msg)?;
 
@@ -782,6 +786,7 @@ pub fn read_manifest(wasm: &[u8]) -> Result<Manifest, String> {
     use wasmparser::{Encoding, Parser, Payload};
 
     let mut manifests = Vec::new();
+    let mut legacy = false;
 
     for (i, payload) in Parser::new(0).parse_all(wasm).enumerate() {
         match payload.map_err(|e| format!("it isn't a WebAssembly file: {e}"))? {
@@ -789,15 +794,44 @@ pub fn read_manifest(wasm: &[u8]) -> Result<Manifest, String> {
                 return Err("it's a WebAssembly module, not a component; build it for wasm32-wasip2".into());
             },
             Payload::CustomSection(section) if section.name() == manifest::SECTION => manifests.push(section.data()),
+            Payload::CustomSection(section) if section.name() == manifest::LEGACY_SECTION => legacy = true,
             _ => {},
         }
     }
 
     match manifests.as_slice() {
+        [] if legacy => Err(legacy_manifest_error()),
         [] => Err(format!("it has no manifest (a `{}` custom section)", manifest::SECTION)),
         [one] => Manifest::parse(one),
         _ => Err("it has more than one manifest".into()),
     }
+}
+
+fn legacy_manifest_error() -> String {
+    format!(
+        "it was built for the legacy tinystream ABI (found a `{}` custom section), but this Cobia speaks cobia:ext {} (`{}`); rebuild it with the Cobia SDK and reinstall it",
+        manifest::LEGACY_SECTION,
+        manifest::INTERFACES,
+        manifest::SECTION,
+    )
+}
+
+fn has_legacy_manifest(wasm: &[u8]) -> bool {
+    use wasmparser::{Parser, Payload};
+
+    let mut has_current = false;
+    let mut has_legacy = false;
+
+    for payload in Parser::new(0).parse_all(wasm) {
+        let Ok(Payload::CustomSection(section)) = payload else { continue };
+        if section.name() == manifest::SECTION {
+            has_current = true;
+        } else if section.name() == manifest::LEGACY_SECTION {
+            has_legacy = true;
+        }
+    }
+
+    has_legacy && !has_current
 }
 
 /// Checks that the component speaks this server's interfaces, exports what every extension does,
@@ -807,10 +841,31 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
         name.strip_prefix("cobia:ext/")?.split_once('@')
     }
 
+    fn legacy(name: &str) -> Option<Option<&str>> {
+        let rest = name.strip_prefix("tinystream:ext/")?;
+        Some(rest.split_once('@').map(|(_, version)| version))
+    }
+
+    fn legacy_error(version: Option<&str>) -> String {
+        match version {
+            Some(version) => format!(
+                "it was built for the legacy tinystream:ext {version} ABI, but this Cobia speaks cobia:ext {}; rebuild it with the Cobia SDK and reinstall it",
+                manifest::INTERFACES
+            ),
+            None => format!(
+                "it was built for the legacy tinystream:ext ABI, but this Cobia speaks cobia:ext {}; rebuild it with the Cobia SDK and reinstall it",
+                manifest::INTERFACES
+            ),
+        }
+    }
+
     let ty = component.component_type();
     let mut missing = BTreeSet::new();
 
     for (name, _) in ty.imports(engine) {
+        if let Some(version) = legacy(name) {
+            return Err(legacy_error(version));
+        }
         let Some((interface, version)) = ours(name) else { continue };
         if version != manifest::INTERFACES {
             return Err(format!(
@@ -828,6 +883,9 @@ fn check(engine: &Engine, component: &Component, manifest: &Manifest) -> Result<
     let mut lifecycle = false;
     let mut hooks = false;
     for (name, _) in ty.exports(engine) {
+        if let Some(version) = legacy(name) {
+            return Err(legacy_error(version));
+        }
         let Some((interface, version)) = ours(name) else { continue };
         if version != manifest::INTERFACES {
             return Err(format!(

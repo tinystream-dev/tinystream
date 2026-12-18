@@ -68,30 +68,63 @@ impl Backend for Fake {
     }
 }
 
-/// Adds a manifest to the end of a component, where a custom section can go.
-fn with_manifest(wasm: &[u8], manifest: &Value) -> Vec<u8> {
-    fn leb(mut n: usize, out: &mut Vec<u8>) {
-        loop {
-            let byte = (n & 0x7F) as u8;
-            n >>= 7;
-            if n == 0 {
-                out.push(byte);
-                return;
-            }
-            out.push(byte | 0x80);
+fn leb(mut n: usize, out: &mut Vec<u8>) {
+    loop {
+        let byte = (n & 0x7F) as u8;
+        n >>= 7;
+        if n == 0 {
+            out.push(byte);
+            return;
         }
+        out.push(byte | 0x80);
     }
+}
 
-    let data = manifest.to_string();
+fn with_custom_section(wasm: &[u8], name: &str, data: &[u8]) -> Vec<u8> {
     let mut section = Vec::new();
-    leb(manifest::SECTION.len(), &mut section);
-    section.extend_from_slice(manifest::SECTION.as_bytes());
-    section.extend_from_slice(data.as_bytes());
+    leb(name.len(), &mut section);
+    section.extend_from_slice(name.as_bytes());
+    section.extend_from_slice(data);
 
     let mut out = wasm.to_vec();
     out.push(0);
     leb(section.len(), &mut out);
     out.extend_from_slice(&section);
+    out
+}
+
+/// Adds a manifest to the end of a component, where a custom section can go.
+fn with_manifest(wasm: &[u8], manifest: &Value) -> Vec<u8> {
+    with_custom_section(wasm, manifest::SECTION, manifest.to_string().as_bytes())
+}
+
+fn component_section(id: u8, payload: &[u8], out: &mut Vec<u8>) {
+    out.push(id);
+    leb(payload.len(), out);
+    out.extend_from_slice(payload);
+}
+
+fn component_exporting(name: &str) -> Vec<u8> {
+    let mut out = b"\0asm\x0d\x00\x01\x00".to_vec();
+    component_section(5, &[0x01, 0x01, 0x00], &mut out);
+
+    let mut exports = vec![0x01, 0x00];
+    leb(name.len(), &mut exports);
+    exports.extend_from_slice(name.as_bytes());
+    exports.extend_from_slice(&[0x05, 0x00, 0x00]);
+    component_section(11, &exports, &mut out);
+    out
+}
+
+fn component_importing(name: &str) -> Vec<u8> {
+    let mut out = b"\0asm\x0d\x00\x01\x00".to_vec();
+    component_section(7, &[0x01, 0x42, 0x00], &mut out);
+
+    let mut imports = vec![0x01, 0x00];
+    leb(name.len(), &mut imports);
+    imports.extend_from_slice(name.as_bytes());
+    imports.extend_from_slice(&[0x05, 0x00]);
+    component_section(10, &imports, &mut out);
     out
 }
 
@@ -1055,4 +1088,92 @@ fn concurrent_write_atomically_leaves_no_partial_files() {
     assert!(leftover_partials.is_empty(), "leftover partial files: {leftover_partials:?}");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn rejects_legacy_tinystream_extensions_on_inspect() {
+    let t = Test::with(Limits::default(), Vec::new()).await;
+    let m = manifest("test.legacy", json!({}));
+
+    let legacy_manifest_wasm = with_custom_section(
+        &component_exporting("tinystream:ext/lifecycle@0.1.0"),
+        manifest::LEGACY_SECTION,
+        m.to_string().as_bytes(),
+    );
+    let e = t.runtime.inspect(&legacy_manifest_wasm).await.unwrap_err().to_string();
+    assert!(e.contains("legacy tinystream"), "{e}");
+    assert!(e.contains(manifest::LEGACY_SECTION), "{e}");
+    assert!(e.contains("Cobia SDK"), "{e}");
+
+    let legacy_export_wasm = with_manifest(&component_exporting("tinystream:ext/lifecycle@0.1.0"), &m);
+    let e = t.runtime.inspect(&legacy_export_wasm).await.unwrap_err().to_string();
+    assert!(e.contains("legacy tinystream:ext 0.1.0"), "{e}");
+    assert!(e.contains("cobia:ext 0.1.0"), "{e}");
+    assert!(e.contains("Cobia SDK"), "{e}");
+
+    let legacy_import_wasm = with_manifest(&component_importing("tinystream:ext/log@0.1.0"), &m);
+    let e = t.runtime.inspect(&legacy_import_wasm).await.unwrap_err().to_string();
+    assert!(e.contains("legacy tinystream:ext 0.1.0"), "{e}");
+    assert!(e.contains("cobia:ext 0.1.0"), "{e}");
+    assert!(e.contains("Cobia SDK"), "{e}");
+}
+
+#[tokio::test]
+async fn rejects_legacy_tinystream_extensions_on_startup() {
+    let t = Test::with(Limits::default(), Vec::new()).await;
+    std::fs::create_dir_all(&t.runtime.env.dir).unwrap();
+
+    let cases = [
+        (
+            "test.legacy-manifest",
+            with_custom_section(
+                &component_exporting("tinystream:ext/lifecycle@0.1.0"),
+                manifest::LEGACY_SECTION,
+                manifest("test.legacy-manifest", json!({})).to_string().as_bytes(),
+            ),
+            manifest::LEGACY_SECTION,
+        ),
+        (
+            "test.legacy-wit",
+            with_manifest(
+                &component_exporting("tinystream:ext/lifecycle@0.1.0"),
+                &manifest("test.legacy-wit", json!({})),
+            ),
+            "legacy tinystream:ext 0.1.0",
+        ),
+    ];
+
+    for (id, wasm, expected) in &cases {
+        let m = manifest(id, json!({}));
+        let approved = approving(&m);
+        let hash = hex::encode(Sha256::digest(wasm));
+        std::fs::write(t.runtime.env.dir.join(format!("{id}.wasm")), wasm).unwrap();
+
+        sqlx::query(
+            "INSERT INTO extensions (id, manifest, approved, hash, signers, installed_at, updated_at)
+             VALUES (?, ?, ?, ?, '[]', 0, 0)",
+        )
+        .bind(id)
+        .bind(serde_json::to_string(&m).unwrap())
+        .bind(serde_json::to_string(&approved).unwrap())
+        .bind(&hash)
+        .execute(&t.db)
+        .await
+        .unwrap();
+
+        let _ = expected;
+    }
+
+    t.runtime.start_all().await;
+
+    for (id, _, expected) in &cases {
+        let Status::Broken(message) = t.status(id).await else {
+            panic!("{id} should be broken, got {:?}", t.status(id).await);
+        };
+        assert!(message.contains(expected), "{id}: {message}");
+        assert!(message.contains("Cobia SDK"), "{id}: {message}");
+
+        let logged = t.logged(id, "can't load:").await;
+        assert!(logged.contains(expected), "{id}: {logged}");
+    }
 }
