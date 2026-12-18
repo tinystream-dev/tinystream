@@ -208,6 +208,7 @@ const serverPart = ({ network, log, scan, metadata, subtitles, transcode, signIn
 const SMTP_PORTS = { STARTTLS: 587, TLS: 465, NONE: 25 }
 import { useEmailOn, useMe, useStatus } from '../lib/hooks'
 import { notifyEnabled, setNotify } from '../lib/notify'
+import { folderName, replaceRoot } from '../lib/paths'
 import { useTitle } from '../lib/title'
 import { createCredential } from '../lib/webauthn'
 
@@ -494,7 +495,7 @@ function LibraryDialog({ library, onClose, onSaved }: { library: ConfigLibrary |
             start={path}
             onPick={(p) => {
               setPath(p)
-              if (!name) setName(p.split('/').filter(Boolean).pop() ?? '')
+              if (!name) setName(folderName(p))
             }}
           />
         )}
@@ -573,7 +574,7 @@ function FolderPicker({ start, onPick }: { start: string; onPick: (p: string) =>
     retry: false,
   })
   const loading = path !== at || isFetching
-  const pretty = (p: string) => (data?.home && p.startsWith(data.home) ? `~${p.slice(data.home.length)}` : p)
+  const pretty = (p: string) => replaceRoot(p, data?.home, '~')
   const pick = (p: string) => {
     onPick(pretty(p))
   }
@@ -1280,7 +1281,7 @@ function Skipped() {
                 <li key={s.path} className="text-xs text-ink-3">
                   <Tip label={s.path} className="block truncate">
                     <span className="text-ink-2">{s.library}</span>
-                    {s.path.slice((roots.get(s.library) ?? '').length)}
+                    {replaceRoot(s.path, roots.get(s.library), '')}
                   </Tip>
                 </li>
               ))}
