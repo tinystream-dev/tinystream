@@ -711,6 +711,7 @@ impl Runner {
         if size.width == 0 || size.height == 0 {
             return;
         }
+        let _backdrop = crate::ui::backdrop::scope(window.readback);
         let pending = !window.events.is_empty() || !window.operations.is_empty();
         // Frame notifications change the shared texture, not the widget tree. iced prepares its
         // retained primitives on every present, including the newest video frame.

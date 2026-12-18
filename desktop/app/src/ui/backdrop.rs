@@ -5,6 +5,7 @@
 //! ([`Frame`]) so this can read it back; where it can't, materials fall back to solid colours,
 //! as the web's do without `backdrop-filter`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -24,20 +25,57 @@ pub struct Frame {
 
 static FRAME: Mutex<Option<Frame>> = Mutex::new(None);
 
-pub(super) fn frame() -> MutexGuard<'static, Option<Frame>> {
+thread_local! {
+    static ENABLED: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Scopes whether backdrop readback is active on the current thread while drawing a window.
+pub struct Scope(bool);
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        ENABLED.with(|enabled| enabled.set(self.0));
+    }
+}
+
+/// Enables or disables backdrop readback until the returned guard is dropped.
+pub fn scope(enabled: bool) -> Scope {
+    Scope(ENABLED.with(|current| current.replace(enabled)))
+}
+
+fn lock_frame() -> MutexGuard<'static, Option<Frame>> {
     FRAME.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn active_frame<T>(enabled: bool, frame: Option<&T>) -> Option<&T> {
+    enabled.then_some(frame).flatten()
+}
+
+pub(super) struct FrameGuard {
+    guard: MutexGuard<'static, Option<Frame>>,
+    enabled: bool,
+}
+
+impl FrameGuard {
+    pub(super) fn as_ref(&self) -> Option<&Frame> {
+        active_frame(self.enabled, self.guard.as_ref())
+    }
+}
+
+pub(super) fn frame() -> FrameGuard {
+    FrameGuard { guard: lock_frame(), enabled: ENABLED.with(Cell::get) }
 }
 
 /// Sets (or, with `None`, takes away) the texture frames are drawn into.
 pub fn set_frame(texture: Option<wgpu::Texture>) {
-    let mut frame = frame();
+    let mut frame = lock_frame();
     let generation = frame.as_ref().map_or(0, |f| f.generation) + 1;
     *frame = texture.map(|texture| Frame { view: texture.create_view(&Default::default()), texture, generation });
 }
 
 /// Whether backdrops can be read back this frame.
 pub fn available() -> bool {
-    frame().is_some()
+    ENABLED.with(Cell::get) && lock_frame().is_some()
 }
 
 /// What's behind a squircle, blurred and saturated, then tinted.
@@ -541,5 +579,22 @@ mod tests {
         }
         let inset = reference.abs() / 2.0 - perimeter / 2.0;
         assert!((area as f64 - inset).abs() < 2.0, "{area} vs {inset}");
+    }
+
+    #[test]
+    fn scope_hides_frame_for_windows_without_readback_and_restores_on_drop() {
+        let main_frame = 42u32;
+        assert_eq!(active_frame(ENABLED.with(Cell::get), Some(&main_frame)), Some(&42));
+        {
+            let _pip = scope(false);
+            assert!(!available());
+            assert_eq!(active_frame(ENABLED.with(Cell::get), Some(&main_frame)), None);
+            {
+                let _nested = scope(true);
+                assert_eq!(active_frame(ENABLED.with(Cell::get), Some(&main_frame)), Some(&42));
+            }
+            assert_eq!(active_frame(ENABLED.with(Cell::get), Some(&main_frame)), None);
+        }
+        assert_eq!(active_frame(ENABLED.with(Cell::get), Some(&main_frame)), Some(&42));
     }
 }
