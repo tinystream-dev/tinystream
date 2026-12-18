@@ -39,6 +39,13 @@ impl EmailMutation {
             return Err(no_email());
         }
 
+        guess(ctx)?;
+
+        let Some(base) = state.public_url() else {
+            tracing::warn!("can't send a password reset: {}", mail::NO_PUBLIC_URL);
+            return Ok(true);
+        };
+
         tokio::spawn(async move {
             let recipients = match resets::recipients(&state.db, &who).await {
                 Ok(r) => r,
@@ -52,9 +59,7 @@ impl EmailMutation {
                     Err(e) => return tracing::warn!("can't make a password reset: {}", e.message),
                 };
 
-                let Some(link) = state.link(&format!("reset#{token}")) else {
-                    return tracing::warn!("can't send {} a password reset: {}", r.username, mail::NO_PUBLIC_URL);
-                };
+                let link = format!("{base}/reset#{token}");
 
                 let body = format!(
                     "Someone, hopefully you, asked to reset the password of {} on cobia.\n\n\
@@ -65,7 +70,12 @@ impl EmailMutation {
 
                 match mail::send(&config.smtp, &r.email, "Reset your Cobia password", body).await {
                     Ok(()) => tracing::info!("sent {} a password reset", r.username),
-                    Err(e) => tracing::warn!("can't send {} a password reset: {e:#}", r.username),
+                    Err(e) => {
+                        tracing::warn!("can't send {} a password reset: {e:#}", r.username);
+                        if let Err(del) = resets::delete(&state.db, &token).await {
+                            tracing::warn!("can't clean up password reset for {}: {}", r.username, del.message);
+                        }
+                    },
                 }
             }
         });
