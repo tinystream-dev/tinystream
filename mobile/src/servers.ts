@@ -43,11 +43,24 @@ const SignOut = graphql(`
 // connection before any token: only tokens should say who's who.
 const Networking = TurboModuleRegistry.get<TurboModule & { clearCookies(done: (ok: boolean) => void): void }>('Networking')
 
+const deleting = new Map<string, Promise<void>>()
+
+function deleteToken(id: string) {
+  const pending = SecureStore.deleteItemAsync(tokenKey(id))
+    .catch(() => console.warn('Could not clear the stored sign-in'))
+    .finally(() => deleting.delete(id))
+  deleting.set(id, pending)
+}
+
 const tokens = new Map<string, string>()
 let list = read<Server[]>(LIST) ?? []
 for (const s of list) {
-  const token = SecureStore.getItem(tokenKey(s.id))
-  if (token) tokens.set(s.id, token)
+  try {
+    const token = SecureStore.getItem(tokenKey(s.id))
+    if (token) tokens.set(s.id, token)
+  } catch {
+    deleteToken(s.id)
+  }
 }
 let activeId = read<string>(ACTIVE)
 
@@ -126,9 +139,11 @@ const uuid = () =>
   })
 
 /** Keeps a sign-in: the same person on the same server replaces their old one. Returns the server's id. */
-export function save(url: Origin, user: { id: number; username: string; avatar?: string | null }, token: string) {
+export async function save(url: Origin, user: { id: number; username: string; avatar?: string | null }, token: string) {
   const old = list.find((s) => s.url === url && s.userId === user.id)
   const id = old?.id ?? uuid()
+  while (deleting.has(id)) await deleting.get(id)
+  if (old && !list.some((s) => s.id === id)) throw new Error('This server was removed')
   const name = url.replace(/^[a-z]+:\/\//, '')
   const server: Server = { id, url, name, userId: user.id, username: user.username, avatar: user.avatar ?? null }
   reset(id)
@@ -153,7 +168,7 @@ export function forget(id: string) {
   if (!tokens.has(id)) return
   reset(id)
   tokens.delete(id)
-  void SecureStore.deleteItemAsync(tokenKey(id))
+  deleteToken(id)
   changed()
 }
 
