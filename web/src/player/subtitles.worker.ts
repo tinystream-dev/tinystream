@@ -64,10 +64,10 @@ function draw(ms: number, force: boolean) {
 function handle(m: ToWorker) {
   switch (m.type) {
     case 'track':
-      pictures?.destroy()
-      pictures = null
       if (m.script === null) subtitles!.freeTrack()
       else if (!subtitles!.setTrack(m.script)) throw new NotAScript('not an ASS or SSA script')
+      pictures?.destroy()
+      pictures = null
       draw(m.ms, true)
       break
     case 'pictures': {

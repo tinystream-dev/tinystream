@@ -27,6 +27,7 @@ export class SubtitleRenderer {
   private behind = false
   private current: string | null = null
   private requested: string | null = null
+  private pending: Promise<void> = Promise.resolve()
   private canvas: HTMLCanvasElement | null = null
   private glint: HTMLCanvasElement | null = null
   private animation: Animation | null = null
@@ -238,10 +239,20 @@ export class SubtitleRenderer {
     }
   }
 
-  async show(track: string | null) {
-    if (this.destroyed || track === this.requested) return
+  show(track: string | null) {
+    if (this.destroyed || track === this.requested) return this.pending
     this.requested = track
     const revision = ++this.revision
+    this.pending = this.switchTrack(track, revision).catch((error) => {
+      if (revision !== this.revision) return
+      this.requested = this.current
+      this.pending = Promise.resolve()
+      throw error
+    })
+    return this.pending
+  }
+
+  private async switchTrack(track: string | null, revision: number) {
     this.fetch?.abort()
     this.animation?.cancel()
     this.clearGlint()
@@ -261,7 +272,13 @@ export class SubtitleRenderer {
       const [content] = await Promise.all([track ? this.load(track, controller.signal) : null, fade?.finished])
       this.update = this.update.catch(() => {}).then(async () => {
         if (revision !== this.revision) return
+        const previous = this.content
         await this.apply(content)
+        // The worker may finish after another request has superseded this one.
+        if (revision !== this.revision) {
+          if (!this.destroyed) await this.apply(previous)
+          return
+        }
         this.current = track
       })
       await this.update
@@ -275,15 +292,10 @@ export class SubtitleRenderer {
             clear,
           ], { duration: 480, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' })
         : null
-      await this.animation?.finished
-    } catch (error) {
-      if (revision !== this.revision) return
-      this.requested = this.current
-      throw error
+      void this.animation?.finished.catch(() => {})
     } finally {
       if (revision === this.revision) {
-        this.animation?.cancel()
-        this.animation = null
+        fade?.cancel()
         this.fetch = null
         this.clearGlint()
       }
