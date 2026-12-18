@@ -62,6 +62,48 @@ fn numbers(s: &str) -> Vec<u32> {
     out
 }
 
+fn author_score(ours: &str, theirs: &str) -> Option<u32> {
+    let mut ours: Vec<_> = ours.split_whitespace().collect();
+    let mut theirs: Vec<_> = theirs.split_whitespace().collect();
+    ours.sort_unstable();
+    theirs.sort_unstable();
+
+    if ours.is_empty() || theirs.is_empty() {
+        return None;
+    }
+
+    if ours == theirs {
+        return Some(2);
+    }
+
+    if ours.len() > theirs.len() {
+        std::mem::swap(&mut ours, &mut theirs);
+    }
+
+    let is_initial = |word: &str| word.chars().count() == 1;
+    let mut shared_name = false;
+    ours.retain(|word| {
+        if let Some(i) = theirs.iter().position(|other| other == word) {
+            theirs.swap_remove(i);
+            shared_name |= !is_initial(word);
+            false
+        } else {
+            true
+        }
+    });
+
+    // Let full names claim matching initials before initials can use the remaining words.
+    ours.sort_unstable_by_key(|word| is_initial(word));
+    for word in ours {
+        let i = theirs
+            .iter()
+            .position(|other| (is_initial(word) || is_initial(other)) && word.chars().next() == other.chars().next())?;
+        theirs.swap_remove(i);
+    }
+
+    shared_name.then_some(1)
+}
+
 /// How well a title found online matches the book's, if it does at all.
 pub fn score(title: &str, authors: &[String], found_title: &str, found_authors: &[String]) -> Option<u32> {
     let (ours, theirs) = (normalize(title), normalize(found_title));
@@ -83,13 +125,15 @@ pub fn score(title: &str, authors: &[String], found_title: &str, found_authors: 
     }
 
     let theirs: Vec<String> = found_authors.iter().map(|a| normalize(a)).collect();
-    let by_them = authors.iter().any(|a| {
-        let a = normalize(a);
-        a.split(' ').filter(|w| w.chars().count() >= 2).any(|w| theirs.iter().any(|t| t.split(' ').any(|x| x == w)))
-            || theirs.iter().any(|t| t == &a)
-    });
+    let author_score = authors
+        .iter()
+        .filter_map(|a| {
+            let a = normalize(a);
+            theirs.iter().filter_map(|t| author_score(&a, t)).max()
+        })
+        .max()?;
 
-    by_them.then_some(title_score + 2)
+    Some(title_score + author_score)
 }
 
 #[derive(Deserialize)]
@@ -529,6 +573,19 @@ mod tests {
         assert_eq!(s("Dune", &["Frank Herbert"], "Dune", &["Someone Else"]), None);
         assert_eq!(s("Dune", &[], "Dune Messiah", &["Frank Herbert"]), None);
         assert_eq!(s("It's Over", &["Kazuki Miya"], "Its Over", &["Miya Kazuki"]), Some(5));
+    }
+
+    #[test]
+    fn ranks_author_matches_and_rejects_conflicting_names() {
+        let title = "The Visit";
+        let authors = &["Jane Austen"];
+        assert_eq!(s(title, authors, title, &["Jane Austen"]), Some(5));
+        assert_eq!(s(title, authors, title, &["Austen, Jane"]), Some(5));
+        assert_eq!(s(title, authors, title, &["J. Austen"]), Some(4));
+        assert_eq!(s(title, authors, title, &["Austen"]), Some(4));
+        assert_eq!(s(title, authors, title, &["Jane Doe"]), None);
+        assert_eq!(s(title, authors, title, &["John Austen"]), None);
+        assert_eq!(s(title, authors, title, &["Jane Doe", "Jane Austen"]), Some(5));
     }
 
     #[test]
