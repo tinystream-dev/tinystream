@@ -902,7 +902,7 @@ impl Config {
             let url =
                 url::Url::parse(proxy).map_err(|_| format!("proxy {proxy:?} isn't a URL like socks5://host:1080"))?;
 
-            if !matches!(url.scheme(), "socks5" | "http") || url.host_str().is_none() {
+            if !matches!(url.scheme(), "socks5" | "socks5h" | "http") || url.host_str().is_none() {
                 return Err(format!("proxy {proxy:?} must look like socks5://host:1080 or http://host:8080"));
             }
         }
@@ -999,6 +999,39 @@ pub fn parse_clock(s: &str) -> Option<u32> {
     let (h, m) = s.trim().split_once(':')?;
     let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
     (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config_with_proxy(proxy: Option<&str>) -> Config {
+        let mut cfg = Config::default();
+        cfg.downloads.proxy = proxy.map(String::from);
+        cfg
+    }
+
+    #[test]
+    fn validate_accepts_supported_proxy_urls() {
+        for url in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("socks5://proxy.example:1080"),
+            Some("socks5h://proxy.example:1080"),
+            Some("http://proxy.example:8080"),
+            Some("socks5://user%40dom:p%40ss%3A1%252%2F3@proxy.example:1080"),
+        ] {
+            assert!(config_with_proxy(url).validate().is_ok(), "expected {url:?} to be valid");
+        }
+    }
+
+    #[test]
+    fn validate_rejects_invalid_or_unsupported_proxy_urls() {
+        for url in ["https://proxy.example:8443", "ftp://proxy.example:21", "not a url", "socks5:///no-host"] {
+            assert!(config_with_proxy(Some(url)).validate().is_err(), "expected {url:?} to be rejected");
+        }
+    }
 }
 
 pub const TEMPLATE: &str = r#"# Cobia

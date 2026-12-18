@@ -56,6 +56,34 @@ fn in_slow_hours(config: &Config) -> bool {
     if from <= to { (from..to).contains(&minute) } else { minute >= from || minute < to }
 }
 
+fn percent_decode(s: &str) -> String {
+    let hex = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    };
+
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+
+    String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
 fn settings(config: &Config) -> lt::Settings {
     let d = &config.downloads;
     let slow = in_slow_hours(config);
@@ -70,14 +98,27 @@ fn settings(config: &Config) -> lt::Settings {
     let (mut proxy_type, mut proxy_host, mut proxy_port, mut proxy_user, mut proxy_pass) =
         (0, String::new(), 0, String::new(), String::new());
 
-    if let Some(p) = d.proxy.as_deref().filter(|p| !p.trim().is_empty())
-        && let Ok(u) = url::Url::parse(p)
-    {
-        proxy_type = if u.scheme() == "http" { 2 } else { 1 };
-        proxy_host = u.host_str().unwrap_or_default().to_string();
-        proxy_port = u.port().unwrap_or(if proxy_type == 2 { 8080 } else { 1080 });
-        proxy_user = u.username().to_string();
-        proxy_pass = u.password().unwrap_or_default().to_string();
+    if let Some(p) = d.proxy.as_deref().filter(|p| !p.trim().is_empty()) {
+        match url::Url::parse(p) {
+            Ok(u) => match (u.scheme(), u.host_str()) {
+                (scheme @ ("http" | "socks5" | "socks5h"), Some(host)) => {
+                    proxy_type = if scheme == "http" { 2 } else { 1 };
+                    proxy_host = host.to_string();
+                    proxy_port = u.port().unwrap_or(if proxy_type == 2 { 8080 } else { 1080 });
+                    proxy_user = percent_decode(u.username());
+                    proxy_pass = u.password().map(percent_decode).unwrap_or_default();
+                },
+                (scheme, None) => {
+                    tracing::warn!("torrent proxy URL with scheme {scheme:?} is missing a host; proxy disabled");
+                },
+                (scheme, _) => {
+                    tracing::warn!("unsupported torrent proxy scheme {scheme:?}; proxy disabled");
+                },
+            },
+            Err(e) => {
+                tracing::warn!("invalid torrent proxy URL ({e}); proxy disabled");
+            },
+        }
     }
 
     lt::Settings {
@@ -655,6 +696,60 @@ pub fn ensure_dir(path: &std::path::Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn proxy_settings(proxy: Option<&str>) -> lt::Settings {
+        let mut cfg = Config::default();
+        cfg.downloads.proxy = proxy.map(String::from);
+        settings(&cfg)
+    }
+
+    #[test]
+    fn proxy_credentials_are_percent_decoded() {
+        let s = proxy_settings(Some("socks5://user%40dom:p%40ss%3A1%252%2F3%234+5@proxy.example:1080"));
+        assert_eq!(s.proxy_type, 1);
+        assert_eq!(s.proxy_host, "proxy.example");
+        assert_eq!(s.proxy_port, 1080);
+        assert_eq!(s.proxy_user, "user@dom");
+        assert_eq!(s.proxy_pass, "p@ss:1%2/3#4+5");
+    }
+
+    #[test]
+    fn proxy_schemes_and_default_ports() {
+        let s5h = proxy_settings(Some("socks5h://proxy.example"));
+        assert_eq!(s5h.proxy_type, 1);
+        assert_eq!(s5h.proxy_host, "proxy.example");
+        assert_eq!(s5h.proxy_port, 1080);
+        assert_eq!(s5h.proxy_user, "");
+        assert_eq!(s5h.proxy_pass, "");
+
+        let http = proxy_settings(Some("http://alice:s%3Aecret@proxy.example"));
+        assert_eq!(http.proxy_type, 2);
+        assert_eq!(http.proxy_host, "proxy.example");
+        assert_eq!(http.proxy_port, 8080);
+        assert_eq!(http.proxy_user, "alice");
+        assert_eq!(http.proxy_pass, "s:ecret");
+    }
+
+    #[test]
+    fn unsupported_or_invalid_proxy_leaves_proxy_disabled() {
+        for bad in ["https://user:pass@proxy.example:8443", "ftp://proxy.example:21", "not a url", "socks5:///no-host"]
+        {
+            let s = proxy_settings(Some(bad));
+            assert_eq!(s.proxy_type, 0, "expected {bad:?} to disable proxy");
+            assert_eq!(s.proxy_host, "");
+            assert_eq!(s.proxy_port, 0);
+            assert_eq!(s.proxy_user, "");
+            assert_eq!(s.proxy_pass, "");
+        }
+    }
+
+    #[test]
+    fn percent_decode_handles_edge_cases() {
+        assert_eq!(percent_decode("plain+text"), "plain+text");
+        assert_eq!(percent_decode("%2540"), "%40");
+        assert_eq!(percent_decode("caf%C3%A9"), "café");
+        assert_eq!(percent_decode("%ZZ%2%"), "%ZZ%2%");
+    }
 
     #[test]
     fn paused_import_requires_verified_files_and_a_finished_torrent() {
