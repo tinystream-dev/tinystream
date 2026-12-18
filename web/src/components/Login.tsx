@@ -81,9 +81,19 @@ function morph(update: () => void) {
   document.startViewTransition(update)
 }
 
+export function LoginError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <Frame title={message} subtitle="Check your connection and try again.">
+      <Button variant="primary" className="w-full" onClick={() => retry()}>
+        Retry
+      </Button>
+    </Frame>
+  )
+}
+
 export function Login({ setup }: { setup: boolean }) {
   const queryClient = useQueryClient()
-  const { data: profiles } = useQuery({
+  const { data: profiles, isError, isPaused, refetch } = useQuery({
     queryKey: ['sign-in-profiles'],
     queryFn: async () => (await request(ProfilesQuery)).signInProfiles,
     enabled: !setup,
@@ -93,7 +103,10 @@ export function Login({ setup }: { setup: boolean }) {
   const [last, setLast] = useState(() => localStorage.getItem(LAST_PROFILE))
   const strip = useRef<HTMLDivElement>(null)
 
-  if (!setup && !profiles) return null
+  if (!setup && !profiles) {
+    if (isError || isPaused) return <LoginError message="Couldn’t load sign-in profiles" retry={refetch} />
+    return null
+  }
   const done = () => queryClient.invalidateQueries()
 
   if (setup || byName || !profiles?.length)
