@@ -265,7 +265,9 @@ impl Store {
     pub fn delete(&self, files: &[String]) {
         for path in files {
             let _ = std::fs::remove_file(self.file(path));
-            let _ = std::fs::remove_file(self.part(path));
+            let part = self.part(path);
+            let _ = std::fs::remove_file(&part);
+            let _ = std::fs::remove_file(super::fetch::validator(&part));
         }
     }
 }
