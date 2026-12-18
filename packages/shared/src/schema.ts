@@ -2827,7 +2827,13 @@ export type ReleaseInput = {
   title: Scalars['String']['input'];
 };
 
+export type RenameCompanion = {
+  dst: Scalars['String']['output'];
+  src: Scalars['String']['output'];
+};
+
 export type RenameSuggestion = {
+  companions: Array<RenameCompanion>;
   confidence: Confidence;
   dst: Scalars['String']['output'];
   id: Scalars['Int']['output'];

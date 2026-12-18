@@ -2235,6 +2235,11 @@ input ReleaseInput {
 	categories: [String!]! = []
 }
 
+type RenameCompanion {
+	src: String!
+	dst: String!
+}
+
 type RenameSuggestion {
 	id: Int!
 	library: String!
@@ -2244,6 +2249,7 @@ type RenameSuggestion {
 	dst: String!
 	reason: String!
 	confidence: Confidence!
+	companions: [RenameCompanion!]!
 }
 
 enum Repeat {
