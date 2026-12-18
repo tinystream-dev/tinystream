@@ -5,9 +5,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-static SEASON: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:s(?:eason|eries)?[ ._-]*(?P<n>\d{1,3})|(?P<specials>specials?))\b").unwrap()
-});
+static SEASON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:^|\W|_)s(?:eason|eries)?[ ._-]*(?P<n>\d{1,3})(?:$|\W|_)").unwrap());
 
 static EPISODE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[^a-z0-9])(?:s(?P<s>\d{1,3})[ ._-]?e|(?P<x>\d{1,3})x)(?P<e>\d{1,4})(?:(?:e|\s*-\s*e?)(?P<e2>\d{1,4}))?(?:[^0-9p]|$)").unwrap()
@@ -19,6 +18,9 @@ static TITLE_YEAR: LazyLock<Regex> = LazyLock::new(|| {
 
 static SAMPLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[^a-z])sample(?:[^a-z]|$)").unwrap());
 
+static EPISODE_SAMPLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:^|[._-])sample(?:$|[._-])|\[sample\]|\(sample\)").unwrap());
+
 pub const VIDEO_EXTENSIONS: &[&str] =
     &["mkv", "mp4", "m4v", "webm", "mov", "avi", "ts", "m2ts", "mts", "wmv", "flv", "mpg", "mpeg", "ogv"];
 
@@ -28,13 +30,12 @@ const QUIET_EXTENSIONS: &[&str] = &[
 ];
 
 pub fn season_number(folder_name: &str) -> Option<u32> {
-    let caps = SEASON.captures(folder_name)?;
-
-    if caps.name("specials").is_some() {
+    let name = folder_name.trim();
+    if name.eq_ignore_ascii_case("specials") || name.eq_ignore_ascii_case("special") {
         return Some(0);
     }
 
-    caps.name("n")?.as_str().parse().ok()
+    SEASON.captures(name)?["n"].parse().ok()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +93,7 @@ pub fn file_kind(path: &Path) -> FileKind {
 }
 
 pub fn is_sample(name: &str) -> bool {
-    SAMPLE.is_match(name)
+    SAMPLE.is_match(name) && (episode_number(name).is_none() || EPISODE_SAMPLE.is_match(name))
 }
 
 #[cfg(test)]
@@ -110,6 +111,11 @@ mod tests {
         assert_eq!(season_number("Series 3"), Some(3));
         assert_eq!(season_number("Isekai Quartet S03 1080p WEBRip DD+ x265-EMBER"), Some(3));
         assert_eq!(season_number("Isekai Quartet S01 1080p Dual Audio  BDRip 10 bits AAC x265-EMBER"), Some(1));
+        assert_eq!(season_number("Story_S01_1080p"), Some(1));
+        assert_eq!(season_number("Story_Season_02_Remux"), Some(2));
+        assert_eq!(season_number("Story_preS01_1080p"), None);
+        assert_eq!(season_number("Story_S01E02_1080p"), None);
+        assert_eq!(season_number("Special Features"), None);
         assert_eq!(season_number("Extras"), None);
         assert_eq!(season_number("Subs"), None);
         assert_eq!(season_number("Scans 2"), None);

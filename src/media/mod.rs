@@ -67,12 +67,40 @@ pub struct MediaService {
     pub hw: hw::Hw,
     pub busy: Arc<Busy>,
     cache_dir: PathBuf,
-    probes: Mutex<HashMap<(PathBuf, i64), Arc<MediaInfo>>>,
+    probes: Mutex<HashMap<(PathBuf, VideoRevision), Arc<MediaInfo>>>,
 
     extractions: Mutex<HashMap<PathBuf, Arc<OnceCell<Result<(), String>>>>>,
 
     thumbs: tokio::sync::Semaphore,
     previews: tokio::sync::Semaphore,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, sqlx::FromRow)]
+pub(crate) struct VideoRevision {
+    pub size: i64,
+    pub mtime: i64,
+    pub mtime_nanos: Option<i64>,
+}
+
+impl VideoRevision {
+    pub(crate) fn from_metadata(metadata: &std::fs::Metadata) -> Self {
+        let modified = metadata.modified().ok().map(|time| {
+            let nanos = match time.duration_since(std::time::UNIX_EPOCH) {
+                Ok(offset) => offset.as_nanos() as i128,
+                Err(error) => -(error.duration().as_nanos() as i128),
+            };
+            (nanos.div_euclid(1_000_000_000) as i64, nanos.rem_euclid(1_000_000_000) as i64)
+        });
+        Self {
+            size: metadata.len() as i64,
+            mtime: modified.map_or(0, |(seconds, _)| seconds),
+            mtime_nanos: modified.map(|(_, nanos)| nanos),
+        }
+    }
+
+    pub(crate) fn read(path: &Path) -> Option<Self> {
+        std::fs::metadata(path).ok().map(|metadata| Self::from_metadata(&metadata))
+    }
 }
 
 fn mtime(path: &Path) -> i64 {
@@ -106,23 +134,38 @@ impl MediaService {
     }
 
     pub async fn probe(&self, path: &Path) -> anyhow::Result<Arc<MediaInfo>> {
-        let key = (path.to_path_buf(), mtime(path));
+        self.probe_with_revision(path).await.map(|(info, _)| info)
+    }
 
-        let cached = self.probes.lock().unwrap().get(&key).cloned();
-        if let Some(info) = cached {
-            return Ok(with_sidecars(&info, path));
+    pub(crate) async fn probe_with_revision(
+        &self,
+        path: &Path,
+    ) -> anyhow::Result<(Arc<MediaInfo>, Option<VideoRevision>)> {
+        let revision = VideoRevision::read(path);
+        if let Some(revision) = revision {
+            let cached = self.probes.lock().unwrap().get(&(path.to_path_buf(), revision)).cloned();
+            if let Some(info) = cached {
+                return Ok((with_sidecars(&info, path), Some(revision)));
+            }
         }
 
         let p = path.to_path_buf();
-        let info = Arc::new(tokio::task::spawn_blocking(move || probe::embedded(&p)).await??);
-        let mut probes = self.probes.lock().unwrap();
+        let (info, revision) = tokio::task::spawn_blocking(move || {
+            let info = Arc::new(probe::embedded(&p)?);
+            let revision = revision.filter(|&revision| VideoRevision::read(&p) == Some(revision));
+            Ok::<_, anyhow::Error>((info, revision))
+        })
+        .await??;
 
-        if probes.len() > 512 {
-            probes.clear();
+        if let Some(revision) = revision {
+            let mut probes = self.probes.lock().unwrap();
+            if probes.len() > 512 {
+                probes.clear();
+            }
+
+            probes.insert((path.to_path_buf(), revision), info.clone());
         }
-
-        probes.insert(key, info.clone());
-        Ok(with_sidecars(&info, path))
+        Ok((with_sidecars(&info, path), revision))
     }
 
     pub async fn thumbnail(&self, path: &Path) -> anyhow::Result<PathBuf> {
@@ -241,13 +284,16 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn cached_probes_refresh_external_subtitles() {
+    async fn cached_probes_refresh_external_subtitles_and_detect_replacements() {
         let dir = std::env::temp_dir().join(format!("cobia-probe-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("Movie.mkv");
+        std::fs::write(&video, b"video").unwrap();
+        let second = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        std::fs::File::open(&video).unwrap().set_modified(second + std::time::Duration::from_millis(100)).unwrap();
         let service = MediaService::new(dir.clone());
         service.probes.lock().unwrap().insert(
-            (video.clone(), mtime(&video)),
+            (video.clone(), VideoRevision::read(&video).unwrap()),
             Arc::new(MediaInfo {
                 duration: None,
                 video: None,
@@ -265,6 +311,10 @@ mod tests {
         assert_eq!(service.probe(&video).await.unwrap().subtitles[0].language.as_deref(), Some("de"));
         std::fs::remove_file(dir.join("Movie.de.srt")).unwrap();
         assert!(service.probe(&video).await.unwrap().subtitles.is_empty());
+
+        std::fs::write(&video, b"other").unwrap();
+        std::fs::File::open(&video).unwrap().set_modified(second + std::time::Duration::from_millis(900)).unwrap();
+        assert!(service.probe(&video).await.is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

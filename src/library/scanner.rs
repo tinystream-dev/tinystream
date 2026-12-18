@@ -12,6 +12,7 @@ use super::parse::{self, FileKind};
 use crate::config::{Config, LibraryKind};
 use crate::db::now;
 use crate::events::Event;
+use crate::media::VideoRevision;
 use crate::state::AppState;
 
 #[derive(PartialEq)]
@@ -81,8 +82,7 @@ struct FoundMedia {
     path: PathBuf,
     ep: Option<parse::EpisodeNumber>,
     season: Option<u32>,
-    size: i64,
-    mtime: i64,
+    revision: VideoRevision,
 }
 
 #[derive(Default)]
@@ -233,7 +233,7 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
 
     let mut seasons = Vec::new();
     let mut other_dirs = Vec::new();
-    let mut videos: Vec<(PathBuf, (i64, i64))> = Vec::new();
+    let mut videos = Vec::new();
 
     for entry in entries {
         if is_hidden(&entry) {
@@ -257,7 +257,7 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
                 None => other_dirs.push(path),
             }
         } else if matches!(parse::file_kind(&path), FileKind::Video) {
-            videos.push((path, meta_info(&metadata)));
+            videos.push((path, VideoRevision::from_metadata(&metadata)));
         }
     }
 
@@ -305,8 +305,8 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             return walk.skip(dir, "movie folder only contains samples");
         }
 
-        mains.sort_by_key(|(_, (size, _))| std::cmp::Reverse(*size));
-        let (main, (size, mtime)) = mains.remove(0);
+        mains.sort_by_key(|(_, revision)| std::cmp::Reverse(revision.size));
+        let (main, revision) = mains.remove(0);
 
         for (extra, _) in &mains {
             walk.skip(
@@ -327,7 +327,7 @@ fn walk_title_folder(dir: &Path, walk: &mut Walk) {
             kind: Kind::Movie,
             title,
             year,
-            media: vec![FoundMedia { path: main, ep: None, season: None, size, mtime }],
+            media: vec![FoundMedia { path: main, ep: None, season: None, revision }],
         });
     } else {
         walk.skip(dir, "no season folders and no videos inside; not a show or a movie");
@@ -385,8 +385,8 @@ fn walk_season_folder(
 
         let Some(mut ep) = parse::episode_number(&stem) else {
             if folder_season == 0 {
-                let (size, mtime) = meta_info(&metadata);
-                media.push(FoundMedia { path, ep: None, season: Some(0), size, mtime });
+                let revision = VideoRevision::from_metadata(&metadata);
+                media.push(FoundMedia { path, ep: None, season: Some(0), revision });
                 continue;
             }
 
@@ -420,8 +420,8 @@ fn walk_season_folder(
         }
 
         seen.insert((ep.season, ep.episode), path.clone());
-        let (size, mtime) = meta_info(&metadata);
-        media.push(FoundMedia { path, ep: Some(ep), season: Some(folder_season), size, mtime });
+        let revision = VideoRevision::from_metadata(&metadata);
+        media.push(FoundMedia { path, ep: Some(ep), season: Some(folder_season), revision });
     }
 }
 
@@ -454,8 +454,8 @@ fn walk_extras(dir: &Path, season: u32, media: &mut Vec<FoundMedia>, walk: &mut 
                 continue;
             }
 
-            let (size, mtime) = meta_info(&metadata);
-            media.push(FoundMedia { path, ep: None, season: Some(season), size, mtime });
+            let revision = VideoRevision::from_metadata(&metadata);
+            media.push(FoundMedia { path, ep: None, season: Some(season), revision });
         }
     }
 }
@@ -585,18 +585,26 @@ async fn apply_scan(
     let existing_items: HashMap<String, (i64, String, String, Option<i64>)> =
         existing_items_rows.into_iter().map(|(id, path, kind, title, year)| (path, (id, kind, title, year))).collect();
 
-    let existing_media_rows: Vec<(i64, i64, String, Option<i64>, Option<i64>, Option<i64>, i64, i64)> = sqlx::query_as(
-        "SELECT m.id, m.item_id, m.path, m.season, m.episode, m.episode_end, m.size, m.mtime
+    #[derive(sqlx::FromRow)]
+    struct ExistingMedia {
+        id: i64,
+        item_id: i64,
+        path: String,
+        season: Option<i64>,
+        episode: Option<i64>,
+        episode_end: Option<i64>,
+        #[sqlx(flatten)]
+        revision: VideoRevision,
+    }
+
+    let existing_media_rows: Vec<ExistingMedia> = sqlx::query_as(
+        "SELECT m.id, m.item_id, m.path, m.season, m.episode, m.episode_end, m.size, m.mtime, m.mtime_nanos
              FROM media m JOIN items i ON i.id = m.item_id WHERE i.library = ?",
     )
     .bind(name)
     .fetch_all(db)
     .await?;
-    let existing_media: HashMap<String, (i64, i64, Option<i64>, Option<i64>, Option<i64>, i64, i64)> =
-        existing_media_rows
-            .into_iter()
-            .map(|(id, item_id, path, s, e, ee, sz, mt)| (path, (id, item_id, s, e, ee, sz, mt)))
-            .collect();
+    let existing_media: HashMap<_, _> = existing_media_rows.iter().map(|m| (m.path.as_str(), m)).collect();
 
     let previous_skipped: HashMap<String, String> =
         sqlx::query_as::<_, (String, String)>("SELECT path, reason FROM skipped WHERE library = ?")
@@ -637,15 +645,14 @@ async fn apply_scan(
             };
             let m_path = m.path.to_string_lossy();
             let unchanged = existing_id.is_some()
-                && existing_media.get(m_path.as_ref()).is_some_and(|&(mid, iid, s, e, ee, sz, mt)| {
-                    if Some(iid) == existing_id
-                        && s == season
-                        && e == episode
-                        && ee == episode_end
-                        && sz == m.size
-                        && mt == m.mtime
+                && existing_media.get(m_path.as_ref()).is_some_and(|row| {
+                    if Some(row.item_id) == existing_id
+                        && row.season == season
+                        && row.episode == episode
+                        && row.episode_end == episode_end
+                        && row.revision == m.revision
                     {
-                        keep_media_ids.insert(mid);
+                        keep_media_ids.insert(row.id);
                         true
                     } else {
                         false
@@ -660,10 +667,10 @@ async fn apply_scan(
 
     let delete_item_ids: Vec<i64> =
         existing_items.values().map(|(id, ..)| *id).filter(|id| !keep_item_ids.contains(id)).collect();
-    let delete_media_ids: Vec<i64> = existing_media
-        .values()
-        .filter(|(mid, iid, ..)| keep_item_ids.contains(iid) && !keep_media_ids.contains(mid))
-        .map(|(mid, ..)| *mid)
+    let delete_media_ids: Vec<i64> = existing_media_rows
+        .iter()
+        .filter(|m| keep_item_ids.contains(&m.item_id) && !keep_media_ids.contains(&m.id))
+        .map(|m| m.id)
         .collect();
 
     let skipped_changed = walk.skipped.len() != previous_skipped.len()
@@ -673,8 +680,9 @@ async fn apply_scan(
     let mut removed_media = 0u64;
     let mut removed = 0u64;
 
+    let media_changed = !media_to_upsert.is_empty();
     if !items_to_upsert.is_empty()
-        || !media_to_upsert.is_empty()
+        || media_changed
         || !delete_item_ids.is_empty()
         || !delete_media_ids.is_empty()
         || skipped_changed
@@ -724,16 +732,21 @@ async fn apply_scan(
             };
 
             let id: i64 = sqlx::query_scalar(
-                "INSERT INTO media (item_id, path, season, episode, episode_end, size, mtime, added_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                "INSERT INTO media (item_id, path, season, episode, episode_end, size, mtime, mtime_nanos, added_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(path) DO UPDATE SET
                     item_id = excluded.item_id,
                     season = excluded.season,
                     episode = excluded.episode,
                     episode_end = excluded.episode_end,
-                    duration = CASE WHEN media.size = excluded.size AND media.mtime = excluded.mtime THEN media.duration ELSE NULL END,
+                    duration = CASE
+                        WHEN media.size = excluded.size AND media.mtime = excluded.mtime
+                             AND media.mtime_nanos IS excluded.mtime_nanos THEN media.duration
+                        ELSE NULL
+                    END,
                     size = excluded.size,
-                    mtime = excluded.mtime
+                    mtime = excluded.mtime,
+                    mtime_nanos = excluded.mtime_nanos
                  RETURNING id",
             )
             .bind(item_id)
@@ -741,8 +754,9 @@ async fn apply_scan(
             .bind(season)
             .bind(episode)
             .bind(episode_end)
-            .bind(m.size)
-            .bind(m.mtime)
+            .bind(m.revision.size)
+            .bind(m.revision.mtime)
+            .bind(m.revision.mtime_nanos)
             .bind(ts)
             .fetch_one(&mut *tx)
             .await?;
@@ -814,7 +828,7 @@ async fn apply_scan(
         skipped: walk.skipped.len(),
     });
 
-    if new_media > 0 || removed_media > 0 || removed > 0 {
+    if media_changed || removed_media > 0 || removed > 0 {
         events.send(Event::LibraryChanged { library: name.to_string() });
     }
 
@@ -1122,6 +1136,208 @@ mod tests {
             media.iter().map(|m| &m.path).collect::<Vec<_>>(),
             again.items[0].media.iter().map(|m| &m.path).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn movie_special_features_do_not_replace_the_main_film() {
+        let library = Library::new(&["Movie/Movie (2025).mp4", "Movie/Special Features/Trailer.mp4"]);
+        let scan = library.scan();
+        let [movie] = scan.items.as_slice() else { panic!("expected one movie") };
+        assert_eq!(movie.kind, Kind::Movie);
+        let [main] = movie.media.as_slice() else { panic!("expected only the main film") };
+        assert!(main.path.ends_with("Movie (2025).mp4"));
+        assert_eq!(main.season, None);
+    }
+
+    #[test]
+    fn episode_title_can_contain_sample() {
+        let library = Library::new(&[
+            "Life/Season 01/Life S01E01.mkv",
+            "Life/Season 01/Life S01E02 - The Sample.mkv",
+            "Life/Season 01/Life S01E03 [Sample].mkv",
+            "Life/Season 01/Life.S01E04-sample.mkv",
+            "Life/Season 01/Life.S01E05.Sample.1080p.mkv",
+            "Life/Season 01/The Sample S01E06.mkv",
+            "Life/Season 01/Sample.mkv",
+        ]);
+        let scan = library.scan();
+        let [show] = scan.items.as_slice() else { panic!("expected one show") };
+        let episodes: Vec<_> = show.media.iter().map(|m| m.ep.unwrap().episode).collect();
+        assert_eq!(episodes, [1, 2, 6]);
+        assert_eq!(scan.skipped.len(), 4);
+        assert!(scan.skipped.iter().all(|(_, reason)| reason == "sample file"));
+    }
+
+    #[test]
+    fn underscore_delimited_season_folder_is_scanned() {
+        let library =
+            Library::new(&["Story/Story_S01_1080p/Story_S01E01.mp4", "Story/Story_S01_1080p/Story_S01E02.mp4"]);
+        let scan = library.scan();
+        let [show] = scan.items.as_slice() else { panic!("expected one show") };
+        assert_eq!(show.kind, Kind::Show);
+        let episodes: Vec<_> = show.media.iter().map(|m| (m.season, m.ep.unwrap().episode)).collect();
+        assert_eq!(episodes, [(Some(1), 1), (Some(1), 2)]);
+        assert!(scan.skipped.is_empty());
+    }
+
+    #[tokio::test]
+    async fn same_size_rewrite_within_one_second_invalidates_duration() {
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let path = library.0.join("Movie/Movie.mp4");
+        let second = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::open(&path).unwrap().set_modified(second + Duration::from_millis(100)).unwrap();
+
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        let (id,): (i64,) = sqlx::query_as("SELECT id FROM media").fetch_one(&db).await.unwrap();
+        sqlx::query("UPDATE media SET duration = 42").execute(&db).await.unwrap();
+
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        assert_eq!(
+            sqlx::query_as::<_, (i64, Option<f64>)>("SELECT id, duration FROM media").fetch_one(&db).await.unwrap(),
+            (id, Some(42.0))
+        );
+
+        std::fs::write(&path, b"other").unwrap();
+        std::fs::File::open(&path).unwrap().set_modified(second + Duration::from_millis(900)).unwrap();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        assert_eq!(
+            sqlx::query_as::<_, (i64, Option<f64>)>("SELECT id, duration FROM media").fetch_one(&db).await.unwrap(),
+            (id, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn first_scan_refreshes_duration_with_legacy_mtime() {
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        let scan = library.scan();
+        apply_scan(&db, &events, "Movies", &scan, std::time::Instant::now()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM media").fetch_one(&db).await.unwrap();
+        sqlx::query("UPDATE media SET mtime_nanos = NULL, duration = 42").execute(&db).await.unwrap();
+
+        apply_scan(&db, &events, "Movies", &scan, std::time::Instant::now()).await.unwrap();
+        let row: (i64, Option<i64>, Option<f64>) =
+            sqlx::query_as("SELECT id, mtime_nanos, duration FROM media").fetch_one(&db).await.unwrap();
+        assert_eq!(row, (id, scan.items[0].media[0].revision.mtime_nanos, None));
+    }
+
+    #[tokio::test]
+    async fn replacing_video_at_the_same_path_notifies_once() {
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM media").fetch_one(&db).await.unwrap();
+        let mut rx = events.subscribe();
+
+        std::fs::write(library.0.join("Movie/Movie.mp4"), b"replacement").unwrap();
+        for changed in [true, false] {
+            apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+            assert!(matches!(rx.try_recv(), Ok(Event::ScanFinished { items: 1, media: 1, .. })));
+            if changed {
+                assert!(matches!(rx.try_recv(), Ok(Event::LibraryChanged { library }) if library == "Movies"));
+            }
+            assert!(rx.try_recv().is_err());
+            assert_eq!(
+                sqlx::query_as::<_, (i64, i64)>("SELECT id, size FROM media").fetch_one(&db).await.unwrap(),
+                (id, 11)
+            );
+        }
+    }
+
+    async fn overlapping_duration_probes(stale_first: bool, replacement_duration: Option<f64>) {
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let path = library.0.join("Movie/Movie.mp4");
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM media").fetch_one(&db).await.unwrap();
+
+        let (started, mut probing) = mpsc::unbounded_channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let blocked = Arc::new(std::sync::Mutex::new(blocked));
+        let stale = tokio::spawn({
+            let db = db.clone();
+            async move {
+                crate::media::probe::fill_durations(&db, "Movies", move |_, _| {
+                    started.send(()).unwrap();
+                    blocked.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+                    Ok(Some(90.0))
+                })
+                .await;
+            }
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), probing.recv()).await.unwrap().unwrap();
+        std::fs::write(path, b"replacement").unwrap();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+
+        let measure = move |_: &Path, _: VideoRevision| Ok(replacement_duration);
+        if !stale_first {
+            crate::media::probe::fill_durations(&db, "Movies", measure).await;
+        }
+        release.send(()).unwrap();
+        stale.await.unwrap();
+        if stale_first {
+            let duration: Option<f64> = sqlx::query_scalar("SELECT duration FROM media").fetch_one(&db).await.unwrap();
+            assert_eq!(duration, None);
+            crate::media::probe::fill_durations(&db, "Movies", measure).await;
+        }
+        let current: (i64, Option<f64>) =
+            sqlx::query_as("SELECT id, duration FROM media").fetch_one(&db).await.unwrap();
+        assert_eq!(current, (id, replacement_duration));
+    }
+
+    #[tokio::test]
+    async fn delayed_probe_cannot_overwrite_replacement_duration() {
+        overlapping_duration_probes(false, Some(180.0)).await;
+    }
+
+    #[tokio::test]
+    async fn stale_probe_finishing_first_leaves_replacement_available_to_probe() {
+        overlapping_duration_probes(true, Some(180.0)).await;
+    }
+
+    #[tokio::test]
+    async fn stale_probe_preserves_unknown_duration_on_replacement() {
+        overlapping_duration_probes(false, None).await;
+    }
+
+    #[tokio::test]
+    async fn duration_write_requires_the_current_unmeasured_revision() {
+        use crate::media::probe::store_duration;
+
+        let library = Library::new(&["Movie/Movie.mp4"]);
+        let path = library.0.join("Movie/Movie.mp4");
+        let second = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::open(&path).unwrap().set_modified(second + Duration::from_millis(100)).unwrap();
+        let db = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        let events = crate::events::Events::new();
+        let scan = library.scan();
+        let revision = scan.items[0].media[0].revision;
+        apply_scan(&db, &events, "Movies", &scan, std::time::Instant::now()).await.unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM media").fetch_one(&db).await.unwrap();
+        let stored_path = path.to_str().unwrap();
+
+        store_duration(&db, id, stored_path, revision, 42.0).await.unwrap();
+        store_duration(&db, id, stored_path, revision, 90.0).await.unwrap();
+        let duration: Option<f64> = sqlx::query_scalar("SELECT duration FROM media").fetch_one(&db).await.unwrap();
+        assert_eq!(duration, Some(42.0));
+
+        std::fs::write(&path, b"other").unwrap();
+        std::fs::File::open(&path).unwrap().set_modified(second + Duration::from_millis(900)).unwrap();
+        apply_scan(&db, &events, "Movies", &library.scan(), std::time::Instant::now()).await.unwrap();
+        store_duration(&db, id, stored_path, revision, 90.0).await.unwrap();
+        let row: (i64, Option<f64>) = sqlx::query_as("SELECT id, duration FROM media").fetch_one(&db).await.unwrap();
+        assert_eq!(row, (id, None));
     }
 
     #[test]

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use super::codecs;
 use super::ff::{self, Input, ffi};
+use super::{VideoRevision, codecs};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize, async_graphql::SimpleObject)]
@@ -240,80 +240,123 @@ pub fn duration(path: &Path) -> anyhow::Result<Option<f64>> {
 }
 
 pub fn fill_missing_durations(state: Arc<AppState>, library: String) {
-    tokio::spawn(async move {
-        let rows: Vec<(i64, String)> = match sqlx::query_as(
-            "SELECT m.id, m.path FROM media m JOIN items i ON i.id = m.item_id
-             WHERE i.library = ? AND m.duration IS NULL",
-        )
-        .bind(&library)
-        .fetch_all(&state.db)
-        .await
-        {
-            Ok(r) => r,
-            Err(e) => return tracing::warn!("{e}"),
-        };
+    tokio::spawn(async move { fill_durations(&state.db, &library, measure_revision).await });
+}
 
-        if rows.is_empty() {
-            return;
-        }
+fn measure_revision(path: &Path, revision: VideoRevision) -> anyhow::Result<Option<f64>> {
+    if VideoRevision::read(path) != Some(revision) {
+        return Ok(None);
+    }
 
-        tracing::debug!("reading durations of {} files in {library:?}", rows.len());
-        let sem = Arc::new(tokio::sync::Semaphore::new(4));
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(i64, f64)>(128);
+    let measured = duration(path)?;
+    Ok(measured.filter(|_| VideoRevision::read(path) == Some(revision)))
+}
 
-        let writer = tokio::spawn({
-            let db = state.db.clone();
-            async move {
-                let mut batch = Vec::with_capacity(64);
-                while let Some(pair) = rx.recv().await {
-                    batch.push(pair);
-                    while batch.len() < 64 {
-                        match rx.try_recv() {
-                            Ok(p) => batch.push(p),
-                            Err(_) => break,
-                        }
+pub(crate) async fn store_duration<'e>(
+    db: impl sqlx::SqliteExecutor<'e>,
+    id: i64,
+    path: &str,
+    revision: VideoRevision,
+    duration: f64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE media SET duration = ?
+         WHERE id = ? AND path = ? AND size = ? AND mtime = ? AND mtime_nanos IS ? AND duration IS NULL",
+    )
+    .bind(duration)
+    .bind(id)
+    .bind(path)
+    .bind(revision.size)
+    .bind(revision.mtime)
+    .bind(revision.mtime_nanos)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct PendingDuration {
+    id: i64,
+    path: String,
+    #[sqlx(flatten)]
+    revision: VideoRevision,
+}
+
+pub(crate) async fn fill_durations(
+    db: &sqlx::SqlitePool,
+    library: &str,
+    measure: impl Fn(&Path, VideoRevision) -> anyhow::Result<Option<f64>> + Send + Clone + 'static,
+) {
+    let rows: Vec<PendingDuration> = match sqlx::query_as(
+        "SELECT m.id, m.path, m.size, m.mtime, m.mtime_nanos FROM media m JOIN items i ON i.id = m.item_id
+         WHERE i.library = ? AND m.duration IS NULL",
+    )
+    .bind(library)
+    .fetch_all(db)
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => return tracing::warn!("{e}"),
+    };
+
+    if rows.is_empty() {
+        return;
+    }
+
+    tracing::debug!("reading durations of {} files in {library:?}", rows.len());
+    let sem = Arc::new(tokio::sync::Semaphore::new(4));
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(PendingDuration, f64)>(128);
+
+    let writer = tokio::spawn({
+        let db = db.clone();
+        async move {
+            let mut batch = Vec::with_capacity(64);
+            while let Some(pair) = rx.recv().await {
+                batch.push(pair);
+                while batch.len() < 64 {
+                    match rx.try_recv() {
+                        Ok(p) => batch.push(p),
+                        Err(_) => break,
                     }
-                    if let Ok(mut tx) = db.begin().await {
-                        for (id, d) in batch.drain(..) {
-                            let _ = sqlx::query("UPDATE media SET duration = ? WHERE id = ?")
-                                .bind(d)
-                                .bind(id)
-                                .execute(&mut *tx)
-                                .await;
-                        }
-                        let _ = tx.commit().await;
-                    } else {
-                        batch.clear();
+                }
+                if let Ok(mut tx) = db.begin().await {
+                    for (row, duration) in batch.drain(..) {
+                        let _ = store_duration(&mut *tx, row.id, &row.path, row.revision, duration).await;
                     }
+                    let _ = tx.commit().await;
+                } else {
+                    batch.clear();
                 }
             }
-        });
-
-        let mut tasks = Vec::new();
-
-        for (id, path) in rows {
-            let permit = sem.clone().acquire_owned().await;
-            let tx = tx.clone();
-
-            tasks.push(tokio::spawn(async move {
-                let _permit = permit;
-                let p = path.clone();
-
-                match tokio::task::spawn_blocking(move || duration(Path::new(&p))).await {
-                    Ok(Ok(Some(d))) => {
-                        let _ = tx.send((id, d)).await;
-                    },
-                    Ok(Ok(None)) => {},
-                    Ok(Err(e)) => tracing::warn!("can't read {path}: {e:#}"),
-                    Err(_) => {},
-                }
-            }));
         }
-
-        drop(tx);
-        for t in tasks {
-            let _ = t.await;
-        }
-        let _ = writer.await;
     });
+
+    let mut tasks = Vec::new();
+
+    for row in rows {
+        let permit = sem.clone().acquire_owned().await;
+        let tx = tx.clone();
+        let measure = measure.clone();
+
+        tasks.push(tokio::spawn(async move {
+            let _permit = permit;
+            let result = tokio::task::spawn_blocking(move || match measure(Path::new(&row.path), row.revision) {
+                Ok(d) => d.map(|d| (row, d)),
+                Err(e) => {
+                    tracing::warn!("can't read {}: {e:#}", row.path);
+                    None
+                },
+            })
+            .await;
+            if let Ok(Some(result)) = result {
+                let _ = tx.send(result).await;
+            }
+        }));
+    }
+
+    drop(tx);
+    for t in tasks {
+        let _ = t.await;
+    }
+    let _ = writer.await;
 }
