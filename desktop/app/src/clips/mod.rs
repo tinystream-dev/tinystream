@@ -833,6 +833,43 @@ mod tests {
     }
 
     #[test]
+    fn hiding_to_tray_closes_clip_picture_in_picture_without_reopening_on_restore() {
+        let mut app = crate::app::App::new(Route::Clip(7), crate::window_state::WindowState::default());
+        let api = Api::new("http://127.0.0.1:9/".parse().unwrap(), None).unwrap();
+        app.session.screen = crate::session::Screen::Ready;
+        app.session.api = Some(api.clone());
+        app.tray_available = true;
+        app.session.config.show_tray = true;
+        app.history.set_scroll(320.0);
+        let mut effects = Vec::new();
+        let mut open = Open::new(7);
+        let mut player = ClipPlayer::new(
+            api,
+            None,
+            "/api/clips/7/video",
+            true,
+            (0, 0),
+            Arc::new(|_| AppMessage::Quit),
+            &mut effects,
+        );
+        player.pip = true;
+        open.player = Some(player);
+        app.clips.open = Some(open);
+        app.clips.expanded = true;
+
+        app.update(AppMessage::HideRequested, &mut effects);
+        assert!(effects.iter().any(|effect| matches!(effect, Effect::Hide)));
+        assert!(!app.clips.pip());
+        assert!(!app.clips.expanded);
+        assert!(app.clips.open.is_none());
+
+        app.update(AppMessage::Shown, &mut effects);
+        assert_eq!(app.history.current().route, Route::Clips);
+        assert_eq!(app.history.current().scroll, 320.0);
+        assert!(app.clips.open.is_none());
+    }
+
+    #[test]
     fn download_names_prefer_the_utf8_form() {
         assert_eq!(
             filename("attachment; filename=\"Show - Clip.mp4\"; filename*=UTF-8''Sh%C5%8Dw%20-%20Clip.mp4").as_deref(),
