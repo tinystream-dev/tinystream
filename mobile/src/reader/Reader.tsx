@@ -276,6 +276,7 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
   const { tokens } = useTheme()
   const size = textSize.use()
   const scroll = useRef<GestureScrollView>(null)
+  const texts = useRef(new Map<number, { node: Measurable | null; lines: Line[] }>())
   const layouts = useRef<Layouts>(new Map())
   const start = useRef(book.reading && !book.reading.finished ? book.reading.position : 0)
   const from = useCallback((index: number): Stretch => ({ lo: index, hi: Math.min(doc.blocks.length, index + STEP) }), [doc])
@@ -286,6 +287,7 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
   const growing = useRef(false)
   const stretchTo = useCallback((next: Stretch) => {
     for (const i of layouts.current.keys()) if (i < next.lo || i >= next.hi) layouts.current.delete(i)
+    for (const i of texts.current.keys()) if (i < next.lo || i >= next.hi) texts.current.delete(i)
     setStretch(next)
   }, [])
   const [position, setPosition] = useState(start.current)
@@ -386,7 +388,6 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
   }, [flash])
 
   // The paragraphs on screen, where their lines are, and the position under a point on screen.
-  const texts = useRef(new Map<number, { node: Measurable | null; lines: Line[] }>())
   const selRef = useRef(sel)
   selRef.current = sel
   const anchor = useRef<Range | null>(null)
@@ -454,6 +455,8 @@ export function Reader({ book, doc, quote }: { book: BookDetail; doc: BookDocume
         else if (node) texts.current.set(index, { node, lines: [] })
       },
       laidOut: (index, lines) => {
+        const { lo, hi } = stretchRef.current
+        if (index < lo || index >= hi) return
         const t = texts.current.get(index)
         if (t) t.lines = lines
         else texts.current.set(index, { node: null, lines })
