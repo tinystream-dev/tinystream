@@ -91,3 +91,17 @@ test('each codec is asked about once, and a failing check counts as no', async (
   expect(asked.sort()).toEqual(['avc1.640029', 'hvc1.2.4.L150.B0', 'mp4a.40.2'])
   expect(plan(p, null, 'auto', supported).video).toBe('transcode')
 })
+
+test('audio support follows the selected channel count in either track order', async () => {
+  for (const channels of [[2, 6, 2], [6, 2, 6]]) {
+    const p = pb()
+    p.media.audio = channels.map((count, index) => ({ ...p.media.audio[0], index, channels: count, default: index === 0 }))
+    const asked: number[] = []
+    const supported = await supportFor(p, async (_, track) => {
+      if (track.codecs === 'ec-3') asked.push(track.channels!)
+      return (track.channels ?? 0) <= 2
+    })
+    expect(channels.map((_, i) => plan(p, i, 'auto', supported).audioMode)).toEqual(channels.map((n) => n === 2 ? 'copy' : 'aac'))
+    expect(asked.sort()).toEqual([2, 6])
+  }
+})
