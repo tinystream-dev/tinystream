@@ -5,6 +5,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { graphql } from './gql'
 import type { InboxFieldsFragment } from './gql/graphql'
+import { useFollow } from './nav'
 import type { Notice } from './queries'
 import { useApi } from './session'
 
@@ -66,6 +67,18 @@ export function useMarkRead() {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
   })
+}
+
+/** Opens a notice from the inbox or a foreground toast. */
+export function useFollowNotice() {
+  const qc = useQueryClient()
+  const read = useMarkRead()
+  const follow = useFollow()
+  return (n: Notice) => {
+    const cached = qc.getQueryData<Inbox>(KEY)?.items.find((item) => item.id === n.id)
+    if ((cached ?? n).readAt == null) read.mutate([n.id])
+    follow(n.link)
+  }
 }
 
 export function useRemove() {
