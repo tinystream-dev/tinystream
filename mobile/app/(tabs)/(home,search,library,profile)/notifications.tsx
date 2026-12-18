@@ -36,7 +36,7 @@ const KINDS: Record<NotificationKind, { icon: LucideIcon; tint: keyof Tokens }> 
 }
 
 export default function Notifications() {
-  const { data, refetch } = useInbox()
+  const { data, isError, refetch } = useInbox()
   const read = useMarkRead()
   const remove = useRemove()
   const follow = useFollow()
@@ -71,7 +71,16 @@ export default function Notifications() {
         ) : undefined
       }
     >
-      {!data && <ListSkeleton rows={5} height={64} />}
+      {!data && (
+        isError ? (
+          <View className="items-center gap-2 py-20">
+            <Text accessibilityRole="alert" className="font-sans text-sm text-ink-2">Couldn’t load notifications.</Text>
+            <Button size="sm" onPress={() => refetch()}>
+              Retry
+            </Button>
+          </View>
+        ) : <ListSkeleton rows={5} height={64} />
+      )}
       {data && items.length === 0 && (
         <Animated.View style={motion.unfold} className="items-center gap-2 py-20">
           <Animated.View style={motion.hush}>
