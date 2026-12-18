@@ -241,9 +241,15 @@ impl Runtime {
 
     /// Checks `wasm` and says what installing it would do. Errors are meant for the admin.
     pub async fn inspect(&self, wasm: &[u8]) -> anyhow::Result<Inspection> {
+        let hash = hex::encode(Sha256::digest(wasm));
+        let (inspection, _) = self.inspect_component(wasm, &hash).await?;
+        Ok(inspection)
+    }
+
+    async fn inspect_component(&self, wasm: &[u8], hash: &str) -> anyhow::Result<(Inspection, Component)> {
         let manifest = read_manifest(wasm).map_err(anyhow::Error::msg)?;
         let keys = signing::verify(wasm).map_err(anyhow::Error::msg)?;
-        let component = self.compile(&manifest.id, wasm).await?;
+        let component = self.compile(&manifest.id, hash, wasm, false).await?;
         check(&self.engine, &component, &manifest).map_err(anyhow::Error::msg)?;
 
         let pinned = keys::pinned(&self.env.db, &manifest.id).await?.map(|p| p.key);
@@ -262,14 +268,17 @@ impl Runtime {
             None => (None, manifest.approval()),
         };
 
-        Ok(Inspection { signers: Signers::of(&keys, &self.env.maintainers), keys, manifest, pinned, installed, asks })
+        let inspection =
+            Inspection { signers: Signers::of(&keys, &self.env.maintainers), keys, manifest, pinned, installed, asks };
+        Ok((inspection, component))
     }
 
     /// Checks `wasm`, keeps it, and starts it with what `approved` allows. Replaces an installed
     /// extension with the same ID. When it isn't signed by the author key it's pinned to, it's only
     /// installed if `trust`, which pins its new key. Errors are meant for the admin.
     pub async fn install(&self, wasm: Vec<u8>, approved: &Approval, trust: bool) -> anyhow::Result<Manifest> {
-        let inspection = self.inspect(&wasm).await?;
+        let hash = hex::encode(Sha256::digest(&wasm));
+        let (inspection, component) = self.inspect_component(&wasm, &hash).await?;
         anyhow::ensure!(
             trust || !inspection.key_changed(),
             "it isn't signed by the author key it's pinned to, so its new key has to be trusted"
@@ -281,7 +290,6 @@ impl Runtime {
         write_atomically(&file, &wasm)?;
 
         let t = now();
-        let hash = hex::encode(Sha256::digest(&wasm));
         sqlx::query(
             "INSERT INTO extensions (id, manifest, approved, hash, signers, installed_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -302,6 +310,7 @@ impl Runtime {
             keys::pin(&self.env.db, id, author).await?;
         }
 
+        self.keep_compiled(id, &self.compiled_path(id, &hash), &component);
         forget_compiled(&self.env.dir, id, Some(&hash));
         self.start(id).await;
         Ok(inspection.manifest)
@@ -645,7 +654,7 @@ impl Runtime {
             return Ok(Err(missing.describe()));
         }
 
-        let component = self.compile(id, &wasm).await?;
+        let component = self.compile(id, hash, &wasm, true).await?;
         check(&self.engine, &component, &manifest).map_err(anyhow::Error::msg)?;
 
         let pre = self.linker.instantiate_pre(&component)?;
@@ -674,13 +683,15 @@ impl Runtime {
         }))
     }
 
-    /// Compiles `wasm`, or reads the code compiled for it last time.
-    async fn compile(&self, id: &str, wasm: &[u8]) -> anyhow::Result<Component> {
-        let hash = hex::encode(Sha256::digest(wasm));
+    fn compiled_path(&self, id: &str, hash: &str) -> PathBuf {
         let mut hasher = DefaultHasher::new();
         self.engine.precompile_compatibility_hash().hash(&mut hasher);
-        let cached = self.env.dir.join(format!("{id}@{}@{:016x}.cwasm", &hash[..16], hasher.finish()));
+        self.env.dir.join(format!("{id}@{}@{:016x}.cwasm", &hash[..16], hasher.finish()))
+    }
 
+    /// Compiles `wasm`, or reads the code compiled for it last time.
+    async fn compile(&self, id: &str, hash: &str, wasm: &[u8], keep: bool) -> anyhow::Result<Component> {
+        let cached = self.compiled_path(id, hash);
         if cached.is_file() {
             // SAFETY: Cobia wrote this file with this engine's settings, which the name says.
             match unsafe { Component::deserialize_file(&self.engine, &cached) } {
@@ -695,14 +706,18 @@ impl Runtime {
             .await?
             .map_err(|e| anyhow::anyhow!("it isn't a WebAssembly component Cobia can run: {e:#}"))?;
 
-        std::fs::create_dir_all(&self.env.dir)?;
+        if keep {
+            self.keep_compiled(id, &cached, &component);
+        }
+        Ok(component)
+    }
+
+    fn keep_compiled(&self, id: &str, cached: &Path, component: &Component) {
         if let Err(e) =
-            component.serialize().map_err(anyhow::Error::from).and_then(|code| write_atomically(&cached, &code))
+            component.serialize().map_err(anyhow::Error::from).and_then(|code| write_atomically(cached, &code))
         {
             tracing::warn!("can't keep {id}'s compiled code: {e:#}");
         }
-
-        Ok(component)
     }
 }
 

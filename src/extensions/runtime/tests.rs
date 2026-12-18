@@ -792,6 +792,7 @@ async fn pins_the_author_key_and_asks_before_trusting_another() {
     let (_, author) = signing::key(1);
 
     let inspection = t.runtime.inspect(&signed(&first, &[1])).await.unwrap();
+    assert!(!t.runtime.env.dir.exists());
     assert_eq!(inspection.author(), Some(author.as_str()));
     assert!(inspection.pinned.is_none() && inspection.installed.is_none() && !inspection.key_changed());
     t.runtime.install(signed(&first, &[1]), &approve, false).await.unwrap();
