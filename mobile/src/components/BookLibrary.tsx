@@ -10,8 +10,8 @@ import { type BookCard, booksQuery } from '../books'
 import { useApi } from '../session'
 import { GUTTER } from '../theme/layout'
 import { BookTile, SeriesTile } from './BookTile'
-import { ControlRow, Count, GAP, type LibraryView, coverGrid } from './LibraryGrid'
-import { PosterGridSkeleton, useColumnWidth } from './Skeleton'
+import { ControlRow, Count, GAP, LibraryPlaceholder, type LibraryView, coverGrid } from './LibraryGrid'
+import { useColumnWidth } from './Skeleton'
 import { Empty, Segmented } from './ui'
 
 type Filter = 'all' | 'reading' | 'unread' | 'read'
@@ -48,7 +48,7 @@ export function useBookLibrary(name: string): LibraryView {
   const width = useColumnWidth(3, GUTTER, GAP)
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('title')
-  const { data, refetch } = useQuery(booksQuery(api, name))
+  const { data, error, refetch } = useQuery(booksQuery(api, name))
 
   const shownFilter = useDeferredValue(filter)
   const shownSort = useDeferredValue(sort)
@@ -72,7 +72,7 @@ export function useBookLibrary(name: string): LibraryView {
         <Segmented value={sort} onChange={setSort} options={sorts} />
       </ControlRow>
       <Count shown={books.length} total={data?.length} noun="book" />
-      {!data && <PosterGridSkeleton />}
+      {!data && <LibraryPlaceholder error={error} refetch={refetch} />}
       {data && books.length === 0 && <Empty title={data.length ? 'Nothing matches this filter' : 'This library is empty'} />}
     </>
   )

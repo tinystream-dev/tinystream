@@ -5,6 +5,8 @@
 import type { ReactNode } from 'react'
 import { type FlatListProps, Text, View } from 'react-native'
 import { GUTTER } from '../theme/layout'
+import { PosterGridSkeleton } from './Skeleton'
+import { Button, ErrorText } from './ui'
 
 export const GAP = 12
 
@@ -16,6 +18,16 @@ export type LibraryView = {
   controls: ReactNode
   list: GridList
   refetch: () => Promise<unknown>
+}
+
+export function LibraryPlaceholder({ error, refetch }: { error: Error | null; refetch: () => Promise<unknown> }) {
+  if (!error) return <PosterGridSkeleton />
+  return (
+    <View className="gap-3">
+      <ErrorText>{error.message}</ErrorText>
+      <Button onPress={() => void refetch()}>Retry</Button>
+    </View>
+  )
 }
 
 export type GridList = Omit<FlatListProps<never>, 'data' | 'onScroll' | 'ListHeaderComponent'> & { data: never[] }
