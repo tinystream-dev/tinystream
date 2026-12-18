@@ -697,55 +697,214 @@ pub fn movie_hash(path: &Path) -> std::io::Result<Option<String>> {
 
 #[cfg_attr(not(feature = "torrent"), allow(dead_code))]
 pub fn same_language(wanted: &str, track: &str) -> bool {
-    normalize_iso639_1(wanted) == normalize_iso639_1(track)
+    let (w_primary, w_subtag) = normalize_language(wanted);
+    let (t_primary, t_subtag) = normalize_language(track);
+    if w_primary != t_primary {
+        return false;
+    }
+    match (w_subtag, t_subtag) {
+        (Some(w), Some(t)) => w == t,
+        _ => true,
+    }
 }
 
 #[cfg_attr(not(feature = "torrent"), allow(dead_code))]
-fn normalize_iso639_1(raw: &str) -> String {
+fn normalize_language(raw: &str) -> (String, Option<String>) {
     let clean = raw.trim().to_ascii_lowercase().replace('_', "-");
-    let primary = clean.split('-').next().unwrap_or("");
-    iso639_2_to_1(primary).unwrap_or(primary).to_string()
+    let mut parts = clean.splitn(2, '-');
+    let primary = parts.next().unwrap_or("");
+    let primary = iso639_2_to_1(primary).unwrap_or(primary).to_string();
+    let subtag = parts.next().map(|s| s.trim_matches('-')).filter(|s| !s.is_empty()).map(str::to_string);
+    (primary, subtag)
 }
 
 #[cfg_attr(not(feature = "torrent"), allow(dead_code))]
 fn iso639_2_to_1(code: &str) -> Option<&'static str> {
     Some(match code {
+        "aar" => "aa",
+        "abk" => "ab",
+        "ave" => "ae",
+        "afr" => "af",
+        "aka" => "ak",
+        "amh" => "am",
+        "arg" => "an",
         "ara" => "ar",
+        "asm" => "as",
+        "ava" => "av",
+        "aym" => "ay",
+        "aze" => "az",
+        "bak" => "ba",
+        "bel" => "be",
         "bul" => "bg",
+        "bih" => "bh",
+        "bis" => "bi",
+        "bam" => "bm",
+        "ben" => "bn",
+        "bod" | "tib" => "bo",
+        "bre" => "br",
+        "bos" => "bs",
         "cat" => "ca",
-        "cze" | "ces" => "cs",
+        "che" => "ce",
+        "cha" => "ch",
+        "cos" => "co",
+        "cre" => "cr",
+        "ces" | "cze" => "cs",
+        "chu" => "cu",
+        "chv" => "cv",
+        "cym" | "wel" => "cy",
         "dan" => "da",
-        "ger" | "deu" => "de",
-        "gre" | "ell" => "el",
+        "deu" | "ger" => "de",
+        "div" => "dv",
+        "dzo" => "dz",
+        "ewe" => "ee",
+        "ell" | "gre" => "el",
         "eng" => "en",
+        "epo" => "eo",
         "spa" => "es",
-        "per" | "fas" => "fa",
-        "fin" => "fin".get(..2)?,
-        "fre" | "fra" => "fr",
+        "est" => "et",
+        "eus" | "baq" => "eu",
+        "fas" | "per" => "fa",
+        "ful" => "ff",
+        "fin" => "fi",
+        "fij" => "fj",
+        "fao" => "fo",
+        "fra" | "fre" => "fr",
+        "fry" => "fy",
+        "gle" => "ga",
+        "gla" => "gd",
+        "glg" => "gl",
+        "grn" => "gn",
+        "guj" => "gu",
+        "glv" => "gv",
+        "hau" => "ha",
         "heb" => "he",
         "hin" => "hi",
-        "hrv" => "hr",
+        "hmo" => "ho",
+        "hrv" | "scr" => "hr",
+        "hat" => "ht",
         "hun" => "hu",
+        "hye" | "arm" => "hy",
+        "her" => "hz",
+        "ina" => "ia",
         "ind" => "id",
+        "ile" => "ie",
+        "ibo" => "ig",
+        "iii" => "ii",
+        "ipk" => "ik",
+        "ido" => "io",
+        "isl" | "ice" => "is",
         "ita" => "it",
+        "iku" => "iu",
         "jpn" => "ja",
+        "jav" => "jv",
+        "kat" | "geo" => "ka",
+        "kon" => "kg",
+        "kik" => "ki",
+        "kua" => "kj",
+        "kaz" => "kk",
+        "kal" => "kl",
+        "khm" => "km",
+        "kan" => "kn",
         "kor" => "ko",
+        "kau" => "kr",
+        "kas" => "ks",
+        "kur" => "ku",
+        "kom" => "kv",
+        "cor" => "kw",
+        "kir" => "ky",
+        "lat" => "la",
+        "ltz" => "lb",
+        "lug" => "lg",
+        "lim" => "li",
+        "lin" => "ln",
+        "lao" => "lo",
+        "lit" => "lt",
+        "lub" => "lu",
+        "lav" => "lv",
+        "mlg" => "mg",
+        "mah" => "mh",
+        "mri" | "mao" => "mi",
+        "mkd" | "mac" => "mk",
+        "mal" => "ml",
+        "mon" => "mn",
+        "mar" => "mr",
         "msa" | "may" => "ms",
-        "dut" | "nld" => "nl",
-        "nor" | "nob" | "nno" => "no",
+        "mlt" => "mt",
+        "mya" | "bur" => "my",
+        "nau" => "na",
+        "nob" => "nb",
+        "nde" => "nd",
+        "nep" => "ne",
+        "ndo" => "ng",
+        "nld" | "dut" => "nl",
+        "nno" => "nn",
+        "nor" => "no",
+        "nbl" => "nr",
+        "nav" => "nv",
+        "nya" => "ny",
+        "oci" => "oc",
+        "oji" => "oj",
+        "orm" => "om",
+        "ori" => "or",
+        "oss" => "os",
+        "pan" => "pa",
+        "pli" => "pi",
         "pol" => "pl",
+        "pus" => "ps",
         "por" => "pt",
-        "rum" | "ron" => "ro",
+        "que" => "qu",
+        "roh" => "rm",
+        "run" => "rn",
+        "ron" | "rum" => "ro",
         "rus" => "ru",
-        "slo" | "slk" => "sk",
+        "kin" => "rw",
+        "san" => "sa",
+        "srd" => "sc",
+        "snd" => "sd",
+        "sme" => "se",
+        "sag" => "sg",
+        "sin" => "si",
+        "slk" | "slo" => "sk",
         "slv" => "sl",
-        "srp" => "sr",
+        "smo" => "sm",
+        "sna" => "sn",
+        "som" => "so",
+        "sqi" | "alb" => "sq",
+        "srp" | "scc" => "sr",
+        "ssw" => "ss",
+        "sot" => "st",
+        "sun" => "su",
         "swe" => "sv",
+        "swa" => "sw",
+        "tam" => "ta",
+        "tel" => "te",
+        "tgk" => "tg",
         "tha" => "th",
+        "tir" => "ti",
+        "tuk" => "tk",
+        "tgl" => "tl",
+        "tsn" => "tn",
+        "ton" => "to",
         "tur" => "tr",
+        "tso" => "ts",
+        "tat" => "tt",
+        "twi" => "tw",
+        "tah" => "ty",
+        "uig" => "ug",
         "ukr" => "uk",
+        "urd" => "ur",
+        "uzb" => "uz",
+        "ven" => "ve",
         "vie" => "vi",
-        "chi" | "zho" => "zh",
+        "vol" => "vo",
+        "wln" => "wa",
+        "wol" => "wo",
+        "xho" => "xh",
+        "yid" => "yi",
+        "yor" => "yo",
+        "zha" => "za",
+        "zho" | "chi" => "zh",
+        "zul" => "zu",
         _ => return None,
     })
 }
@@ -927,6 +1086,46 @@ mod tests {
         assert!(same_language("zh-cn", "zho"));
         assert!(same_language("de", "ger"));
         assert!(!same_language("en", "fr"));
+
+        // Regional and script subtags are respected when both sides specify them.
+        assert!(same_language("pt-br", "pt_BR"));
+        assert!(same_language("pt-br", "por-br"));
+        assert!(!same_language("pt-br", "pt-pt"));
+        assert!(!same_language("zh-cn", "zh-tw"));
+        assert!(!same_language("zh-hans", "zh-hant"));
+        assert!(same_language("pt", "pt-br"));
+        assert!(same_language("zh", "zh-tw"));
+
+        // Expanded ISO 639-2/T and 639-2/B mappings.
+        for (two, three) in [
+            ("et", "est"),
+            ("lv", "lav"),
+            ("lt", "lit"),
+            ("bs", "bos"),
+            ("mk", "mkd"),
+            ("mk", "mac"),
+            ("sq", "sqi"),
+            ("sq", "alb"),
+            ("is", "isl"),
+            ("is", "ice"),
+            ("bn", "ben"),
+            ("ta", "tam"),
+            ("te", "tel"),
+            ("ur", "urd"),
+            ("tl", "tgl"),
+            ("eu", "eus"),
+            ("eu", "baq"),
+            ("gl", "glg"),
+            ("cy", "cym"),
+            ("cy", "wel"),
+            ("ka", "kat"),
+            ("ka", "geo"),
+            ("hy", "hye"),
+            ("hy", "arm"),
+        ] {
+            assert!(same_language(two, three), "{two} should match {three}");
+            assert!(same_language(three, two), "{three} should match {two}");
+        }
     }
 
     struct MockState {
