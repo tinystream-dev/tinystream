@@ -57,6 +57,7 @@ import { ChromeButton, Failure, Finale, PlayerSheet, Resting, SheetHeading, Shee
 import { type Playback, type Quality, plan, supportFor } from './plan'
 import { pref } from './prefs'
 import { OverviewQuery, PlaybackQuery, SaveProgress, ScheduleQuery, TakeScreenshot } from './queries'
+import { DOUBLE_TAP_MS, type Tap, tap } from './taps'
 import { Timeline } from './Timeline'
 import { SKIPPABLE, defaultAudio, defaultSubtitle, skipLabel, trackName } from './tracks'
 
@@ -73,9 +74,6 @@ const QUALITIES: Quality[] = ['auto', 1080, 720, 480]
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 /** Controls hide after this long while playing. */
 const IDLE_MS = 3000
-/** Taps closer together than this are a double tap; once skipping, each tap within the second one adds more. */
-const DOUBLE_TAP_MS = 300
-const STACK_TAP_MS = 600
 /** Scrubbing across the whole screen moves this far (but at most the whole video). */
 const SCRUB_SPAN = { min: 60, max: 300 }
 /** The levels change over this much of the screen's height. */
@@ -459,28 +457,24 @@ export function Player({ mediaId, startAt, rotation, onRotation }: { mediaId: nu
   }
 
   // Touch: tap shows or hides the controls; double-tap a side to skip.
-  const lastTap = useRef<{ t: number; side: number; skipping: boolean } | null>(null)
+  const lastTap = useRef<Tap | null>(null)
   const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(tapTimer.current), [])
   const onTap = (x: number) => {
-    const t = Date.now()
-    const prev = lastTap.current
-    const side = x < width / 3 ? -1 : x > (width * 2) / 3 ? 1 : 0
-    if (prev && side !== 0 && t - prev.t < (prev.skipping ? STACK_TAP_MS : DOUBLE_TAP_MS)) {
-      clearTimeout(tapTimer.current)
-      lastTap.current = { t, side, skipping: true }
+    const next = tap(lastTap.current, x, width, Date.now())
+    lastTap.current = next
+    clearTimeout(tapTimer.current)
+    if (next.skipping) {
       haptic('tick')
-      seekBy(side * 10)
+      seekBy(next.side * 10)
       return
     }
-    lastTap.current = { t, side, skipping: false }
-    clearTimeout(tapTimer.current)
     tapTimer.current = setTimeout(() => {
       if (!idle && playing) {
         clearTimeout(idleTimer.current)
         setIdle(true)
       } else poke()
-    }, 260)
+    }, DOUBLE_TAP_MS)
   }
 
   // Dragging: sideways scrubs; up and down sets brightness (left half) or volume (right half).
