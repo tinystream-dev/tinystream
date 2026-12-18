@@ -44,8 +44,15 @@ fn cargo() -> Command {
     Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
 }
 
-/// The extension's package: its `Cargo.toml`, name and target directory.
-fn package() -> Result<(PathBuf, String, PathBuf), String> {
+struct Package {
+    manifest: PathBuf,
+    name: String,
+    id: Option<String>,
+    target: PathBuf,
+}
+
+/// The extension's package: its `Cargo.toml`, name, extension ID and target directory.
+fn package() -> Result<Package, String> {
     let output = cargo()
         .args(["locate-project", "--message-format", "plain"])
         .output()
@@ -65,13 +72,14 @@ fn package() -> Result<(PathBuf, String, PathBuf), String> {
     }
     let metadata: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
     let target = PathBuf::from(metadata["target_directory"].as_str().unwrap_or("target"));
-    let name = metadata["packages"]
+    let pkg = metadata["packages"]
         .as_array()
         .and_then(|packages| packages.iter().find(|p| p["manifest_path"].as_str() == manifest.to_str()))
-        .and_then(|p| p["name"].as_str())
         .ok_or_else(|| format!("{} isn't a package's", manifest.display()))?;
+    let name = pkg["name"].as_str().ok_or_else(|| format!("{} isn't a package's", manifest.display()))?;
+    let id = pkg["metadata"]["cobia"]["id"].as_str().map(str::to_owned);
 
-    Ok((manifest, name.to_string(), target))
+    Ok(Package { manifest, name: name.to_string(), id, target })
 }
 
 fn check_target() -> Result<(), String> {
@@ -86,7 +94,7 @@ fn check_target() -> Result<(), String> {
 /// `target/cobia/<id>-<version>.wasm`.
 pub fn build(release: bool) -> Result<Built, String> {
     check_target()?;
-    let (manifest_path, name, target) = package()?;
+    let Package { manifest: manifest_path, name, target, .. } = package()?;
 
     let mut command = cargo();
     command.args(["build", "--target", TARGET, "--message-format", "json-render-diagnostics", "--manifest-path"]);
@@ -180,15 +188,30 @@ pub fn describe(manifest: &Value) -> Vec<String> {
 
 /// The newest `.wasm` `build` made for the extension in this directory.
 pub fn last_built() -> Result<PathBuf, String> {
-    let (_, _, target) = package()?;
-    let dir = target.join("cobia");
-    let newest = std::fs::read_dir(&dir)
+    let pkg = package()?;
+    let id = pkg.id.as_deref().ok_or("give the extension an ID in [package.metadata.cobia]")?;
+    last_built_in(&pkg.target.join("cobia"), id)
+}
+
+fn last_built_in(dir: &Path, id: &str) -> Result<PathBuf, String> {
+    let prefix = format!("{id}-");
+    let newest = std::fs::read_dir(dir)
         .map_err(|_| "nothing was built yet; run `cargo cobia build` first".to_string())?
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "wasm"))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|name| name.strip_prefix(&prefix))
+                .and_then(|rest| rest.strip_suffix(".wasm"))
+                .is_some_and(|version| !version.is_empty())
+                && std::fs::read(p)
+                    .ok()
+                    .and_then(|bytes| manifest(&bytes).ok())
+                    .is_some_and(|manifest| manifest["id"].as_str() == Some(id))
+        })
         .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
-    newest.ok_or_else(|| format!("there's no .wasm in {}; run `cargo cobia build` first", dir.display()))
+    newest.ok_or_else(|| format!("there's no {id} .wasm in {}; run `cargo cobia build` first", dir.display()))
 }
 
 /// When the extension's sources last changed, and how many there are.
@@ -210,4 +233,50 @@ pub fn sources_changed(dir: &Path) -> (std::time::SystemTime, usize) {
     walk(&dir.join("src"), &mut out);
     walk(&dir.join("Cargo.toml"), &mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, SystemTime};
+
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("cargo-cobia-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_with_mtime(path: &Path, id: &str, mtime: SystemTime) {
+        use std::io::Write;
+
+        let mut file = std::fs::File::create(path).unwrap();
+        let data = format!(r#"{{"id":"{id}"}}"#);
+        let name = b"cobia:manifest";
+        file.write_all(b"\0asm\x01\0\0\0").unwrap();
+        file.write_all(&[0, (1 + name.len() + data.len()).try_into().unwrap(), name.len() as u8]).unwrap();
+        file.write_all(name).unwrap();
+        file.write_all(data.as_bytes()).unwrap();
+        file.set_modified(mtime).unwrap();
+    }
+
+    #[test]
+    fn last_built_filters_by_extension_id() {
+        let dir = temp_dir("last-built-filter");
+        let now = SystemTime::now();
+
+        let ext_a_old = dir.join("dev.cobia.alpha-0.1.0.wasm");
+        let ext_a_new = dir.join("dev.cobia.alpha-0.2.0.wasm");
+        let ext_b_newer = dir.join("dev.cobia.alpha-beta-0.1.0.wasm");
+        write_with_mtime(&ext_a_old, "dev.cobia.alpha", now - Duration::from_secs(30));
+        write_with_mtime(&ext_a_new, "dev.cobia.alpha", now - Duration::from_secs(20));
+        write_with_mtime(&ext_b_newer, "dev.cobia.alpha-beta", now - Duration::from_secs(5));
+
+        assert_eq!(last_built_in(&dir, "dev.cobia.alpha").unwrap(), ext_a_new);
+        assert_eq!(last_built_in(&dir, "dev.cobia.alpha-beta").unwrap(), ext_b_newer);
+        assert!(last_built_in(&dir, "dev.cobia.gamma").is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
