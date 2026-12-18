@@ -39,7 +39,7 @@ impl Source {
             Source::File(path) => Ok((path.clone(), false)),
             Source::Remote(url) => {
                 let dir = state.paths.cache_dir().join("images");
-                Ok((crate::api::image_cache::remote(&state.http, &dir, url).await?, false))
+                Ok((crate::api::image_cache::remote(&dir, url).await?, false))
             },
             Source::Upload { id, kind, .. } => {
                 let sql = match *kind {

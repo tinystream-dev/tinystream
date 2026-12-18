@@ -373,7 +373,7 @@ pub(super) async fn cover_file(state: &AppState, b: &BookRow) -> Option<PathBuf>
         Source::File(f) => Some(f),
         Source::Remote(url) => {
             let dir = state.paths.cache_dir().join("images");
-            super::image_cache::remote(&state.http, &dir, &url).await.ok()
+            super::image_cache::remote(&dir, &url).await.ok()
         },
         _ => None,
     }

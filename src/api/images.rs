@@ -108,7 +108,7 @@ async fn serve_upload(
 async fn serve_remote(state: &AppState, url: &str, size: Option<u32>, headers: &HeaderMap) -> ApiResult<Response> {
     let dir = state.paths.cache_dir().join("images");
 
-    let file = super::image_cache::remote(&state.http, &dir, url).await.map_err(|e| {
+    let file = super::image_cache::remote(&dir, url).await.map_err(|e| {
         tracing::debug!("image {url}: {e:#}");
         if e.is::<reqwest::Error>() { ApiError::not_found("image") } else { ApiError::from(e) }
     })?;

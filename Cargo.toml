@@ -72,6 +72,7 @@ encoding_rs = "0.8"
 ffmpeg-sys = { path = "ffmpeg-sys" }
 libtorrent-sys = { path = "libtorrent-sys", optional = true }
 futures = "0.3"
+focaccia = "2.6"
 http-body-util = "0.1"
 humantime = "2"
 humantime-serde = "1"

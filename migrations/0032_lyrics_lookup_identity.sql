@@ -1,0 +1,1 @@
+ALTER TABLE lyrics ADD COLUMN lookup TEXT;

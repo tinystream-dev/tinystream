@@ -474,7 +474,9 @@ pub async fn albums(
     in_libraries(&mut q, "a.library", libraries);
 
     if let Some(g) = &filter.genre {
-        q.push(" AND EXISTS (SELECT 1 FROM json_each(a.genres) WHERE lower(value) = lower(").push_bind(g).push("))");
+        q.push(" AND EXISTS (SELECT 1 FROM json_each(a.genres) WHERE value COLLATE genre_nocase = ")
+            .push_bind(g)
+            .push(")");
     }
 
     if let Some((from, to)) = filter.years {
@@ -604,11 +606,11 @@ pub async fn search_tracks(
 
 pub async fn genres(db: &SqlitePool, libraries: &[String]) -> sqlx::Result<Vec<(String, i64, i64)>> {
     let mut q = QueryBuilder::new(
-        "SELECT g.value, COUNT(DISTINCT t.id), COUNT(DISTINCT t.album_id) FROM tracks t, json_each(t.genres) g WHERE ",
+        "SELECT MIN(g.value), COUNT(DISTINCT t.id), COUNT(DISTINCT t.album_id) FROM tracks t, json_each(t.genres) g WHERE ",
     );
 
     in_libraries(&mut q, "t.library", libraries);
-    q.push(" GROUP BY lower(g.value) ORDER BY lower(g.value)");
+    q.push(" GROUP BY g.value COLLATE genre_nocase ORDER BY g.value COLLATE genre_nocase");
     q.build_query_as().fetch_all(db).await
 }
 
@@ -623,7 +625,9 @@ pub async fn random_tracks(
     in_libraries(&mut q, "t.library", libraries);
 
     if let Some(g) = genre {
-        q.push(" AND EXISTS (SELECT 1 FROM json_each(t.genres) WHERE lower(value) = lower(").push_bind(g).push("))");
+        q.push(" AND EXISTS (SELECT 1 FROM json_each(t.genres) WHERE value COLLATE genre_nocase = ")
+            .push_bind(g)
+            .push(")");
     }
 
     if let Some(from) = years.0 {
@@ -647,7 +651,9 @@ pub async fn genre_tracks(
 ) -> sqlx::Result<Vec<Track>> {
     let mut q = QueryBuilder::new(format!("SELECT {TRACK_COLUMNS} {TRACKS_FROM} WHERE "));
     in_libraries(&mut q, "t.library", libraries);
-    q.push(" AND EXISTS (SELECT 1 FROM json_each(t.genres) WHERE lower(value) = lower(").push_bind(genre).push("))");
+    q.push(" AND EXISTS (SELECT 1 FROM json_each(t.genres) WHERE value COLLATE genre_nocase = ")
+        .push_bind(genre)
+        .push(")");
     q.push(" ORDER BY t.album_id, t.disc, t.number LIMIT ").push_bind(limit).push(" OFFSET ").push_bind(offset);
     q.build_query_as().fetch_all(db).await
 }
@@ -728,16 +734,9 @@ pub async fn similar_tracks(
     q.push(")");
 
     if !genres.is_empty() {
-        q.push(" OR EXISTS (SELECT 1 FROM json_each(t.genres) g WHERE lower(g.value) IN ");
-        let lower: Vec<String> = genres.iter().map(|g| g.to_lowercase()).collect();
-        q.push("(");
-        let mut sep = q.separated(", ");
-
-        for g in lower {
-            sep.push_bind(g);
-        }
-
-        q.push("))");
+        q.push(" OR EXISTS (SELECT 1 FROM json_each(t.genres) WHERE value COLLATE genre_nocase IN ");
+        push_list(&mut q, genres);
+        q.push(")");
     }
 
     q.push(") ORDER BY random() LIMIT ").push_bind(count);
@@ -903,6 +902,54 @@ pub async fn create_playlist(db: &SqlitePool, owner: i64, name: &str, paths: &[S
 #[cfg(test)]
 mod literal_search_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn genre_browsing_and_filters_share_unicode_case_folding() {
+        let path = std::env::temp_dir().join(format!("cobia-genre-{}.db", uuid::Uuid::new_v4()));
+        let db = crate::db::open(&path).await.unwrap();
+        sqlx::raw_sql(
+            r#"INSERT INTO albums (id, library, key, title, sort_title, artist, dir, added_at, genres)
+               VALUES (1, 'm', '1', 'One', 'one', 'Artist', '/', 0, '["Électro"]'),
+                      (2, 'm', '2', 'Two', 'two', 'Artist', '/', 0, '["électro"]'),
+                      (3, 'm', '3', 'Three', 'three', 'Artist', '/', 0, '["Electro"]');
+               INSERT INTO tracks (id, library, album_id, path, size, mtime, album_key, title, artist, album,
+                                   duration, codec, suffix, added_at, genres)
+               VALUES (1, 'm', 1, '1', 0, 0, '1', 'One', 'Artist', 'One', 1, 'mp3', 'mp3', 0, '["Électro","électro"]'),
+                      (2, 'm', 2, '2', 0, 0, '2', 'Two', 'Artist', 'Two', 1, 'mp3', 'mp3', 0, '["électro"]'),
+                      (3, 'm', 3, '3', 0, 0, '3', 'Three', 'Artist', 'Three', 1, 'mp3', 'mp3', 0, '["Electro"]');"#,
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let libraries = ["m".to_owned()];
+        let groups = genres(&db, &libraries).await.unwrap();
+        let mut matches = Vec::new();
+
+        for genre in ["Électro", "électro"] {
+            let filter = AlbumFilter { genre: Some(genre.into()), ..Default::default() };
+            let albums = albums(&db, &libraries, 0, AlbumOrder::Name, &filter, 0, 10).await.unwrap();
+            let tracks = genre_tracks(&db, &libraries, genre, 0, 10).await.unwrap();
+            let random = random_tracks(&db, &libraries, 10, Some(genre), (None, None)).await.unwrap();
+            let similar = similar_tracks(&db, &libraries, &[], &[genre.into()], &[3], 10).await.unwrap();
+            matches.push((
+                albums.into_iter().map(|album| album.id).collect::<Vec<_>>(),
+                tracks.into_iter().map(|track| track.id).collect::<Vec<_>>(),
+                random.into_iter().map(|track| track.id).collect::<std::collections::BTreeSet<_>>(),
+                similar.into_iter().map(|track| track.id).collect::<std::collections::BTreeSet<_>>(),
+            ));
+        }
+
+        db.close().await;
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0], ("Electro".into(), 1, 1));
+        assert!(["Électro", "électro"].contains(&groups[1].0.as_str()));
+        assert_eq!((groups[1].1, groups[1].2), (2, 2));
+        for result in matches {
+            assert_eq!(result, (vec![1, 2], vec![1, 2], [1, 2].into(), [1, 2].into()));
+        }
+    }
 
     #[tokio::test]
     async fn search_preserves_literal_wildcards_and_blank_browsing() {
