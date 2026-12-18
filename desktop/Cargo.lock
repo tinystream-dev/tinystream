@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "cobia-decoder-core"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "rubato",
  "symphonia",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "cobia-desktop"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "aes",
  "anyhow",
@@ -486,18 +486,18 @@ dependencies = [
 
 [[package]]
 name = "cobia-squircle"
-version = "0.42.1"
+version = "0.43.0"
 
 [[package]]
 name = "cobia-subtitle-renderer"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "rustyass",
 ]
 
 [[package]]
 name = "cobia-theme"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "base64 0.22.1",
  "thiserror 2.0.21",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "mpv"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "mpv-sys",
 ]
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "mpv-sys"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "mpv-src",
  "pkg-config",
@@ -2333,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "native-support"
-version = "0.42.1"
+version = "0.43.0"
 
 [[package]]
 name = "ndk"
