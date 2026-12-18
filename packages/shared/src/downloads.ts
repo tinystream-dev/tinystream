@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Sizes, speeds, times and episode states as both apps write them.
 
-import type { EpisodeState } from './schema'
+import { ofMediaType } from './media'
+import type { Download, EpisodeState } from './schema'
+
+export function downloadsForCategory<T extends Pick<Download, 'id' | 'category' | 'state'>>(items: T[], category: string) {
+  const filtered = ofMediaType(items, category)
+  const runningIds: number[] = []
+  const pausedIds: number[] = []
+  for (const { id, state } of filtered) {
+    if (state === 'DOWNLOADING' || state === 'SEEDING') runningIds.push(id)
+    if (state === 'PAUSED') pausedIds.push(id)
+  }
+  return { filtered, runningIds, pausedIds }
+}
 
 export function bytes(n: number | null | undefined) {
   if (n == null || !Number.isFinite(n)) return '—'
@@ -87,6 +99,16 @@ export function shortDate(unix: number) {
 export function episodeCode(season: number, episode: number) {
   if (season === 0) return `Special ${episode}`
   return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+}
+
+/** Episodes, like S01E01–E04, or S01 · 5 episodes when there are gaps. */
+export function episodeRange(season: number, items: { episodes: { episode: number }[] }[]) {
+  const eps = [...new Set(items.flatMap((d) => d.episodes.map((e) => e.episode)))].sort((a, z) => a - z)
+  if (season === 0) return `${eps.length} specials`
+  const code = episodeCode(season, eps[0])
+  if (eps.length === 1) return code
+  if (eps[eps.length - 1] - eps[0] === eps.length - 1) return `${code}–E${String(eps[eps.length - 1]).padStart(2, '0')}`
+  return `S${String(season).padStart(2, '0')} · ${eps.length} episodes`
 }
 
 export const stateLabels: Record<EpisodeState, string> = {

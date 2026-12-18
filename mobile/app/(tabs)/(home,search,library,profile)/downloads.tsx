@@ -5,8 +5,8 @@
 // for everything else.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { bytes, clockTime, duration, episodeCode, relative, speed } from '@cobia/shared/downloads'
-import { mediaLabels, mediaOptions, ofMediaType } from '@cobia/shared/media'
+import { bytes, clockTime, downloadsForCategory, duration, episodeCode, episodeRange, relative, speed } from '@cobia/shared/downloads'
+import { mediaLabels, mediaOptions } from '@cobia/shared/media'
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleCheck, FolderInput, Pause, Play, RefreshCw, ShieldAlert, Sprout, Trash2, Turtle, Users } from 'lucide-react-native'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Text, View, type ViewStyle } from 'react-native'
@@ -113,20 +113,14 @@ export default function Downloads() {
   const { data, dataUpdatedAt, refetch } = useQuery({ queryKey: ['downloads'], queryFn: async () => (await api.request(DownloadsQuery)).downloads, refetchInterval: POLL })
   const engineQuery = useQuery({ queryKey: ['engine'], queryFn: async () => (await api.request(EngineQuery)).downloadEngine, refetchInterval: POLL })
   const engine = engineQuery.data
-  const filtered = ofMediaType(data ?? [], category)
+  const { filtered, runningIds, pausedIds } = downloadsForCategory(data ?? [], category)
   const active = filtered.filter((d) => d.state === 'DOWNLOADING' || (d.state === 'PAUSED' && !d.finishedAt))
   const seeding = filtered.filter((d) => d.state === 'SEEDING' || (d.state === 'PAUSED' && d.finishedAt))
   const gone = filtered.filter((d) => d.state === 'FAILED' || d.state === 'REMOVED')
   const finished = filtered.filter((d) => d.state === 'DONE')
-  const running = data?.filter((d) => d.state === 'DOWNLOADING' || d.state === 'SEEDING') ?? []
-  const paused = data?.filter((d) => d.state === 'PAUSED') ?? []
   const bulk = useMutation({
-    mutationFn: async (action: 'pause' | 'resume') => {
-      const targets = action === 'pause' ? running : paused
-      await run(action, targets.map((d) => d.id))
-      return targets.length
-    },
-    onSuccess: (n, action) => toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${n} download${n === 1 ? '' : 's'}`, tone: 'ok' }),
+    mutationFn: ({ action, ids }: { action: 'pause' | 'resume'; ids: number[] }) => run(action, ids),
+    onSuccess: (_, { action, ids }) => toast({ title: `${action === 'pause' ? 'Paused' : 'Resumed'} ${ids.length} download${ids.length === 1 ? '' : 's'}`, tone: 'ok' }),
     onError: toastError,
     onSettled: () => void qc.invalidateQueries({ queryKey: ['downloads'] }),
   })
@@ -140,13 +134,13 @@ export default function Downloads() {
       onRefresh={() => Promise.all([refetch(), engineQuery.refetch()])}
       right={
         <>
-          {running.length > 0 && (
-            <IconButton label="Pause all" onPress={() => bulk.mutate('pause')} disabled={bulk.isPending}>
+          {runningIds.length > 0 && (
+            <IconButton label="Pause all" onPress={() => bulk.mutate({ action: 'pause', ids: runningIds })} disabled={bulk.isPending}>
               <Pause size={20} color={tokens.ink} />
             </IconButton>
           )}
-          {paused.length > 0 && (
-            <IconButton label="Resume all" onPress={() => bulk.mutate('resume')} disabled={bulk.isPending}>
+          {pausedIds.length > 0 && (
+            <IconButton label="Resume all" onPress={() => bulk.mutate({ action: 'resume', ids: pausedIds })} disabled={bulk.isPending}>
               <Play size={20} color={tokens.ink} />
             </IconButton>
           )}
@@ -312,15 +306,6 @@ function first(d: Download) {
 
 /** Which seasons are opened up, so polling doesn't fold them again. */
 const opened = new Set<string>()
-
-/** Episodes, like S01E01–E04, or S01 · 5 episodes when there are gaps. */
-function episodeRange(season: number, items: Download[]) {
-  const eps = [...new Set(items.flatMap((d) => d.episodes.map((e) => e.episode)))].sort((a, z) => a - z)
-  if (season === 0) return `${eps.length} specials`
-  const code = episodeCode(season, eps[0])
-  if (eps[eps.length - 1] - eps[0] === eps.length - 1) return `${code}–E${String(eps[eps.length - 1]).padStart(2, '0')}`
-  return `S${String(season).padStart(2, '0')} · ${eps.length} episodes`
-}
 
 const urgency = { danger: 0, warn: 1, live: 2, quiet: 3, ok: 4, strong: 5 }
 

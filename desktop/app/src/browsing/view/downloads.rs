@@ -13,13 +13,7 @@ pub(super) fn downloads<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
         .boxed();
     }
     let Some(d) = b.data(&Key::Downloads) else { return pending(b, &Key::Downloads, look) };
-    let running = d
-        .downloads
-        .iter()
-        .filter(|d| matches!(d.state.as_str(), "DOWNLOADING" | "SEEDING"))
-        .map(|d| d.id)
-        .collect::<Vec<_>>();
-    let paused = d.downloads.iter().filter(|d| d.state == "PAUSED").map(|d| d.id).collect::<Vec<_>>();
+    let (visible, running, paused) = download_selection(&d.downloads, &b.download_category);
     let mut bulk = Vec::new();
     if !running.is_empty() {
         bulk.push(
@@ -142,9 +136,7 @@ pub(super) fn downloads<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
                 .boxed(),
         );
     }
-    let mine =
-        d.downloads.iter().filter(|dl| b.download_category.is_empty() || dl.category == b.download_category).count();
-    if mine == 0 {
+    if visible.is_empty() {
         page = page.push(layout::empty(
             if b.download_category.is_empty() { "No downloads yet" } else { "No downloads of this type" },
             None,
@@ -152,10 +144,9 @@ pub(super) fn downloads<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
         ));
     }
     for group in ["DOWNLOADING", "SEEDING", "DONE", "FAILED"] {
-        let filtered = d
-            .downloads
+        let filtered = visible
             .iter()
-            .filter(|dl| b.download_category.is_empty() || dl.category == b.download_category)
+            .copied()
             .filter(|dl| match group {
                 "DOWNLOADING" => dl.state == "DOWNLOADING" || (dl.state == "PAUSED" && dl.finished_at.is_none()),
                 "SEEDING" => dl.state == "SEEDING" || (dl.state == "PAUSED" && dl.finished_at.is_some()),
@@ -289,6 +280,21 @@ pub(super) fn downloads<'a>(b: &'a Browsing, look: &Look) -> View<'a> {
         );
     }
     column![title, page.spacing(16)].boxed()
+}
+
+fn download_selection<'a>(downloads: &'a [Download], category: &str) -> (Vec<&'a Download>, Vec<i64>, Vec<i64>) {
+    let mut visible = Vec::new();
+    let mut running = Vec::new();
+    let mut paused = Vec::new();
+    for d in downloads.iter().filter(|d| category.is_empty() || d.category == category) {
+        visible.push(d);
+        match d.state.as_str() {
+            "DOWNLOADING" | "SEEDING" => running.push(d.id),
+            "PAUSED" => paused.push(d.id),
+            _ => {},
+        }
+    }
+    (visible, running, paused)
 }
 
 fn by_season<'a>(items: &[&'a Download]) -> Vec<(String, i64, Vec<&'a Download>)> {
@@ -452,6 +458,42 @@ fn download_row<'a>(b: &'a Browsing, dl: &'a Download, nested: bool, look: &Look
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bulk_actions_select_only_eligible_downloads_in_the_visible_category() {
+        let download = |id, category: &str, state: &str| Download {
+            id,
+            category: category.into(),
+            state: state.into(),
+            ..Default::default()
+        };
+        let downloads = [
+            download(1, "EPISODES", "DOWNLOADING"),
+            download(2, "EPISODES", "SEEDING"),
+            download(3, "EPISODES", "PAUSED"),
+            download(4, "MOVIES", "SEEDING"),
+            download(5, "MOVIES", "PAUSED"),
+            download(6, "EPISODES", "DONE"),
+            download(7, "SPECIALS", "FAILED"),
+        ];
+
+        let (visible, running, paused) = download_selection(&downloads, "EPISODES");
+        assert_eq!(visible.iter().map(|d| d.id).collect::<Vec<_>>(), [1, 2, 3, 6]);
+        assert_eq!(running, [1, 2]);
+        assert_eq!(paused, [3]);
+
+        let (visible, running, paused) = download_selection(&downloads, "");
+        assert_eq!(visible.len(), downloads.len());
+        assert_eq!(running, [1, 2, 4]);
+        assert_eq!(paused, [3, 5]);
+
+        let (visible, running, paused) = download_selection(&downloads, "SPECIALS");
+        assert_eq!(visible.len(), 1);
+        assert!(running.is_empty() && paused.is_empty());
+
+        let (visible, running, paused) = download_selection(&downloads, "OTHER");
+        assert!(visible.is_empty() && running.is_empty() && paused.is_empty());
+    }
 
     #[test]
     fn groups_only_the_same_series_season_and_category_and_keeps_episode_order() {

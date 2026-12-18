@@ -1,7 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from 'bun:test'
-import { bytes, countdown, duration, episodeCode, relative, speed } from './downloads'
+import { bytes, countdown, downloadsForCategory, duration, episodeCode, episodeRange, relative, speed } from './downloads'
+import type { Download } from './schema'
+
+test('bulk actions select only eligible downloads in the visible category', () => {
+  const downloads: Pick<Download, 'id' | 'category' | 'state'>[] = [
+    { id: 1, category: 'EPISODES', state: 'DOWNLOADING' },
+    { id: 2, category: 'EPISODES', state: 'SEEDING' },
+    { id: 3, category: 'EPISODES', state: 'PAUSED' },
+    { id: 4, category: 'MOVIES', state: 'SEEDING' },
+    { id: 5, category: 'MOVIES', state: 'PAUSED' },
+    { id: 6, category: 'EPISODES', state: 'DONE' },
+    { id: 7, category: 'SPECIALS', state: 'FAILED' },
+  ]
+
+  const { filtered, runningIds, pausedIds } = downloadsForCategory(downloads, 'EPISODES')
+  expect(filtered.map((d) => d.id)).toEqual([1, 2, 3, 6])
+  expect(runningIds).toEqual([1, 2])
+  expect(pausedIds).toEqual([3])
+
+  expect(downloadsForCategory(downloads, '')).toEqual({ filtered: downloads, runningIds: [1, 2, 4], pausedIds: [3, 5] })
+  expect(downloadsForCategory(downloads, 'SPECIALS')).toEqual({ filtered: [downloads[6]], runningIds: [], pausedIds: [] })
+  expect(downloadsForCategory(downloads, 'OTHER')).toEqual({ filtered: [], runningIds: [], pausedIds: [] })
+})
 
 test('sizes and speeds', () => {
   expect(bytes(null)).toBe('—')
@@ -29,4 +51,12 @@ test('times from now', () => {
 test('episode codes', () => {
   expect(episodeCode(1, 2)).toBe('S01E02')
   expect(episodeCode(0, 3)).toBe('Special 3')
+})
+
+test('episode ranges count unique episodes across grouped downloads', () => {
+  const download = (...numbers: number[]) => ({ episodes: numbers.map((episode) => ({ episode })) })
+  expect(episodeRange(1, [download(3), download(3)])).toBe('S01E03')
+  expect(episodeRange(1, [download(4), download(3, 4)])).toBe('S01E03–E04')
+  expect(episodeRange(1, [download(3), download(5)])).toBe('S01 · 2 episodes')
+  expect(episodeRange(0, [download(1), download(2)])).toBe('2 specials')
 })
