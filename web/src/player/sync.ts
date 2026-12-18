@@ -262,6 +262,7 @@ export class SyncClient {
     clearInterval(this.pingTimer)
     this.ws?.close()
     this.ws = null
+    this.set({ connected: false })
     this.detach()
   }
 
@@ -273,19 +274,22 @@ export class SyncClient {
     const ws = new WebSocket(`${proto}//${location.host}/api/together/${this.code}/ws?${q}`)
     this.ws = ws
     ws.onopen = () => {
+      if (this.ws !== ws) return
       this.retry = 0
       this.checking = null
       this.samples = []
-      this.set({ connected: true })
       // A quick burst to lock onto the server's clock, then a steady trickle.
       for (let i = 0; i < 6; i++) setTimeout(() => this.ping(), i * 120)
       clearInterval(this.pingTimer)
       this.pingTimer = setInterval(() => this.ping(), 4000)
     }
-    ws.onmessage = (m) => this.receive(JSON.parse(m.data as string))
+    ws.onmessage = (m) => {
+      if (this.ws === ws) this.receive(JSON.parse(m.data as string))
+    }
     ws.onclose = () => {
+      if (this.ws !== ws) return
       clearInterval(this.pingTimer)
-      if (this.ws === ws) this.ws = null
+      this.ws = null
       this.set({ connected: false })
       if (this.closed || this.snap.ended) return
       // Back off, but not by much: people are waiting.
@@ -312,7 +316,9 @@ export class SyncClient {
   }
 
   private send(m: Outgoing) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m))
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    this.ws.send(JSON.stringify(m))
+    return true
   }
 
   private ping() {
@@ -335,7 +341,7 @@ export class SyncClient {
         this.set({ you: m.you as number })
         break
       case 'state':
-        this.set({ room: m as unknown as RoomState })
+        this.set({ room: m as unknown as RoomState, connected: true })
         this.tick()
         break
       case 'ended':
@@ -371,26 +377,35 @@ export class SyncClient {
     this.tick()
   }
 
+  private sendPlayback(command: Outgoing) {
+    const { connected, room, you } = this.snap
+    return connected && !!room && canControl(room, you) && this.send(command)
+  }
+
   play(position: number) {
-    this.send({ type: 'play', position })
+    if (!this.sendPlayback({ type: 'play', position })) return false
     // The server starts everyone a moment from now; so do we.
     this.predict({ paused: false, running: true, position, at: this.now() + 150 })
+    return true
   }
 
   pause(position: number) {
-    this.send({ type: 'pause', position })
+    if (!this.sendPlayback({ type: 'pause', position })) return false
     this.predict({ paused: true, running: false, position })
+    return true
   }
 
   seek(position: number) {
-    this.send({ type: 'seek', position })
+    if (!this.sendPlayback({ type: 'seek', position })) return false
     this.predict({ running: false, position })
+    return true
   }
 
   setRate(rate: number) {
     const room = this.snap.room
-    this.send({ type: 'rate', rate })
+    if (!this.sendPlayback({ type: 'rate', rate })) return false
     if (room) this.predict({ position: positionAt(room.clock, this.now()), rate })
+    return true
   }
 
   setTracks(tracks: SharedTracks) {

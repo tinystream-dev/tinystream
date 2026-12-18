@@ -235,7 +235,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
   const snap = useRoomSnapshot(room)
   const rs = snap?.room ?? null
   /** Whether we may play, pause, seek and change episodes. */
-  const controls = !room || (!!rs && canControl(rs, snap!.you))
+  const controls = !room || (!!snap?.connected && !!rs && canControl(rs, snap.you))
   const controller = controlledBy(rs, snap?.you ?? null)
   const signedIn = !room || room.info.signedIn
 
@@ -486,12 +486,9 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       const v = videoRef.current
       if (!v) return
       if (room) {
-        const s = room.client.getSnapshot()
-        if (!s.room || !canControl(s.room, s.you)) return
-        const want = play ?? s.room.clock.paused
-        if (want) room.client.play(v.currentTime)
-        else room.client.pause(v.currentTime)
-        return want
+        const want = play ?? room.client.getSnapshot().room?.clock.paused
+        const sent = want ? room.client.play(v.currentTime) : room.client.pause(v.currentTime)
+        return sent ? want : undefined
       }
       const want = play ?? v.paused
       if (want) void v.play()
@@ -506,11 +503,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
       const v = videoRef.current
       if (!v) return false
       const to = Math.max(0, Math.min(duration || Infinity, t))
-      if (room) {
-        const s = room.client.getSnapshot()
-        if (!s.room || !canControl(s.room, s.you)) return false
-        room.client.seek(to)
-      }
+      if (room && !room.client.seek(to)) return false
       v.currentTime = to
       setTime(to)
       poke()
@@ -536,9 +529,7 @@ export function Player({ mediaId, room, editClip, startAt }: { mediaId: number; 
     (r: number) => {
       const next = Math.max(0.25, Math.min(3, Math.round(r * 100) / 100))
       if (room) {
-        const s = room.client.getSnapshot()
-        if (!s.room || !canControl(s.room, s.you)) return
-        room.client.setRate(next)
+        if (!room.client.setRate(next)) return
       } else {
         setRate(next)
         pref.set('rate', String(next))
