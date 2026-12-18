@@ -2,6 +2,7 @@
 // Someone's notifications (web/src/lib/notifications.ts): the inbox, and live
 // arrivals, which also show as a toast while the app is open.
 
+import { type NotificationRemoval, removeFromInbox } from '@cobia/shared/notifications'
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { graphql } from './gql'
 import type { InboxFieldsFragment } from './gql/graphql'
@@ -43,6 +44,14 @@ const Delete = graphql(`
   }
 `)
 
+const Clear = graphql(`
+  mutation ClearNotifications($throughId: Int!) {
+    deleteNotifications(throughId: $throughId) {
+      ...InboxFields
+    }
+  }
+`)
+
 const KEY = ['notifications']
 
 export function useInbox(enabled = true) {
@@ -72,13 +81,8 @@ export function useRemove() {
   const api = useApi()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: number | 'all') => api.request(Delete, { id: id === 'all' ? null : id }),
-    onMutate: (id) =>
-      qc.setQueryData<Inbox>(KEY, (inbox) => {
-        if (!inbox || id === 'all') return { items: [], unread: 0 }
-        const gone = inbox.items.find((n) => n.id === id)
-        return { items: inbox.items.filter((n) => n.id !== id), unread: inbox.unread - (gone && gone.readAt == null ? 1 : 0) }
-      }),
+    mutationFn: (removal: NotificationRemoval) => typeof removal === 'number' ? api.request(Delete, { id: removal }) : api.request(Clear, removal),
+    onMutate: (removal) => qc.setQueryData<Inbox>(KEY, (inbox) => inbox && removeFromInbox(inbox, removal)),
     onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
   })
 }

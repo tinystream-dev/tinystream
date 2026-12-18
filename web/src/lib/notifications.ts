@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Someone's notifications: the inbox, live arrivals, and which ones belong in the pill.
 
+import { type NotificationRemoval, removeFromInbox } from '@cobia/shared/notifications'
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { graphql } from '../gql'
 import type { InboxFieldsFragment } from '../gql/graphql'
@@ -44,6 +45,14 @@ const Delete = graphql(`
   }
 `)
 
+const Clear = graphql(`
+  mutation ClearNotifications($throughId: Int!) {
+    deleteNotifications(throughId: $throughId) {
+      ...InboxFields
+    }
+  }
+`)
+
 const KEY = ['notifications']
 
 /** Priority notices older than this have stopped being news. */
@@ -80,13 +89,8 @@ export function useMarkRead() {
 export function useRemove() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: number | 'all') => request(Delete, { id: id === 'all' ? null : id }),
-    onMutate: (id) =>
-      qc.setQueryData<Inbox>(KEY, (inbox) => {
-        if (!inbox || id === 'all') return { items: [], unread: 0 }
-        const gone = inbox.items.find((n) => n.id === id)
-        return { items: inbox.items.filter((n) => n.id !== id), unread: inbox.unread - (gone && gone.readAt == null ? 1 : 0) }
-      }),
+    mutationFn: (removal: NotificationRemoval) => typeof removal === 'number' ? request(Delete, { id: removal }) : request(Clear, removal),
+    onMutate: (removal) => qc.setQueryData<Inbox>(KEY, (inbox) => inbox && removeFromInbox(inbox, removal)),
     onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
   })
 }

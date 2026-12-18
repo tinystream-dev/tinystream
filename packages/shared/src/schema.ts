@@ -1527,6 +1527,7 @@ export type MutationDeleteDownloadedArgs = {
 
 export type MutationDeleteNotificationsArgs = {
   id?: InputMaybe<Scalars['Int']['input']>;
+  throughId?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
