@@ -8,6 +8,8 @@ const originalCreate = URL.createObjectURL
 const originalRevoke = URL.revokeObjectURL
 let source: MediaSourceStub
 let failSetup = false
+let quotaExceeded = false
+let appendAttempts = 0
 let bufferEnd = 0
 let ended = false
 class MediaSourceStub extends EventTarget {
@@ -16,7 +18,15 @@ class MediaSourceStub extends EventTarget {
   constructor() { super(); source = this }
   addSourceBuffer() {
     if (failSetup) throw new Error('unsupported codec')
-    return { updating: false, abort() {}, appendBuffer() { bufferEnd = 1 } }
+    return {
+      updating: false,
+      abort() {},
+      appendBuffer() {
+        appendAttempts++
+        if (quotaExceeded) throw new DOMException('buffer full', 'QuotaExceededError')
+        bufferEnd = 1
+      },
+    }
   }
   endOfStream() { ended = true }
 }
@@ -104,6 +114,31 @@ test('a complete response finishes normally', async () => {
     expect(ended).toBe(true)
     expect(errors).toEqual([])
   } finally { engine.destroy() }
+})
+
+test('a full buffer that cannot be evicted reports a bounded failure', async () => {
+  const timeout = globalThis.setTimeout
+  globalThis.setTimeout = ((callback: () => void, delay: number) => timeout(callback, delay === 500 ? 0 : delay)) as never
+  quotaExceeded = true
+  appendAttempts = 0
+  bufferEnd = 25
+  globalThis.fetch = (async () => new Response(new Uint8Array([1]))) as never
+  const paused = video()
+  paused.paused = true
+  const errors: string[] = []
+  const engine = new StreamEngine(paused, '/media/1', 1800, plan, event => { if (event.failure) errors.push(event.failure.message) })
+  try {
+    const started = engine.start(0)
+    source.dispatchEvent(new Event('sourceopen'))
+    await started
+    for (let i = 0; i < 100 && !errors.length; i++) await new Promise(resolve => timeout(resolve, 2))
+    expect(appendAttempts).toBe(31)
+    expect(errors[0]).toContain('playback buffer is full')
+  } finally {
+    engine.destroy()
+    globalThis.setTimeout = timeout
+    quotaExceeded = false
+  }
 })
 
 test('paused playback does not restart a quiet response', async () => {
