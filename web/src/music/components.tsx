@@ -18,9 +18,10 @@ import { Link } from '../components/Link'
 
 /** Artwork, or a quiet note when there's none. */
 export function Cover({ src, size, className = '', round = false, morph }: { src: string | null | undefined; size: number; className?: string; round?: boolean; morph?: boolean }) {
-  const [broken, setBroken] = useState(false)
-  const inner = src && !broken ? (
-    <Img src={cover(src, size)} loading="lazy" decoding="async" onError={() => setBroken(true)} className="size-full object-cover" />
+  const url = cover(src, size)
+  const [failedUrl, setFailedUrl] = useState<string>()
+  const inner = url && url !== failedUrl ? (
+    <Img key={url} src={url} loading="lazy" decoding="async" onError={() => setFailedUrl(url)} className="size-full object-cover" />
   ) : (
     <div className="grid size-full place-items-center bg-gradient-to-br from-panel to-float text-ink-3">
       <Music2 style={{ width: size / 4, height: size / 4 }} />
@@ -116,24 +117,23 @@ export function QualityBadge({ track }: { track: Pick<MusicTrack, 'codec' | 'los
 
 export function StarButton({ kind, id, starred, className = '' }: { kind: 'TRACK' | 'ALBUM' | 'ARTIST'; id: number; starred: boolean; className?: string }) {
   const qc = useQueryClient()
-  const [on, setOn] = useState(starred)
-  const [seen, setSeen] = useState(starred)
-  if (seen !== starred) {
-    setSeen(starred)
-    setOn(starred)
-  }
+  const key = `${kind}:${id}`
+  const [state, setState] = useState({ key, starred, on: starred })
+  if (state.key !== key || state.starred !== starred) setState({ key, starred, on: starred })
+  const { on } = state
   return (
     <button
       aria-label={on ? 'Unstar' : 'Star'}
       aria-pressed={on}
       onClick={async (e) => {
         e.stopPropagation()
-        setOn(!on)
+        const optimistic = { ...state, on: !on }
+        setState(optimistic)
         try {
-          await request(StarMutation, { kind, id, starred: !on })
+          await request(StarMutation, { kind, id, starred: optimistic.on })
           void qc.invalidateQueries({ queryKey: ['music'] })
         } catch (err) {
-          setOn(on)
+          setState((current) => current === optimistic ? state : current)
           toastError(err)
         }
       }}
