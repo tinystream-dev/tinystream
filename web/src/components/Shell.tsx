@@ -25,7 +25,7 @@ import {
   Settings,
   Tv,
 } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { shortcut } from '@cobia/shared/format'
 import { graphql } from '../gql'
@@ -669,7 +669,15 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const first = useRef(pathname)
   const list = useRef<HTMLDivElement>(null)
+  const listboxId = useId()
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
   const { data: libraries } = useQuery(librariesQuery)
+
+  useEffect(() => {
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [opener])
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(q), 120)
@@ -719,7 +727,7 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
         group: 'Go to',
         title: l.name,
         meta: 'Library',
-        icon: l.showCount >= l.movieCount ? <Tv /> : <Film />,
+        icon: libraryIcon(l),
         go: go('/library/$name', { name: l.name }),
       })),
       { key: 'p/settings', group: 'Go to', title: 'Settings', icon: <Settings />, go: go('/settings'), meta: 'G S' },
@@ -835,31 +843,43 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
     list.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [index])
 
+  const activeOptionId = results[index] ? `${listboxId}-${index}` : undefined
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-shade/50 px-4 pt-[12vh] animate-[fade_120ms_ease-out]"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="lift w-full max-w-xl animate-[pop_140ms_ease-out]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        className="lift w-full max-w-xl animate-[pop_140ms_ease-out]"
+      >
         <Squircle radius={18} edge className="material bg-float">
           <div className="flex items-center gap-3 border-b border-line px-4">
             <Search className="size-4.5 text-ink-3" />
             <input
               autoFocus
+              role="combobox"
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-controls={listboxId}
+              aria-activedescendant={activeOptionId}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search, or jump anywhere"
               className="h-13 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-3"
               onKeyDown={(e) => {
                 if (e.key === 'Escape') onClose()
-                else if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.min(results.length - 1, i + 1)))
+                else if (e.key === 'ArrowDown') (e.preventDefault(), setIndex((i) => Math.max(0, Math.min(results.length - 1, i + 1))))
                 else if (e.key === 'ArrowUp') (e.preventDefault(), setIndex((i) => Math.max(0, i - 1)))
                 else if (e.key === 'Enter' && results[index]) results[index].go()
               }}
             />
             <kbd className="font-sans text-2xs text-ink-3">Esc</kbd>
           </div>
-          <div ref={list} className="max-h-[56vh] overflow-y-auto p-1.5">
+          <div ref={list} id={listboxId} role="listbox" className="max-h-[56vh] overflow-y-auto p-1.5">
             {needle && results.length === 0 && data && (
               <p className="px-3 py-6 text-center text-sm text-ink-3">Nothing called “{debounced}”.</p>
             )}
@@ -868,7 +888,16 @@ function CommandPalette({ user, onClose, onShortcuts }: { user: User; onClose: (
                 {(i === 0 || results[i - 1].group !== r.group) && (
                   <p className="px-3 pt-2.5 pb-1 text-2xs font-medium tracking-wide text-ink-3 uppercase">{r.group}</p>
                 )}
-                <button data-index={i} className="block w-full text-left" onMouseMove={() => setIndex(i)} onClick={r.go}>
+                <button
+                  type="button"
+                  id={`${listboxId}-${i}`}
+                  role="option"
+                  aria-selected={i === index}
+                  data-index={i}
+                  className="block w-full text-left"
+                  onMouseMove={() => setIndex(i)}
+                  onClick={r.go}
+                >
                   <Squircle radius={10} className={`flex items-center gap-3 px-3 py-2 ${i === index ? 'bg-hover' : ''}`}>
                     {r.image !== undefined ? (
                       <Squircle radius={5} className={`${r.square ? 'aspect-square' : 'aspect-[2/3]'} w-6 shrink-0 bg-panel`}>
