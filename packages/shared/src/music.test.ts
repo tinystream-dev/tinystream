@@ -192,6 +192,21 @@ test('lines up again when the queue changes', async () => {
   expect(last.items.map((i) => i.url)).toEqual(['/file/5', '/file/2'])
 })
 
+test('resume reloads a refreshed track or offset but reuses an unchanged paused decoder', async () => {
+  for (const id of [1, 9]) {
+    const { engine, player } = setup([track(8), track(id)])
+    await player.music.play([track(8), track(1)], 1)
+    player.music.pause()
+    await player.refreshFromServer()
+    await player.music.resume()
+    expect(engine.loaded.at(-1)!.items[0].url).toBe(`/file/${id}`)
+    expect(engine.loaded.at(-1)!.start).toBe(42)
+    player.music.pause()
+    await player.music.resume()
+    expect(engine.loaded).toHaveLength(2)
+  }
+})
+
 test('picks up the queue where it was left, paused', async () => {
   const { engine, player } = setup([track(1), track(2)])
   await player.restore()
