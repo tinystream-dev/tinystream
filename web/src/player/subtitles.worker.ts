@@ -46,8 +46,8 @@ async function start(m: Extract<ToWorker, { type: 'init' }>) {
   context = canvas.getContext('2d')
 }
 
-async function picture(url: string) {
-  const response = await fetch(url)
+async function picture(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { signal })
   if (!response.ok) throw new Error(`subtitle picture request failed: ${response.status}`)
   return createImageBitmap(await response.blob())
 }
@@ -74,7 +74,7 @@ function handle(m: ToWorker) {
       const track = JSON.parse(new TextDecoder().decode(m.index)) as PictureTrack
       subtitles!.freeTrack()
       pictures?.destroy()
-      pictures = new PictureRenderer(track, context!, (id) => picture(`${m.url}/${id}`))
+      pictures = new PictureRenderer(track, context!, (id, signal) => picture(`${m.url}/${id}`, signal))
       draw(m.ms, true)
       break
     }
