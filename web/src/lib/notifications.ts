@@ -99,16 +99,9 @@ export function onArrival(l: Listener) {
   return () => void listeners.delete(l)
 }
 
-/** A notification from the server: into the inbox, to the pill, and to the OS when the tab is hidden. */
+/** A notification from the server: refresh the inbox and deliver it to the pill and the OS when the tab is hidden. */
 export function receive(qc: QueryClient, n: Notice) {
-  qc.setQueryData<Inbox>(KEY, (inbox) => {
-    if (!inbox || inbox.items.some((x) => x.id === n.id)) return inbox
-    // An invitation to the same room again replaces the first one.
-    const replaced = (x: Notice) => n.kind === 'INVITE' && x.kind === 'INVITE' && x.link === n.link && x.readAt == null
-    const gone = inbox.items.filter(replaced).length
-    return { items: [n, ...inbox.items.filter((x) => !replaced(x))], unread: inbox.unread + 1 - gone }
-  })
-  if (!qc.getQueryData(KEY)) refresh(qc)
+  const refreshed = refresh(qc)
   listeners.forEach((l) => l(n))
   if (n.priority && document.hidden && notifyEnabled()) {
     const os = new Notification(n.title, { body: n.body ?? undefined, icon: n.image ?? '/favicon.svg', tag: `cobia-${n.id}` })
@@ -118,8 +111,11 @@ export function receive(qc: QueryClient, n: Notice) {
       if (n.link) location.href = n.link
     }
   }
+  return refreshed
 }
 
 export function refresh(qc: QueryClient) {
-  void qc.invalidateQueries({ queryKey: KEY })
+  // An initial fetch can have started before this change and still be in flight.
+  const filters = { queryKey: KEY }
+  return qc.cancelQueries(filters).then(() => qc.invalidateQueries(filters, { cancelRefetch: false }))
 }

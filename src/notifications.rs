@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use serde::Serialize;
+use sqlx::SqlitePool;
 
 use crate::auth::permissions::{self, Overrides, Permissions};
 use crate::db::now;
@@ -88,19 +89,25 @@ fn from_row(
     Notification { id, kind, priority, title, body, image, link, actor, created_at, expires_at, read_at }
 }
 
-pub async fn list(state: &AppState, user_id: i64, limit: i64) -> sqlx::Result<(Vec<Notification>, i64)> {
+pub async fn list(db: &SqlitePool, user_id: i64, limit: i64) -> sqlx::Result<(Vec<Notification>, i64)> {
+    let mut tx = db.begin().await?;
     let rows: Vec<Row> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE n.user_id = ? ORDER BY n.id DESC LIMIT ?")))
             .bind(user_id)
             .bind(limit)
-            .fetch_all(&state.db)
+            .fetch_all(&mut *tx)
             .await?;
 
-    let unread: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL")
-        .bind(user_id)
-        .fetch_one(&state.db)
-        .await?;
+    let unread: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM (SELECT read_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT ?)
+         WHERE read_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(KEEP)
+    .fetch_one(&mut *tx)
+    .await?;
 
+    tx.commit().await?;
     Ok((rows.into_iter().map(from_row).collect(), unread))
 }
 
@@ -264,5 +271,53 @@ mod tests {
         assert_eq!(episodes_label(&[(1, 4), (1, 3), (1, 5)]), "S01E03–E05");
         assert_eq!(episodes_label(&[(1, 3), (1, 7)]), "2 episodes");
         assert_eq!(episodes_label(&[(1, 12), (2, 1)]), "2 episodes");
+    }
+
+    #[tokio::test]
+    async fn unread_count_matches_retention_during_an_arrival() {
+        use sqlx::sqlite::SqlitePoolOptions;
+
+        use super::{KEEP, list};
+
+        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!().run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, handle, username, password_hash, created_at) VALUES (1, 'user', 'User', '', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+
+        for oldest_read_at in [Some(1), None] {
+            sqlx::query("DELETE FROM notifications").execute(&db).await.unwrap();
+            sqlx::query(
+                "WITH RECURSIVE seq(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM seq WHERE id < ?)
+                 INSERT INTO notifications (id, user_id, kind, title, created_at, read_at)
+                 SELECT id, 1, 'ready', 'Old', 1, CASE WHEN id = 1 THEN ? ELSE 1 END FROM seq",
+            )
+            .bind(KEEP)
+            .bind(oldest_read_at)
+            .execute(&db)
+            .await
+            .unwrap();
+
+            let arrival: i64 = sqlx::query_scalar(
+                "INSERT INTO notifications (user_id, kind, title, created_at) VALUES (1, 'ready', 'New', 1)
+                 RETURNING id",
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            let (items, unread_before_prune) = list(&db, 1, KEEP).await.unwrap();
+
+            sqlx::query("DELETE FROM notifications WHERE id = 1").execute(&db).await.unwrap();
+            let (_, unread_after_prune) = list(&db, 1, KEEP).await.unwrap();
+
+            assert_eq!(items.len() as i64, KEEP);
+            assert_eq!(items.first().unwrap().id, arrival);
+            assert_eq!(items.last().unwrap().id, 2);
+            assert_eq!(unread_after_prune, 1);
+            assert_eq!(unread_before_prune, unread_after_prune);
+        }
     }
 }
