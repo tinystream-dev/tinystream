@@ -129,9 +129,25 @@ const RefreshRenames = graphql(`
   }
 `)
 
+const PreviewRenames = graphql(`
+  query PreviewRenames($ids: [Int!]!) {
+    previewRenames(ids: $ids) {
+      token
+      renames {
+        id
+        moves {
+          src
+          dst
+        }
+        problems
+      }
+    }
+  }
+`)
+
 const ApplyRenames = graphql(`
-  mutation ApplyRenames($ids: [Int!]!) {
-    applyRenames(ids: $ids) {
+  mutation ApplyRenames($ids: [Int!]!, $previewToken: String!) {
+    applyRenames(ids: $ids, previewToken: $previewToken) {
       renamed
       problems
     }
@@ -835,13 +851,28 @@ export function RenamesSettings() {
   const { data: history } = useQuery({ queryKey: ['history'], queryFn: async () => (await request(FileHistory)).fileHistory })
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [showLow, setShowLow] = useState(false)
+  const [reviewIds, setReviewIds] = useState<number[] | null>(null)
+  const preview = useQuery({
+    queryKey: ['rename-preview', reviewIds],
+    queryFn: async () => (await request(PreviewRenames, { ids: reviewIds ?? [] })).previewRenames,
+    enabled: reviewIds !== null,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  })
   const done = () => {
+    setReviewIds(null)
     setSelected(new Set())
     void qc.invalidateQueries({ queryKey: ['renames'] })
     void qc.invalidateQueries({ queryKey: ['history'] })
   }
   const refresh = useMutation({ mutationFn: () => request(RefreshRenames), onSuccess: done })
-  const apply = useMutation({ mutationFn: async (ids: number[]) => (await request(ApplyRenames, { ids })).applyRenames, onSuccess: done })
+  const apply = useMutation({
+    mutationFn: async ({ ids, previewToken }: { ids: number[]; previewToken: string }) =>
+      (await request(ApplyRenames, { ids, previewToken })).applyRenames,
+    onSuccess: done,
+  })
   const dismiss = useMutation({ mutationFn: (ids: number[]) => request(DismissRenames, { ids }), onSuccess: done })
   const undo = useMutation({ mutationFn: async (batch: string) => (await request(Undo, { batch })).undoFileChanges, onSuccess: done })
 
@@ -873,8 +904,16 @@ export function RenamesSettings() {
             <Button size="sm" variant="plain" disabled={!ids.length} onClick={() => dismiss.mutate(ids)}>
               Dismiss
             </Button>
-            <Button size="sm" variant="primary" disabled={!ids.length || apply.isPending} onClick={() => apply.mutate(ids)}>
-              <Check className="size-3.5" /> Rename {ids.length || ''}
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!ids.length || apply.isPending}
+              onClick={() => {
+                apply.reset()
+                setReviewIds(ids)
+              }}
+            >
+              Preview renames {ids.length > 0 && `(${ids.length})`}
             </Button>
           </div>
         )}
@@ -917,6 +956,56 @@ export function RenamesSettings() {
           </button>
         )}
       </Card>
+
+      {reviewIds && (
+        <Dialog onClose={() => !apply.isPending && setReviewIds(null)} width="max-w-3xl">
+          <h2 className="text-lg font-semibold">Preview renames</h2>
+          {preview.isFetching && <p role="status" className="mt-3 text-sm text-ink-3">Checking files…</p>}
+          {preview.error && <p role="alert" className="mt-3 text-sm text-danger">{preview.error.message}</p>}
+          {preview.data && (
+            <ul className="mt-3 divide-y divide-line">
+              {preview.data.renames.map((rename) => (
+                <li key={rename.id} className="space-y-2 py-3">
+                  {rename.moves.map((move, index) => (
+                    <div key={move.src} className={index === 0 ? '' : 'pl-4'}>
+                      {index === 1 && <p className="mb-1 text-xs font-medium text-ink-3">Companions</p>}
+                      <div className="break-all font-mono text-xs leading-relaxed">
+                        <p className="text-ink-3"><span className="sr-only">From </span>{move.src}</p>
+                        <p className="flex items-start gap-1 text-ink-2">
+                          <ArrowRight aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-ink-3" />
+                          <span><span className="sr-only">To </span>{move.dst}</span>
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                  {rename.problems.map((problem) => <p key={problem} className="break-words text-xs text-danger">{problem}</p>)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {apply.error && <p role="alert" className="mt-3 text-sm text-danger">{apply.error.message}</p>}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button variant="plain" disabled={apply.isPending} onClick={() => setReviewIds(null)}>Back to selection</Button>
+            <Button
+              disabled={preview.isFetching || apply.isPending}
+              onClick={() => {
+                apply.reset()
+                void preview.refetch()
+              }}
+            >
+              Refresh preview
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!preview.data || preview.isFetching || preview.isError || apply.isPending || apply.isError ||
+                preview.data.renames.some((rename) => rename.problems.length > 0)}
+              onClick={() => preview.data && apply.mutate({ ids: reviewIds, previewToken: preview.data.token })}
+            >
+              <Check className="size-4" /> {apply.isPending ? 'Renaming…' : `Rename ${reviewIds.length}`}
+            </Button>
+          </div>
+        </Dialog>
+      )}
 
       <Card title="History">
         {history?.length === 0 && <p className="text-sm text-ink-3">Nothing yet.</p>}

@@ -1115,8 +1115,16 @@ export type RefreshRenameSuggestionsMutationVariables = Exact<{ [key: string]: n
 
 export type RefreshRenameSuggestionsMutation = { refreshRenameSuggestions: boolean };
 
+export type PreviewRenamesQueryVariables = Exact<{
+  ids: Array<number> | number;
+}>;
+
+
+export type PreviewRenamesQuery = { previewRenames: { token: string, renames: Array<{ id: number, problems: Array<string>, moves: Array<{ src: string, dst: string }> }> } };
+
 export type ApplyRenamesMutationVariables = Exact<{
   ids: Array<number> | number;
+  previewToken: string;
 }>;
 
 
@@ -4320,9 +4328,24 @@ export const RefreshRenameSuggestionsDocument = new TypedDocumentString(`
   refreshRenameSuggestions
 }
     `) as unknown as TypedDocumentString<RefreshRenameSuggestionsMutation, RefreshRenameSuggestionsMutationVariables>;
+export const PreviewRenamesDocument = new TypedDocumentString(`
+    query PreviewRenames($ids: [Int!]!) {
+  previewRenames(ids: $ids) {
+    token
+    renames {
+      id
+      moves {
+        src
+        dst
+      }
+      problems
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<PreviewRenamesQuery, PreviewRenamesQueryVariables>;
 export const ApplyRenamesDocument = new TypedDocumentString(`
-    mutation ApplyRenames($ids: [Int!]!) {
-  applyRenames(ids: $ids) {
+    mutation ApplyRenames($ids: [Int!]!, $previewToken: String!) {
+  applyRenames(ids: $ids, previewToken: $previewToken) {
     renamed
     problems
   }

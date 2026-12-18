@@ -64,7 +64,8 @@ type Documents = {
     "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n    }\n  }\n": typeof types.RenameSuggestionsDocument,
     "\n  query FileHistory {\n    fileHistory {\n      batch\n      label\n      at\n      count\n      undone\n      operations {\n        kind\n        src\n        dst\n      }\n    }\n  }\n": typeof types.FileHistoryDocument,
     "\n  mutation RefreshRenameSuggestions {\n    refreshRenameSuggestions\n  }\n": typeof types.RefreshRenameSuggestionsDocument,
-    "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": typeof types.ApplyRenamesDocument,
+    "\n  query PreviewRenames($ids: [Int!]!) {\n    previewRenames(ids: $ids) {\n      token\n      renames {\n        id\n        moves {\n          src\n          dst\n        }\n        problems\n      }\n    }\n  }\n": typeof types.PreviewRenamesDocument,
+    "\n  mutation ApplyRenames($ids: [Int!]!, $previewToken: String!) {\n    applyRenames(ids: $ids, previewToken: $previewToken) {\n      renamed\n      problems\n    }\n  }\n": typeof types.ApplyRenamesDocument,
     "\n  mutation DismissRenames($ids: [Int!]!) {\n    dismissRenames(ids: $ids)\n  }\n": typeof types.DismissRenamesDocument,
     "\n  mutation UndoFileChanges($batch: String!) {\n    undoFileChanges(batch: $batch) {\n      undone\n      problems\n    }\n  }\n": typeof types.UndoFileChangesDocument,
     "\n  query ExtensionContributions {\n    extensionContributions {\n      settingsPages {\n        extension\n        extensionName\n      }\n      userSections {\n        extension\n        extensionName\n      }\n    }\n  }\n": typeof types.ExtensionContributionsDocument,
@@ -285,7 +286,8 @@ const documents: Documents = {
     "\n  query RenameSuggestions {\n    renameSuggestions {\n      id\n      library\n      managed\n      root\n      src\n      dst\n      reason\n      confidence\n    }\n  }\n": types.RenameSuggestionsDocument,
     "\n  query FileHistory {\n    fileHistory {\n      batch\n      label\n      at\n      count\n      undone\n      operations {\n        kind\n        src\n        dst\n      }\n    }\n  }\n": types.FileHistoryDocument,
     "\n  mutation RefreshRenameSuggestions {\n    refreshRenameSuggestions\n  }\n": types.RefreshRenameSuggestionsDocument,
-    "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n": types.ApplyRenamesDocument,
+    "\n  query PreviewRenames($ids: [Int!]!) {\n    previewRenames(ids: $ids) {\n      token\n      renames {\n        id\n        moves {\n          src\n          dst\n        }\n        problems\n      }\n    }\n  }\n": types.PreviewRenamesDocument,
+    "\n  mutation ApplyRenames($ids: [Int!]!, $previewToken: String!) {\n    applyRenames(ids: $ids, previewToken: $previewToken) {\n      renamed\n      problems\n    }\n  }\n": types.ApplyRenamesDocument,
     "\n  mutation DismissRenames($ids: [Int!]!) {\n    dismissRenames(ids: $ids)\n  }\n": types.DismissRenamesDocument,
     "\n  mutation UndoFileChanges($batch: String!) {\n    undoFileChanges(batch: $batch) {\n      undone\n      problems\n    }\n  }\n": types.UndoFileChangesDocument,
     "\n  query ExtensionContributions {\n    extensionContributions {\n      settingsPages {\n        extension\n        extensionName\n      }\n      userSections {\n        extension\n        extensionName\n      }\n    }\n  }\n": types.ExtensionContributionsDocument,
@@ -656,7 +658,11 @@ export function graphql(source: "\n  mutation RefreshRenameSuggestions {\n    re
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation ApplyRenames($ids: [Int!]!) {\n    applyRenames(ids: $ids) {\n      renamed\n      problems\n    }\n  }\n"): typeof import('./graphql').ApplyRenamesDocument;
+export function graphql(source: "\n  query PreviewRenames($ids: [Int!]!) {\n    previewRenames(ids: $ids) {\n      token\n      renames {\n        id\n        moves {\n          src\n          dst\n        }\n        problems\n      }\n    }\n  }\n"): typeof import('./graphql').PreviewRenamesDocument;
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ApplyRenames($ids: [Int!]!, $previewToken: String!) {\n    applyRenames(ids: $ids, previewToken: $previewToken) {\n      renamed\n      problems\n    }\n  }\n"): typeof import('./graphql').ApplyRenamesDocument;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

@@ -87,11 +87,7 @@ impl<'a> Batch<'a> {
             return Ok(());
         }
 
-        let same_file = dst.exists() && same_inode(src, dst);
-
-        if dst.exists() && !same_file {
-            bail!("{} already exists; not overwriting it", dst.display());
-        }
+        check_rename(src, dst)?;
 
         if let Some(parent) = dst.parent() {
             self.mkdirs(parent).await?;
@@ -134,6 +130,38 @@ impl<'a> Batch<'a> {
         Err(last_error.unwrap_or_else(|| anyhow::anyhow!("no way to import was allowed")))
             .with_context(|| format!("can't put {} into the library", src.display()))
     }
+}
+
+pub(super) fn check_rename(src: &Path, dst: &Path) -> anyhow::Result<()> {
+    if !src.try_exists()? {
+        bail!("{} is gone", src.display());
+    }
+
+    if src == dst {
+        return Ok(());
+    }
+
+    match dst.symlink_metadata() {
+        Ok(_) if !same_inode(src, dst) => bail!("{} already exists; not overwriting it", dst.display()),
+        Ok(_) => {},
+        Err(e) if e.kind() == ErrorKind::NotFound => {},
+        Err(e) => return Err(e).with_context(|| format!("can't check {}", dst.display())),
+    }
+
+    if dst.starts_with(src) {
+        bail!("{} is inside {}", dst.display(), src.display());
+    }
+
+    for parent in dst.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()) {
+        match parent.metadata() {
+            Ok(m) if m.is_dir() => break,
+            Ok(_) => bail!("{} is not a directory", parent.display()),
+            Err(e) if e.kind() == ErrorKind::NotFound && !parent.is_symlink() => {},
+            Err(e) => return Err(e).with_context(|| format!("can't use {} as a directory", parent.display())),
+        }
+    }
+
+    Ok(())
 }
 
 fn same_inode(a: &Path, b: &Path) -> bool {

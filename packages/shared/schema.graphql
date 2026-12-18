@@ -1605,7 +1605,7 @@ type Mutation {
 	updateProfile(name: String!, input: ProfileInput!): Settings!
 	removeProfile(name: String!): Settings!
 	refreshRenameSuggestions: Boolean!
-	applyRenames(ids: [Int!]!): AppliedRenames!
+	applyRenames(ids: [Int!]!, previewToken: String): AppliedRenames!
 	dismissRenames(ids: [Int!]!): Boolean!
 	undoFileChanges(batch: String!): UndoReport!
 	createRequest(input: NewRequest!): Request!
@@ -1913,6 +1913,12 @@ input PermissionsInput {
 	manageExtensions: Boolean!
 }
 
+type PlannedRename {
+	id: Int!
+	moves: [RenameMove!]!
+	problems: [String!]!
+}
+
 type PlayQueue {
 	tracks: [Track!]!
 	current: Int!
@@ -2147,6 +2153,7 @@ type Query {
 	series(id: Int!): Series
 	detectSource(url: String!, apiKey: String): DetectedSource!
 	renameSuggestions: [RenameSuggestion!]!
+	previewRenames(ids: [Int!]!): RenamePreview!
 	fileHistory: [HistoryBatch!]!
 	requests: [Request!]!
 }
@@ -2233,6 +2240,16 @@ input ReleaseInput {
 	published: Int
 	page: String
 	categories: [String!]! = []
+}
+
+type RenameMove {
+	src: String!
+	dst: String!
+}
+
+type RenamePreview {
+	token: String!
+	renames: [PlannedRename!]!
 }
 
 type RenameSuggestion {
