@@ -127,6 +127,24 @@ test('follows the engine to the next track', async () => {
   expect(player.getState().index).toBe(1)
 })
 
+test('unshuffle restores occurrences with refreshed stars and loudness', async () => {
+  const { player } = setup()
+  const pending = track(2, { gains: { ...track(2).gains, pending: true } })
+  await player.music.play([track(1), track(2), track(1)], 0)
+  const original = player.getState().queue.map((e) => e.uid)
+  player.music.update(pending)
+  player.music.shuffle(true)
+  player.music.update(track(1, { starred: true }))
+  await Bun.sleep(0)
+  player.music.add([track(4)])
+  player.music.shuffle(false)
+  const { queue, index } = player.getState()
+  expect(queue.slice(0, 3).map((e) => e.uid)).toEqual(original)
+  expect(queue.map((e) => e.track.starred)).toEqual([true, false, true, false])
+  expect(queue[1].track.gains.pending).toBe(false)
+  expect(index).toBe(0)
+})
+
 test('keeps lining up as each track starts', async () => {
   const { engine, player } = setup()
   await player.music.play([1, 2, 3, 4, 5, 6].map((id) => track(id)), 0)
