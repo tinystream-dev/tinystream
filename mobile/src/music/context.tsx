@@ -8,6 +8,7 @@ import type { Api } from '../lib/graphql'
 import { read, write } from '../storage'
 import { Engine } from './engine'
 import { type MusicTrack, MeasureLoudness, NowPlaying, Played, PlayQueueQuery, SavePlayQueue, Star, TrackQuery } from './api'
+import { observeMediaSession, repeatFromCommand } from './media-session'
 
 type MusicPlayer = Player<MusicTrack> & {
   usePlayer<T>(select: (s: State<MusicTrack>) => T): T
@@ -48,7 +49,7 @@ function controller(id: string, api: Api, connection: Connection): MusicPlayer {
   active?.release()
   let engine: Engine | null = null
   const prefix = `music.${id}.`
-  const player = createPlayer<MusicTrack>(
+  const player: Player<MusicTrack> = createPlayer<MusicTrack>(
     {
       storage: {
         get: (key) => read<string>(prefix + key),
@@ -61,32 +62,11 @@ function controller(id: string, api: Api, connection: Connection): MusicPlayer {
       save: (input) => api.request(SavePlayQueue, { input }),
       played: (trackId) => api.request(Played, { trackId }),
       nowPlaying: (trackId, position, paused) => api.request(NowPlaying, { trackId, position, paused }),
-      started(e) {
-        const t = e.track
-        const s = player.getState()
-        engine?.metadata({
-          queue: s.queue.map((e) => ({
-            key: e.uid,
-            title: e.track.title,
-            artist: e.track.artist,
-            album: e.track.album,
-            duration: e.track.duration,
-          })),
-          index: s.index,
-          key: player.current()?.uid ?? '',
-          title: t.title,
-          artist: t.artist,
-          album: t.album,
-          artwork: t.cover,
-          duration: t.duration,
-          starred: t.starred,
-          shuffled: s.shuffled,
-          repeat: s.repeat === 'ALL' ? 2 : s.repeat === 'ONE' ? 1 : 0,
-        })
-      },
+      started: () => mediaSession.started(),
     },
     [...DECODES, 'opus'],
   )
+  const mediaSession = observeMediaSession(player, () => engine)
   void player.restore().catch(console.warn)
   const commands = Audio.addListener('command', ({ action, time }) => {
     const m = player.music
@@ -128,7 +108,7 @@ function controller(id: string, api: Api, connection: Connection): MusicPlayer {
         m.shuffle()
         break
       case 'repeat':
-        m.repeat(time === 1 ? 'ONE' : time === 2 ? 'ALL' : player.getState().repeat === 'OFF' ? 'ALL' : player.getState().repeat === 'ALL' ? 'ONE' : 'OFF')
+        m.repeat(repeatFromCommand(time, player.getState().repeat))
         break
     }
   })
@@ -167,6 +147,7 @@ function controller(id: string, api: Api, connection: Connection): MusicPlayer {
       commands.remove()
       progress.remove()
       state.remove()
+      mediaSession.dispose()
       player.dispose()
       engine?.dispose()
     },

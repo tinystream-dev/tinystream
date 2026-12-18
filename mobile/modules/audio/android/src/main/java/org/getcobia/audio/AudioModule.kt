@@ -4,6 +4,7 @@ package org.getcobia.audio
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
@@ -60,8 +61,8 @@ class AudioModule : Module() {
       AudioService.engine(requireNotNull(appContext.reactContext)).load(items.map { AudioItem(it.key, it.url, it.size, it.ext, it.gain.toFloat(), it.crossfade, it.headers) }, start) { error ->
         if (error == null) promise.resolve(null) else promise.reject("ERR_AUDIO_LOAD", "Could not start audio playback", error)
       }
-    }
-    AsyncFunction("play") { AudioService.start(requireNotNull(appContext.reactContext)) }
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("play") { AudioService.start(requireNotNull(appContext.reactContext)) }.runOnQueue(Queues.MAIN)
     Function("pause") { AudioService.pause() }
     Function("stop") { AudioService.stop() }
     Function("upcoming") { after: String, items: List<AudioInput> -> AudioService.existing()?.upcoming(after, items.map { AudioItem(it.key, it.url, it.size, it.ext, it.gain.toFloat(), it.crossfade, it.headers) }) }
