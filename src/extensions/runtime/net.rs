@@ -23,6 +23,7 @@ use super::host::{Context, allowed};
 const LARGEST_RESPONSE: usize = 16 << 20;
 const LARGEST_MESSAGE: usize = 16 << 20;
 const MOST_SOCKETS: usize = 16;
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn client(hosts: Arc<Vec<String>>) -> anyhow::Result<reqwest::Client> {
     let policy = reqwest::redirect::Policy::custom(move |attempt| {
@@ -95,17 +96,15 @@ pub enum Outgoing {
     Close(u16, String),
 }
 
-/// An open connection: its outgoing messages, and the tasks that drive it.
+/// An open connection: its outgoing messages and the task that drives it.
 pub struct Socket {
     outgoing: mpsc::Sender<(Outgoing, oneshot::Sender<Result<(), String>>)>,
-    tasks: [tokio::task::AbortHandle; 2],
+    task: tokio::task::AbortHandle,
 }
 
 impl Socket {
     pub fn abort(&self) {
-        for task in &self.tasks {
-            task.abort();
-        }
+        self.task.abort();
     }
 }
 
@@ -119,12 +118,47 @@ fn tls() -> tokio_tungstenite::Connector {
     tokio_tungstenite::Connector::Rustls(Arc::new(config))
 }
 
+struct SlotGuard<'a> {
+    host: &'a Context,
+    id: u64,
+    committed: bool,
+}
+
+impl<'a> SlotGuard<'a> {
+    fn reserve(host: &'a Context) -> Result<Self, Error> {
+        let mut sockets = host.sockets.lock().unwrap_or_else(|e| e.into_inner());
+        if sockets.len() >= MOST_SOCKETS {
+            return Err(Error::Refused(format!("an extension can have at most {MOST_SOCKETS} connections open")));
+        }
+        let id = host.next_socket();
+        sockets.insert(id, None);
+        Ok(Self { host, id, committed: false })
+    }
+
+    fn commit(mut self, socket: Socket) -> Result<u64, Error> {
+        self.committed = true;
+        let mut sockets = self.host.sockets.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = sockets.get_mut(&self.id) {
+            *slot = Some(socket);
+            Ok(self.id)
+        } else {
+            socket.abort();
+            Err(Error::Failed("extension stopped".into()))
+        }
+    }
+}
+
+impl Drop for SlotGuard<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.host.sockets.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+        }
+    }
+}
+
 pub async fn connect(host: &Arc<Context>, url: &str, headers: Vec<(String, String)>) -> Result<u64, Error> {
     let url = target(url, ["wss", "ws"], &host.websocket_hosts)?;
-
-    if host.sockets.lock().unwrap_or_else(|e| e.into_inner()).len() >= MOST_SOCKETS {
-        return Err(Error::Refused(format!("an extension can have at most {MOST_SOCKETS} connections open")));
-    }
+    let slot = SlotGuard::reserve(host)?;
 
     let mut request = url.as_str().into_client_request().map_err(|e| Error::Refused(e.to_string()))?;
     for (name, value) in headers {
@@ -141,59 +175,71 @@ pub async fn connect(host: &Arc<Context>, url: &str, headers: Vec<(String, Strin
         .map_err(|_| Error::Failed(format!("{url} didn't answer in 30 seconds")))?
         .map_err(|e| Error::Failed(format!("can't connect to {url}: {e}")))?;
 
-    let id = host.next_socket();
+    let id = slot.id;
     let (mut sink, mut frames) = stream.split();
     let (outgoing, mut queued) = mpsc::channel::<(Outgoing, oneshot::Sender<Result<(), String>>)>(64);
 
-    let writer = tokio::spawn(async move {
-        while let Some((message, done)) = queued.recv().await {
-            let frame = match message {
-                Outgoing::Message(Message::Text(text)) => Frame::text(text),
-                Outgoing::Message(Message::Binary(bytes)) => Frame::binary(bytes),
-                Outgoing::Close(code, reason) => {
-                    Frame::Close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.into() }))
-                },
-            };
-            let _ = done.send(sink.send(frame).await.map_err(|e| e.to_string()));
-        }
-    });
-
     let calls = host.calls.clone();
-    let reader = tokio::spawn(async move {
-        let (mut code, mut reason) = (1006, String::new());
-
-        while let Some(frame) = frames.next().await {
-            let message = match frame {
-                Ok(Frame::Text(text)) => Message::Text(text.to_string()),
-                Ok(Frame::Binary(bytes)) => Message::Binary(bytes.to_vec()),
-                Ok(Frame::Close(frame)) => {
-                    if let Some(frame) = frame {
-                        (code, reason) = (frame.code.into(), frame.reason.to_string());
-                    }
-                    break;
-                },
-                Ok(_) => continue,
-                Err(tungstenite::Error::ConnectionClosed) => break,
-                Err(e) => {
-                    reason = e.to_string();
-                    break;
-                },
-            };
-
-            // One at a time, so the extension sees them in order.
-            let (done, delivered) = oneshot::channel();
-            if calls.send(Call::Received { socket: id, message, done }).is_err() {
-                return;
+    let task = tokio::spawn(async move {
+        let write = async move {
+            while let Some((message, done)) = queued.recv().await {
+                let frame = match message {
+                    Outgoing::Message(Message::Text(text)) => Frame::text(text),
+                    Outgoing::Message(Message::Binary(bytes)) => Frame::binary(bytes),
+                    Outgoing::Close(code, reason) => {
+                        let frame =
+                            Frame::Close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.into() }));
+                        let close = async {
+                            let sent = sink.send(frame).await.map_err(|e| e.to_string());
+                            let result = sent.clone();
+                            let _ = done.send(sent);
+                            result?;
+                            // Keep the reader running until it sees the peer's reply.
+                            std::future::pending::<Result<std::convert::Infallible, String>>().await
+                        };
+                        let reason = match tokio::time::timeout(CLOSE_TIMEOUT, close).await {
+                            Ok(Err(reason)) => reason,
+                            Ok(Ok(never)) => match never {},
+                            Err(_) => "peer didn't answer the close frame".into(),
+                        };
+                        return (1006, reason);
+                    },
+                };
+                let _ = done.send(sink.send(frame).await.map_err(|e| e.to_string()));
             }
-            let _ = delivered.await;
-        }
+            (1006, String::new())
+        };
 
+        let read = async {
+            while let Some(frame) = frames.next().await {
+                let message = match frame {
+                    Ok(Frame::Text(text)) => Message::Text(text.to_string()),
+                    Ok(Frame::Binary(bytes)) => Message::Binary(bytes.to_vec()),
+                    Ok(Frame::Close(Some(frame))) => return (frame.code.into(), frame.reason.to_string()),
+                    Ok(Frame::Close(None)) | Err(tungstenite::Error::ConnectionClosed) => break,
+                    Ok(_) => continue,
+                    Err(e) => return (1006, e.to_string()),
+                };
+
+                // One at a time, so the extension sees them in order.
+                let (done, delivered) = oneshot::channel();
+                if calls.send(Call::Received { socket: id, message, done }).is_err() {
+                    break;
+                }
+                let _ = delivered.await;
+            }
+            (1006, String::new())
+        };
+
+        let (code, reason) = tokio::select! {
+            closed = read => closed,
+            closed = write => closed,
+        };
         let _ = calls.send(Call::Closed { socket: id, code, reason });
     });
 
-    let socket = Socket { outgoing, tasks: [writer.abort_handle(), reader.abort_handle()] };
-    host.sockets.lock().unwrap_or_else(|e| e.into_inner()).insert(id, socket);
-    Ok(id)
+    let socket = Socket { outgoing, task: task.abort_handle() };
+    slot.commit(socket)
 }
 
 pub async fn send_message(host: &Context, socket: u64, message: Outgoing) -> Result<(), Error> {
@@ -202,6 +248,7 @@ pub async fn send_message(host: &Context, socket: u64, message: Outgoing) -> Res
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&socket)
+        .and_then(|s| s.as_ref())
         .map(|s| s.outgoing.clone())
         .ok_or_else(|| Error::NotFound(format!("connection {socket} isn't open")))?;
 
@@ -213,7 +260,7 @@ pub async fn send_message(host: &Context, socket: u64, message: Outgoing) -> Res
 
 /// Forgets a connection once the extension has heard it closed.
 pub fn forget(host: &Context, socket: u64) {
-    if let Some(socket) = host.sockets.lock().unwrap_or_else(|e| e.into_inner()).remove(&socket) {
+    if let Some(Some(socket)) = host.sockets.lock().unwrap_or_else(|e| e.into_inner()).remove(&socket) {
         socket.abort();
     }
 }
