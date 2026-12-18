@@ -3,7 +3,7 @@
 //! Trying an extension on a Cobia server: building it, installing it unsigned, showing its
 //! log, and doing it again whenever its files change.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, IsTerminal, Write};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -77,13 +77,7 @@ pub fn login(args: &[String]) -> Result<(), String> {
 
     let password = match std::env::var("COBIA_PASSWORD") {
         Ok(password) => password,
-        Err(_) => {
-            print!("Password for {username} (it shows as you type): ");
-            std::io::stdout().flush().ok();
-            let mut line = String::new();
-            std::io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
-            line.trim_end_matches(['\r', '\n']).to_string()
-        },
+        Err(_) => read_password(username)?,
     };
 
     let server = Server { url: url.clone(), token: String::new() };
@@ -99,18 +93,33 @@ pub fn login(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn run(args: &[String]) -> Result<(), String> {
-    let (positional, given) = crate::parse(args, &["server", "token"], &[])?;
+struct DevOptions {
+    server: Option<String>,
+    token: Option<String>,
+    release: bool,
+}
+
+fn parse_dev_options(args: &[String]) -> Result<DevOptions, String> {
+    let (positional, given) = crate::parse(args, &["server", "token"], &["release"])?;
     if !positional.is_empty() {
         return Err("`dev` takes no paths; run it in the extension's directory".into());
     }
+    Ok(DevOptions {
+        server: crate::option(&given, "server").map(String::from),
+        token: crate::option(&given, "token").map(String::from),
+        release: crate::option(&given, "release").is_some(),
+    })
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let options = parse_dev_options(args)?;
 
     let stored: Value = std::fs::read(saved()?).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let url = crate::option(&given, "server").or(stored["server"].as_str()).map(String::from);
-    let token = crate::option(&given, "token")
-        .map(String::from)
+    let url = options.server.or_else(|| stored["server"].as_str().map(String::from));
+    let token = options
+        .token
         .or_else(|| std::env::var("COBIA_TOKEN").ok())
-        .or(stored["token"].as_str().map(String::from));
+        .or_else(|| stored["token"].as_str().map(String::from));
     let (Some(url), Some(token)) = (url, token) else {
         return Err("sign in to a server first, with `cargo cobia login <server> <username>`".into());
     };
@@ -119,7 +128,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let mut id = None;
     let mut stamp = build::sources_changed(&dir);
-    match build_and_install(&server) {
+    match build_and_install(&server, options.release) {
         Ok(installed) => id = Some(installed),
         Err(e) => eprintln!("error: {e}"),
     }
@@ -139,7 +148,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if now != stamp {
             stamp = now;
             println!("Its files changed; building it again.");
-            match build_and_install(&server) {
+            match build_and_install(&server, options.release) {
                 Ok(installed) => id = Some(installed),
                 Err(e) => eprintln!("error: {e}"),
             }
@@ -148,8 +157,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
 }
 
 /// Builds the extension and installs it, approving what it asks for, and gives its ID.
-fn build_and_install(server: &Server) -> Result<String, String> {
-    let built = build::build(true)?;
+fn build_and_install(server: &Server, release: bool) -> Result<String, String> {
+    let built = build::build(release)?;
     install(server, &built)?;
     Ok(built.id().to_string())
 }
@@ -215,4 +224,43 @@ fn follow(server: &Server, id: &str, last_line: &mut i64, last_status: &mut Stri
         }
     }
     Ok(())
+}
+
+fn read_password(username: &str) -> Result<String, String> {
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return rpassword::prompt_password(format!("Password for {username}: ")).map_err(|e| e.to_string());
+    }
+
+    let mut line = String::new();
+    stdin.lock().read_line(&mut line).map_err(|e| e.to_string())?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dev_defaults_to_debug_and_accepts_release() {
+        let defaults = parse_dev_options(&[]).unwrap();
+        assert!(!defaults.release);
+        assert_eq!(defaults.server, None);
+        assert_eq!(defaults.token, None);
+
+        let args: Vec<String> = ["--server", "http://localhost:8080", "--token", "secret", "--release"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let parsed = parse_dev_options(&args).unwrap();
+        assert!(parsed.release);
+        assert_eq!(parsed.server.as_deref(), Some("http://localhost:8080"));
+        assert_eq!(parsed.token.as_deref(), Some("secret"));
+    }
+
+    #[test]
+    fn dev_rejects_positional_args_and_unknown_flags() {
+        assert!(parse_dev_options(&["path".into()]).is_err());
+        assert!(parse_dev_options(&["--debug".into()]).is_err());
+    }
 }

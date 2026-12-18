@@ -27,10 +27,11 @@ Commands:
         Adds a signature to a .wasm, the one `build` made by default.
   login <server> <username>
         Signs in to a Cobia server for `dev`. The password is read from
-        COBIA_PASSWORD, or asked for.
-  dev [--server <url>] [--token <token>]
+        COBIA_PASSWORD, or asked for without echoing it.
+  dev [--server <url>] [--token <token>] [--release]
         Builds the extension, installs it unsigned on the server, shows its log, and
-        builds and installs it again whenever its files change.
+        builds and installs it again whenever its files change. Builds use the
+        debug profile unless --release is given.
 ";
 
 fn main() -> ExitCode {
