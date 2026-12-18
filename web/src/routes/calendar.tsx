@@ -2,13 +2,13 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio } from 'lucide-react'
+import { ArrowDown, ChevronLeft, ChevronRight, Play, Radio, RotateCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { StateBadge } from '../components/downloads'
 import { Empty, Page, PageTitle } from '../components/Page'
 import { Squircle } from '../components/Squircle'
 import { Ticker } from '../components/Ticker'
-import { Button, IconButton } from '../components/ui'
+import { Button, IconButton, Spinner } from '../components/ui'
 import { graphql } from '../gql'
 import { type CalendarEntry, request } from '../lib/api'
 
@@ -37,13 +37,13 @@ function weekStart(d: Date) {
   return s
 }
 
-function CalendarPage() {
+export function CalendarPage({ initialOffset = 0 }: { initialOffset?: number } = {}) {
   useTitle('Calendar')
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useState(initialOffset)
   const now = useNow(1000)
   const start = useMemo(() => new Date(weekStart(new Date()).getTime() + offset * 7 * DAY), [offset])
   const end = new Date(start.getTime() + 7 * DAY)
-  const { data } = useQuery({
+  const { data, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['calendar', start.getTime()],
     queryFn: () => calendar(start.getTime() / 1000, end.getTime() / 1000),
     refetchInterval: (q) => (q.state.data?.some((e) => e.download) ? 3000 : 60_000),
@@ -89,13 +89,26 @@ function CalendarPage() {
 
       {next && offset === 0 && <UpNext entry={next} now={now} later={later} />}
 
-      {data && data.length === 0 && soon?.length === 0 ? (
-        <Empty title="Nothing on the schedule" />
+      {!data && isError ? (
+        <Empty title="Couldn't load the schedule">
+          <p>{error instanceof Error && error.message ? error.message : 'Something went wrong while loading this week.'}</p>
+          <div className="mt-4">
+            <Button size="sm" onClick={() => void refetch()} disabled={isFetching}>
+              <RotateCcw className="size-3.5" /> {isFetching ? 'Retrying…' : 'Retry'}
+            </Button>
+          </div>
+        </Empty>
+      ) : !data ? (
+        <div className="grid place-items-center py-24 text-ink-3" role="status" aria-label="Loading schedule">
+          <Spinner />
+        </div>
+      ) : data.length === 0 ? (
+        <Empty title={soon?.length ? 'Nothing scheduled this week' : 'Nothing on the schedule'} />
       ) : (
       <div className="grid gap-3 md:grid-cols-7">
         {days.map((d) => {
           const t = d.getTime()
-          const list = (data ?? []).filter((e) => e.airAt * 1000 >= t && e.airAt * 1000 < t + DAY)
+          const list = data.filter((e) => e.airAt * 1000 >= t && e.airAt * 1000 < t + DAY)
           const isToday = t === today
           const past = t < today
           return (
